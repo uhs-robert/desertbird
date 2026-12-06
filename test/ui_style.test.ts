@@ -187,12 +187,64 @@ test("opening and closing the page many times adds two listeners a page, none on
     }
 });
 
-test("the overlay pages link their sheets through the shared follower", () => {
-    const cmdline = readFileSync(join(root, "src", "overlay", "cmdline.ts"), "utf8");
-    const hud = readFileSync(join(root, "src", "overlay", "hud.ts"), "utf8");
-    assert.match(cmdline, /follow_ui_style_file\("cmdline\.css", false, follow_theme\("\.desertfox-cmdline"\)\)/);
-    assert.match(hud, /follow_ui_style_file\("panels\.css", true, follow_theme\(\)/);
-    assert.doesNotMatch(cmdline + hud, /href: "ui_style\/(cmdline|panels)\.css"/);
+/** Runs a real overlay page script against its own html in jsdom, with the stored look `style`. */
+async function run_overlay_page(html_file: string, script: string, style: string) {
+    const html = readFileSync(join(root, "src", "overlay", html_file), "utf8").replace(/<link[^>]*>|<script[^>]*><\/script>/g, "");
+    const page = open_page(style);
+    const dom = new JSDOM(html, { url: "moz-extension://x/overlay/page.html?window=1" });
+    const listeners = page.listeners;
+    const messenger = {
+        storage: { local: { get: async (key: string) => ({ [key]: { dark: {}, light: {}, ui_style: style } }) }, onChanged: { addListener: (listener: Listener) => void listeners.push(listener) } },
+        runtime: { sendMessage: async () => ({ which_key: null, toasts: [], lifted: false, rows: [], start: 0, end: 0, prompt: "caret" }), onMessage: { addListener: () => {} } },
+    };
+    Object.assign(dom.window.document, { fonts: new Set() });
+    Object.assign(globalThis, { FontFace: class { family = ""; async load() {} }, window: dom.window, document: dom.window.document, location: dom.window.location, messenger });
+    await import(`../src/overlay/${script}?run=${Math.random()}`);
+    await settle();
+    const document = dom.window.document;
+    const head = [...document.head.children].filter((node) => !["META", "TITLE"].includes(node.tagName)).map((node) => (node.tagName === "LINK" ? `link:${node.getAttribute("href")}` : node.tagName.toLowerCase()));
+    return { head, document, links: () => [...document.querySelectorAll("link")] as HTMLLinkElement[] };
+}
+
+test("the command line page links its look after the structure sheet and before the theme sheet", async () => {
+    const page = await run_overlay_page("cmdline.html", "cmdline.ts", "neovim");
+    assert.deepEqual(page.head, ["style", "link:ui_style/neovim/cmdline.css", "style"]);
+    page.links()[0]!.onload?.(new Event("load"));
+});
+
+test("the hud page links its look after the structure sheet and before the theme sheet, and follows a change", async () => {
+    const page = await run_overlay_page("hud.html", "hud.ts", "reticle");
+    assert.deepEqual(page.head, ["style", "link:ui_style/reticle/panels.css", "style"]);
+    page.links()[0]!.onload?.(new Event("load"));
+});
+
+test("a failed first read of the theme record still links the default look and frees the page", async () => {
+    const page = open_page();
+    (globalThis as unknown as { messenger: { storage: { local: { get: () => Promise<never> } } } }).messenger.storage.local.get = async () => {
+        throw new Error("storage is gone");
+    };
+    const quiet = console.error;
+    console.error = () => {};
+    try {
+        follow_ui_style_file("panels.css", true, follow_theme());
+        await settle();
+    } finally {
+        console.error = quiet;
+    }
+    assert.deepEqual(page.hrefs(), ["ui_style/reticle/panels.css"]);
+    page.loaded(page.links()[0]!);
+    assert.equal(page.opacity(), "");
+});
+
+test("the page shows when the one second deadline passes with a hold still open", async () => {
+    const page = open_page("reticle");
+    follow_ui_style_file("panels.css", true, follow_theme());
+    await settle();
+    assert.equal(page.opacity(), "0", "the sheet has not loaded");
+    await new Promise((resolve) => setTimeout(resolve, 1050));
+    assert.equal(page.opacity(), "", "the deadline released the hold");
+    page.loaded(page.links()[0]!);
+    assert.equal(page.opacity(), "", "a late release changes nothing");
 });
 
 /** A font set and a FontFace whose load result the test picks. */
