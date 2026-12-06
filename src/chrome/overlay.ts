@@ -1,13 +1,41 @@
 // Mounts and removes the overlay in a main window. It holds no Thunderbird global: the parent hands in `OverlayDeps`, so node tests drive every path with fakes.
 
 import { OVERLAY_SURFACES } from "../shared/protocol.ts";
-import type { OverlayMountArgs, OverlaySurface, OverlayUnmountArgs } from "../shared/protocol.ts";
+import type { OverlayMountArgs, OverlayResizeArgs, OverlaySurface, OverlayUnmountArgs } from "../shared/protocol.ts";
+
+/** What a mounted surface lets the host do to its box. */
+export interface OverlayBox {
+    remove(): void;
+    /** Sets the height of the box to the page's card (`create_box_sizing`). */
+    set_height(height_px: number): void;
+}
+
+/** How long a command line box stays at opacity 0 for the page's first height. A page that never reports (no background, a broken load) shows its box after this, at the starting height. */
+export const FIRST_FIT_FAILSAFE_MS = 500;
+
+interface SizedStyle {
+    height: string;
+    opacity: string;
+}
+
+/**
+ * The height of a box that fits its page. The box starts at opacity 0 and the first height, or the failsafe, shows it, so the first frame never draws at the wrong size. Opacity and not `visibility`: a hidden browser cannot take the focus. A height is kept inside `max_px()`, and a value that is not a positive number is dropped.
+ */
+export function create_box_sizing(style: SizedStyle, max_px: () => number, wait: (run: () => void, ms: number) => void): (height_px: number) => void {
+    style.opacity = "0";
+    wait(() => (style.opacity = ""), FIRST_FIT_FAILSAFE_MS);
+    return (height_px) => {
+        if (!Number.isFinite(height_px) || height_px <= 0) return;
+        style.height = `${Math.min(Math.ceil(height_px), Math.max(max_px(), 1))}px`;
+        style.opacity = "";
+    };
+}
 
 export interface OverlayDeps<Window> {
     /** The main window the MailExtension window id names, or null. */
     window_with_id(window_id: number): Window | null;
-    /** Puts the surface in the window and gives it the focus. Returns the way to remove it. `on_not_ready` runs when a surface that takes the keyboard has not said it is ready in time. */
-    create(window: Window, surface: OverlaySurface, window_id: number, click_through: boolean, on_not_ready: () => void): () => void;
+    /** Puts the surface in the window and gives it the focus. `mount` goes into the page's address. `on_not_ready` runs when a surface that takes the keyboard has not said it is ready in time. */
+    create(window: Window, surface: OverlaySurface, window_id: number, click_through: boolean, mount: number, on_not_ready: () => void): OverlayBox;
     /** Focuses the thread list of the front tab. Does nothing when that tab is not the mail tab. */
     focus_thread_list(window: Window): void;
     /** Notes what has the focus now. The returned function gives it back and answers false when that element is gone or cannot take the focus, so the host falls back to the thread list. */
@@ -24,15 +52,19 @@ export interface OverlayDeps<Window> {
 export interface OverlayHost {
     mount(args: OverlayMountArgs): void;
     unmount(args: OverlayUnmountArgs): void;
+    /** True when the height reached the box of that mount. False for a box that is gone or a later mount: the message is stale. */
+    resize(args: OverlayResizeArgs): boolean;
     shutdown(): void;
 }
 
 interface Mounted {
     window_id: number;
     surface: OverlaySurface;
+    /** Counts the mounts of this host, from 1. The page carries it in its address and echoes it in `resize`. */
+    mount: number;
+    box: OverlayBox;
     /** Gives the focus back to what had it when the surface mounted. */
     restore_focus(): void;
-    remove(): void;
     stop_listening(): void;
 }
 
@@ -49,10 +81,11 @@ function checked_window_id(args: { windowId: unknown }): number {
 
 export function create_overlay_host<Window extends object>(deps: OverlayDeps<Window>): OverlayHost {
     const mounted = new Map<Window, Map<OverlaySurface, Mounted>>();
+    let mounts = 0;
 
     function take_down(window: Window, entry: Mounted): void {
         entry.stop_listening();
-        entry.remove();
+        entry.box.remove();
         const of_window = mounted.get(window);
         of_window?.delete(entry.surface);
         if (of_window?.size === 0) mounted.delete(window);
@@ -81,11 +114,12 @@ export function create_overlay_host<Window extends object>(deps: OverlayDeps<Win
             const surface = args.surface;
             // Read before the mount moves the focus to the surface.
             const give_back = takes_keyboard(surface) ? deps.capture_focus(window) : () => true;
-            const remove = deps.create(window, surface, window_id, args.clickThrough === true, () => close_by_itself(window, entry, "not_ready"));
+            const mount = ++mounts;
+            const box = deps.create(window, surface, window_id, args.clickThrough === true, mount, () => close_by_itself(window, entry, "not_ready"));
             const restore_focus = () => {
                 if (!give_back()) deps.focus_thread_list(window);
             };
-            const entry: Mounted = { window_id, surface, remove, restore_focus, stop_listening: () => {} };
+            const entry: Mounted = { window_id, surface, mount, box, restore_focus, stop_listening: () => {} };
             const stops = [deps.on_window_unload(window, () => close_by_itself(window, entry, "window_closed"))];
             if (takes_keyboard(surface)) {
                 stops.push(deps.on_tab_select(window, () => close_by_itself(window, entry, "tab_changed")));
@@ -105,6 +139,18 @@ export function create_overlay_host<Window extends object>(deps: OverlayDeps<Win
                 take_down(window, entry);
                 if (takes_keyboard(entry.surface)) entry.restore_focus();
             }
+        },
+        resize(args) {
+            const window_id = checked_window_id(args);
+            if (args.surface !== "cmdline") throw new Error(`surface ${String(args.surface)} has no box that fits its page`);
+            if (!Number.isInteger(args.mount) || typeof args.height !== "number" || !Number.isFinite(args.height)) throw new Error("resize needs a mount number and a height");
+            for (const of_window of mounted.values()) {
+                const entry = of_window.get("cmdline");
+                if (entry?.window_id !== window_id || entry.mount !== args.mount) continue;
+                entry.box.set_height(args.height);
+                return true;
+            }
+            return false;
         },
         shutdown() {
             for (const [window, of_window] of [...mounted]) for (const entry of [...of_window.values()]) take_down(window, entry);

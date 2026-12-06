@@ -180,6 +180,24 @@ export interface OverlayUnmountArgs {
     surface: OverlaySurface;
 }
 
+/** Sizes the command line box to its page. `mount` is the number the parent put in the page's address, so a message of an earlier page, which the background may still be relaying, finds no box. Only `cmdline` has a box that fits its content. */
+export interface OverlayResizeArgs {
+    windowId: number;
+    surface: "cmdline";
+    mount: number;
+    /** The height of the page's card in CSS pixels. The parent keeps it inside the window. */
+    height: number;
+}
+
+/** The height of the command line box from the mount until the page reports its card, in pixels. It shows the input line of every look at any font scale of one or less. The box stays at opacity 0 until the first report or a short failsafe (`src/chrome/overlay.ts`), so no frame shows at the wrong size. */
+export const CMDLINE_INITIAL_HEIGHT_PX = 80;
+
+/** The most the toasts rise above a confirm prompt. The hud box is 520 px high, and three stacked toasts need about 130 px of it, so a taller prompt (a font scale far above 1) overlaps its own top edge and never clips a toast. */
+export const MAX_LIFT_PX = 380;
+
+/** The space between the top of the command line box and the toasts that sit above it, in pixels. */
+export const LIFT_GAP_PX = 12;
+
 /** The title the command line page sets once its input has the focus. The overlay host reads it as "ready", so the page and the host name it from here. */
 export const OVERLAY_READY_TITLE = "DesertBird command line";
 
@@ -194,7 +212,7 @@ export interface OverlayClosed {
 /** The Experiment namespaces and their verbs. A new verb needs a reason in the commit message. */
 export const EXPERIMENT_VERBS = {
     keys: { functions: ["install"], events: ["onInvocation"] },
-    overlay: { functions: ["mount", "unmount", "setModeLabel"], events: ["onClosed"] },
+    overlay: { functions: ["mount", "unmount", "setModeLabel", "resize"], events: ["onClosed"] },
     hints: { functions: ["sendEnter", "pick"], events: ["onDone"] },
     pages: { functions: ["install"], events: ["onInvocation"] },
     // Loaded on first use, so the folder pane verbs stay out of the key script, which loads at startup.
@@ -460,6 +478,8 @@ export interface OverlayApi {
     unmount(args: OverlayUnmountArgs): Promise<void>;
     /** Puts the mode label at the start of the window's status bar, or removes it when the indicator is `off`. One window never holds two labels. */
     setModeLabel(args: OverlaySetModeLabelArgs): Promise<void>;
+    /** Sets the height of the command line box to the page's card. Resolves to false when no such box exists any more: the line closed or was replaced, so the message was stale. */
+    resize(args: OverlayResizeArgs): Promise<boolean>;
     onClosed: { addListener(listener: (closed: OverlayClosed) => void): void; removeListener(listener: (closed: OverlayClosed) => void): void };
 }
 
@@ -545,6 +565,7 @@ export type CmdlineRequest =
     | { type: "cmdline.complete"; windowId: number; text: string; caret: number }
     | { type: "cmdline.run"; windowId: number; text: string }
     | { type: "cmdline.close"; windowId: number }
+    | { type: "cmdline.resize"; windowId: number; mount: number; height: number }
     | { type: "cmdline.search_type"; windowId: number; text: string }
     | { type: "cmdline.search_commit"; windowId: number; text: string };
 
@@ -636,8 +657,8 @@ export interface ToastView {
 export interface HudState {
     which_key: WhichKeyPanel | null;
     toasts: ToastView[];
-    /** The command line is open in this window, so the toasts sit above its box. */
-    lifted: boolean;
+    /** Pixels the toasts sit above the bottom of the window so they clear the command line box, or 0 when they stay at the bottom. Set while a confirm prompt shows: its card fills the box. */
+    lift_px: number;
 }
 
 /** Sent by the background to every extension page when the state of a window's hud changed. */

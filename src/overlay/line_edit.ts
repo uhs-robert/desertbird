@@ -175,3 +175,30 @@ export function list_shown_after_answer(hides_at_request: number, hides_now: num
 export function row_for_click<Rows>(drawn: Rows, current: Rows, index: number, row_count: number): number {
     return drawn === current && index >= 0 && index < row_count ? index : -1;
 }
+
+/**
+ * Tells the host the height of the card, one message at a time. A new height that comes while a message is on its way replaces the ones waiting, so the host always ends on the last height, in order, and a burst of heights while typing costs one message in flight. A height equal to the last one sent sends nothing. A refused or failed send is dropped: the box keeps its last size.
+ */
+export function create_height_reporter(send: (height_px: number) => Promise<unknown>): { report(height_px: number): void } {
+    let told = -1;
+    let wanted = -1;
+    let sending = false;
+    async function drain(): Promise<void> {
+        sending = true;
+        while (wanted !== told) {
+            told = wanted;
+            try {
+                await send(told);
+            } catch {
+                // The page is going away, or the background is. The next height tries again.
+            }
+        }
+        sending = false;
+    }
+    return {
+        report(height_px) {
+            wanted = height_px;
+            if (!sending) void drain();
+        },
+    };
+}

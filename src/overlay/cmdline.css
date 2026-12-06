@@ -1,10 +1,10 @@
 /* The look of the line is DesertFox's sheet (vendor/desertfox/cmdline_style.ts), which cmdline.ts adds to the page. This file holds only what DesertBird adds: the search line and the confirm prompt. */
-/* The overlay box is taller than the panel and the panel sits at its bottom. The rest of the box is transparent. */
+/* The box takes the height of the card the page reports, so the card has no flex growth: it is the content, and the box does not feed back into it. */
 /* A search line keeps the list under it in view, so only the note and the input show. */
 body.search #list { display: none; }
-/* A confirm prompt (confirm.ts) takes the place of the panel. It wears the panel's class for the colors and fills the box. */
+/* A confirm prompt (confirm.ts) takes the place of the panel. It wears the panel's class for the colors. */
 body.confirming .desertfox-cmdline:not(.confirm) { display: none; }
-.confirm.desertfox-cmdline { flex: 1; min-height: 0; overflow: hidden; padding: 6px 10px; }
+.confirm.desertfox-cmdline { overflow: hidden; padding: 6px 10px; }
 .confirm > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .confirm .source { color: var(--desertfox-error); font-weight: 700; }
 .confirm .headline { font-weight: 700; margin: 4px 0; }

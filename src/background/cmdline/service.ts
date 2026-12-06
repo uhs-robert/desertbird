@@ -50,7 +50,7 @@ export interface CmdlineDeps {
 
 export interface CmdlineService extends CmdlineSessions {
     /** Answers a message of the command line page, or returns undefined for a message that is not one. */
-    handle(message: unknown): Promise<CmdlineHello | CmdlineCompletion | CmdlineRunResult | CmdlineSearchNote | CmdlineWidgets | Record<string, never>> | undefined;
+    handle(message: unknown): Promise<CmdlineHello | CmdlineCompletion | CmdlineRunResult | CmdlineSearchNote | CmdlineWidgets | { applied: boolean } | Record<string, never>> | undefined;
 }
 
 const is_integer = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value);
@@ -67,6 +67,8 @@ function read_request(message: unknown): CmdlineRequest | undefined {
             return { type: request["type"], windowId: window_id };
         case "cmdline.complete":
             return typeof request["text"] === "string" && is_integer(request["caret"]) ? { type: request["type"], windowId: window_id, text: request["text"], caret: request["caret"] } : undefined;
+        case "cmdline.resize":
+            return is_integer(request["mount"]) && typeof request["height"] === "number" && Number.isFinite(request["height"]) ? { type: request["type"], windowId: window_id, mount: request["mount"], height: request["height"] } : undefined;
         case "cmdline.run":
         case "cmdline.search_type":
         case "cmdline.search_commit":
@@ -167,6 +169,9 @@ export function create_cmdline_service(deps: CmdlineDeps): CmdlineService {
             if (request === undefined) return undefined;
             const session = sessions.get(request.windowId);
             switch (request.type) {
+                // Not tied to the session: a confirm prompt has none and fits its box the same way. The Experiment drops a message of an earlier mount.
+                case "cmdline.resize":
+                    return deps.overlay ? deps.overlay.resize({ windowId: request.windowId, surface: "cmdline", mount: request.mount, height: request.height }).then((applied) => ({ applied })) : Promise.resolve({ applied: false });
                 case "cmdline.hello":
                     return session ? deps.read_prompt().then((prompt) => ({ open: true as const, text: session.text, prompt, ...(session.search && { search: session.search }) })) : Promise.resolve({ open: false as const });
                 // Apart from the hello, because the first read loads the folder pane script. The page has the focus by then, and a slow hello would leave the keys of a quick typist to the list.

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ESCAPE_ANSWER_MS, READY_FAILSAFE_MS, claim_id_when_page_ready, create_overlay_host, on_escape_key } from "../src/chrome/overlay.ts";
+import { ESCAPE_ANSWER_MS, FIRST_FIT_FAILSAFE_MS, create_box_sizing, READY_FAILSAFE_MS, claim_id_when_page_ready, create_overlay_host, on_escape_key } from "../src/chrome/overlay.ts";
 
 class FakeWindow {
     tab_listeners = new Set<() => void>();
@@ -16,16 +16,21 @@ class FakeWindow {
 function setup() {
     const windows = new Map([[1, new FakeWindow()], [2, new FakeWindow()]]);
     const log: string[] = [];
+    const mounts: number[] = [];
     const host = create_overlay_host<FakeWindow>({
         window_with_id: (window_id) => windows.get(window_id) ?? null,
-        create(window, surface, window_id, _click_through, on_not_ready) {
+        create(window, surface, window_id, _click_through, mount, on_not_ready) {
+            mounts.push(mount);
             window.not_ready.push(on_not_ready);
             const box = `${surface}@${window_id}`;
             window.boxes.push(box);
             log.push(`create ${box}`);
-            return () => {
-                window.boxes.splice(window.boxes.indexOf(box), 1);
-                log.push(`remove ${box}`);
+            return {
+                remove() {
+                    window.boxes.splice(window.boxes.indexOf(box), 1);
+                    log.push(`remove ${box}`);
+                },
+                set_height: (height_px) => void log.push(`height ${box} ${height_px}`),
             };
         },
         capture_focus: (window) => {
@@ -352,4 +357,80 @@ test("the element the line took the focus from is gone when it closes, so the wi
     host.mount({ windowId: 2, surface: "cmdline" });
     host.unmount({ windowId: 2, surface: "cmdline" });
     assert.deepEqual(log, ["create cmdline@2", "remove cmdline@2", "focus list of 2"]);
+});
+
+test("a resize reaches the box of the mount it names and answers true", () => {
+    const { log, host } = setup();
+    host.mount({ windowId: 1, surface: "cmdline" });
+    assert.equal(host.resize({ windowId: 1, surface: "cmdline", mount: 1, height: 301 }), true);
+    assert.equal(host.resize({ windowId: 1, surface: "cmdline", mount: 1, height: 305 }), true);
+    assert.deepEqual(log.filter((line) => line.startsWith("height")), ["height cmdline@1 301", "height cmdline@1 305"]);
+});
+
+test("a resize from an earlier page finds no box after the line reopened, closed or its window closed", () => {
+    const { windows, log, host } = setup();
+    host.mount({ windowId: 1, surface: "cmdline" });
+    host.mount({ windowId: 1, surface: "cmdline" });
+    assert.equal(host.resize({ windowId: 1, surface: "cmdline", mount: 1, height: 400 }), false, "the first page was replaced");
+    assert.equal(host.resize({ windowId: 1, surface: "cmdline", mount: 2, height: 90 }), true);
+    host.unmount({ windowId: 1, surface: "cmdline" });
+    assert.equal(host.resize({ windowId: 1, surface: "cmdline", mount: 2, height: 120 }), false, "the line closed with the height in flight");
+    host.mount({ windowId: 2, surface: "cmdline" });
+    for (const listener of windows.get(2)!.unload_listeners) listener();
+    assert.equal(host.resize({ windowId: 2, surface: "cmdline", mount: 3, height: 120 }), false, "the window closed with the height in flight");
+    assert.deepEqual(log.filter((line) => line.startsWith("height")), ["height cmdline@1 90"]);
+});
+
+test("a resize names its window: another window's page cannot size this box", () => {
+    const { log, host } = setup();
+    host.mount({ windowId: 1, surface: "cmdline" });
+    host.mount({ windowId: 2, surface: "cmdline" });
+    assert.equal(host.resize({ windowId: 2, surface: "cmdline", mount: 1, height: 150 }), false);
+    assert.equal(host.resize({ windowId: 2, surface: "cmdline", mount: 2, height: 150 }), true);
+    assert.deepEqual(log.filter((line) => line.startsWith("height")), ["height cmdline@2 150"]);
+});
+
+test("a resize with a bad shape or for the hud is refused", () => {
+    const { host } = setup();
+    host.mount({ windowId: 1, surface: "cmdline" });
+    assert.throws(() => host.resize({ windowId: 1, surface: "hud" as never, mount: 1, height: 100 }));
+    assert.throws(() => host.resize({ windowId: 1, surface: "cmdline", mount: 1.5, height: 100 }));
+    assert.throws(() => host.resize({ windowId: 1, surface: "cmdline", mount: 1, height: Number.NaN }));
+    assert.throws(() => host.resize({ windowId: -1, surface: "cmdline", mount: 1, height: 100 }));
+});
+
+function sized_box(window_height = 800) {
+    const style = { height: "80px", opacity: "" };
+    const waits: { run: () => void; ms: number }[] = [];
+    const set_height = create_box_sizing(style, () => window_height, (run, ms) => void waits.push({ run, ms }));
+    return { style, waits, set_height };
+}
+
+test("the box stays hidden at its starting height until the first height arrives, then shows at that height", () => {
+    const { style, set_height } = sized_box();
+    assert.deepEqual(style, { height: "80px", opacity: "0" });
+    set_height(441.2);
+    assert.deepEqual(style, { height: "442px", opacity: "" });
+});
+
+test("a page that never reports shows its box at the starting height after the failsafe", () => {
+    const { style, waits } = sized_box();
+    assert.equal(waits[0]!.ms, FIRST_FIT_FAILSAFE_MS);
+    waits[0]!.run();
+    assert.deepEqual(style, { height: "80px", opacity: "" });
+});
+
+test("rapid heights end on the last one, growing and shrinking, and the failsafe after the first height changes nothing", () => {
+    const { style, waits, set_height } = sized_box();
+    for (const height of [100, 380, 441, 130, 90]) set_height(height);
+    waits[0]!.run();
+    assert.deepEqual(style, { height: "90px", opacity: "" });
+});
+
+test("a height past the window is held to the window, and a height that is not a positive number is dropped", () => {
+    const { style, set_height } = sized_box(600);
+    set_height(900);
+    assert.equal(style.height, "600px");
+    for (const bad of [0, -5, Number.NaN, Number.POSITIVE_INFINITY]) set_height(bad);
+    assert.equal(style.height, "600px");
 });

@@ -7,14 +7,14 @@ import { hook_page_focus } from "./page_focus.ts";
 import { register_cursor_sheet } from "./cursor_sheet.ts";
 import { create_mode_label } from "./mode_label.ts";
 import type { LabelElement, ModeLabel, StatusBarDocument } from "./mode_label.ts";
-import { claim_id_when_page_ready, create_overlay_host, on_escape_key } from "./overlay.ts";
-import type { OverlayHost } from "./overlay.ts";
+import { claim_id_when_page_ready, create_box_sizing, create_overlay_host, on_escape_key } from "./overlay.ts";
+import type { OverlayBox, OverlayHost } from "./overlay.ts";
 import { guard, load_platform, open_label_windows, open_overlay_windows, tabmail_of } from "./platform.ts";
 import type { ExtensionContext, MainWindow } from "./platform.ts";
 import type { KeydownEvent } from "./runtime.ts";
 import { front_about_3pane } from "./view.ts";
-import { OVERLAY_READY_TITLE } from "../shared/protocol.ts";
-import type { OverlayClosed, OverlayMountArgs, OverlaySetModeLabelArgs, OverlaySurface, OverlayUnmountArgs } from "../shared/protocol.ts";
+import { CMDLINE_INITIAL_HEIGHT_PX, OVERLAY_READY_TITLE } from "../shared/protocol.ts";
+import type { OverlayClosed, OverlayMountArgs, OverlayResizeArgs, OverlaySetModeLabelArgs, OverlaySurface, OverlayUnmountArgs } from "../shared/protocol.ts";
 
 declare const ChromeUtils: { importESModule(url: string): Record<string, any> };
 
@@ -32,15 +32,18 @@ interface SurfaceSpec {
     max_height: number;
     /** Whether the browser takes the keyboard on mount. */
     takes_keyboard: boolean;
+    /** Whether the box takes its height from the page's reports (`overlay.resize`). Its `box_style` height is the height before the first report. */
+    fits_page: boolean;
 }
 
 const PINNED = "position: fixed; left: 0; right: 0; bottom: 0;";
 
 // The fixed table from a surface name to its page in the extension. A caller never supplies a path.
-// The command line draws the completion list above its input line inside its box. The hud sits one z-index step above it, transparent and deaf to the mouse, so a toast draws over the panel and a click on the list under it still lands.
+// The command line draws the completion list above its input line inside its box, and the box takes the height of that card from the page (DesertFox sizes its frame the same way). A fixed height cannot fit ten rows of the modern look with a note at a font scale above 1.
+// The hud box is a fixed 520 px: the which-key panel's column split depends on it, so it cannot grow for toasts. A toast above a confirm prompt rises by the prompt's real box height, capped at `MAX_LIFT_PX` so three stacked toasts still fit (`HudState.lift_px`). The hud sits one z-index step above the command line box, transparent and deaf to the mouse, so a toast draws over the panel and a click on the list under it still lands.
 const SURFACES: Record<OverlaySurface, SurfaceSpec> = {
-    cmdline: { page: "overlay/cmdline.html", box_id: OVERLAY_BOX_ID, browser_id: OVERLAY_BROWSER_ID, box_style: `${PINNED} height: 420px; z-index: 100000;`, max_width: 0, max_height: 0, takes_keyboard: true },
-    hud: { page: "overlay/hud.html", box_id: HUD_BOX_ID, browser_id: HUD_BROWSER_ID, box_style: `${PINNED} height: 520px; z-index: 100001; pointer-events: none;`, max_width: 0, max_height: 0, takes_keyboard: false },
+    cmdline: { page: "overlay/cmdline.html", box_id: OVERLAY_BOX_ID, browser_id: OVERLAY_BROWSER_ID, box_style: `${PINNED} height: ${CMDLINE_INITIAL_HEIGHT_PX}px; z-index: 100000;`, max_width: 0, max_height: 0, takes_keyboard: true, fits_page: true },
+    hud: { page: "overlay/hud.html", box_id: HUD_BOX_ID, browser_id: HUD_BROWSER_ID, box_style: `${PINNED} height: 520px; z-index: 100001; pointer-events: none;`, max_width: 0, max_height: 0, takes_keyboard: false, fits_page: false },
 };
 
 const closed_listeners = new Set<(closed: OverlayClosed) => void>();
@@ -51,7 +54,7 @@ let remove_cursor_sheet: (() => void) | null = null;
 
 interface OverlayElement {
     id: string;
-    style: { cssText: string };
+    style: { cssText: string; height: string; opacity: string };
     appendChild(child: unknown): void;
     removeEventListener(type: string, listener: () => void): void;
     contentTitle?: string;
@@ -91,7 +94,7 @@ function focus_without_blur_reaching_runtimes(window: MainWindow, focus: () => v
 }
 
 // An extension page needs the browser attributes of an extension view, then a load through the extension's own principal. The load waits for the frame loader, which a remote browser creates after it joins the document.
-function create_overlay_element(window: MainWindow, extension: OverlayExtension, surface: OverlaySurface, window_id: number, click_through: boolean, on_not_ready: () => void): () => void {
+function create_overlay_element(window: MainWindow, extension: OverlayExtension, surface: OverlaySurface, window_id: number, click_through: boolean, mount: number, on_not_ready: () => void): OverlayBox {
     const spec = SURFACES[surface];
     const document = window.document as unknown as OverlayDocument;
     const box = document.createElementNS(XHTML_NAMESPACE, "div");
@@ -122,14 +125,15 @@ function create_overlay_element(window: MainWindow, extension: OverlayExtension,
         ExtensionParent.apiManager.emit("extension-browser-inserted", browser);
         browser.messageManager.loadFrameScript("chrome://extensions/content/ext-browser-content.js", false, true);
         browser.messageManager.sendAsyncMessage("Extension:InitBrowser", { allowScriptsToClose: true, blockParser: false, fixedWidth: false, maxWidth: spec.max_width, maxHeight: spec.max_height, stylesheets: [] });
-        browser.fixupAndLoadURIString(extension.baseURI.resolve(`${spec.page}?window=${window_id}`), { triggeringPrincipal: extension.principal });
+        browser.fixupAndLoadURIString(extension.baseURI.resolve(`${spec.page}?window=${window_id}&mount=${mount}`), { triggeringPrincipal: extension.principal });
         if (spec.takes_keyboard) browser.focus();
     });
     box.appendChild(browser);
     document.documentElement.appendChild(box);
     // The focus moves now, not after the page loads: a key typed while the page loads goes to the overlay and not to the thread list.
     if (spec.takes_keyboard) focus_without_blur_reaching_runtimes(window, () => browser.focus());
-    return () => box.remove();
+    const set_height = spec.fits_page ? create_box_sizing(box.style, () => (window as unknown as { innerHeight: number }).innerHeight, wait) : () => {};
+    return { remove: () => box.remove(), set_height };
 }
 
 interface StatusBarElement extends LabelElement {
@@ -191,7 +195,7 @@ function ensure_mode_label(context: ExtensionContext & { extension: OverlayExten
 function ensure_host(context: ExtensionContext & { extension: OverlayExtension }): OverlayHost {
     host ??= create_overlay_host<MainWindow>({
         window_with_id: (window_id) => open_overlay_windows().find((window) => context.extension.windowManager.getWrapper(window)?.id === window_id) ?? null,
-        create: (window, surface, window_id, click_through, on_not_ready) => create_overlay_element(window, context.extension, surface, window_id, click_through, on_not_ready),
+        create: (window, surface, window_id, click_through, mount, on_not_ready) => create_overlay_element(window, context.extension, surface, window_id, click_through, mount, on_not_ready),
         capture_focus: (window) => capture_focus(window.document),
         focus_thread_list(window) {
             const tree = front_about_3pane(tabmail_of(window))?.threadTree;
@@ -230,6 +234,7 @@ export function get_overlay_api(context: ExtensionContext & { extension: Overlay
         overlay: {
             mount: guard("overlay.mount", (args: OverlayMountArgs): void => ensure_host(context).mount(args)),
             unmount: guard("overlay.unmount", (args: OverlayUnmountArgs): void => ensure_host(context).unmount(args)),
+            resize: guard("overlay.resize", (args: OverlayResizeArgs): boolean => ensure_host(context).resize(args)),
             setModeLabel: guard("overlay.setModeLabel", (args: OverlaySetModeLabelArgs): void => ensure_mode_label(context).set(args)),
             onClosed: new (load_platform().ExtensionCommon.EventManager)({
                 context,

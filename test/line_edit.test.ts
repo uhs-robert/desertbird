@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LIST_ROWS, line_key_action, accepts_single_row, list_shown_after_answer, row_for_click, apply_pick, arrow_target, create_key_queue, cycle_index, enter_text, move_highlight, name_parts, name_width, note_text, prompt_look, read_history, rows_fit_after_wait, settle_latest, shown_highlight, wheel_rows, window_top } from "../src/overlay/line_edit.ts";
+import { LIST_ROWS, line_key_action, accepts_single_row, create_height_reporter, list_shown_after_answer, row_for_click, apply_pick, arrow_target, create_key_queue, cycle_index, enter_text, move_highlight, name_parts, name_width, note_text, prompt_look, read_history, rows_fit_after_wait, settle_latest, shown_highlight, wheel_rows, window_top } from "../src/overlay/line_edit.ts";
 
 test("a pick replaces its span and puts the caret after the insert", () => {
     assert.deepEqual(apply_pick("ta", { start: 0, end: 2, insert: "tag " }), { text: "tag ", caret: 4 });
@@ -196,4 +196,39 @@ test("Ctrl+U clears the line and Ctrl+H runs help, and a search line, other modi
     assert.equal(line_key_action(key("h", { ctrlKey: true, altKey: true }), false), undefined);
     assert.equal(line_key_action(key("u", { ctrlKey: true, metaKey: true }), false), undefined);
     assert.equal(line_key_action(key("k"), false), undefined);
+});
+
+test("the height reporter sends one message at a time, in order, and ends on the last height", async () => {
+    const sent: number[] = [];
+    const releases: (() => void)[] = [];
+    const reporter = create_height_reporter((height) => new Promise<void>((resolve) => (sent.push(height), releases.push(resolve))));
+    reporter.report(100);
+    reporter.report(180);
+    reporter.report(260);
+    reporter.report(300);
+    // Rapid heights while the first is on its way wait and collapse to the newest.
+    assert.deepEqual(sent, [100]);
+    releases[0]!();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(sent, [100, 300]);
+    releases[1]!();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(sent, [100, 300]);
+});
+
+test("the height reporter sends nothing for an unchanged height, survives a refused send and sends again after it", async () => {
+    const sent: number[] = [];
+    let refuse = true;
+    const reporter = create_height_reporter(async (height) => {
+        sent.push(height);
+        if (refuse) throw new Error("page closing");
+    });
+    reporter.report(120);
+    await new Promise((resolve) => setImmediate(resolve));
+    reporter.report(120);
+    await new Promise((resolve) => setImmediate(resolve));
+    refuse = false;
+    reporter.report(140);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(sent, [120, 140]);
 });

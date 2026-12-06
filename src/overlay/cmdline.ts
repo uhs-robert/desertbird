@@ -9,7 +9,7 @@ import { follow_ui_style_file } from "../shared/follow_ui_style.ts";
 import { ignore_refusal } from "../shared/swallow.ts";
 import { CMDLINE_STYLE } from "../../vendor/desertfox/cmdline_style.ts";
 import { show_confirm } from "./confirm.ts";
-import { LIST_ROWS, line_key_action, accepts_single_row, apply_pick, arrow_target, create_key_queue, cycle_index, enter_text, list_shown_after_answer, move_highlight, name_parts, name_width, note_text, prompt_look, read_history, row_for_click, rows_fit_after_wait, settle_latest, shown_highlight, wheel_rows, window_top } from "./line_edit.ts";
+import { LIST_ROWS, line_key_action, accepts_single_row, apply_pick, arrow_target, create_key_queue, create_height_reporter, cycle_index, enter_text, list_shown_after_answer, move_highlight, name_parts, name_width, note_text, prompt_look, read_history, row_for_click, rows_fit_after_wait, settle_latest, shown_highlight, wheel_rows, window_top } from "./line_edit.ts";
 
 declare const messenger: {
     runtime: { sendMessage(message: CmdlineRequest | ConfirmAnswerRequest): Promise<unknown> };
@@ -20,7 +20,10 @@ declare const messenger: {
 document.head.append(Object.assign(document.createElement("style"), { textContent: CMDLINE_STYLE }));
 follow_ui_style_file("cmdline.css", false, follow_theme(".desertfox-cmdline"));
 
-const window_id = Number(new URLSearchParams(location.search).get("window"));
+const address_params = new URLSearchParams(location.search);
+const window_id = Number(address_params.get("window"));
+// The number of the mount that loaded this page. The Experiment drops a height that names another mount, so a message of an earlier page changes nothing.
+const mount = Number(address_params.get("mount") ?? Number.NaN);
 const input = document.getElementById("input") as HTMLInputElement;
 const list_element = document.getElementById("list") as HTMLDivElement;
 const note_element = document.getElementById("note") as HTMLDivElement;
@@ -69,6 +72,20 @@ const PAGE_TITLE = OVERLAY_READY_TITLE;
 let escapes_answered = 0;
 
 const send = <Answer>(message: CmdlineRequest | ConfirmAnswerRequest): Promise<Answer> => messenger.runtime.sendMessage(message) as Promise<Answer>;
+
+// The box around this page takes the height of the card. Nothing is reported before the first draw is done, because the box stays hidden until the first report. After that a resize observer reports every change of the card: rows, the note, the confirm prompt, and a font scale that changes while the line is open.
+const report_height = create_height_reporter((height) => send({ type: "cmdline.resize", windowId: window_id, mount, height }));
+let fitting = false;
+const card_height = (): number => Math.max(0, ...[...document.querySelectorAll<HTMLElement>(".desertfox-cmdline")].map((card) => card.offsetHeight));
+function fit_box(): void {
+    if (fitting && !closing && mount >= 1) report_height.report(card_height());
+}
+function begin_fitting(): void {
+    fitting = true;
+    fit_box();
+}
+const card_watch = new ResizeObserver(fit_box);
+for (const card of document.querySelectorAll(".desertfox-cmdline")) card_watch.observe(card);
 
 function show_status(text: string, is_error: boolean): void {
     message = text === "" ? undefined : { text, is_error };
@@ -357,6 +374,7 @@ function start_confirm(prompt: ConfirmPrompt): void {
         show: (box) => {
             box.classList.add("desertfox-cmdline");
             document.body.append(box);
+            card_watch.observe(box);
         },
         on_key: (listener) => window.addEventListener("keydown", listener, true),
         now_ms: () => performance.now(),
@@ -364,6 +382,7 @@ function start_confirm(prompt: ConfirmPrompt): void {
         close: close_line,
     });
     mark_ready();
+    begin_fitting();
 }
 
 function show_prompt(setting: string): void {
@@ -395,10 +414,14 @@ async function start(): Promise<void> {
     input.setSelectionRange(input.value.length, input.value.length);
     mark_ready();
     // History is a local read, so it goes first: a failed completion request must not skip it.
-    await load_history();
-    if (!search_direction) await refresh_completion();
+    try {
+        await load_history();
+        if (!search_direction) await refresh_completion();
+    } finally {
+        begin_fitting();
+    }
     // Last: the first read loads the folder pane script, which must not delay the focus or the completion rows.
     if (!search_direction) void ignore_refusal(send<CmdlineWidgets>({ type: "cmdline.widgets", windowId: window_id })).then((reply) => reply === undefined ? undefined : show_widgets(reply.widgets));
 }
 
-start().catch(report_failure);
+start().catch((error: unknown) => (report_failure(error), begin_fitting()));
