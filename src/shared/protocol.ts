@@ -478,8 +478,8 @@ export interface OverlayApi {
     unmount(args: OverlayUnmountArgs): Promise<void>;
     /** Puts the mode label at the start of the window's status bar, or removes it when the indicator is `off`. One window never holds two labels. */
     setModeLabel(args: OverlaySetModeLabelArgs): Promise<void>;
-    /** Sets the height of the command line box to the page's card. Resolves to false when no such box exists any more: the line closed or was replaced, so the message was stale. */
-    resize(args: OverlayResizeArgs): Promise<boolean>;
+    /** Sets the height of the command line box to the page's card. Resolves to the height the box has now, kept inside the window, or 0 when nothing was applied: no such box exists any more (the line closed or was replaced, so the message was stale), or the height was not above zero. */
+    resize(args: OverlayResizeArgs): Promise<number>;
     onClosed: { addListener(listener: (closed: OverlayClosed) => void): void; removeListener(listener: (closed: OverlayClosed) => void): void };
 }
 

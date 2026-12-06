@@ -216,6 +216,25 @@ test("the height reporter sends one message at a time, in order, and ends on the
     assert.deepEqual(sent, [100, 300]);
 });
 
+test("the height reporter sends a height again after its send failed, and stops instead of retrying in a loop", async () => {
+    const sent: number[] = [];
+    let refuse = true;
+    const reporter = create_height_reporter(async (height) => {
+        sent.push(height);
+        if (refuse) throw new Error("background not ready");
+    });
+    reporter.report(300);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(sent, [300], "one try, no loop");
+    refuse = false;
+    reporter.report(300);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(sent, [300, 300], "the same height goes again");
+    reporter.report(300);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(sent, [300, 300], "and is then known");
+});
+
 test("the height reporter sends nothing for an unchanged height, survives a refused send and sends again after it", async () => {
     const sent: number[] = [];
     let refuse = true;
@@ -230,5 +249,5 @@ test("the height reporter sends nothing for an unchanged height, survives a refu
     refuse = false;
     reporter.report(140);
     await new Promise((resolve) => setImmediate(resolve));
-    assert.deepEqual(sent, [120, 140]);
+    assert.deepEqual(sent, [120, 120, 140]);
 });

@@ -267,7 +267,7 @@ const hud = create_hud_service({
     timers: { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) },
 });
 
-// The y or n prompt of a bridge write. It borrows the command line surface, so every other command line mount goes through `yielding_overlay`, which ends a prompt in that window as a no first. Its mounts lift the toasts above the tall prompt. The command line mounts through the same wrapper without the lift. Its one pending request lives in memory only.
+// The y or n prompt of a bridge write. It borrows the command line surface, so every other command line mount goes through `yielding_overlay`, which ends a prompt in that window as a no first. Its mounts lift the toasts above the prompt's card. The command line mounts through the same wrapper without the lift. Its one pending request lives in memory only.
 const confirm = create_confirm_service({
     overlay: messenger.overlay && lifting_toasts(messenger.overlay, hud, true),
     target_window: () => last_focused_main_window(),

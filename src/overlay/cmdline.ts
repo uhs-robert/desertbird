@@ -165,6 +165,8 @@ async function request_completion(): Promise<void> {
     highlighted = -1;
     list_shown = list_shown_after_answer(hides_at_request, list_hides, list_shown);
     draw_rows();
+    // The first completion that draws is the first card worth showing. A later one may be taller than the one `start` waits on.
+    begin_fitting();
 }
 
 // The background waits out a burst of typing, filters the list and answers with a count, or with `stale` when a newer keystroke took over.

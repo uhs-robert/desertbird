@@ -23,7 +23,7 @@ function setup(overrides: Partial<Settings> = {}) {
         overlay: {
             mount: async ({ windowId, surface }) => void log.push(`mount ${surface}@${windowId}`),
             unmount: async ({ windowId, surface }) => void log.push(`unmount ${surface}@${windowId}`),
-            resize: async () => true, setModeLabel: async ({ windowId, mode, indicator, style, colors }) => void (labels.push(`${windowId} ${mode} ${indicator} ${style}`), label_colors.push(colors)),
+            resize: async (args) => args.height, setModeLabel: async ({ windowId, mode, indicator, style, colors }) => void (labels.push(`${windowId} ${mode} ${indicator} ${style}`), label_colors.push(colors)),
             onClosed: { addListener: () => {}, removeListener: () => {} },
         },
         read_settings: async () => settings,
@@ -242,7 +242,7 @@ test("a mode event of one window leaves the label of another alone", async () =>
 test("the label of a failing Experiment call is logged and the next update still runs", async () => {
     const calls: string[] = [];
     const hud = create_hud_service({
-        overlay: { mount: async () => {}, unmount: async () => {}, resize: async () => true, setModeLabel: async ({ mode }) => (calls.push(mode), Promise.reject(new Error("no such window"))), onClosed: { addListener: () => {}, removeListener: () => {} } },
+        overlay: { mount: async () => {}, unmount: async () => {}, resize: async (args) => args.height, setModeLabel: async ({ mode }) => (calls.push(mode), Promise.reject(new Error("no such window"))), onClosed: { addListener: () => {}, removeListener: () => {} } },
         read_settings: async () => settings_with({ mode_indicator: "always" }),
         read_root: async () => sample_root(),
         read_marks: async () => ({}),
@@ -340,7 +340,7 @@ test("events that are commands are ignored", async () => {
 function failing_mount() {
     const log: string[] = [];
     const hud = create_hud_service({
-        overlay: { mount: async () => Promise.reject(new Error("no such window")), unmount: async () => void log.push("unmount"), resize: async () => true, setModeLabel: async () => {}, onClosed: { addListener: () => {}, removeListener: () => {} } },
+        overlay: { mount: async () => Promise.reject(new Error("no such window")), unmount: async () => void log.push("unmount"), resize: async (args) => args.height, setModeLabel: async () => {}, onClosed: { addListener: () => {}, removeListener: () => {} } },
         read_settings: async () => settings_with({ mode_indicator: "off" }),
         read_root: async () => sample_root(),
         read_marks: async () => ({}),
@@ -399,13 +399,16 @@ test("the lift follows the height the prompt page reports, restarts from the sta
 test("a lifting overlay passes a height to the hud only when the Experiment applied it", async () => {
     const heights: string[] = [];
     const hud = { set_lifted() {}, set_box_height: (window_id: number, px: number) => void heights.push(`${window_id}:${px}`) };
-    let applied = true;
+    let applied = 300;
     const base = { mount: async () => {}, unmount: async () => {}, resize: async () => applied, setModeLabel: async () => {}, onClosed: { addListener: () => {}, removeListener: () => {} } };
     const wrapped = lifting_toasts(base, hud, false);
-    assert.equal(await wrapped.resize({ windowId: 1, surface: "cmdline", mount: 2, height: 300 }), true);
-    applied = false;
-    assert.equal(await wrapped.resize({ windowId: 1, surface: "cmdline", mount: 1, height: 90 }), false);
-    assert.deepEqual(heights, ["1:300"]);
+    assert.equal(await wrapped.resize({ windowId: 1, surface: "cmdline", mount: 2, height: 300 }), 300);
+    applied = 0;
+    assert.equal(await wrapped.resize({ windowId: 1, surface: "cmdline", mount: 1, height: 90 }), 0);
+    // A box held inside a short window lifts by what it covers.
+    applied = 240;
+    await wrapped.resize({ windowId: 1, surface: "cmdline", mount: 2, height: 400 });
+    assert.deepEqual(heights, ["1:300", "1:240"]);
 });
 
 test("a command line opened and closed in a window the hud does not track leaves no entry, so a later which-key prefix mounts nothing there", async () => {
@@ -421,7 +424,7 @@ test("a command line opened and closed in a window the hud does not track leaves
 
 test("a lifting mount lifts the toasts, a plain one sets them down, and a failed mount undoes it", async () => {
     const lifted: string[] = [];
-    const base = { mount: async () => {}, unmount: async () => {}, resize: async () => true, setModeLabel: async () => {}, onClosed: { addListener: () => {}, removeListener: () => {} } };
+    const base = { mount: async () => {}, unmount: async () => {}, resize: async (args: { height: number }) => args.height, setModeLabel: async () => {}, onClosed: { addListener: () => {}, removeListener: () => {} } };
     const wrapped = lifting_toasts(base, { set_lifted: (window_id, on) => void lifted.push(`${window_id}:${on}`), set_box_height() {} }, true);
     await wrapped.mount({ windowId: 1, surface: "cmdline" });
     await wrapped.mount({ windowId: 1, surface: "hud" });
@@ -573,7 +576,7 @@ test("a refusal toast in a window where no hud page can mount leaves the window 
     const mounts: number[] = [];
     const timers = fake_timers();
     const hud = create_hud_service({
-        overlay: { mount: async ({ windowId }) => (mounts.push(windowId), Promise.reject(new Error(`no main window has id ${windowId}`))), unmount: async () => {}, resize: async () => true, setModeLabel: async () => {}, onClosed: { addListener: () => {}, removeListener: () => {} } },
+        overlay: { mount: async ({ windowId }) => (mounts.push(windowId), Promise.reject(new Error(`no main window has id ${windowId}`))), unmount: async () => {}, resize: async (args) => args.height, setModeLabel: async () => {}, onClosed: { addListener: () => {}, removeListener: () => {} } },
         read_settings: async () => settings_with({ mode_indicator: "off" }),
         read_root: async () => message_root(),
         read_marks: async () => ({}),
@@ -600,7 +603,7 @@ test("a main window tracked while a toast of the still untracked window mounts s
     const gate = new Promise<void>((resolve) => (release = resolve));
     const timers = fake_timers();
     const hud = create_hud_service({
-        overlay: { mount: async ({ windowId }) => (mounts.push(windowId), await gate, Promise.reject(new Error("not ready yet"))), unmount: async () => {}, resize: async () => true, setModeLabel: async () => {}, onClosed: { addListener: () => {}, removeListener: () => {} } },
+        overlay: { mount: async ({ windowId }) => (mounts.push(windowId), await gate, Promise.reject(new Error("not ready yet"))), unmount: async () => {}, resize: async (args) => args.height, setModeLabel: async () => {}, onClosed: { addListener: () => {}, removeListener: () => {} } },
         read_settings: async () => settings_with({ mode_indicator: "off" }),
         read_root: async () => sample_root(),
         read_marks: async () => ({}),
@@ -635,7 +638,7 @@ function compose_setup(overrides: Partial<Settings> = {}) {
         overlay: {
             mount: async ({ windowId, surface }) => void log.push(`mount ${surface}@${windowId}`),
             unmount: async ({ windowId, surface }) => void log.push(`unmount ${surface}@${windowId}`),
-            resize: async () => true, setModeLabel: async () => void log.push("label"),
+            resize: async (args) => args.height, setModeLabel: async () => void log.push("label"),
             onClosed: { addListener: () => {}, removeListener: () => {} },
         },
         read_settings: async () => settings_with({ mode_indicator: "always", which_key_delay_ms: 200, ...overrides }),

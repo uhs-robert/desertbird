@@ -171,7 +171,7 @@ export function create_cmdline_service(deps: CmdlineDeps): CmdlineService {
             switch (request.type) {
                 // Not tied to the session: a confirm prompt has none and fits its box the same way. The Experiment drops a message of an earlier mount.
                 case "cmdline.resize":
-                    return deps.overlay ? deps.overlay.resize({ windowId: request.windowId, surface: "cmdline", mount: request.mount, height: request.height }).then((applied) => ({ applied })) : Promise.resolve({ applied: false });
+                    return deps.overlay ? deps.overlay.resize({ windowId: request.windowId, surface: "cmdline", mount: request.mount, height: request.height }).then((applied) => ({ applied: applied > 0 })) : Promise.resolve({ applied: false });
                 case "cmdline.hello":
                     return session ? deps.read_prompt().then((prompt) => ({ open: true as const, text: session.text, prompt, ...(session.search && { search: session.search }) })) : Promise.resolve({ open: false as const });
                 // Apart from the hello, because the first read loads the folder pane script. The page has the focus by then, and a slow hello would leave the keys of a quick typist to the list.

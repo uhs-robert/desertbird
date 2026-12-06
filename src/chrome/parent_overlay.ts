@@ -132,8 +132,18 @@ function create_overlay_element(window: MainWindow, extension: OverlayExtension,
     document.documentElement.appendChild(box);
     // The focus moves now, not after the page loads: a key typed while the page loads goes to the overlay and not to the thread list.
     if (spec.takes_keyboard) focus_without_blur_reaching_runtimes(window, () => browser.focus());
-    const set_height = spec.fits_page ? create_box_sizing(box.style, () => (window as unknown as { innerHeight: number }).innerHeight, wait) : () => {};
-    return { remove: () => box.remove(), set_height };
+    if (!spec.fits_page) return { remove: () => box.remove(), set_height: () => 0 };
+    const sizing = create_box_sizing(box.style, () => (window as unknown as { innerHeight: number }).innerHeight, wait);
+    // A window that shrinks while the line is open takes the box with it.
+    const resizing = window as unknown as { addEventListener(type: "resize", listener: () => void): void; removeEventListener(type: "resize", listener: () => void): void };
+    resizing.addEventListener("resize", sizing.refit);
+    return {
+        remove() {
+            resizing.removeEventListener("resize", sizing.refit);
+            box.remove();
+        },
+        set_height: sizing.set_height,
+    };
 }
 
 interface StatusBarElement extends LabelElement {
@@ -234,7 +244,7 @@ export function get_overlay_api(context: ExtensionContext & { extension: Overlay
         overlay: {
             mount: guard("overlay.mount", (args: OverlayMountArgs): void => ensure_host(context).mount(args)),
             unmount: guard("overlay.unmount", (args: OverlayUnmountArgs): void => ensure_host(context).unmount(args)),
-            resize: guard("overlay.resize", (args: OverlayResizeArgs): boolean => ensure_host(context).resize(args)),
+            resize: guard("overlay.resize", (args: OverlayResizeArgs): number => ensure_host(context).resize(args)),
             setModeLabel: guard("overlay.setModeLabel", (args: OverlaySetModeLabelArgs): void => ensure_mode_label(context).set(args)),
             onClosed: new (load_platform().ExtensionCommon.EventManager)({
                 context,
