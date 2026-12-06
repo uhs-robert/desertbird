@@ -4,7 +4,12 @@ import { LIST_ROWS, line_key_action, accepts_single_row, list_shown_after_answer
 
 test("a pick replaces its span and puts the caret after the insert", () => {
     assert.deepEqual(apply_pick("ta", { start: 0, end: 2, insert: "tag " }), { text: "tag ", caret: 4 });
-    assert.deepEqual(apply_pick("filter --u now", { start: 7, end: 10, insert: "--unread " }), { text: "filter --unread  now", caret: 16 });
+    assert.deepEqual(apply_pick("filter --u now", { start: 7, end: 10, insert: "--unread " }), { text: "filter --unread now", caret: 16 });
+});
+
+test("a pick that ends in a space keeps one space before the text after the span", () => {
+    assert.deepEqual(apply_pick("sort --ascending", { start: 0, end: 4, insert: "sort " }), { text: "sort --ascending", caret: 5 });
+    assert.deepEqual(apply_pick("ta now", { start: 0, end: 2, insert: "tag" }), { text: "tag now", caret: 3 });
 });
 
 test("the highlight starts from the first or the last row and stops at the ends", () => {
