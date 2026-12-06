@@ -11,7 +11,7 @@ set -euo pipefail
 PIN_SHA=6cb4e77e2be48d54f6821e4d1a3b2f876607de84
 UPSTREAM_DIR=src/shared
 # The three style files keep their upstream basenames out of the flat folder: `whichkey_style.ts` and `whichkey_layout.ts` come from `src/shared/whichkey/`, `cmdline_style.ts` from `src/cmdline/style.ts`.
-# `ui_styles/neovim/{cmdline,panels}.css` are the look sheets of the command line and the which-key panel, from `src/ui_styles/`.
+# `ui_styles/<name>/{cmdline,panels}.css` are the look sheets of the command line and the which-key panel, from `src/ui_styles/`. The Reticle look also carries its `fonts/` folder (two font files and their licenses), copied as bytes.
 # `history_cursor.ts` comes from `src/cmdline/`. `find_match.ts` comes from `src/content/caret/`. Every other file mirrors `src/shared/`.
 COPIED_FILES=(
   keys/token.ts keys/notation.ts keys/matcher.ts keys/compiler.ts
@@ -22,6 +22,8 @@ COPIED_FILES=(
   whichkey_style.ts whichkey_layout.ts cmdline_style.ts
   themes.ts theme_names.ts theme/roles.ts theme/tokens.ts theme/contrast.ts theme/derive.ts theme/theme_file.ts theme/load.ts theme/older_tables.ts
   ui_styles/neovim/cmdline.css ui_styles/neovim/panels.css
+  ui_styles/reticle/cmdline.css ui_styles/reticle/panels.css
+  ui_styles/reticle/fonts/ShareTechMono-Regular.ttf ui_styles/reticle/fonts/Jura-Variable.woff2 ui_styles/reticle/fonts/OFL-ShareTechMono.txt ui_styles/reticle/fonts/OFL-Jura.txt
 )
 
 upstream_path_of() {
@@ -75,7 +77,7 @@ done
 write_pinned_tree "$repo_root"
 
 # One row per file: the sha256 of the pinned file ("-" for a stand-in) and of the file as it sits here.
-rows=$(cd "$vendor_dir" && find . -type f \( -name '*.ts' -o -name '*.css' \) | sed 's|^\./||' | sort | while read -r file; do
+rows=$(cd "$vendor_dir" && find . -type f \( -name '*.ts' -o -name '*.css' -o -name '*.ttf' -o -name '*.woff2' -o -name '*.txt' \) | sed 's|^\./||' | sort | while read -r file; do
   local_hash=$(sha256sum "$file" | cut -d' ' -f1)
   if [[ -f $scratch/$file ]]; then
     upstream_hash=$(sha256sum "$scratch/$file" | cut -d' ' -f1)

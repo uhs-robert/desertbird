@@ -5,7 +5,10 @@ Code that the background page, the chrome runtime, the body script and the overl
 ## Files
 
 - `swallow.ts`: one helper per reason a rejected promise is dropped (`ignore_refusal`, `best_effort`, `keep_chain`, `refused_as`, `warn_and_go`). The lint rule `no-restricted-syntax` in `eslint.config.mjs` bans a silent `.catch` or `.then` handler written inline, so use a helper and the name says why. The helpers are plain functions, because the body script bundle has a size guard. A handler passed as an identifier is not checked.
-- `follow_theme.ts`: keeps the theme tokens of an extension page current from `storage.local`. The page stays transparent until the first read returns or one second passes.
+- `follow_theme.ts`: keeps the theme tokens of an extension page current from `storage.local` and returns the sheet that holds them. The page stays transparent until every first read has returned (the theme, and the look sheet for pages that follow one) or one second passes.
+- `follow_ui_style.ts`: links one sheet of the look the `ui_style` setting names (`ui_style/<name>/<file>`) before the theme sheet and swaps it when the published theme changes: the new sheet loads before the old one leaves, and a failed load keeps the old look. `live` false links once, for the command line.
+- `ui_style_names.ts`: the looks (`reticle`, `neovim`), the default, and the folder lookup that maps an unknown name to the default.
+- `ui_style_fonts.ts`: the font files each look has the hud load, under private family names.
 - `hint_labels.ts`: the hint alphabet and the generator of equal-length labels, so no label starts another.
 - `hint_hold.ts`: the rule of the hold after a hint typo: what counts as a plain key, and the key sequences of a compiled tree that start a pick. The pick, the page keys of `pages.js` and the background share it.
 - `hint_view.ts`: the document shapes the hint modes need, and the check that a target is on screen. The body script and the `hints` Experiment share it.

@@ -3,7 +3,7 @@
 // The esbuild metafiles go to <out>/meta/ and stay out of the xpi. test/build.test.ts reads them.
 
 import { build } from "esbuild";
-import { copyFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -229,9 +229,14 @@ for (const name of ["options.html", "options.css"]) copyFileSync(join(root, "src
 // The command line page is an ordinary extension page. The overlay parent loads it into the window.
 await build({ ...shared_options, entryPoints: ["src/overlay/cmdline.ts"], outfile: join(out_dir, "overlay", "cmdline.js") });
 for (const file of ["cmdline.html", "cmdline.css"]) copyFileSync(join(root, "src", "overlay", file), join(out_dir, "overlay", file));
-// The vendored look sheets of the command line and the which-key panel. The pages link them (`cmdline.ts`, `hud.ts`), after their structure sheets.
-mkdirSync(join(out_dir, "overlay", "ui_style"), { recursive: true });
-for (const file of ["cmdline.css", "panels.css"]) copyFileSync(join(root, "vendor", "desertfox", "ui_styles", "neovim", file), join(out_dir, "overlay", "ui_style", file));
+// The vendored look sheets of the command line and the which-key panel, one folder per look. The pages link them (`cmdline.ts`, `hud.ts`), after their structure sheets. The Reticle folder also holds its fonts: `cmdline.css` loads one by a relative address and the hud page loads both.
+// The looks are the folders of the vendored copy. A test ties them to `UI_STYLE_NAMES`.
+for (const style of readdirSync(join(root, "vendor", "desertfox", "ui_styles"))) {
+    const style_dir = join(out_dir, "overlay", "ui_style", style);
+    mkdirSync(style_dir, { recursive: true });
+    for (const file of ["cmdline.css", "panels.css"]) copyFileSync(join(root, "vendor", "desertfox", "ui_styles", style, file), join(style_dir, file));
+}
+cpSync(join(root, "vendor", "desertfox", "ui_styles", "reticle", "fonts"), join(out_dir, "overlay", "ui_style", "reticle", "fonts"), { recursive: true });
 
 // The hud page draws the which-key panel, the toasts and the mode badge. The overlay parent loads it into the window.
 await build({ ...shared_options, entryPoints: ["src/overlay/hud.ts"], outfile: join(out_dir, "overlay", "hud.js") });

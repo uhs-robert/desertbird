@@ -474,7 +474,7 @@ messenger.storage.onChanged.addListener((changes, area) => {
 
 // The pages read the theme from storage, so it is published at every start and again when the setting changes.
 function publish_current_theme(): void {
-    config_store.read().then(({ settings }) => publish_theme(messenger.storage.local, settings.theme)).catch(console.error);
+    config_store.read().then(({ settings }) => publish_theme(messenger.storage.local, settings.theme, settings.ui_style)).catch(console.error);
 }
 publish_current_theme();
 
