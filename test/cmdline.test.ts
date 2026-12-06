@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { create_completer } from "../src/background/cmdline/completion.ts";
 import { create_folder_source } from "../src/background/cmdline/folder_rows.ts";
+import { apply_pick } from "../src/overlay/line_edit.ts";
 import { create_cmdline_service } from "../src/background/cmdline/service.ts";
 import { DEFAULT_KEYMAP, registry } from "../src/background/commands/index.ts";
 import { compile_tab_keymap } from "../src/background/commands/tab_keymaps.ts";
@@ -189,6 +190,14 @@ test("completion offers the flags of a command and the value of an enum flag", a
     const flags = await complete("sort --", 7, no_selection);
     assert.ok(flags.rows.some((row) => row.name.startsWith("--date")));
     assert.ok(flags.rows.some((row) => row.name.startsWith("--descending")));
+});
+
+test("a pick inside a closed quoted value replaces the value and keeps the flag after it", async () => {
+    const text = 'sort --by="da" --ascending';
+    const answer = await complete(text, 'sort --by="da'.length, no_selection);
+    assert.equal(text.slice(answer.start, answer.end), '"da"');
+    const picked = apply_pick(text, { start: answer.start, end: answer.end, insert: answer.rows[0]!.insert });
+    assert.deepEqual(picked, { text: "sort --by=date --ascending", caret: "sort --by=date ".length });
 });
 
 test("hint is a typed command: it parses with its action flags and completion lists it", async () => {

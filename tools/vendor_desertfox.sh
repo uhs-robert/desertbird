@@ -8,7 +8,7 @@
 # Stand-ins (files with a STUB header) are written by hand and never touched here.
 set -euo pipefail
 
-PIN_SHA=6cb4e77e2be48d54f6821e4d1a3b2f876607de84
+PIN_SHA=2291c8edc34e0b7ec1593cbaef6afd0c630f9975
 UPSTREAM_DIR=src/shared
 # The three style files keep their upstream basenames out of the flat folder: `whichkey_style.ts` and `whichkey_layout.ts` come from `src/shared/whichkey/`, `cmdline_style.ts` from `src/cmdline/style.ts`.
 # `ui_styles/<name>/{cmdline,panels}.css` are the look sheets of the command line and the which-key panel, from `src/ui_styles/`. The Reticle look also carries its `fonts/` folder (two font files and their licenses), copied as bytes.
@@ -23,6 +23,7 @@ COPIED_FILES=(
   themes.ts theme_names.ts theme/roles.ts theme/tokens.ts theme/contrast.ts theme/derive.ts theme/theme_file.ts theme/load.ts theme/older_tables.ts
   ui_styles/neovim/cmdline.css ui_styles/neovim/panels.css
   ui_styles/reticle/cmdline.css ui_styles/reticle/panels.css
+  ui_styles/terminal/cmdline.css ui_styles/terminal/panels.css ui_styles/terminal/pages.css
   ui_styles/reticle/fonts/ShareTechMono-Regular.ttf ui_styles/reticle/fonts/Jura-Variable.woff2 ui_styles/reticle/fonts/OFL-ShareTechMono.txt ui_styles/reticle/fonts/OFL-Jura.txt
 )
 

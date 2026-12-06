@@ -1,0 +1,41 @@
+/* The terminal look of Home, New Tab, Commands and Settings, after the owner's quickshell terminal style: square and ruled in fg_muted, the page title as a filled `secondary` tag like the quickshell title tab, uppercase muted section heads and a `secondary` fill for the current item. Every color is a theme role and none is declared here. The page files hold layout and this sheet follows them. */
+
+:where(:root) {
+  --desertfox-font: calc(0.9375rem * var(--desertfox-font-scale, 1))/1.5 var(--desertfox-font-family-mono, ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace);
+  --terminal-line: var(--desertfox-fg-muted);
+  --terminal-line-active: var(--desertfox-primary);
+  --terminal-accent: var(--desertfox-accent, var(--desertfox-secondary));
+}
+
+/* The help page. */
+.desertfox-help-sidebar { border-right-color: var(--terminal-line); }
+.desertfox-help-sidebar a[aria-current="page"] { background: var(--terminal-accent); color: var(--desertfox-bg-core); border-color: var(--terminal-accent); }
+.desertfox-help-sidebar a:hover { border-color: var(--terminal-line); }
+/* The page title is the status line: a bar filled in the accent color, in capitals, as the quickshell title tab. */
+.desertfox-help h1 { font-weight: 700; text-transform: uppercase; letter-spacing: .04em; background: var(--terminal-accent); color: var(--desertfox-bg-core); padding: 0.1em 0.5em; }
+/* A section head is a named rule: a short stub, the name, then a line to the right edge. */
+.desertfox-help h2 { display: flex; align-items: center; gap: .6em; border-bottom: 0; font-weight: 400; color: var(--desertfox-fg-dim); }
+.desertfox-help h2::before { content: ""; width: 1.2em; border-top: 1px solid var(--terminal-line); }
+.desertfox-help h2::after { content: ""; flex: 1; border-top: 1px solid var(--terminal-line); }
+.desertfox-help :is(code, kbd, .desertfox-help-usage, .desertfox-help-code-body) { font-family: var(--desertfox-font-family-mono, ui-monospace, monospace); }
+/* Ruled tables: a line under every row, as in a pane list. */
+.desertfox-help-params { border-collapse: collapse; }
+.desertfox-help-params th { border-bottom: 1px solid var(--terminal-line); font-weight: 700; color: var(--desertfox-fg-dim); }
+.desertfox-help-params tr + tr { border-top: 1px solid var(--terminal-line); }
+.desertfox-settings-row { border-bottom: 1px solid var(--terminal-line); }
+.desertfox-transfer-snippet, .desertfox-transfer-installed { border-bottom: 1px solid var(--terminal-line); }
+:is(.desertfox-help-usage, .desertfox-help-inline-code, .desertfox-help-badge, .desertfox-help-mode) { border: 1px solid var(--terminal-line); border-radius: 0; background: transparent; }
+:where(.desertfox-help-page :is(button, input:not([type="checkbox"], [type="radio"]), select, textarea, .desertfox-settings-input)) { border-color: var(--terminal-line); border-radius: 0; background: var(--desertfox-bg-core); }
+.desertfox-help-page button:hover:not(:disabled) { border-color: var(--terminal-line-active); background: var(--terminal-accent); color: var(--desertfox-bg-core); }
+.desertfox-help-page :is(input, select, textarea, button):focus-visible { outline: 1px solid var(--terminal-line-active); outline-offset: 1px; }
+@media (max-width: 40rem) { .desertfox-help-topbar { border-bottom-color: var(--terminal-line); } }
+
+/* The new tab page. */
+.desertfox-newtab .clock + .date, .desertfox-newtab .digital-clock + .date { border-top-color: var(--terminal-line); }
+.desertfox-newtab .weather-detail { box-shadow: inset 0 0 0 1px var(--terminal-line); }
+.desertfox-newtab .weather-divider { border-top-color: var(--terminal-line); }
+.desertfox-newtab .weather-rain-bar { background: var(--terminal-line); }
+.desertfox-newtab .command-hint kbd { border-color: var(--terminal-line); }
+.desertfox-newtab .command-hint:hover, .desertfox-newtab .command-hint:focus-visible { border-color: var(--terminal-line-active); }
+.builtin-links a:hover, .builtin-links a:focus-visible { border-bottom-color: var(--terminal-line-active); }
+.settings-gear:hover, .settings-gear:focus-visible { outline: 1px solid var(--terminal-line-active); }

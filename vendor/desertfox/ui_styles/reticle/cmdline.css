@@ -27,6 +27,9 @@
   border-top: 1px solid var(--reticle-hairline);
   font-synthesis: none;
 }
+/* The edge faces the page: below the line at the top, all round the card at the center. */
+body[data-placement="top"] .desertfox-cmdline { border-top: 0; border-bottom: 1px solid var(--reticle-hairline); }
+body[data-placement="center"] .desertfox-cmdline { border: 1px solid var(--reticle-hairline); }
 .desertfox-cmdline-note { color: var(--desertfox-fg-dim); }
 /* List mode: the input dims. */
 .desertfox-cmdline-list .desertfox-cmdline-input { opacity: .6; }

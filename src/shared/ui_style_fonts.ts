@@ -11,4 +11,5 @@ export const UI_STYLE_FONTS: Record<UiStyleName, readonly PanelFont[]> = {
         { family: "desertfox-reticle-sans", file: "ui_style/reticle/fonts/Jura-Variable.woff2", weight: "300 700" },
     ],
     neovim: [],
+    terminal: [],
 };

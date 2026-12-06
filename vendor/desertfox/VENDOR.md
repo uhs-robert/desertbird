@@ -3,7 +3,7 @@
 This folder holds a pinned copy of part of DesertFox, the keyboard-first Firefox extension. DesertFox is the source of the key matcher, the key notation, the keymap compiler, the command registry validator, the command line parser and printer, the completion tokenizer and scorer, and the search query compiler and match stepper. The copy exists so DesertBird can build from its own repository and the store reviewer can match every file against the pin.
 
 - Source: the DesertFox repository, folder `src/shared/` plus the style files named below
-- Commit: `6cb4e77e2be48d54f6821e4d1a3b2f876607de84`, a commit on DesertFox `main` after `v1.0.0` (use the commit, since a tag can move)
+- Commit: `2291c8edc34e0b7ec1593cbaef6afd0c630f9975`, a commit on DesertFox `main` after `v1.0.0` (use the commit, since a tag can move)
 - License: MPL-2.0, the same as DesertBird (see `LICENSE` at the repository root). The copied files keep their text unchanged apart from the edits listed below.
 
 The folder mirrors `src/shared/` (the theme files are `themes.ts`, `theme_names.ts` and `theme/{roles,tokens,contrast,derive,theme_file,load,older_tables}.ts`, all copies at the same pin), except `history_cursor.ts`, which comes from `src/cmdline/`, and `find_match.ts`, which comes from `src/content/caret/`. The three style modules keep their sheets as pure text and have distinct names here, since two upstream files are called `style.ts`: `whichkey_style.ts` and `whichkey_layout.ts` come from `src/shared/whichkey/` (`style.ts`, `layout.ts`), and `cmdline_style.ts` comes from `src/cmdline/style.ts`. Those sheets hold structure only. The look comes from two CSS files of each ui style, `ui_styles/<name>/cmdline.css` and `ui_styles/<name>/panels.css`, copied from `src/ui_styles/<name>/`, for `reticle` and `neovim`. The Reticle folder also holds `fonts/` (Share Tech Mono and Jura with their OFL texts), copied as bytes. The `ui_style` setting picks the look, and DesertBird's overlay pages link it after the structure sheets. The `terminal` style does not exist at this pin. A file marked `copy` below is byte-identical to the pin. A file marked `edited` differs only by the edits under Local edits. A file marked `stub` is not a DesertFox file: it carries a `STUB` header and stands in for a DesertFox file that is not copied.
@@ -61,10 +61,10 @@ DesertBird never imports `COMPILED_KEYMAP_STORAGE_KEY`. It stores its compiled k
 | File | Role | Pinned sha256 | Local sha256 |
 | --- | --- | --- | --- |
 | `bundles.ts` | copy | `fef4e2b577453d30eaa58f7ef31225548e20c3538adac3c9641e0a646ba0198d` | `fef4e2b577453d30eaa58f7ef31225548e20c3538adac3c9641e0a646ba0198d` |
-| `cmdline_style.ts` | copy | `7fbcd1fc977b81f76b647ec69dbb26b683f1d4f35666b423fbabeab718687eba` | `7fbcd1fc977b81f76b647ec69dbb26b683f1d4f35666b423fbabeab718687eba` |
+| `cmdline_style.ts` | copy | `2b34f8d63d9acbc4380f14cb32b2103b631a64cc9c0dad07c30e439495d43c84` | `2b34f8d63d9acbc4380f14cb32b2103b631a64cc9c0dad07c30e439495d43c84` |
 | `command.ts` | edited | `888e53a8409aeadd4e8f51c2920dfd9fa326fd0e332e73a412fa8de4f34c8347` | `9293db0a61ad559a1d8c5602aacf4ebb8f7483baf1d0d50991715d999152a9ba` |
 | `completion/keys.ts` | copy | `5844a5c177682bacb0966aa17064e7211739d3ff7ba0e6ef1207afde1021b4ff` | `5844a5c177682bacb0966aa17064e7211739d3ff7ba0e6ef1207afde1021b4ff` |
-| `completion/tokenize.ts` | copy | `2678c13043c39ff07c6c932ffa87a4e73444e23ea148db1aeb783b0c01d56179` | `2678c13043c39ff07c6c932ffa87a4e73444e23ea148db1aeb783b0c01d56179` |
+| `completion/tokenize.ts` | copy | `7aecb1d4d90234e56f830cb669288fb2495fee5d26ffb4f6aa56d0d5b59731db` | `7aecb1d4d90234e56f830cb669288fb2495fee5d26ffb4f6aa56d0d5b59731db` |
 | `config.ts` | stub | `-` | `782044001ffb548804beac17fbae8f01eafa4c800181b555729418a27cb7f41e` |
 | `default_settings.ts` | stub | `-` | `d52fae25d23c768b51e4d1d7409400b6dfa88a9886c6d11b8ec78f8848ea5f21` |
 | `find_match.ts` | edited | `5498b1552b757414166e60ddf4144121922e73f0ae8df55f74e41899fb85c09e` | `f320289d274b638326562913c43ad2c9a83087df77de5952b4ab486fd2c8e31a` |
@@ -101,14 +101,17 @@ DesertBird never imports `COMPILED_KEYMAP_STORAGE_KEY`. It stores its compiled k
 | `themes.ts` | copy | `7cecc9b9afb596e23790ec924d278883d5504e203b887e645eaf889a3608eaf2` | `7cecc9b9afb596e23790ec924d278883d5504e203b887e645eaf889a3608eaf2` |
 | `theme/theme_file.ts` | copy | `260f325a675df05e4f513056f4dc495e8fb4c901aba0b7e1c92b19927a69ab94` | `260f325a675df05e4f513056f4dc495e8fb4c901aba0b7e1c92b19927a69ab94` |
 | `theme/tokens.ts` | copy | `96d1fa86ac7fac8a4a60ccc0c34a8af8de0afaf927a4067783c043d0bd365c30` | `96d1fa86ac7fac8a4a60ccc0c34a8af8de0afaf927a4067783c043d0bd365c30` |
-| `ui_styles/neovim/cmdline.css` | copy | `4bdc44fd8c18853ab405e2d67af8fe9e01f9b10e58c32488d95b294e2c30679f` | `4bdc44fd8c18853ab405e2d67af8fe9e01f9b10e58c32488d95b294e2c30679f` |
+| `ui_styles/neovim/cmdline.css` | copy | `1c15b627c00a16f22900765d7d484014e16d782b29ec99d91a08bb49d1bbd689` | `1c15b627c00a16f22900765d7d484014e16d782b29ec99d91a08bb49d1bbd689` |
 | `ui_styles/neovim/panels.css` | copy | `043041f3f301d94f738342509f53c9adb93b53f8b91cdba8caa8f7bfdfd76024` | `043041f3f301d94f738342509f53c9adb93b53f8b91cdba8caa8f7bfdfd76024` |
-| `ui_styles/reticle/cmdline.css` | copy | `de7b84c98e74764d884e6354cabdf190eb86626ce6054821925c986272be332e` | `de7b84c98e74764d884e6354cabdf190eb86626ce6054821925c986272be332e` |
+| `ui_styles/reticle/cmdline.css` | copy | `f4946807966bda7bc101eee52af49ceb622b8277a870356aea4896addd6a237e` | `f4946807966bda7bc101eee52af49ceb622b8277a870356aea4896addd6a237e` |
 | `ui_styles/reticle/fonts/Jura-Variable.woff2` | copy | `87afe372d7eccf83ad87a9b37f972196371d22f5a9cbec463ee9319bdc51bb01` | `87afe372d7eccf83ad87a9b37f972196371d22f5a9cbec463ee9319bdc51bb01` |
 | `ui_styles/reticle/fonts/OFL-Jura.txt` | copy | `54d85ef76f1fcf89671e196a9bca6b02683c68277caa89d89ff1b63a5fe9c421` | `54d85ef76f1fcf89671e196a9bca6b02683c68277caa89d89ff1b63a5fe9c421` |
 | `ui_styles/reticle/fonts/OFL-ShareTechMono.txt` | copy | `9d96f445b6e9c701428811d0177f894874f8d6f07ecc30d568c506542368f3ff` | `9d96f445b6e9c701428811d0177f894874f8d6f07ecc30d568c506542368f3ff` |
 | `ui_styles/reticle/fonts/ShareTechMono-Regular.ttf` | copy | `9ceab1f87414829af259c0f537573ae03ef7dd3147c0b27a36a1a0beb6732677` | `9ceab1f87414829af259c0f537573ae03ef7dd3147c0b27a36a1a0beb6732677` |
 | `ui_styles/reticle/panels.css` | copy | `c73fce53c1ea3ab2f04342d64625075ebbda1cf3d80257575ee24342cea06345` | `c73fce53c1ea3ab2f04342d64625075ebbda1cf3d80257575ee24342cea06345` |
+| `ui_styles/terminal/cmdline.css` | copy | `5597a2b0c4be8455453e99e9dc2764bddf2fec332aafe228668431c73ea286ac` | `5597a2b0c4be8455453e99e9dc2764bddf2fec332aafe228668431c73ea286ac` |
+| `ui_styles/terminal/pages.css` | copy | `874cfd5316d1d9420bd7c853bb76ec504f48c084e4615f68f7aa7b5247460fa0` | `874cfd5316d1d9420bd7c853bb76ec504f48c084e4615f68f7aa7b5247460fa0` |
+| `ui_styles/terminal/panels.css` | copy | `b5c606aa696729a278606440cdc3d5aaab88d55cbe73e85f926a406d59f8c946` | `b5c606aa696729a278606440cdc3d5aaab88d55cbe73e85f926a406d59f8c946` |
 | `whichkey_layout.ts` | copy | `e5e187e5fdacedda2cd1f281af2b88e2dbd44d249fb3aa9c6bbf07afd7b8b3fe` | `e5e187e5fdacedda2cd1f281af2b88e2dbd44d249fb3aa9c6bbf07afd7b8b3fe` |
 | `whichkey_style.ts` | copy | `a5d5ea1d1153cc3be3eaa0b20f36094bd8d1e188bc246bbdb42b1629c21f84cb` | `a5d5ea1d1153cc3be3eaa0b20f36094bd8d1e188bc246bbdb42b1629c21f84cb` |
 <!-- hash table end -->
