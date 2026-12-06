@@ -29,8 +29,8 @@ export interface HudService {
     handle(message: unknown): Promise<HudState> | undefined;
     /** Feeds the `pending` and `mode` events of the key runtime. Other events, and the events of a window the hud does not track, are ignored. */
     on_keys_event(event: KeysEvent): Promise<void>;
-    /** Feeds the typed prefix of a message document in the window. The panel lists the message keys, or the page keys when `source` is `own` (an options or help page). A window the hud does not track is ignored. The newest report of either source wins. */
-    on_body_pending(window_id: number, keys: string[], source: "message" | "window" | "own"): Promise<void>;
+    /** Feeds the typed prefix of a message document in the window. The panel lists the message keys, or the page keys when `source` is `own` (an options or help page). A window the hud does not track is ignored. The newest report of either source wins. `held` is set while a hold keeps the group open. */
+    on_body_pending(window_id: number, keys: string[], source: "message" | "window" | "own", held?: boolean): Promise<void>;
     /** Shows a toast in the window. Resolves to false when no toast can show (no window id, no Experiment, a zero time, or the page could not mount), so the caller falls back to a system notification. */
     toast(window_id: number, text: string, is_error: boolean): Promise<boolean>;
     /** The command line opened or closed in the window. Its box covers the bottom of the window, so the toasts move above it. */
@@ -45,6 +45,12 @@ export interface HudService {
     forget(window_id: number): void;
     /** The settings changed: the mode settings may add, remove or restyle the label, and the border may change. */
     settings_changed(): Promise<void>;
+    /** A hint pick starts in the window: a held panel hides, so it does not cover the labels. The key runtime still holds the group. */
+    suspend(window_id: number): void;
+    /** The labels of the pick ended (`hints.onDone`), or none drew: the held panel shows again. Nothing draws when a key report, a tab change or a blur came in between. */
+    resume(window_id: number): void;
+    /** A message loaded in the window. Its new document starts with no keys typed, so a panel of a message document's keys is stale. The mail tab's panel stays: stepping through messages in a hold loads one with each key. */
+    message_loaded(window_id: number): void;
     /** The mode the key runtime last reported for the window, `normal` before any report. */
     mode_of(window_id: number): KeysMode["mode"];
 }
@@ -59,6 +65,10 @@ interface WindowHud {
     toasts: Toasts;
     /** The typed keys the panel lists the continuations of, or null when no panel shows. */
     which_key_keys: string[] | null;
+    /** A hold keeps the group of the keys open. */
+    which_key_held: boolean;
+    /** A hint pick hides the panel until its labels end. */
+    suspended: boolean;
     /** Whose keys the panel lists. The redraw reads the same tree the panel opened from. */
     which_key_source: WhichKeySource;
     /** Counts each key event. A slower answer from an earlier event finds a newer number and stops. */
@@ -79,7 +89,7 @@ export function create_hud_service(deps: HudDeps): HudService {
     function hud_of(window_id: number): WindowHud {
         let hud = windows.get(window_id);
         if (hud === undefined) {
-            hud = { tracked: false, has_label: true, shows_toasts: true, toasts: create_toasts(deps.timers, () => void changed(window_id)), which_key_keys: null, which_key_source: "main", sequence: 0, lifted: false, mode: "normal", delay_timer: undefined, mounted: false, queue: Promise.resolve() };
+            hud = { tracked: false, has_label: true, shows_toasts: true, toasts: create_toasts(deps.timers, () => void changed(window_id)), which_key_keys: null, which_key_held: false, suspended: false, which_key_source: "main", sequence: 0, lifted: false, mode: "normal", delay_timer: undefined, mounted: false, queue: Promise.resolve() };
             windows.set(window_id, hud);
         }
         return hud;
@@ -124,6 +134,7 @@ export function create_hud_service(deps: HudDeps): HudService {
 
     function end_which_key(window_id: number, hud: WindowHud): Promise<void> {
         hud.sequence++;
+        hud.suspended = false;
         deps.timers.clear(hud.delay_timer);
         hud.delay_timer = undefined;
         if (hud.which_key_keys === null) return Promise.resolve();
@@ -131,7 +142,8 @@ export function create_hud_service(deps: HudDeps): HudService {
         return changed(window_id);
     }
 
-    async function on_pending(window_id: number, keys: string[], source: WhichKeySource): Promise<void> {
+    // A held panel opens at once, whatever the delay and `which_key_skip` say: the hold is a mode, and the panel tells how to leave it.
+    async function on_pending(window_id: number, keys: string[], source: WhichKeySource, held = false): Promise<void> {
         // A window with no id has no hud to mount.
         if (window_id < 0) return;
         const hud = hud_of(window_id);
@@ -140,22 +152,24 @@ export function create_hud_service(deps: HudDeps): HudService {
         // The sequence moved to this window, so another window's panel is stale.
         for (const [other_id, other] of windows) if (other_id !== window_id) void end_which_key(other_id, other);
         const sequence = ++hud.sequence;
+        hud.suspended = false;
         deps.timers.clear(hud.delay_timer);
         hud.delay_timer = undefined;
         const settings = await deps.read_settings();
         if (sequence !== hud.sequence) return;
         const panel_is_up = hud.which_key_keys !== null;
-        if (!may_open_by_itself(settings, keys, panel_is_up)) return panel_is_up ? end_which_key(window_id, hud) : undefined;
+        if (!held && !may_open_by_itself(settings, keys, panel_is_up)) return panel_is_up ? end_which_key(window_id, hud) : undefined;
         const root = await deps.read_root(source);
         if (sequence !== hud.sequence) return;
         if (which_key_panel(root, keys, settings) === null) return end_which_key(window_id, hud);
         const show = () => {
             hud.delay_timer = undefined;
             hud.which_key_keys = keys;
+            hud.which_key_held = held;
             hud.which_key_source = source;
             void changed(window_id);
         };
-        if (panel_is_up) show();
+        if (panel_is_up || held) show();
         else hud.delay_timer = deps.timers.set(show, settings.which_key_delay_ms);
     }
 
@@ -164,9 +178,9 @@ export function create_hud_service(deps: HudDeps): HudService {
         const settings = await deps.read_settings();
         const keys = hud.which_key_keys;
         const base = { toasts: hud.toasts.list(), lifted: hud.lifted };
-        if (keys === null) return { which_key: null, ...base };
+        if (keys === null || hud.suspended) return { which_key: null, ...base };
         const root = await deps.read_root(hud.which_key_source);
-        const panel = which_key_panel(root, keys, settings);
+        const panel = which_key_panel(root, keys, settings, hud.which_key_held);
         return { which_key: panel === null ? null : await with_stored_marks(panel, root, keys, deps.read_marks), ...base };
     }
 
@@ -181,6 +195,7 @@ export function create_hud_service(deps: HudDeps): HudService {
         for (const [other_id, other] of windows) if (other_id !== window_id) void end_which_key(other_id, other);
         const hud = hud_of(window_id);
         hud.sequence++;
+        hud.suspended = hud.which_key_held = false;
         deps.timers.clear(hud.delay_timer);
         hud.delay_timer = undefined;
         hud.which_key_keys = [];
@@ -205,10 +220,10 @@ export function create_hud_service(deps: HudDeps): HudService {
             if (event.command !== "pending" || !("keys" in event)) return;
             const source = event.source ?? "main";
             if (event.root) return show_root(event.windowId, source);
-            await on_pending(event.windowId, event.keys, source);
+            await on_pending(event.windowId, event.keys, source, event.held);
         },
         // Only a tracked window gets a hud page. `set_lifted` makes no entry, so the command line alone never starts one.
-        on_body_pending: async (window_id, keys, source) => (windows.has(window_id) ? on_pending(window_id, keys, source) : undefined),
+        on_body_pending: async (window_id, keys, source, held) => (windows.has(window_id) ? on_pending(window_id, keys, source, held) : undefined),
         async toast(window_id, text, is_error) {
             if (deps.overlay === undefined || window_id < 0 || windows.get(window_id)?.shows_toasts === false) return false;
             const settings = await deps.read_settings();
@@ -252,6 +267,23 @@ export function create_hud_service(deps: HudDeps): HudService {
         },
         async settings_changed() {
             await Promise.all([...windows.keys()].flatMap((window_id) => [changed(window_id), sync_label(window_id)]));
+        },
+        // Any window may start a pick, a held panel or not. The flag only hides: a later key report, a tab change or a blur clears it, so a late `onDone` finds nothing to show.
+        suspend(window_id) {
+            const hud = windows.get(window_id);
+            if (hud === undefined || hud.suspended) return;
+            hud.suspended = true;
+            if (hud.which_key_keys !== null) void changed(window_id);
+        },
+        resume(window_id) {
+            const hud = windows.get(window_id);
+            if (!hud?.suspended) return;
+            hud.suspended = false;
+            if (hud.which_key_keys !== null) void changed(window_id);
+        },
+        message_loaded(window_id) {
+            const hud = windows.get(window_id);
+            if (hud && hud.which_key_source !== "main" && hud.which_key_keys !== null) void end_which_key(window_id, hud);
         },
         mode_of: (window_id) => windows.get(window_id)?.mode ?? "normal",
     };

@@ -4,7 +4,28 @@ import type { HintsApi } from "../../shared/protocol.ts";
 import type { ThemedHints } from "../handlers/hint_window.ts";
 import { hint_label_colors, resolve_theme } from "./palette.ts";
 
-/** `read_theme_name` reads the setting at each pick, so a change of theme shows on the next one. `read_hint_keys` gives the key sequences bound to a pick, which the parent lets through after a typo. `read_hint_letters` gives the `hint_letters` setting for the labels. */
-export function themed_hints(hints: HintsApi | undefined, read_theme_name: () => Promise<string>, read_hint_keys: () => Promise<string[][]> = async () => [], read_hint_letters?: () => Promise<string>): ThemedHints | undefined {
-    return hints && { sendEnter: (args) => hints.sendEnter(args), pick: async ({ windowId, tabId, action, place }) => hints.pick({ windowId, ...(action && { action }), ...(place && { place, tabId }), colors: hint_label_colors(resolve_theme(await read_theme_name())), hintKeys: await read_hint_keys(), ...(read_hint_letters && { hintLetters: (await read_hint_letters()).toLowerCase() }) }) };
+/** The hud as a pick sees it: a held which-key panel hides while the labels show and comes back when they end (`hints.onDone`). */
+export interface PickPanel {
+    suspend(window_id: number): void;
+    resume(window_id: number): void;
+}
+
+/** `read_theme_name` reads the setting at each pick, so a change of theme shows on the next one. `read_hint_keys` gives the key sequences bound to a pick, which the parent lets through after a typo. `read_hint_letters` gives the `hint_letters` setting for the labels. Every pick passes through here (the mail window, the page tabs, a message window and a message body), so the panel hides here and in no command. */
+export function themed_hints(hints: Pick<HintsApi, "sendEnter" | "pick"> | undefined, read_theme_name: () => Promise<string>, read_hint_keys: () => Promise<string[][]> = async () => [], read_hint_letters?: () => Promise<string>, panel?: PickPanel): ThemedHints | undefined {
+    return (
+        hints && {
+            sendEnter: (args) => hints.sendEnter(args),
+            pick: async ({ windowId, tabId, action, place }) => {
+                panel?.suspend(windowId);
+                let count = 0;
+                // No labels (none on screen, or a failed call) means no `onDone`, so the panel comes back here. Below 0 the body script labels the body itself and no event follows either: the panel then comes back on the next key.
+                try {
+                    count = await hints.pick({ windowId, ...(action && { action }), ...(place && { place, tabId }), colors: hint_label_colors(resolve_theme(await read_theme_name())), hintKeys: await read_hint_keys(), ...(read_hint_letters && { hintLetters: (await read_hint_letters()).toLowerCase() }) });
+                } finally {
+                    if (count === 0) panel?.resume(windowId);
+                }
+                return count;
+            },
+        }
+    );
 }

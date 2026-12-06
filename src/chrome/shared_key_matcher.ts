@@ -40,4 +40,5 @@ const loaded = (): typeof KeyMatcher => {
 export const NORMAL_MODE: typeof KeyMatcher.NORMAL_MODE = "normal";
 export const matcher_for_tree: typeof KeyMatcher.matcher_for_tree = (tree) => loaded().matcher_for_tree(tree);
 export const is_plain_printable: typeof KeyMatcher.is_plain_printable = (token) => loaded().is_plain_printable(token);
+export const report_of: typeof KeyMatcher.report_of = (result) => loaded().report_of(result);
 export const event_to_token = (event: KeyEventLike): string | null => loaded().event_to_token(event);

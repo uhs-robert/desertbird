@@ -12,7 +12,7 @@ Code that the background page, the chrome runtime, the body script and the overl
 - `hint_labels.ts`: the hint alphabet and the generator of equal-length labels, so no label starts another.
 - `hint_hold.ts`: the rule of the hold after a hint typo: what counts as a plain key, and the key sequences of a compiled tree that start a pick. The pick, the page keys of `pages.js` and the background share it.
 - `hint_view.ts`: the document shapes the hint modes need, and the check that a target is on screen. The body script and the `hints` Experiment share it.
-- `keymap_tree.ts`: turns the compiled keymap tree into a matcher for the chrome runtime and the body script, and makes Backspace undo the last typed key.
+- `keymap_tree.ts`: turns the compiled keymap tree into a matcher for the chrome runtime and the body script, and makes Backspace undo the last typed key. It keeps the group hold of the matcher only in a group the background flagged `hold` (`HOLD_GROUPS`), ignores the auto-repeat of the Space that opened or ended a hold, and `report_of` gives the keys and the held flag a runtime reports to the hud.
 - `key_matcher.ts`: the entry of the shared key module `experiment/key_matcher.sys.mjs`, the one matcher copy that `keys.js` and `pages.js` load, and of `content/key_matcher.js`, the copy that `message_display.js` and `page_keys.js` read. It re-exports the names of `keymap_tree.ts` and the key token reader that the two runtimes call.
 - `theme_choice.ts`: the theme names the `theme` setting accepts (the Oasis themes) and the default.
 - `theme_css.ts`: the stored theme shape, its `storage.local` key and the CSS that puts the tokens on a page.

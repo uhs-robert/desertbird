@@ -98,7 +98,7 @@
             "properties": {
               "command": {
                 "type": "string",
-                "description": "A command id, or \"pending\" for a change of the half-typed sequence. That event carries `keys`, `windowId`, and `source` and `root` when a page tab sends them."
+                "description": "A command id, or \"pending\" for a change of the half-typed sequence. That event carries `keys`, `windowId`, and `source`, `root` and `held` when a page tab sends them."
               },
               "keys": {
                 "type": "array",
@@ -124,6 +124,10 @@
               "root": {
                 "type": "boolean",
                 "description": "With no keys: show the root of the tree at once, and do not end the panel."
+              },
+              "held": {
+                "type": "boolean",
+                "description": "With keys: a hold keeps their group open, so the panel opens at once and says how to leave."
               },
               "windowId": {
                 "type": "integer"

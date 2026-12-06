@@ -118,6 +118,20 @@ test("the names fail before the load and answer as the shared module does after 
     assert.equal(matcher.feed(keys.NORMAL_MODE, "j").kind_, "match");
 });
 
+test("report_of and the repeat argument of feed reach the shared module", async () => {
+    const keys = await bundle_scope();
+    assert.throws(() => keys.report_of({ kind_: "no_match" }), /not loaded/);
+    keys.load_shared_key_matcher(add_on_load().context);
+    const zoom = { kind: "branch", hold: true, children: { i: { kind: "leaf", steps: [{ invocation: { id: "zoom.by" }, runs_in: "background", count_rule: "repeat" }] } } };
+    const matcher = keys.matcher_for_tree({ version: COMPILED_KEYMAP_VERSION, root: { kind: "branch", children: { z: zoom } } });
+    matcher.feed(keys.NORMAL_MODE, "z");
+    const opened = matcher.feed(keys.NORMAL_MODE, "<Space>");
+    assert.deepEqual(keys.report_of(opened), { keys: ["z"], held: true });
+    assert.equal(matcher.feed(keys.NORMAL_MODE, "<Space>", true), opened, "the repeat of the hold Space keeps the hold");
+    assert.deepEqual(keys.report_of(matcher.feed(keys.NORMAL_MODE, "i")), { keys: ["z"], held: true });
+    assert.deepEqual(keys.report_of(matcher.feed(keys.NORMAL_MODE, "<Space>")), { keys: [] });
+});
+
 // A load that fails must fail the install with its reason before any window is hooked: a runtime hooked without its matcher would throw on every key.
 test("a failed load fails keys.install and pages.install with the reason and hooks no window, and the next install loads", async () => {
     const platform_stub = stub_platform([]);

@@ -62,6 +62,8 @@ export interface BodyPendingRequest {
     type: "body.pending";
     keys: string[];
     tree?: "own" | "window";
+    /** A hold keeps the group of `keys` open. */
+    held?: true;
 }
 
 /** Insert mode started or ended in a message document, for the mode label. The background takes the window from the sender. */
@@ -115,6 +117,8 @@ export interface KeysPending {
     source?: "page" | "message" | "window" | "compose";
     /** With no keys: show the root of the tree at once (`<A-?>`) and not end the panel. */
     root?: true;
+    /** A hold keeps the group of `keys` open: the panel opens at once and says how to leave. */
+    held?: true;
 }
 
 /** The third thing `keys.onInvocation` carries: visual mode, resize mode (`w r`) or manual insert mode (`i` in a page tab) started or ended in a window. Only the key runtimes know them. Insert from a focused text field is not sent: the status bar label reads the focus itself. */
@@ -191,7 +195,7 @@ export interface OverlayClosed {
 export const EXPERIMENT_VERBS = {
     keys: { functions: ["install"], events: ["onInvocation"] },
     overlay: { functions: ["mount", "unmount", "setModeLabel"], events: ["onClosed"] },
-    hints: { functions: ["sendEnter", "pick"], events: [] },
+    hints: { functions: ["sendEnter", "pick"], events: ["onDone"] },
     pages: { functions: ["install"], events: ["onInvocation"] },
     // Loaded on first use, so the folder pane verbs stay out of the key script, which loads at startup.
     folderpane: { functions: ["fold", "focused", "viewRowCount", "viewFindRow", "indexFolder"], events: [] },
@@ -501,6 +505,12 @@ export type HintAction = "focus" | "activate" | "yank";
 export interface HintsApi {
     sendEnter(args: HintsSendEnterArgs): Promise<void>;
     pick(args: HintsPickArgs): Promise<number>;
+    /** The labels of a pick in the window ended: a label was typed, Escape, a typo or a disturbance. A pick that a new pick replaced does not fire it. */
+    onDone: { addListener(listener: (done: HintsDone) => void): void };
+}
+
+export interface HintsDone {
+    windowId: number;
 }
 
 /** The body script asks for the Enter that opens the link its hint pick focused. The window comes from the sender, never from this message. */
@@ -612,6 +622,8 @@ export interface WhichKeyPanel {
     title: string[];
     rows: { key: string; label: string; is_group: boolean }[];
     border: "square" | "round" | "chamfer";
+    /** A hold keeps the group open, so the footer says how to leave it. */
+    held?: true;
 }
 
 export interface ToastView {

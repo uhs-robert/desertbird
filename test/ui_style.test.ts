@@ -205,14 +205,14 @@ test("opening and closing the page many times adds two listeners a page, none on
 });
 
 /** Runs a real overlay page script against its own html in jsdom, with the stored look `style`. */
-async function run_overlay_page(html_file: string, script: string, style: string) {
+async function run_overlay_page(html_file: string, script: string, style: string, which_key: unknown = null) {
     const html = readFileSync(join(root, "src", "overlay", html_file), "utf8").replace(/<link[^>]*>|<script[^>]*><\/script>/g, "");
     const page = open_page(style);
     const dom = new JSDOM(html, { url: "moz-extension://x/overlay/page.html?window=1" });
     const listeners = page.listeners;
     const messenger = {
         storage: { local: { get: async (key: string) => ({ [key]: { dark: {}, light: {}, ui_style: style } }) }, onChanged: { addListener: (listener: Listener) => void listeners.push(listener) } },
-        runtime: { sendMessage: async () => ({ which_key: null, toasts: [], lifted: false, rows: [], start: 0, end: 0, prompt: "caret" }), onMessage: { addListener: () => {} } },
+        runtime: { sendMessage: async () => ({ which_key, toasts: [], lifted: false, rows: [], start: 0, end: 0, prompt: "caret" }), onMessage: { addListener: () => {} } },
     };
     Object.assign(dom.window.document, { fonts: new Set() });
     Object.assign(globalThis, { FontFace: class { family = ""; async load() {} }, window: dom.window, document: dom.window.document, location: dom.window.location, messenger });
@@ -237,6 +237,18 @@ test("the hud page links its look after the structure sheet and before the theme
     assert.deepEqual(page.links().map((link) => link.getAttribute("href")), ["ui_style/reticle/panels.css", "ui_style/neovim/panels.css"]);
     page.links()[1]!.onload?.(new Event("load"));
     assert.deepEqual(page.links().map((link) => link.getAttribute("href")), ["ui_style/neovim/panels.css"]);
+});
+
+test("the hud panel of a held group says how to leave the hold, and any other panel keeps the plain footer", async () => {
+    const panel = { title: ["+Zoom and scroll"], rows: [{ key: "i", label: "Zoom in", is_group: false }], border: "round" };
+    const footer_of = async (which_key: unknown) => {
+        const page = await run_overlay_page("hud.html", "hud.ts", "neovim", which_key);
+        // The look's sheet loads, which frees the page for the next test.
+        page.links()[0]!.onload?.(new Event("load"));
+        return page.document.querySelector(".footer")?.textContent;
+    };
+    assert.equal(await footer_of({ ...panel, held: true }), "ESCleave hold\u2423end hold\u2190back");
+    assert.equal(await footer_of(panel), "ESCclose");
 });
 
 test("a failed first read of the theme record still links the default look and frees the page", async () => {

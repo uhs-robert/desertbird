@@ -2,7 +2,7 @@
 
 import type { JsonValue, KeysEvent } from "../shared/protocol.ts";
 import { event_to_token } from "../../vendor/desertfox/keys/token.ts";
-import { NORMAL_MODE, is_plain_printable, matcher_for_tree } from "../shared/keymap_tree.ts";
+import { NORMAL_MODE, is_plain_printable, matcher_for_tree, report_of } from "../shared/keymap_tree.ts";
 import { hint_key_sequences, is_typed_character } from "../shared/hint_hold.ts";
 import type { MatchResult } from "../../vendor/desertfox/keys/matcher.ts";
 import { leaves_insert } from "./escape_rule.ts";
@@ -146,18 +146,22 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
         if (sequence_window !== window) active.reset();
         sequence_window = window;
         const sequence_open = key_list_shown;
-        const result = active.feed(NORMAL_MODE, token);
+        let result = active.feed(NORMAL_MODE, token, event.repeat);
+        // The page actor's child walks its own copy of the page keys, which knows no hold, so the keys after the Space would never come: a web page opens none.
+        if (from_child && result.kind_ !== "no_match" && result.held_) (active.reset(), (result = { kind_: "no_match" }));
         // After a hint typo the pick drops the same keys, but it listens on the window root after this bundle, so it would see them too late.
         if (is_typed_character(event) && deps.hint_hold_ends_at(window) > deps.now() && !reaches_hint(result)) return void (active.reset(), end_key_list(window), event.preventDefault(), event.stopPropagation());
         const source = situation !== "message" ? "page" : in_window ? "window" : "message";
-        if (result.kind_ === "pending") {
+        const report = report_of(result);
+        // A leaf run in a hold reports its group before it runs, so a leaf that ends the sequence ends the panel after.
+        if (result.kind_ === "pending" || report.held) {
             key_list_shown = true;
-            deps.emit({ command: "pending", keys: result.typed_, windowId: deps.window_id_of(window), source });
+            deps.emit({ command: "pending", ...report, windowId: deps.window_id_of(window), source });
         } else if (!(result.kind_ === "match" && result.leaf.steps.some((step) => step.invocation.id === KEY_LIST))) end_key_list(window);
         // Thunderbird binds single keys of its own in a message tab (`j` is junk), so a plain key stops here whether or not it matched.
         if (result.kind_ === "no_match") {
-            // Escape under an open sequence in a message window is cancelled: Thunderbird would close the window.
-            if (situation === "message" && (is_plain_printable(token) || in_window && sequence_open && token === "<Escape>")) (event.preventDefault(), event.stopPropagation());
+            // Escape under an open sequence in a message window is cancelled: Thunderbird would close the window. The Space that ended a hold is spent.
+            if (result.ended_ || (situation === "message" && (is_plain_printable(token) || (in_window && sequence_open && token === "<Escape>")))) (event.preventDefault(), event.stopPropagation());
             return;
         }
         if (result.kind_ === "match") {
@@ -177,6 +181,8 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
                     if (hold_commands.has(step.invocation.id)) {
                         hold_until = deps.now() + HOLD_MS;
                         hints_done_at_hold = step.invocation.id.startsWith("hint.") ? deps.hints_done_of(window) : null;
+                        // The command line takes the keys from here, so a hold must not wait behind it. A hint pick keeps the hold: its labels take the keys, and the group is back when they end.
+                        if (hints_done_at_hold === null) (active.reset(), end_key_list(window));
                     }
                     deps.emit({ command: step.invocation.id, args: (step.invocation.args ?? {}) as Record<string, JsonValue>, count: count ?? 1, windowId: deps.window_id_of(window), messageIds: situation === "message" ? deps.message_ids_of(window) : [] });
                 }

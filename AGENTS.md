@@ -56,9 +56,9 @@ If code and the design disagree, stop and ask the maintainer. Do not change the 
   - `experiment/keys.js`: guard 23040, ceiling 40960 (`KEYS_MAX_BYTES`).
   - `experiment/overlay.js`: guard 27212, ceiling 40960 (`PARENT_MAX_BYTES`).
   - `experiment/app.js`: guard 12645, ceiling 12800 (`APP_MAX_BYTES`).
-  - `content/message_display.js`: guard 15360, ceiling 24576 (`CONTENT_MAX_BYTES`).
-  - `experiment/hints.js`: guard 19706, ceiling 20480 (`HINTS_MAX_BYTES`).
-  - `experiment/pages.js`: guard 24576, ceiling 34816 (`PAGES_MAX_BYTES`).
+  - `content/message_display.js`: guard 15872, ceiling 24576 (`CONTENT_MAX_BYTES`).
+  - `experiment/hints.js`: guard 20218, ceiling 20480 (`HINTS_MAX_BYTES`).
+  - `experiment/pages.js`: guard 25088, ceiling 34816 (`PAGES_MAX_BYTES`).
   - `experiment/key_matcher.sys.mjs`: guard 7168, ceiling 10752 (`KEY_MATCHER_MAX_BYTES`).
   - `experiment/page_actor_child.sys.mjs`: guard 8704, ceiling 11264 (`ACTOR_CHILD_MAX_BYTES`).
   - `experiment/page_actor_parent.sys.mjs`: guard 5632, ceiling 9216 (`ACTOR_PARENT_MAX_BYTES`).

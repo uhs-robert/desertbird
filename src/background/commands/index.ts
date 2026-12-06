@@ -82,6 +82,9 @@ export const GROUP_NAMES: Record<string, string> = {
     d: "Delete",
 };
 
+/** The groups that Space holds open: `z Space i i` zooms in twice, and each leaf after the first needs no prefix. These leaves step, zoom or filter again with each press, or start a hint pick that the hold outlives. In every other group Space drops the prefix and runs its root binding (see `matcher_for_tree`). */
+export const HOLD_GROUPS: readonly string[] = ["]", "[", "z", "b", ";"];
+
 export const DEFAULT_KEYMAP: KeymapConfig = { normal: Object.assign({}, ...Object.values(GROUPS).map((group) => group.normal_keys)), group_names: GROUP_NAMES };
 
 export const resolve_command: ResolveCommand = (command_id) => {
@@ -110,6 +113,8 @@ export function compile_bindings(keymap: KeymapConfig, settings: Partial<Setting
     const normal = result.compiled.modes.normal;
     if (normal === undefined) return result;
     with_captures(normal, (id) => registry.get(id));
+    // The compiled branch has no field for it, so the flag rides on the node as `capture` does on a step.
+    for (const prefix of HOLD_GROUPS) if (normal.children[prefix]?.kind === "branch") Object.assign(normal.children[prefix], { hold: true });
     for (const [sequence, binding] of kept_defaults) {
         let node: TreeNode | undefined = normal;
         for (const token of key_tokens(sequence)) node = node?.kind === "branch" ? node.children[token] : undefined;

@@ -101,6 +101,24 @@
           }
         ]
       }
+    ],
+    "events": [
+      {
+        "name": "onDone",
+        "type": "function",
+        "description": "The labels of a pick in the window ended: a label was typed, Escape or a typo ended them, or the window changed under them. A pick that a new pick replaced does not fire it. The payload is output only, so it takes no argument check.",
+        "parameters": [
+          {
+            "name": "done",
+            "type": "object",
+            "properties": {
+              "windowId": {
+                "type": "integer"
+              }
+            }
+          }
+        ]
+      }
     ]
   }
 ]

@@ -253,7 +253,7 @@ const KEY_MATCHER_INPUTS = [/^vendor\/desertfox\/keys\/(matcher|token)\.ts$/, /^
 test("the shared key matcher is an ES module of the matcher files alone, within its guard, and keys.js and pages.js load it by URL and hold no copy", () => {
     const file = "experiment/key_matcher.sys.mjs";
     const source = readFileSync(join(out_dir, file), "utf8");
-    assert.match(source, /^export \{\s*NORMAL_MODE,\s*event_to_token,\s*is_plain_printable,\s*matcher_for_tree\s*\};/m);
+    assert.match(source, /^export \{\s*NORMAL_MODE,\s*event_to_token,\s*is_plain_printable,\s*matcher_for_tree,\s*report_of\s*\};/m);
     assert.doesNotMatch(source, /^\(\(\) => \{/m);
     for (const input of bytes_by_input("key_matcher")) assert.ok(KEY_MATCHER_INPUTS.some((allowed) => allowed.test(input)), `${input} is not allowed in ${file}`);
     for (const [banned, pattern] of BANNED_IN_PARENT) assert.ok(!pattern.test(source), `${file} contains ${banned}`);
