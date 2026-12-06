@@ -28,7 +28,7 @@ const PARENT_MAX_BYTES = 27212;
 const PARENT_CEILING_BYTES = 40960;
 
 // `experiment/keys.js`, the key runtime that loads at startup. A verb module may not enter it (test/build.test.ts), so it stays near its measured size.
-const KEYS_MAX_BYTES = 28476;
+const KEYS_MAX_BYTES = 28988;
 const KEYS_CEILING_BYTES = 40960;
 
 // `experiment/app.js`, loaded on the first thread list, pane focus or app call.
@@ -64,7 +64,7 @@ const MENUKEYS_MAX_BYTES = 5632;
 const MENUKEYS_CEILING_BYTES = 8192;
 
 // `experiment/pages.js`, the key runtime of the tabs that are not the mail tab.
-const PAGES_MAX_BYTES = 29968;
+const PAGES_MAX_BYTES = 30480;
 const PAGES_CEILING_BYTES = 34816;
 
 // `content/page_keys.js`, the message key script that runs on the own pages (options, help).

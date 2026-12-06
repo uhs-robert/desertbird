@@ -166,3 +166,14 @@ test("hint_key_sequences lists the keys bound to a pick in the mail tab tree, an
     const root = compile_effective_keymap({}).compiled.modes.normal as object;
     assert.deepEqual(hint_key_sequences(root).map((sequence) => sequence.join(" ")).sort(), ["; c", "; f", "; y", "f"]);
 });
+
+test("matcher_for_tree: Space after a prefix with no Space child falls to the root binding and opens no hold", () => {
+    const matcher = matcher_for_tree({ version: COMPILED_KEYMAP_VERSION, root: compiled.modes.normal });
+    const outcome = (token: string) => {
+        const result = matcher.feed("normal", token);
+        return result.kind_ === "match" ? result.leaf.steps[0]?.invocation.id : result.kind_;
+    };
+    assert.deepEqual([outcome("g"), outcome("<Space>")], ["pending", "select.toggle"]);
+    assert.deepEqual([outcome("d"), outcome("d")], ["pending", "msg.delete"]);
+    assert.equal(outcome("d"), "pending", "no hold is left open, so the next d only starts a sequence");
+});

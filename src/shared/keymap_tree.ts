@@ -25,7 +25,15 @@ export function matcher_for_tree(tree: { version: number; root: unknown }) {
     const inner = create_matcher(keymap_of(read_root(tree)));
     let last: MatchResult | undefined;
     const feed = (mode: string, token: string): MatchResult => {
-        if (last?.kind_ !== "pending" || token !== "<Backspace>") return (last = inner.feed(mode, token));
+        if (last?.kind_ !== "pending" || token !== "<Backspace>") {
+            last = inner.feed(mode, token);
+            // The matcher opens a group hold on Space after a prefix with no Space child. No consumer here handles a hold (`d Space d` would leave every lone `d` deleting), so drop the prefix and type Space again: it falls to the root binding, as it did before holds.
+            if (last.kind_ === "pending" && last.held_) {
+                inner.reset();
+                last = inner.feed(mode, token);
+            }
+            return last;
+        }
         const kept = last.keys.slice(0, -1);
         inner.reset();
         last = undefined;
