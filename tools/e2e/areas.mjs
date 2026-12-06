@@ -42,7 +42,7 @@ export const area_rules = [
   { globs: ["src/popup/**", "src/icons/**", "src/background/popup_requests.ts"], areas: [] },
   { globs: ["src/content/body_hints.ts"], areas: ["hints", "message_body"] },
   // The own pages (options, help) run these same body scripts for j, q and /.
-  { globs: ["src/content/{body_find,body_keys}.ts"], areas: ["message_body", "own_pages"] },
+  { globs: ["src/content/{body_find,body_keys,shared_key_matcher}.ts"], areas: ["message_body", "own_pages"] },
   { globs: ["src/content/page_keys.ts"], areas: ["own_pages"] },
   { globs: ["src/chrome/{hint_pick,hint_targets,parent_hints,page_hints_child}.ts", "src/shared/{hint_hold,hint_labels,hint_view}.ts", "src/background/commands/hints.ts", "src/background/handlers/hint_window.ts", "src/experiment/hints.schema.json"], areas: ["hints", "pages"] },
   { globs: ["src/content/message_display.ts", "src/background/{body_requests,handlers/message_find}.ts", "src/background/commands/reading.ts"], areas: ["message_body"] },
