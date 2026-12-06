@@ -35,9 +35,13 @@ export function hold_page_for_first_read(): () => void {
     };
 }
 
-/** Calls `on_theme` with the stored theme (`undefined` when none is stored) once the first read returns and again at every change. Adds one listener to the page. */
+/** Calls `on_theme` with the stored theme (`undefined` when none is stored or the read failed) once the first read returns and again at every change. Adds one listener to the page. */
 export function watch_stored_theme(on_theme: (theme: StoredTheme | undefined) => void, after_first_read: () => void = () => {}): void {
-    messenger.storage.local.get(THEME_STORAGE_KEY).then((stored) => on_theme(stored[THEME_STORAGE_KEY] as StoredTheme | undefined), console.error).finally(after_first_read);
+    messenger.storage.local.get(THEME_STORAGE_KEY).then((stored) => on_theme(stored[THEME_STORAGE_KEY] as StoredTheme | undefined)).catch((error: unknown) => {
+        console.error(error);
+        // A failed read still gives the page its default look and tokens.
+        on_theme(undefined);
+    }).finally(after_first_read);
     messenger.storage.onChanged.addListener((changes, area) => {
         if (area === "local" && THEME_STORAGE_KEY in changes) on_theme(changes[THEME_STORAGE_KEY]!.newValue as StoredTheme | undefined);
     });
