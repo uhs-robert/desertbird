@@ -140,3 +140,11 @@ test("a later completion that draws turns reporting on while the opening one is 
     await settle();
     assert.deepEqual(page.resizes(), [441]);
 });
+
+test("a window resize makes the page send its height again, so the answer carries the reclamped height", async () => {
+    const page = await open_page();
+    await settle();
+    page.window.dispatchEvent(new page.window.Event("resize"));
+    await settle();
+    assert.deepEqual(page.resizes(), [100, 100]);
+});
