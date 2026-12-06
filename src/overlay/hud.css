@@ -14,6 +14,6 @@ html, body { margin: 0; height: 100%; background: transparent; font: 14px system
 /* As DesertFox draws a toast: the surface and text are the same for every kind, the frame takes the color of the kind, the left bar is thicker, and the corners use the theme radius. */
 #toasts > div { padding: 8px 12px; border: 1px solid var(--info_edge); border-left-width: 4px; border-radius: var(--desertfox-radius, 6px); overflow-wrap: anywhere; }
 #toasts > div.error { border-color: var(--error_edge); }
-/* A confirm prompt fills the 280 px box over the bottom of the window, so toasts go above it. The command line lifts nothing. */
-body.lifted #toasts { bottom: 292px; }
+/* A confirm prompt fills the 420 px box over the bottom of the window, so toasts go above it. The command line lifts nothing. */
+body.lifted #toasts { bottom: 432px; }
 [hidden] { display: none !important; }
