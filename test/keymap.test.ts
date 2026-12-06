@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { create_matcher } from "../vendor/desertfox/keys/matcher.ts";
 import type { MatchResult } from "../vendor/desertfox/keys/matcher.ts";
-import { DEFAULT_KEYMAP, compile_default_keymap } from "../src/background/commands/index.ts";
+import { DEFAULT_KEYMAP, HOLD_GROUPS, compile_default_keymap } from "../src/background/commands/index.ts";
 import { matcher_for_tree } from "../src/shared/keymap_tree.ts";
 import { COMPILED_KEYMAP_VERSION } from "../vendor/desertfox/prefix_tree.ts";
 
@@ -167,13 +167,89 @@ test("hint_key_sequences lists the keys bound to a pick in the mail tab tree, an
     assert.deepEqual(hint_key_sequences(root).map((sequence) => sequence.join(" ")).sort(), ["; c", "; f", "; y", "f"]);
 });
 
-test("matcher_for_tree: Space after a prefix with no Space child falls to the root binding and opens no hold", () => {
+test("] and [ hold in the mail list and not in a message view, where each step loads a message in place", async () => {
+    const { compile_tab_keymap } = await import("../src/background/commands/tab_keymaps.ts");
+    const hold_of = (root: unknown, prefix: string) => (root as { children: Record<string, { hold?: true }> }).children[prefix]?.hold;
+    assert.deepEqual(["]", "["].map((prefix) => hold_of(compiled.modes.normal, prefix)), [true, true]);
+    for (const kind of ["message", "window"] as const) {
+        const root = compile_tab_keymap(kind).compiled.modes.normal;
+        assert.deepEqual(["]", "["].map((prefix) => hold_of(root, prefix)), [undefined, undefined], kind);
+        assert.equal(hold_of(root, ";"), true, `${kind}: the hint group still holds`);
+    }
+    const window_matcher = matcher_for_tree({ version: COMPILED_KEYMAP_VERSION, root: compile_tab_keymap("window").compiled.modes.normal });
+    window_matcher.feed("normal", "]");
+    const after_space = window_matcher.feed("normal", "<Space>");
+    assert.ok(after_space.kind_ !== "pending" || !after_space.held_, "] Space in a message window opens no hold");
+});
+
+test("HOLD_GROUPS flags its groups in the compiled mail tree and no other group", () => {
+    const flagged = Object.entries(compiled.modes.normal!.children).filter(([, node]) => (node as { hold?: true }).hold).map(([key]) => key);
+    assert.deepEqual(flagged.sort(), [...HOLD_GROUPS].sort());
+});
+
+// The real mail tree: `z`, `]`, `[`, `b` and `;` hold, `d` and `g` do not.
+const mail_matcher = () => {
     const matcher = matcher_for_tree({ version: COMPILED_KEYMAP_VERSION, root: compiled.modes.normal });
-    const outcome = (token: string) => {
-        const result = matcher.feed("normal", token);
-        return result.kind_ === "match" ? result.leaf.steps[0]?.invocation.id : result.kind_;
+    const feed = (token: string, repeat?: boolean) => matcher.feed("normal", token, repeat);
+    const outcome = (token: string, repeat?: boolean) => {
+        const result = feed(token, repeat);
+        return result.kind_ === "match" ? `${result.leaf.steps[0]?.invocation.id}${result.held_ ? " held" : ""}` : result.kind_ === "pending" ? `pending ${result.typed_.join("")}${result.held_ ? " held" : ""}` : `no_match${result.ended_ ? " ended" : ""}`;
     };
-    assert.deepEqual([outcome("g"), outcome("<Space>")], ["pending", "select.toggle"]);
-    assert.deepEqual([outcome("d"), outcome("d")], ["pending", "msg.delete"]);
-    assert.equal(outcome("d"), "pending", "no hold is left open, so the next d only starts a sequence");
+    return { feed, outcome };
+};
+
+test("matcher_for_tree: Space after a prefix with no hold flag falls to the root binding and opens no hold", () => {
+    const { outcome } = mail_matcher();
+    assert.deepEqual([outcome("g"), outcome("<Space>")], ["pending g", "select.toggle"]);
+    assert.deepEqual([outcome("d"), outcome("<Space>"), outcome("d")], ["pending d", "select.toggle", "pending d"], "no d hold, so the next d only starts a sequence");
+    assert.equal(outcome("d"), "msg.delete");
+    assert.equal(outcome("d"), "pending d");
+});
+
+test("matcher_for_tree: Space in a hold group holds it, each leaf returns a held match, and a second Space ends the hold", () => {
+    const { feed, outcome } = mail_matcher();
+    for (const group of ["z", "]", "[", "b", ";"]) {
+        outcome(group);
+        assert.equal(outcome("<Space>"), `pending ${group} held`, group);
+        assert.equal(outcome("<Space>"), "no_match ended", group);
+    }
+    assert.deepEqual([outcome("z"), outcome("<Space>"), outcome("i"), outcome("i"), outcome("o")], ["pending z", "pending z held", "zoom.by held", "zoom.by held", "zoom.by held"]);
+    const leaf = feed("i");
+    assert.deepEqual(leaf.kind_ === "match" && [leaf.held_, leaf.keys], [["z"], ["z"]], "the held keys leave the hold Space out");
+    assert.equal(outcome("<Space>"), "no_match ended");
+    assert.equal(outcome("i"), "mode.insert", "the hold is gone");
+});
+
+test("matcher_for_tree: the auto-repeat of the Space that opened or ended a hold changes nothing, and a distinct Space ends it", () => {
+    const { outcome } = mail_matcher();
+    outcome("z");
+    outcome("<Space>");
+    assert.equal(outcome("<Space>", true), "pending z held");
+    assert.equal(outcome("<Space>", true), "pending z held");
+    assert.equal(outcome("i"), "zoom.by held");
+    assert.equal(outcome("<Space>", true), "pending z held", "a repeat after a held leaf runs no leaf again");
+    assert.equal(outcome("i"), "zoom.by held");
+    assert.equal(outcome("<Space>"), "no_match ended");
+    assert.equal(outcome("<Space>", true), "no_match ended", "the held ending Space picks no row");
+    assert.equal(outcome("<Space>"), "select.toggle", "a distinct Space after the hold is a root key again");
+    assert.equal(outcome("<Space>", true), "select.toggle", "the repeat of a root Space still runs");
+});
+
+test("matcher_for_tree: Backspace in the held group leaves the hold and keeps the group, and in a nested group keeps the outer group", () => {
+    const { outcome } = mail_matcher();
+    outcome("z");
+    outcome("<Space>");
+    assert.equal(outcome("<Backspace>"), "pending z", "at the held node every key stays");
+    assert.equal(outcome("i"), "zoom.by");
+    outcome("z");
+    outcome("<Space>");
+    outcome("i");
+    assert.equal(outcome("<Backspace>"), "pending z", "after a held leaf the walk stands at the held node too");
+    outcome("<Escape>");
+    outcome("b");
+    outcome("<Space>");
+    assert.equal(outcome("m"), "pending bm held");
+    assert.equal(outcome("<Backspace>"), "pending b");
+    assert.equal(outcome("u"), "filter.set", "the outer group is no longer held, so its leaf ends the sequence");
+    assert.equal(outcome("<Backspace>"), "no_match", "with nothing pending Backspace is an ordinary key");
 });

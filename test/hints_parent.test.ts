@@ -506,3 +506,77 @@ test("f c c in one burst from a message tab header and from a message window hea
         }
     }
 });
+
+// A page tab whose window root takes the label keys, with a real attribute store, so the live marker a new pick sets is there when the end of the old one is told.
+function done_setup() {
+    const attributes = new Map<string, string>();
+    let key_listener: ((event: unknown) => void) | null = null;
+    const root = { addEventListener: (type: string, listener: (event: unknown) => void) => void (type === "keydown" && (key_listener = listener)), removeEventListener: (_type: string, listener: unknown) => void (key_listener === listener && (key_listener = null)) };
+    const quiet = { addEventListener() {}, removeEventListener() {} };
+    const shown = { top: 10, left: 10, width: 20, height: 10 };
+    const control = { getBoundingClientRect: () => shown, contains: () => true, focus() {}, click() {}, matches: (selector: string) => selector.startsWith("button"), closest: () => null };
+    const element = { getAttribute: (name: string) => attributes.get(name) ?? null, setAttribute: (name: string, value: string) => void attributes.set(name, value), removeAttribute: (name: string) => void attributes.delete(name), append() {} };
+    const make_document = (matching: unknown[], document_element: unknown) => ({ querySelectorAll: () => matching, elementFromPoint: () => null, createElement: () => ({ style: {}, remove() {}, append() {}, attachShadow: () => ({ append() {} }) }), documentElement: document_element });
+    const window_like = (matching: unknown[], document_element: unknown) => ({ innerHeight: 600, innerWidth: 800, getComputedStyle: () => ({ display: "block", visibility: "visible", opacity: "1" }), document: make_document(matching, document_element), ...quiet });
+    const page = window_like([control], { ...element, getAttribute: () => null, setAttribute() {}, removeAttribute() {} });
+    const tab = { mode: { name: "preferencesTab" }, browser: { contentDocument: page.document, contentWindow: page } };
+    const main = { ...window_like([], element), windowRoot: root, matchMedia: () => ({ matches: false }), document: { ...make_document([], element), hasFocus: () => true, getElementById: () => ({ currentTabInfo: tab }) } };
+    const press = (key: string) => key_listener?.({ key, ctrlKey: false, altKey: false, metaKey: false, preventDefault() {}, stopPropagation() {} });
+    return { main, press };
+}
+
+test("hints.onDone tells the window once when the labels end, a turn later, and never for a pick that a new pick replaced", async () => {
+    const { main, press } = done_setup();
+    const platform = stub_platform([main]);
+    try {
+        const { get_hints_api, shutdown } = await import("../src/chrome/parent_hints.ts");
+        const context = { extension: { windowManager: { getWrapper: (candidate: unknown) => (candidate === main ? { id: 7 } : null) }, messageManager: { convert: () => null }, tabManager: { getWrapper: () => null } } };
+        const colors = { dark: { fill: "#000001", text: "#000002" }, light: { fill: "#000003", text: "#000004" } };
+        const api = get_hints_api(context).hints;
+        const done: unknown[] = [];
+        const stop = (api.onDone as unknown as { subscribe(listener: (value: unknown) => void): () => void }).subscribe((value) => void done.push(value));
+        const turn = () => new Promise((resolve) => setImmediate(resolve));
+
+        assert.equal(await api.pick({ windowId: 7, colors }), 1);
+        press("Escape");
+        assert.deepEqual(done, [], "the event waits a turn");
+        await turn();
+        assert.deepEqual(done, [{ windowId: 7 }]);
+
+        // Two picks back to back: the second ends the first and draws its labels at once.
+        done.length = 0;
+        await api.pick({ windowId: 7, colors });
+        await api.pick({ windowId: 7, colors });
+        await turn();
+        assert.deepEqual(done, [], "the replaced pick tells nothing, since labels are live again");
+        press("Escape");
+        await turn();
+        assert.deepEqual(done, [{ windowId: 7 }]);
+
+        // A typo ends the labels and keeps the key listener: the labels end once, and the later stop tells nothing more.
+        done.length = 0;
+        await api.pick({ windowId: 7, colors });
+        press("!");
+        await turn();
+        assert.deepEqual(done, [{ windowId: 7 }]);
+        shutdown();
+        await turn();
+        assert.deepEqual(done, [{ windowId: 7 }]);
+        stop();
+    } finally {
+        platform.restore();
+    }
+});
+
+test("the body pending request carries the held flag to the hud, and a message load tells the hud its window", async () => {
+    const heard: unknown[] = [];
+    let displayed: ((tab: { id?: number; windowId?: number }) => void) | undefined;
+    const loading_api: BodyRequestApi = { ...api, messageDisplay: { getDisplayedMessages: async () => [], onMessageDisplayed: { addListener: (listener) => void (displayed = listener) } } };
+    const which_key = { on_body_pending: async (...args: unknown[]) => void heard.push(["pending", ...args]), message_loaded: (window_id: number) => void heard.push(["loaded", window_id]) };
+    const handle = create_body_requests({ registry, api: loading_api, allowed: async () => new Set(), run: async () => {}, which_key });
+    await handle({ type: "body.pending", keys: [";"], held: true }, { tab: { id: 5, windowId: 9 } });
+    await handle({ type: "body.pending", keys: [";"], held: "yes" }, { tab: { id: 5, windowId: 9 } });
+    displayed?.({ id: 5, windowId: 9 });
+    displayed?.({ id: 5 });
+    assert.deepEqual(heard, [["pending", 9, [";"], "message", true], ["pending", 9, [";"], "message", undefined], ["loaded", 9]]);
+});

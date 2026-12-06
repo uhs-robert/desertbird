@@ -57,8 +57,8 @@ function compare_rows(left: SortRow, right: SortRow): number {
     return by_code_point(left.key.toLowerCase(), right.key.toLowerCase()) || by_code_point(right.key, left.key);
 }
 
-/** The panel for a half-typed sequence, or null when no key can follow it. The title is the chain of group names. */
-export function which_key_panel(root: TreeBranch, keys: readonly string[], settings: Pick<Settings, "which_key_border">): WhichKeyPanel | null {
+/** The panel for a half-typed sequence, or null when no key can follow it. The title is the chain of group names. `held` marks a group a hold keeps open. */
+export function which_key_panel(root: TreeBranch, keys: readonly string[], settings: Pick<Settings, "which_key_border">, held = false): WhichKeyPanel | null {
     const branch = branch_at(root, keys);
     if (branch === null) return null;
     const rows = shown_children(branch).map(([token, child]) =>
@@ -66,7 +66,7 @@ export function which_key_panel(root: TreeBranch, keys: readonly string[], setti
     );
     if (rows.length === 0) return null;
     rows.sort(compare_rows);
-    return { title: title_chain(root, keys), rows, border: settings.which_key_border };
+    return { title: title_chain(root, keys), rows, border: settings.which_key_border, ...(held && { held }) };
 }
 
 /** Whether the panel may open on its own after the delay. A sequence in `which_key_skip` waits for a key that leads on, and a panel already up redraws at once. */

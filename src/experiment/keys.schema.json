@@ -58,7 +58,7 @@
             "properties": {
               "command": {
                 "type": "string",
-                "description": "A command id, or \"pending\" for a change of the half-typed sequence. That event carries `keys` and `windowId` only."
+                "description": "A command id, or \"pending\" for a change of the half-typed sequence. That event carries `keys`, `windowId` and `held` only."
               },
               "keys": {
                 "type": "array",
@@ -75,6 +75,10 @@
               },
               "count": {
                 "type": "integer"
+              },
+              "held": {
+                "type": "boolean",
+                "description": "With keys: a hold keeps their group open, so the panel opens at once and says how to leave."
               },
               "windowId": {
                 "type": "integer"

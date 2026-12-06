@@ -342,7 +342,7 @@ const external_editor = create_external_editor({
 });
 
 // The keys and the bridge `act` frame share this API, so a bridge move lands in the same undo log as a key move.
-const handler_api = { ...messenger, hints: themed_hints(messenger.hints, async () => (await config_store.read()).settings.theme, read_hint_keys, async () => (await config_store.read()).settings.hint_letters), keys: messenger.keys, app: messenger.app, overlay: command_line_overlay, cmdline, search, toasts: hud, which_key: hud, quick_replies: create_quick_reply_store(messenger), snooze: { items: snoozes, now: () => new Date(), create_timeout_ms: CREATE_FOLDER_TIMEOUT_MS }, followup: { items: followups, now: () => new Date() }, undo: { log: create_undo_log(messenger), retry_delays_ms: UNDO_RETRY_DELAYS_MS }, external_editor };
+const handler_api = { ...messenger, hints: themed_hints(messenger.hints, async () => (await config_store.read()).settings.theme, read_hint_keys, async () => (await config_store.read()).settings.hint_letters, hud), keys: messenger.keys, app: messenger.app, overlay: command_line_overlay, cmdline, search, toasts: hud, which_key: hud, quick_replies: create_quick_reply_store(messenger), snooze: { items: snoozes, now: () => new Date(), create_timeout_ms: CREATE_FOLDER_TIMEOUT_MS }, followup: { items: followups, now: () => new Date() }, undo: { log: create_undo_log(messenger), retry_delays_ms: UNDO_RETRY_DELAYS_MS }, external_editor };
 const router = create_router(registry, handler_api);
 
 // The bridge to the native host. It connects only while the `bridge` setting is on, and runs a command only through the bridge rules and the router.
@@ -444,6 +444,8 @@ messenger.windows.onFocusChanged.addListener((window_id) => {
     hud.close_which_key(window_id === NO_WINDOW ? undefined : window_id);
     if (window_id !== NO_WINDOW) void bridge.mode_changed();
 });
+// A pick from a held group hid the panel. The key runtime still holds the group, so the panel comes back when the labels end.
+messenger.hints?.onDone.addListener(({ windowId }) => hud.resume(windowId));
 
 // The hud draws in main windows, message windows and compose windows. A main window and a message window draw the mode label in their status bar. A compose window draws its own.
 const HUD_WINDOW_KINDS: Record<string, "main" | "message" | "compose"> = { normal: "main", [MESSAGE_WINDOW_TYPE]: "message", [COMPOSE_WINDOW_TYPE]: "compose" };

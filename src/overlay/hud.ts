@@ -34,6 +34,8 @@ function make<K extends keyof HTMLElementTagNameMap>(tag: K, class_name: string,
 
 // DesertFox's panel look: its sheet and its column chooser are vendored, and the sheet reads the `--desertfox-*` tokens that `follow_theme` publishes on the page root.
 const FOOTER: readonly [key: string, word: string][] = [["ESC", "close"]];
+// A held group stays open after each leaf, so the footer names the ways out. The glyphs are DesertFox's held footer.
+const HELD_FOOTER: readonly [key: string, word: string][] = [["ESC", "leave hold"], ["\u2423", "end hold"], ["\u2190", "back"]];
 
 let drawn_panel: HudState["which_key"] = null;
 
@@ -50,7 +52,7 @@ function draw_which_key(panel: HudState["which_key"]): void {
         list.append(line);
     }
     const footer = make("div", "footer");
-    for (const [key, word] of FOOTER) footer.append(make("span", "", key), word);
+    for (const [key, word] of panel.held ? HELD_FOOTER : FOOTER) footer.append(make("span", "", key), word);
     const body = make("div", "body");
     body.append(list, footer);
     const frame = make("div", `frame ${panel.border}`);

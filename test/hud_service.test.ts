@@ -42,7 +42,7 @@ function setup(overrides: Partial<Settings> = {}) {
         labels.splice(labels_at);
         label_colors.splice(colors_at);
     };
-    const pending = async (keys: string[], window_id = 1, extra: { source?: "page" | "message"; root?: true } = {}): Promise<void> => (await track_once(window_id), hud.on_keys_event({ command: "pending", keys, windowId: window_id, ...extra }));
+    const pending = async (keys: string[], window_id = 1, extra: { source?: "page" | "message"; root?: true; held?: true } = {}): Promise<void> => (await track_once(window_id), hud.on_keys_event({ command: "pending", keys, windowId: window_id, ...extra }));
     const body_pending = (keys: string[], window_id = 1, source: "message" | "own" = "message"): Promise<void> => hud.on_body_pending(window_id, keys, source);
     const state = async (window_id = 1): Promise<HudState> => (await hud.handle({ type: "hud.state", windowId: window_id }))!;
     const set_mode = async (mode: KeysMode["mode"], window_id = 1): Promise<void> => (await track_once(window_id), hud.on_keys_event({ command: "mode", mode, windowId: window_id }));
@@ -756,4 +756,117 @@ test("a root report of a compose window shows the compose root at once and the n
     await pending([], 9);
     await settle();
     assert.deepEqual(log, ["mount hud@9", "unmount hud@9"]);
+});
+
+test("a held report opens the panel at once, with a delay of zero and with its prefix in which_key_skip, and the panel says held", async () => {
+    const { log, pending, state } = setup({ which_key_delay_ms: 0, which_key_skip: ["g"] });
+    await pending(["g"], 1, { held: true });
+    await settle();
+    assert.deepEqual(log, ["mount hud@1"]);
+    const panel = (await state()).which_key;
+    assert.equal(panel?.held, true);
+    assert.deepEqual(panel?.title, ["+Go"]);
+    await pending(["g"]);
+    await settle();
+    assert.equal((await state()).which_key, null, "the same keys with no hold follow the settings again");
+});
+
+test("a held report counts as a key event: a delayed panel of the plain prefix cannot draw over it", async () => {
+    const { timers, pending, state } = setup({ which_key_delay_ms: 300 });
+    await pending(["g"]);
+    await pending(["g"], 1, { held: true });
+    await settle();
+    timers.advance(1000);
+    await settle();
+    assert.equal((await state()).which_key?.held, true);
+    assert.equal(timers.pending(), 0);
+});
+
+test("a pick hides a held panel and the end of its labels shows it again, and a later key report shows it too", async () => {
+    const { hud, log, pending, state } = setup();
+    await pending(["g"], 1, { held: true });
+    await settle();
+    hud.suspend(1);
+    await settle();
+    assert.equal((await state()).which_key, null);
+    assert.deepEqual(log, ["mount hud@1", "changed 1"], "the page stays mounted and draws no panel");
+    hud.resume(1);
+    await settle();
+    assert.equal((await state()).which_key?.held, true);
+    hud.suspend(1);
+    await pending(["g"], 1, { held: true });
+    await settle();
+    assert.equal((await state()).which_key?.held, true, "a key after the pick began clears the hide");
+    hud.resume(1);
+    hud.resume(1);
+    await settle();
+    assert.equal((await state()).which_key?.held, true);
+});
+
+test("an end of labels after a tab change, a blur or an end report draws nothing", async () => {
+    for (const leave of [(hud: ReturnType<typeof setup>["hud"]) => hud.close_which_key(), (hud: ReturnType<typeof setup>["hud"]) => hud.close_which_key(2)]) {
+        const { hud, pending, state } = setup();
+        await pending(["g"], 1, { held: true });
+        await settle();
+        hud.suspend(1);
+        leave(hud);
+        hud.resume(1);
+        await settle();
+        assert.equal((await state()).which_key, null);
+    }
+    const { hud, pending, state } = setup();
+    await pending(["g"], 1, { held: true });
+    await settle();
+    hud.suspend(1);
+    await pending([]);
+    hud.resume(1);
+    await settle();
+    assert.equal((await state()).which_key, null);
+});
+
+test("the end of labels in one window leaves the hidden panel of another hidden", async () => {
+    const { hud, pending, state } = setup();
+    await pending(["g"], 2);
+    await pending(["g"], 1, { held: true });
+    await settle();
+    hud.suspend(1);
+    hud.suspend(2);
+    hud.resume(2);
+    await settle();
+    assert.equal((await state(1)).which_key, null);
+    assert.equal((await state(2)).which_key, null, "window 2 had no panel to show");
+    hud.resume(1);
+    await settle();
+    assert.equal((await state(1)).which_key?.held, true);
+});
+
+test("a message load ends the panel of a message document's keys and keeps the mail tab's", async () => {
+    const { hud, pending, state } = setup();
+    await pending(["g"], 1, { held: true });
+    await settle();
+    hud.message_loaded(1);
+    await settle();
+    assert.equal((await state()).which_key?.held, true, "stepping through messages in a mail tab hold loads one with each key");
+    await hud.on_body_pending(1, ["g"], "message", true);
+    await settle();
+    hud.suspend(1);
+    hud.message_loaded(1);
+    hud.resume(1);
+    await settle();
+    assert.equal((await state()).which_key, null, "the new document has no keys typed, so the labels' end shows nothing");
+});
+
+test("a message load stops the delayed panel of a message document's prefix, and leaves the mail tab's delayed panel", async () => {
+    const { hud, timers, pending, state } = setup({ which_key_delay_ms: 300 });
+    await pending(["j"]);
+    await hud.on_body_pending(1, ["g"], "message");
+    hud.message_loaded(1);
+    timers.advance(1000);
+    await settle();
+    assert.equal((await state()).which_key, null, "the old document's prefix opens no panel over the new one");
+    await pending(["g"]);
+    hud.message_loaded(1);
+    timers.advance(1000);
+    await settle();
+    assert.deepEqual((await state()).which_key?.title, ["+Go"], "a mail tab hold steps through messages, so its prefix survives a load");
 });

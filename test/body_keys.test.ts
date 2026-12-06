@@ -160,12 +160,14 @@ function stub_runtime() {
     const sent: unknown[] = [];
     const reports: string[][] = [];
     const trees: unknown[] = [];
+    // Each report as its keys, with " held" when a hold keeps the group open.
+    const held_reports: string[] = [];
     let listener: ((message: unknown) => Promise<{ found: boolean }> | undefined) | undefined;
     const runtime: BodyRuntime = {
-        sendMessage: async (message) => void (message.type === "body.pending" ? (reports.push(message.keys), trees.push(message.tree)) : sent.push(message)),
+        sendMessage: async (message) => void (message.type === "body.pending" ? (reports.push(message.keys), trees.push(message.tree), held_reports.push(`${message.keys.join("")}${message.held ? " held" : ""}`)) : sent.push(message)),
         onMessage: { addListener: (added) => void (listener = added) },
     };
-    return { runtime, sent, reports, trees, receive: (message: unknown) => listener?.(message) };
+    return { runtime, sent, reports, trees, held_reports, receive: (message: unknown) => listener?.(message) };
 }
 
 function stub_storage(stored: Record<string, unknown>) {
@@ -186,9 +188,9 @@ function record() {
 async function started(stored: Record<string, unknown> = { [KEYMAP_STORAGE_KEY]: record() }, own_page = false, parent_pick?: (action: HintAction | undefined) => Promise<number>) {
     const window = new StubWindow();
     const { storage, change } = stub_storage(stored);
-    const { runtime, sent, reports, receive } = stub_runtime();
+    const { runtime, sent, reports, held_reports, receive } = stub_runtime();
     await (own_page ? start_body_script(window, storage, runtime, (element) => element.click()) : start_body_script(window, storage, runtime, undefined, "message_tree", parent_pick));
-    return { window, change, sent, reports, receive };
+    return { window, change, sent, reports, held_reports, receive };
 }
 
 /** The answer of the parent's pick, or of the default that sends every pick back to the body, arrives after the key. */
@@ -1120,4 +1122,131 @@ test("j in an input is not cancelled, and a select in a message document keeps i
     message.window.press("Escape", { target: select });
     assert.equal(select.selectedIndex, 0);
     assert.equal(select.blurs, 0);
+});
+
+// The message tree flags `;` as a hold group (`HOLD_GROUPS`).
+test("Space after ; holds the hint group in a message: each pick runs with no prefix once the parent's labels answer, and each held report is sent though its keys did not change", async () => {
+    const picks: (HintAction | undefined)[] = [];
+    const { window, held_reports } = await started(undefined, false, async (action) => (picks.push(action), 3));
+    window.press(";");
+    assert.equal(window.press(" ").cancelled, true);
+    window.press("c");
+    await settle();
+    window.press("f");
+    await settle();
+    assert.deepEqual(picks, ["activate", "focus"]);
+    assert.deepEqual(held_reports, [";", "; held", "; held", "; held"]);
+});
+
+test("a distinct Space ends a hold in a message and is spent, the auto-repeat of either Space changes nothing, and Backspace leaves the hold and keeps the group", async () => {
+    const { window, held_reports, sent } = await started(undefined, false, async () => 3);
+    window.press(";");
+    window.press(" ");
+    assert.equal(window.press(" ", { repeat: true }).cancelled, true);
+    assert.equal(window.press(" ").cancelled, true);
+    assert.equal(window.press(" ", { repeat: true }).cancelled, true);
+    assert.deepEqual(window.scrolls, [], "no Space reached the root binding (page down)");
+    assert.deepEqual(held_reports, [";", "; held", "; held", ""]);
+    window.press(";");
+    window.press(" ");
+    assert.equal(window.press("Backspace").cancelled, true);
+    assert.deepEqual(held_reports.slice(-1), [";"], "the same keys, now not held, still go");
+    assert.deepEqual(sent, []);
+});
+
+test("a blur ends a hold in a message, and a held leaf that opens the command line ends it too", async () => {
+    const picks: unknown[] = [];
+    // The default `; ;` runs nothing in a message, so a user key under `;` opens the command line here.
+    const root = JSON.parse(JSON.stringify(compile_tab_keymap("message", { ";o": { id: "cmdline.open" } }).compiled.modes.normal)) as unknown;
+    const { window, held_reports, sent } = await started({ [KEYMAP_STORAGE_KEY]: { message_tree: { version: COMPILED_KEYMAP_VERSION, root } } }, false, async (action) => (picks.push(action), 3));
+    window.press(";");
+    window.press(" ");
+    window.fire("blur");
+    window.press("c");
+    await settle();
+    assert.deepEqual(picks, []);
+    assert.deepEqual(held_reports, [";", "; held", ""]);
+    sent.length = 0;
+    window.press(";");
+    window.press(" ");
+    window.press("o");
+    assert.deepEqual(sent.map((message) => (message as { command?: string }).command), ["cmdline.open"]);
+    assert.deepEqual(held_reports.slice(-3), ["; held", "; held", ""], "the held report comes first, and the end follows it");
+    window.press("c");
+    await settle();
+    assert.deepEqual(picks, [], "c after the command line is no hint");
+});
+
+test("Space after a group with no hold flag in a message falls to the root binding", async () => {
+    const { window, held_reports } = await started();
+    window.press("g");
+    assert.equal(window.press(" ").cancelled, false, "the message keys bind no Space, so Thunderbird gets it");
+    window.press("g");
+    assert.deepEqual(window.scrolls, [], "the second g only starts a sequence");
+    assert.deepEqual(held_reports, ["g", "", "g"]);
+});
+
+test("labels the body draws itself hide the held panel, and their end shows it again, by a pick, Escape or a scroll", async () => {
+    const { window, held_reports } = await started();
+    window.elements = [new StubElement(), new StubElement({ top: 40, left: 10, width: 50, height: 12 })];
+    for (const key of [";", " ", "c"]) window.press(key);
+    await settle();
+    assert.deepEqual(held_reports, [";", "; held", "; held", ""], "no hints.onDone comes for these labels, so the body hides the panel itself");
+    window.press("Escape");
+    assert.deepEqual(held_reports.slice(-1), ["; held"]);
+    window.press("f");
+    await settle();
+    window.fire("scroll");
+    assert.deepEqual(held_reports.slice(-2), ["", "; held"]);
+    window.press("c");
+    await settle();
+    window.press("a");
+    assert.deepEqual(held_reports.slice(-3), ["; held", "", "; held"], "a pick ends the labels, and the hold stays");
+});
+
+test("labels the body draws with no hold leave the reports alone", async () => {
+    const { window, held_reports } = await started();
+    window.elements = [new StubElement()];
+    window.press("f");
+    await settle();
+    window.press("Escape");
+    assert.deepEqual(held_reports, []);
+});
+
+test("a held pick whose body has nothing to label sends the held report again at once, since no labels will end", async () => {
+    const { window, held_reports } = await started();
+    for (const key of [";", " ", "c"]) window.press(key);
+    await settle();
+    assert.deepEqual(held_reports, [";", "; held", "; held", "; held"], "the hud hid the panel for the pick, and this brings it back");
+});
+
+test("Backspace before the parent answers leaves the hold, so the body's own labels end with no held panel", async () => {
+    let answer: (count: number) => void = () => {};
+    const { window, held_reports } = await started(undefined, false, () => new Promise((resolve) => (answer = resolve)));
+    window.elements = [new StubElement()];
+    for (const key of [";", " ", "c"]) window.press(key);
+    window.press("Backspace");
+    answer(-1);
+    await settle();
+    window.press("Escape");
+    assert.ok(!held_reports.slice(3).some((report) => report.endsWith("held")), `${held_reports}`);
+});
+
+test("a keymap change while the body's own labels show drops the hidden hold, since the new matcher holds nothing", async () => {
+    const { window, held_reports, change } = await started();
+    window.elements = [new StubElement()];
+    for (const key of [";", " ", "c"]) window.press(key);
+    await settle();
+    change(record());
+    window.press("Escape");
+    assert.ok(!held_reports.slice(4).some((report) => report.endsWith("held")), `${held_reports}`);
+});
+
+test("a blur while the body's own labels show ends the hold with no held report after the end", async () => {
+    const { window, held_reports } = await started();
+    window.elements = [new StubElement()];
+    for (const key of [";", " ", "c"]) window.press(key);
+    await settle();
+    window.fire("blur");
+    assert.ok(!held_reports.slice(4).some((report) => report.endsWith("held")), `${held_reports}`);
 });

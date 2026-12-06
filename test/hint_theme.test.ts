@@ -75,3 +75,24 @@ test("every argument the background passes to hints.pick is declared in the Expe
     assert.ok(passed.includes("hintLetters") && passed.includes("hintKeys"));
     for (const name of passed) assert.ok(declared.includes(name), `${name} is passed to hints.pick but not declared in hints.schema.json`);
 });
+
+test("a pick hides the held panel of its window first, and shows it again itself only when no labels drew or the call failed", async () => {
+    const calls: string[] = [];
+    const panel = { suspend: (window_id: number) => void calls.push(`suspend ${window_id}`), resume: (window_id: number) => void calls.push(`resume ${window_id}`) };
+    const picking = (answer: () => Promise<number>) => themed_hints({ sendEnter: async () => {}, pick: async () => (calls.push("pick"), answer()) }, async () => "oasis_sol", async () => [], undefined, panel)!;
+    assert.equal(await picking(async () => 3).pick({ windowId: 4 }), 3);
+    assert.deepEqual(calls, ["suspend 4", "pick"], "labels drew, so hints.onDone shows the panel when they end");
+    calls.length = 0;
+    assert.equal(await picking(async () => 0).pick({ windowId: 4 }), 0);
+    assert.deepEqual(calls, ["suspend 4", "pick", "resume 4"], "nothing to pick: no labels, no onDone");
+    calls.length = 0;
+    await assert.rejects(picking(async () => Promise.reject(new Error("no window 4"))).pick({ windowId: 4 }), /no window 4/);
+    assert.deepEqual(calls, ["suspend 4", "pick", "resume 4"], "a failed call brings the panel back and still fails");
+    calls.length = 0;
+    assert.equal(await picking(async () => -1).pick({ windowId: 4, tabId: 2, place: "message" }), -1);
+    assert.deepEqual(calls, ["suspend 4", "pick"], "the body labels itself: the next key brings the panel back");
+    calls.length = 0;
+    const failing_theme = themed_hints({ sendEnter: async () => {}, pick: async () => 3 }, async () => Promise.reject(new Error("storage is gone")), async () => [], undefined, panel)!;
+    await assert.rejects(failing_theme.pick({ windowId: 5 }), /storage is gone/);
+    assert.deepEqual(calls, ["suspend 5", "resume 5"], "a failure before the call brings the panel back too");
+});

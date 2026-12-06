@@ -1014,3 +1014,94 @@ test("after a hint typo the header keys drop the plain keys that start no pick, 
         runtime.shutdown();
     }
 });
+
+// The compiled trees flag the hold groups (`HOLD_GROUPS`): `z` and `;` in a page tab, `]` in a message window.
+const held_reports = (events: KeysEvent[]) => events.filter((event): event is KeysPending => "keys" in event).map((event) => `${event.keys.join("")}${event.held ? " held" : ""}`);
+
+test("Space in a hold group of a page tab keeps it open: each leaf runs, every report says held, and a distinct Space ends it and is spent", () => {
+    const { windows, events, invocations, runtime } = setup();
+    runtime.install(tree());
+    const window = windows[0]!;
+    press(window, "z");
+    assert.equal(press(window, " ").cancelled, true);
+    assert.equal(press(window, " ", { repeat: true }).cancelled, true);
+    press(window, "i");
+    press(window, "i");
+    assert.deepEqual(invocations().map((event) => event.command), ["zoom.by", "zoom.by"]);
+    assert.equal(press(window, " ").cancelled, true, "the Space that ends the hold reaches no page");
+    assert.equal(press(window, " ", { repeat: true }).cancelled, true);
+    assert.deepEqual(held_reports(events), ["z", "z held", "z held", "z held", "z held", ""]);
+    press(window, "i");
+    assert.equal(invocations().length, 2);
+});
+
+test("Backspace in a held group leaves the hold and keeps the group, and a group with no hold flag takes no Space", () => {
+    const { windows, events, invocations, runtime } = setup();
+    runtime.install(tree());
+    const window = windows[0]!;
+    for (const key of ["z", " ", "i"]) press(window, key);
+    assert.equal(press(window, "Backspace").cancelled, true);
+    press(window, "i");
+    assert.equal(invocations().length, 2);
+    assert.deepEqual(held_reports(events).slice(-3), ["z held", "z", ""], "after Backspace the group is not held, so its leaf ends it");
+    events.length = 0;
+    press(window, "g");
+    assert.equal(press(window, " ").cancelled, false, "g is no hold group, and the page binds no Space, so the page gets it");
+    assert.deepEqual(held_reports(events), ["g", ""]);
+});
+
+test("a message window header takes no hold on `]`: the step loads the next message in place, so ] Space falls through as before", () => {
+    const { windows, invocations, events, runtime } = setup();
+    runtime.install(tree());
+    const window = windows[0]!;
+    window.situation = "message";
+    window.message_window = true;
+    for (const key of ["]", " ", "u"]) press(window, key);
+    assert.deepEqual(held_reports(events).slice(0, 2), ["]", ""]);
+    assert.ok(!held_reports(events).some((report) => report.endsWith("held")));
+    assert.ok(!invocations().some((event) => event.command === "step.message"), "u after the dropped prefix is no step");
+});
+
+test("a tab switch and a window blur end a hold in a page tab", () => {
+    for (const leave of [(window: FakeWindow) => [...window.tab_listeners].forEach((listener) => listener()), (window: FakeWindow) => [...window.blur_listeners].forEach((listener) => listener())]) {
+        const { windows, invocations, runtime } = setup();
+        runtime.install(tree());
+        const window = windows[0]!;
+        press(window, "z");
+        press(window, " ");
+        leave(window);
+        press(window, "i");
+        assert.deepEqual(invocations(), []);
+    }
+});
+
+test("a held leaf that opens the command line ends the hold, and a held hint pick keeps it until the labels end", () => {
+    const { windows, events, invocations, advance, runtime } = setup();
+    runtime.install(tree(), ["cmdline.open", "hint.window"]);
+    const window = windows[0]!;
+    for (const key of [";", " ", ";"]) press(window, key);
+    assert.deepEqual(held_reports(events), [";", "; held", "; held", ""]);
+    advance(2000);
+    press(window, "c");
+    assert.ok(!invocations().some((event) => event.command === "hint.window"), "c after the command line runs its root binding, no hint");
+    events.length = 0;
+    for (const key of [";", " ", "c"]) press(window, key);
+    assert.equal(press(window, "c").cancelled, true, "the labels own the keys");
+    window.hints_done++;
+    press(window, "c");
+    assert.deepEqual(invocations().map((event) => event.command), ["hint.window", "hint.window"]);
+    assert.deepEqual(held_reports(events), [";", "; held", "; held", "; held"]);
+});
+
+test("a key of the page actor's child opens no hold, since the child knows none", () => {
+    const { windows, events, invocations, runtime } = setup();
+    runtime.install(tree());
+    const window = windows[0]!;
+    window.situation = "remote";
+    runtime.on_child_key(window, child_key("z"));
+    runtime.on_child_key(window, child_key(" "));
+    runtime.on_child_key(window, child_key("i"));
+    assert.ok(!held_reports(events).some((report) => report.endsWith("held")));
+    assert.deepEqual(held_reports(events), ["z", ""]);
+    assert.ok(!invocations().some((event) => event.command === "zoom.by"));
+});

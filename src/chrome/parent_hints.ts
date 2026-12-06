@@ -2,10 +2,10 @@
 
 import { focus_chain } from "./focus.ts";
 import type { FocusDocument } from "./focus.ts";
-import { guard } from "./platform.ts";
+import { guard, load_platform } from "./platform.ts";
 import type { ExtensionContext } from "./platform.ts";
 import { HINTS_DONE_ATTRIBUTE, HINTS_HOLD_ATTRIBUTE, HINTS_LIVE_ATTRIBUTE } from "../shared/protocol.ts";
-import type { HintAction, HintLabelScheme, HintsPickArgs, HintsSendEnterArgs } from "../shared/protocol.ts";
+import type { HintAction, HintLabelScheme, HintsDone, HintsPickArgs, HintsSendEnterArgs } from "../shared/protocol.ts";
 import { collect_message_targets, collect_page_targets, collect_targets } from "./hint_targets.ts";
 import type { HintMailPane } from "./hint_targets.ts";
 import { end_pick, start_pick } from "./hint_pick.ts";
@@ -112,7 +112,9 @@ function listen(target: ListenerTarget, type: string, listener: (event: never) =
 // The clipboard service of the parent. The label is typed later, inside this Experiment, and the background cannot wait for that key. So the pick writes the text here when the label completes.
 const copy_to_clipboard = (text: string): void => Cc["@mozilla.org/widget/clipboardhelper;1"]!.getService(Ci["nsIClipboardHelper"]).copyString(text);
 
-function pick_host(main: PickMainWindow, documents: ListenerTarget[], message?: ListenerTarget): PickHost {
+const done_listeners = new Set<(done: HintsDone) => void>();
+
+function pick_host(main: PickMainWindow, window_id: number, documents: ListenerTarget[], message?: ListenerTarget): PickHost {
     return {
         copy: copy_to_clipboard,
         on_key(listener) {
@@ -121,7 +123,9 @@ function pick_host(main: PickMainWindow, documents: ListenerTarget[], message?: 
             root.setAttribute(HINTS_LIVE_ATTRIBUTE, "");
             const stop = listen(main.windowRoot ?? main, "keydown", listener as (event: PickKeyEvent) => void);
             let live = true;
-            const labels_gone = () => void (live && ((live = false), root.removeAttribute(HINTS_LIVE_ATTRIBUTE), root.setAttribute(HINTS_DONE_ATTRIBUTE, String(Number(root.getAttribute(HINTS_DONE_ATTRIBUTE)) + 1))));
+            // A new pick ends the old one first and draws its labels before its call returns, so the event waits for that and stays quiet when labels are live again.
+            const tell_done = () => root.getAttribute(HINTS_LIVE_ATTRIBUTE) === null && done_listeners.forEach((listener) => listener({ windowId: window_id }));
+            const labels_gone = () => void (live && ((live = false), root.removeAttribute(HINTS_LIVE_ATTRIBUTE), root.setAttribute(HINTS_DONE_ATTRIBUTE, String(Number(root.getAttribute(HINTS_DONE_ATTRIBUTE)) + 1)), Promise.resolve().then(tell_done)));
             // The page keys see a key before this listener, so they read the end of the hold here and drop what it drops.
             return { hold: (ends_at) => (labels_gone(), root.setAttribute(HINTS_HOLD_ATTRIBUTE, String(ends_at))), stop: () => (stop(), labels_gone(), root.removeAttribute(HINTS_HOLD_ATTRIBUTE)) };
         },
@@ -142,12 +146,12 @@ function message_document_of(main: PickMainWindow, tab: FrontTab | null | undefi
 }
 
 /** Labels the header of `message` and its body, or the header alone when the body is remote (a feed shown as a web page) or not loaded. */
-function pick_in_message(main: PickMainWindow, message: MessageDocument, scheme: HintLabelScheme, action: HintAction | undefined, hint_keys: string[][], hint_letters?: string): number {
+function pick_in_message(main: PickMainWindow, window_id: number, message: MessageDocument, scheme: HintLabelScheme, action: HintAction | undefined, hint_keys: string[][], hint_letters?: string): number {
     const pane = message.document.getElementById("messagepane") as MessagePane | null;
     const body = pane && !pane.isRemoteBrowser && pane.contentDocument ? pane.contentWindow : null;
     // The Enter waits for the end of the key that picked, and goes only to the picked element while it holds the focus.
     const open = (picked: unknown) => void main.setTimeout(() => focus_chain(main.document as unknown as FocusDocument).at(-1) === picked && focus_is_picked_target(main as unknown as EnterWindow) && press_enter(main as unknown as EnterWindow), 0);
-    return start_pick(pick_host(main, [main, message, ...(body ? [body] : [])], message), collect_message_targets(message, body, open), scheme, action, hint_keys, hint_letters);
+    return start_pick(pick_host(main, window_id, [main, message, ...(body ? [body] : [])], message), collect_message_targets(message, body, open), scheme, action, hint_keys, hint_letters);
 }
 
 /** The tab manager maps a tab of `tabmail` to its MailExtension tab id. */
@@ -173,15 +177,15 @@ export function get_hints_api(context: HintsContext) {
                     // The focus left the body during the trip from the body script, or the body that asked lost the front to another tab on the way (a message window has one message and no tabs), so the key is stale.
                     if (!pane || (tabmail && context.extension.tabManager.getWrapper(tab)?.id !== tabId)) return 0;
                     // The body script labels a body the parent cannot read itself.
-                    return pane.isRemoteBrowser || !pane.contentDocument ? -1 : pick_in_message(main, pane.ownerDocument.defaultView, scheme, action, hintKeys, hintLetters);
+                    return pane.isRemoteBrowser || !pane.contentDocument ? -1 : pick_in_message(main, windowId, pane.ownerDocument.defaultView, scheme, action, hintKeys, hintLetters);
                 }
                 const message = message_document_of(main, tab);
-                if (message) return pick_in_message(main, message, scheme, action, hintKeys, hintLetters);
+                if (message) return pick_in_message(main, windowId, message, scheme, action, hintKeys, hintLetters);
                 if (!tab) throw new Error(`no tab in window ${windowId}`);
                 const pane = front_about_3pane(tabmail) as (HintMailPane & ListenerTarget) | null;
                 if (pane) {
                     const reading = pane.messageBrowser.contentWindow as ListenerTarget | null | undefined;
-                    return start_pick(pick_host(main, [main, pane, ...(reading ? [reading] : [])]), collect_targets(main, pane), scheme, action, hintKeys, hintLetters);
+                    return start_pick(pick_host(main, windowId, [main, pane, ...(reading ? [reading] : [])]), collect_targets(main, pane), scheme, action, hintKeys, hintLetters);
                 }
                 const browser = tab.browser ?? tab.chromeBrowser;
                 const actor = browser?.isRemoteBrowser ? browser.browsingContext?.currentWindowGlobal?.getExistingActor("DesertBirdPage") : undefined;
@@ -198,12 +202,22 @@ export function get_hints_api(context: HintsContext) {
                     }
                 }
                 const page = (browser?.contentDocument ? browser.contentWindow : null) ?? null;
-                return start_pick(pick_host(main, [main, ...(page ? [page] : [])]), collect_page_targets(main, page), scheme, action, hintKeys, hintLetters);
+                return start_pick(pick_host(main, windowId, [main, ...(page ? [page] : [])]), collect_page_targets(main, page), scheme, action, hintKeys, hintLetters);
             }),
+            onDone: new (load_platform().ExtensionCommon.EventManager)({
+                context,
+                name: "hints.onDone",
+                register: (fire) => {
+                    const listener = (done: HintsDone) => fire.async(done);
+                    done_listeners.add(listener);
+                    return () => done_listeners.delete(listener);
+                },
+            }).api(),
         },
     };
 }
 
 export function shutdown(): void {
     end_pick();
+    done_listeners.clear();
 }

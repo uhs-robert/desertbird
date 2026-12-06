@@ -4,7 +4,7 @@ import type { JsonValue, KeysEvent, ModeName, PaneResizeDirection } from "../sha
 import type { TreeLeaf } from "../../vendor/desertfox/prefix_tree.ts";
 import { event_to_token } from "../../vendor/desertfox/keys/token.ts";
 import type { KeyEventLike } from "../../vendor/desertfox/keys/token.ts";
-import { NORMAL_MODE, is_plain_printable, matcher_for_tree } from "../shared/keymap_tree.ts";
+import { NORMAL_MODE, is_plain_printable, matcher_for_tree, report_of } from "../shared/keymap_tree.ts";
 import { leaves_insert } from "./escape_rule.ts";
 import { run_motion } from "./motions.ts";
 import type { ViewPort } from "./motions.ts";
@@ -14,6 +14,7 @@ export interface KeydownEvent extends KeyEventLike {
     target: unknown;
     originalTarget?: unknown;
     defaultPrevented?: boolean;
+    repeat?: boolean;
     preventDefault(): void;
     stopPropagation(): void;
 }
@@ -91,9 +92,9 @@ export function create_runtime<Window extends KeyTarget>(deps: RuntimeDeps<Windo
     // How many keys the last report held. Plain keys then report nothing, and an end is reported once.
     let was = 0;
     // Tells the background the keys typed so far, so it can list the keys that may follow. No keys means the sequence ended. A tab change or a window blur is not reported here: the background watches those.
-    const pend = (w: Window, keys: string[]) => {
-        if (keys.length || was) deps.emit({ command: "pending", keys, windowId: deps.window_id_of(w) });
-        was = keys.length;
+    const pend = (w: Window, report: ReturnType<typeof report_of> = { keys: [] }) => {
+        if (report.keys.length || was) deps.emit({ command: "pending", ...report, windowId: deps.window_id_of(w) });
+        was = report.keys.length;
     };
 
     // The mode the background last heard and the window it heard it in. The anchor and the resize flag are shared by all windows, so another window can end a mode, and the end goes to the window that heard the start. Only a change is sent.
@@ -149,6 +150,8 @@ export function create_runtime<Window extends KeyTarget>(deps: RuntimeDeps<Windo
             if (step.runs_in === "background" && hold_commands.has(step.invocation.id)) {
                 hold_until = deps.now() + HOLD_MS;
                 hints_done_at_hold = step.invocation.id.startsWith("hint.") ? deps.hints_done_of(window) : null;
+                // The command line takes the keys from here, so a hold must not wait behind it for the next list key. A hint pick keeps the hold: its labels take the keys, and the group is back when they end.
+                if (hints_done_at_hold === null) (matcher?.reset(), pend(window));
             }
             if (step.runs_in === "chrome") {
                 const anchor = visual_anchor;
@@ -211,7 +214,7 @@ export function create_runtime<Window extends KeyTarget>(deps: RuntimeDeps<Windo
                 // A chord prefix typed in the mode must not complete after it.
                 resize_window = null;
                 matcher.reset();
-                pend(window, []);
+                pend(window);
             }
             return;
         }
@@ -222,7 +225,7 @@ export function create_runtime<Window extends KeyTarget>(deps: RuntimeDeps<Windo
             matcher.reset();
             visual_anchor = -1;
             picking = false;
-            pend(window, []);
+            pend(window);
             // A menu opened by a click leaves the focus in the list, so Thunderbird's single-key shortcuts (`j` marks junk) would act under the menu.
             if (is_plain_printable(token) && (port || menu_takes === false)) {
                 swallow(event);
@@ -235,7 +238,7 @@ export function create_runtime<Window extends KeyTarget>(deps: RuntimeDeps<Windo
         // Escape ends visual mode and keeps the selection as a pick. Out of it, Escape ends a pick and drops a selection of two or more rows to the current row. Otherwise it passes, so the command line overlay and Thunderbird keep it.
         if (token === "<Escape>" && (visual_anchor >= 0 || ((picking || port.selected_rows().length > 1) && !deps.folder_port_of(window)))) {
             matcher.reset();
-            pend(window, []);
+            pend(window);
             picking = visual_anchor >= 0 || (port.select(port.selected_index()), false);
             visual_anchor = -1;
             swallow(event);
@@ -243,9 +246,11 @@ export function create_runtime<Window extends KeyTarget>(deps: RuntimeDeps<Windo
         }
         if (sequence_window !== window) matcher.reset();
         sequence_window = window;
-        const result = matcher.feed(NORMAL_MODE, token);
-        pend(window, result.kind_ === "pending" ? result.typed_ : []);
-        if (result.kind_ === "no_match" && !is_plain_printable(token)) return;
+        const result = matcher.feed(NORMAL_MODE, token, event.repeat);
+        // A leaf run in a hold reports its group before it runs, so a leaf that ends the sequence ends the panel after.
+        pend(window, report_of(result));
+        // The Space that ended a hold is spent, so it picks no row.
+        if (result.kind_ === "no_match" && !is_plain_printable(token) && !result.ended_) return;
         // Thunderbird binds single keys such as `j` and `a`, so the key stops here whether or not it matched.
         swallow(event);
         if (result.kind_ === "match") run_leaf(result.leaf, port, window, result.count);

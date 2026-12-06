@@ -5,7 +5,7 @@ import { event_to_token } from "../../vendor/desertfox/keys/token.ts";
 import type { KeyEventLike } from "../../vendor/desertfox/keys/token.ts";
 import { is_typing_element } from "../chrome/focus.ts";
 import type { FocusNode } from "../chrome/focus.ts";
-import { NORMAL_MODE, is_plain_printable, matcher_for_tree } from "../shared/keymap_tree.ts";
+import { NORMAL_MODE, is_plain_printable, matcher_for_tree, report_of } from "../shared/keymap_tree.ts";
 import { BODY_SCRIPT_LIVE_ATTRIBUTE, HINT_STYLE_STORAGE_KEY, KEYMAP_STORAGE_KEY, MESSAGE_SCROLL_STEP_PX, SETTINGS_STORAGE_KEY } from "../shared/protocol.ts";
 import type { BodyFindReply, BodyFindRequest, BodyHintsRequest, BodyInvokeRequest, BodyModeRequest, BodyOpenLinkRequest, BodyPendingRequest, BodyTreeField, BodyTreeRequest, BodyYankRequest, HintAction, JsonValue } from "../shared/protocol.ts";
 import { leaves_insert } from "../chrome/escape_rule.ts";
@@ -20,6 +20,7 @@ export interface BodyKeyEvent extends KeyEventLike {
     /** False for an event that page script dispatched. */
     isTrusted: boolean;
     defaultPrevented?: boolean;
+    repeat?: boolean;
     preventDefault(): void;
     stopPropagation(): void;
 }
@@ -118,29 +119,40 @@ export async function start_body_script(window: BodyWindow, storage: BodyStorage
     // The pick whose answer is still out. A cancel, Escape or a keymap change clears it and leaves the hold: a late answer then draws nothing, and keys typed before the parent's labels still run nothing. Only the answer of this pick ends the hold early, else the 1.5 s do.
     let asked = 0;
     const hints = create_hint_session(window, open_pick, () => hint_colors, (text) => void runtime.sendMessage({ type: "body.yank", text }).catch(log_error), () => hint_letters);
-    const cancel = () => ((asked = 0), hints.cancel());
+    const cancel = () => ((asked = 0), hints.cancel(), own_labels_gone());
 
     // `parent_pick` labels the header and the body as one set, and the parent then takes the keys. Plain keys typed before its labels show would run as commands here, so they are dropped until the answer, at most 1.5 s. The parent answers once its labels show, and they own the keys from then. An answer below 0 or a failure means the parent cannot read this body, and the body labels itself.
     function pick(action: HintAction | undefined): void {
         const held = (asked = hold_until = Date.now() + 1500);
-        const answered = (count: number) => held === asked && ((hold_until = 0), count < 0 && hints.begin(action));
+        // The report is read at the answer, so a Backspace before it (which leaves the hold) counts. With nothing to label no labels end, so the held report goes again at once.
+        const answered = (count: number) => held === asked && ((hold_until = 0), count < 0 && (hints.begin(action) ? (hidden_hold = last_report).held && report() : report(last_report)));
         void parent_pick(action).then(answered, () => answered(-1));
     }
 
     const context: BodyContext = { window, step_px: MESSAGE_SCROLL_STEP_PX, finder: create_finder(window), hints, pick };
 
-    // Tells the background the typed prefix for which-key. It sends only a change, so a plain key with no sequence sends nothing.
-    let reported = "";
-    function report(keys: string[]): void {
-        const joined = keys.join(" ");
-        if (joined === reported) return;
-        reported = joined;
-        void best_effort(runtime.sendMessage({ type: "body.pending", keys, ...(tree_field === "message_tree" ? {} : { tree: tree_field === "own_tree" ? "own" : "window" }) }));
+    // No `hints.onDone` follows labels the body draws itself, so the body hides a held panel while they show and shows it again when they end. It keeps the report from before the labels, held or not: a plain one sends nothing again.
+    let hidden_hold: ReturnType<typeof report_of> | undefined;
+    function own_labels_gone(): void {
+        if (hidden_hold && !hints.active()) (report(hidden_hold), (hidden_hold = undefined));
     }
 
+    // Tells the background the typed prefix for which-key. It sends only a change, so a plain key with no sequence sends nothing. A held report always goes, since a hint pick may have hidden the panel.
+    let reported = "";
+    let last_report: ReturnType<typeof report_of> = { keys: [] };
+    function report(next: ReturnType<typeof report_of> = { keys: [] }): void {
+        const { keys, held } = (last_report = next);
+        const joined = [held, ...keys].join(" ");
+        if (joined === reported && !held) return;
+        reported = joined;
+        void best_effort(runtime.sendMessage({ type: "body.pending", keys, held, ...(tree_field === "message_tree" ? {} : { tree: tree_field === "own_tree" ? "own" : "window" }) }));
+    }
+
+    // A hold the labels hid ends with the sequence, so their end sends no held report.
     function reset_sequence(): void {
         matcher?.reset();
-        report([]);
+        hidden_hold = undefined;
+        report();
     }
 
     // Insert mode (`i`). A blur ends it, so it does not follow the focus to another pane.
@@ -158,7 +170,11 @@ export async function start_body_script(window: BodyWindow, storage: BodyStorage
             if (step.invocation.id === INSERT_MODE) (reset_sequence(), cancel(), set_insert(true));
             else if (step.runs_in === "message") ACTIONS[step.invocation.id]?.(context, count, step.invocation.args ?? {});
             // The background checks the command and its args again. A refusal there is shown as a notification.
-            else if (step.runs_in === "background") runtime.sendMessage({ type: "body.invoke", command: step.invocation.id, args: (step.invocation.args ?? {}) as Record<string, JsonValue>, count }).catch(log_error);
+            else if (step.runs_in === "background") {
+                // The command line takes the keys, so a hold must not wait behind it.
+                if (step.invocation.id === "cmdline.open") reset_sequence();
+                runtime.sendMessage({ type: "body.invoke", command: step.invocation.id, args: (step.invocation.args ?? {}) as Record<string, JsonValue>, count }).catch(log_error);
+            }
         }
     }
 
@@ -168,6 +184,7 @@ export async function start_body_script(window: BodyWindow, storage: BodyStorage
         event.stopPropagation();
         if (MODIFIER_KEYS.has(event.key)) return;
         context.hints.feed([...event.key].length === 1 && !event.ctrlKey && !event.altKey && !event.metaKey ? { kind: "typed", letter: event.key.toLowerCase() } : { kind: "cancel" });
+        own_labels_gone();
     }
 
     // A focused select swallows every key on an own page: Escape does not leave it and j/k only type-ahead. A select in a mail keeps its native keys, so only an own page gets this.
@@ -203,10 +220,11 @@ export async function start_body_script(window: BodyWindow, storage: BodyStorage
             reset_sequence();
             return was_pending ? (event.preventDefault(), event.stopPropagation()) : undefined;
         }
-        const result = matcher.feed(NORMAL_MODE, token);
-        report(result.kind_ === "pending" ? result.typed_ : []);
-        // A chord takes the named-key path: it runs and is cancelled only when the keymap binds it, so Thunderbird keeps every chord the keymap leaves free.
-        if (result.kind_ === "no_match" && !is_plain_printable(token)) return;
+        const result = matcher.feed(NORMAL_MODE, token, event.repeat);
+        // A leaf run in a hold reports its group before it runs, so a leaf that ends the sequence ends the panel after.
+        report(report_of(result));
+        // A chord takes the named-key path: it runs and is cancelled only when the keymap binds it, so Thunderbird keeps every chord the keymap leaves free. The Space that ended a hold is spent.
+        if (result.kind_ === "no_match" && !is_plain_printable(token) && !result.ended_) return;
         // Thunderbird binds single keys such as `a` and `r`, so a plain key stops here whether or not it matched.
         event.preventDefault();
         event.stopPropagation();
@@ -229,7 +247,8 @@ export async function start_body_script(window: BodyWindow, storage: BodyStorage
             root_element.removeAttribute(BODY_SCRIPT_LIVE_ATTRIBUTE);
             cancel();
         }
-        report([]);
+        // The new matcher holds nothing, so labels already up end with no held panel.
+        reset_sequence();
     }
 
     window.addEventListener("keydown", on_keydown, true);
@@ -239,10 +258,10 @@ export async function start_body_script(window: BodyWindow, storage: BodyStorage
         set_insert(false);
         if (tree_field === "window_tree" && event.key === "Escape") event.preventDefault();
     }, false);
+    // A half-typed `d` must not wait across a tab switch, or `d`, `J`, `K`, `d` trashes a message. It runs before the labels end below, so their end sends no held report after the hud closed the panel for the switch.
+    window.addEventListener("blur", () => (reset_sequence(), set_insert(false)), true);
     // The labels sit at fixed places. They end when the page moves under them, the window loses the focus or a click lands elsewhere.
     for (const type of ["scroll", "blur", "pointerdown"] as const) window.addEventListener(type, cancel, true);
-    // A half-typed `d` must not wait across a tab switch, or `d`, `J`, `K`, `d` trashes a message.
-    window.addEventListener("blur", () => (reset_sequence(), set_insert(false)), true);
     runtime.onMessage.addListener((message) => {
         const request = message as Partial<BodyFindRequest> | null;
         return request?.type === "body.find" && typeof request.pattern === "string" ? Promise.resolve({ found: context.finder.start(request.pattern) }) : undefined;

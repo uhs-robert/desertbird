@@ -15,6 +15,11 @@ test("the panel lists the keys that follow the typed keys, leaves by label and g
     assert.deepEqual(panel?.title, ["+Go"]);
 });
 
+test("a held panel carries the held flag, and a plain one has no such field", () => {
+    assert.equal(which_key_panel(sample_root(), ["g"], settings_with({}), true)?.held, true);
+    assert.ok(!("held" in which_key_panel(sample_root(), ["g"], settings_with({}))!));
+});
+
 test("a group with a name shows the name", () => {
     const panel = which_key_panel({ kind: "branch", children: { g: sample_root().children["g"]! } }, [], settings_with({}));
     assert.deepEqual(panel?.rows, [{ key: "g", label: "Go", is_group: true }]);

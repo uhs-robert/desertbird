@@ -2214,3 +2214,127 @@ test("Escape leaves insert mode in the folder pane even though the folder tree c
     press(window, "Escape", { defaultPrevented: true });
     assert.deepEqual(modes, ["insert", "normal"]);
 });
+
+// `z` and `;` are hold groups, as the background flags them (`HOLD_GROUPS`). `d` and `g` are not.
+const hold_tree = () => {
+    const base = tree();
+    Object.assign(base.root.children, {
+        z: { kind: "branch", hold: true, children: { i: leaf("zoom.by", "background"), o: leaf("zoom.set", "background") } },
+        ";": { kind: "branch", hold: true, children: { c: leaf("hint.window", "background"), ";": leaf("cmdline.open", "background") } },
+    });
+    return base;
+};
+const commands_of = (emitted: KeysInvocation[]) => emitted.map((event) => event.command);
+const reports_of = (pending: KeysPending[]) => pending.map((event) => `${event.keys.join("")}${event.held ? " held" : ""}`);
+
+test("Space in a hold group keeps it open: each leaf runs, the group stays, and every report says held, an unchanged one too", () => {
+    const { windows, emitted, pending, runtime } = setup();
+    runtime.install(hold_tree());
+    const window = windows[0]!;
+    press(window, "z");
+    assert.equal(press(window, " ").cancelled, true);
+    press(window, "i");
+    press(window, "i");
+    press(window, "o");
+    assert.deepEqual(commands_of(emitted), ["zoom.by", "zoom.by", "zoom.set"]);
+    assert.deepEqual(reports_of(pending), ["z", "z held", "z held", "z held", "z held"]);
+    press(window, "j");
+    assert.deepEqual(reports_of(pending).at(-1), "", "a key outside the group ends the hold and runs as a first key");
+    assert.equal(window.selected, 1);
+});
+
+test("a distinct Space ends a hold and is spent, and the auto-repeat of either Space changes nothing", () => {
+    const { windows, emitted, pending, runtime } = setup();
+    runtime.install(hold_tree());
+    const window = windows[0]!;
+    press(window, "z");
+    press(window, " ");
+    assert.equal(press(window, " ", { repeat: true }).cancelled, true);
+    press(window, "i");
+    assert.deepEqual(commands_of(emitted), ["zoom.by"], "the held Space did not end the hold");
+    assert.equal(press(window, " ").cancelled, true, "the Space that ends the hold goes nowhere");
+    assert.equal(press(window, " ", { repeat: true }).cancelled, true);
+    assert.deepEqual(reports_of(pending).slice(-2), ["z held", ""]);
+    // With no pick started, j selects the next row. In a pick it would move the cursor only.
+    press(window, "j");
+    assert.deepEqual(window.chosen, [1], "neither Space reached the root binding, so no pick started");
+    press(window, "i");
+    assert.deepEqual(commands_of(emitted), ["zoom.by"], "the hold is gone, so i is the root key (insert mode)");
+});
+
+test("Escape ends a hold and passes on", () => {
+    const { windows, emitted, pending, runtime } = setup();
+    runtime.install(hold_tree());
+    const window = windows[0]!;
+    press(window, "z");
+    press(window, " ");
+    assert.equal(press(window, "Escape").cancelled, false);
+    assert.equal(reports_of(pending).at(-1), "");
+    press(window, "o");
+    assert.deepEqual(emitted, []);
+});
+
+test("Backspace in a hold leaves the hold and keeps the group", () => {
+    const { windows, emitted, pending, runtime } = setup();
+    runtime.install(hold_tree());
+    const window = windows[0]!;
+    for (const key of ["z", " ", "i"]) press(window, key);
+    assert.equal(press(window, "Backspace").cancelled, true);
+    assert.equal(reports_of(pending).at(-1), "z", "the group stays, not held");
+    press(window, "i");
+    press(window, "o");
+    assert.deepEqual(commands_of(emitted), ["zoom.by", "zoom.by"], "the next leaf ends the sequence, so o is no zoom");
+});
+
+test("Space after a prefix that is no hold group runs the root binding, and the prefix is gone", () => {
+    const { windows, emitted, pending, runtime } = setup();
+    runtime.install(hold_tree());
+    const window = windows[0]!;
+    press(window, "d");
+    press(window, " ");
+    press(window, "d");
+    assert.deepEqual(emitted, [], "no d hold, so the second d only starts a sequence");
+    assert.deepEqual(reports_of(pending), ["d", "", "d"]);
+    press(window, "j");
+    assert.deepEqual(window.chosen, [0], "Space started a pick, so j moves the cursor alone");
+});
+
+test("a tab switch and a window blur end a hold", () => {
+    for (const leave of [(window: FakeWindow) => window.select_tab(), (window: FakeWindow) => window.blur()]) {
+        const { windows, emitted, runtime } = setup();
+        runtime.install(hold_tree());
+        const window = windows[0]!;
+        press(window, "z");
+        press(window, " ");
+        leave(window);
+        window.has_focus = true;
+        press(window, "o");
+        assert.deepEqual(emitted, []);
+    }
+});
+
+test("a held leaf that opens the command line ends the hold, so the next key does not land in the group", () => {
+    const { windows, emitted, pending, advance, runtime } = setup();
+    runtime.install(hold_tree(), ["cmdline.open", "hint.window"]);
+    const window = windows[0]!;
+    for (const key of [";", " ", ";"]) press(window, key);
+    assert.deepEqual(commands_of(emitted), ["cmdline.open"]);
+    assert.deepEqual(reports_of(pending), [";", "; held", "; held", ""], "the held report comes first, and the end follows it");
+    advance(2000);
+    press(window, "c");
+    assert.deepEqual(commands_of(emitted), ["cmdline.open"]);
+});
+
+test("a hint pick in a hold keeps it: a key while the labels live is dropped, and once they end the next leaf runs with no prefix", () => {
+    const { windows, emitted, pending, runtime } = setup();
+    runtime.install(hold_tree(), ["cmdline.open", "hint.window"]);
+    const window = windows[0]!;
+    for (const key of [";", " ", "c"]) press(window, key);
+    assert.deepEqual(commands_of(emitted), ["hint.window"]);
+    assert.equal(press(window, "c").cancelled, true);
+    assert.deepEqual(commands_of(emitted), ["hint.window"], "the labels own the keys");
+    window.hints_done++;
+    press(window, "c");
+    assert.deepEqual(commands_of(emitted), ["hint.window", "hint.window"]);
+    assert.deepEqual(reports_of(pending), [";", "; held", "; held", "; held"]);
+});
