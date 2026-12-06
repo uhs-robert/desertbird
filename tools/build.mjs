@@ -44,7 +44,7 @@ const ZOOM_MAX_BYTES = 3544;
 const ZOOM_CEILING_BYTES = 6144;
 
 // `content/message_display.js`, the body script that runs in every message document.
-const CONTENT_MAX_BYTES = 22258;
+const CONTENT_MAX_BYTES = 15360;
 const CONTENT_CEILING_BYTES = 24576;
 
 // `experiment/hints.js`, its own bundle and not chrome runtime code.
@@ -68,12 +68,16 @@ const PAGES_MAX_BYTES = 24576;
 const PAGES_CEILING_BYTES = 34816;
 
 // `content/page_keys.js`, the message key script that runs on the own pages (options, help).
-const PAGE_KEYS_MAX_BYTES = 21912;
+const PAGE_KEYS_MAX_BYTES = 15360;
 const PAGE_KEYS_CEILING_BYTES = 32768;
 
 // `experiment/key_matcher.sys.mjs`, the one copy of the key matcher that `keys.js` and `pages.js` load at startup.
 const KEY_MATCHER_MAX_BYTES = 7168;
 const KEY_MATCHER_CEILING_BYTES = 10752;
+
+// `content/key_matcher.js`, the one copy of the key matcher that `message_display.js` and `page_keys.js` read from the global it sets.
+const CONTENT_KEY_MATCHER_MAX_BYTES = 8704;
+const CONTENT_KEY_MATCHER_CEILING_BYTES = 12288;
 
 // `experiment/page_actor_child.sys.mjs`, the page actor's child, which runs in the process of every web page and other add-on's page a tab shows.
 const ACTOR_CHILD_MAX_BYTES = 8704;
@@ -150,15 +154,17 @@ const ACTORS = [
     { name: "key_matcher", entry: "src/shared/key_matcher.ts", max_bytes: KEY_MATCHER_MAX_BYTES },
 ];
 
-// `keys.js` and `pages.js` take the matcher from `experiment/key_matcher.sys.mjs` and not from a copy of their own: their imports of the matcher files resolve to the stand-in that loads it.
+// The bundles that run keys take the matcher from one shared copy and not from a copy of their own: their imports of the matcher files resolve to a stand-in. `keys.js` and `pages.js` get the stand-in that loads `experiment/key_matcher.sys.mjs`. `message_display.js` and `page_keys.js` get the one that reads the global of `content/key_matcher.js`.
 const SHARED_KEY_MATCHER_FILES = /(shared\/keymap_tree|keys\/token)\.ts$/;
 const SHARED_KEY_MATCHER_PARENTS = new Set(["keys", "pages"]);
-const shared_key_matcher_plugin = {
+const shared_key_matcher_plugin = (stand_in) => ({
     name: "shared-key-matcher",
     setup(plugin_build) {
-        plugin_build.onResolve({ filter: SHARED_KEY_MATCHER_FILES }, () => ({ path: join(root, "src/chrome/shared_key_matcher.ts") }));
+        plugin_build.onResolve({ filter: SHARED_KEY_MATCHER_FILES }, () => ({ path: join(root, stand_in) }));
     },
-};
+});
+const PARENT_MATCHER_SWAP = shared_key_matcher_plugin("src/chrome/shared_key_matcher.ts");
+const CONTENT_MATCHER_SWAP = shared_key_matcher_plugin("src/content/shared_key_matcher.ts");
 
 const shared_options = {
     bundle: true,
@@ -179,7 +185,7 @@ const background = await build({ ...shared_options, entryPoints: ["src/backgroun
 const parent_sizes = [];
 for (const parent of PARENTS) {
     const outfile = join(out_dir, "experiment", `${parent.name}.js`);
-    const result = await build({ ...shared_options, entryPoints: [parent.entry], outfile, globalName: parent.global_name, footer: { js: parent.footer }, plugins: SHARED_KEY_MATCHER_PARENTS.has(parent.name) ? [shared_key_matcher_plugin] : [] });
+    const result = await build({ ...shared_options, entryPoints: [parent.entry], outfile, globalName: parent.global_name, footer: { js: parent.footer }, plugins: SHARED_KEY_MATCHER_PARENTS.has(parent.name) ? [PARENT_MATCHER_SWAP] : [] });
     writeFileSync(join(out_dir, "meta", `parent_${parent.name}.json`), JSON.stringify(result.metafile));
     copyFileSync(join(root, "src", "experiment", `${parent.name}.schema.json`), join(out_dir, "experiment", `${parent.name}.schema.json`));
     parent_sizes.push([parent.name, statSync(outfile).size]);
@@ -192,14 +198,21 @@ for (const actor of ACTORS) {
     actor_sizes.push([actor, statSync(outfile).size]);
 }
 writeFileSync(join(out_dir, "meta", "background.json"), JSON.stringify(background.metafile));
+// The manifest and the own pages load this before `message_display.js` and `page_keys.js`. Its `var` global is how they reach it: the scripts of one message document share a sandbox, and the scripts of a page share its window.
+const content_key_matcher_file = join(out_dir, "content", "key_matcher.js");
+const content_key_matcher = await build({ ...shared_options, entryPoints: ["src/shared/key_matcher.ts"], outfile: content_key_matcher_file, globalName: "desertbird_key_matcher" });
+writeFileSync(join(out_dir, "meta", "content_key_matcher.json"), JSON.stringify(content_key_matcher.metafile));
+const content_key_matcher_bytes = statSync(content_key_matcher_file).size;
+
 const message_display_file = join(out_dir, "content", "message_display.js");
-const message_display = await build({ ...shared_options, entryPoints: ["src/content/message_display.ts"], outfile: message_display_file });
+const message_display = await build({ ...shared_options, entryPoints: ["src/content/message_display.ts"], outfile: message_display_file, plugins: [CONTENT_MATCHER_SWAP] });
 writeFileSync(join(out_dir, "meta", "message_display.json"), JSON.stringify(message_display.metafile));
 const message_display_bytes = statSync(message_display_file).size;
 
 // The own pages (options, help) run the message key script from one shared bundle, since a content tab gets no script from the manifest.
 const page_keys_file = join(out_dir, "content", "page_keys.js");
-await build({ ...shared_options, entryPoints: ["src/content/page_keys.ts"], outfile: page_keys_file });
+const page_keys = await build({ ...shared_options, entryPoints: ["src/content/page_keys.ts"], outfile: page_keys_file, plugins: [CONTENT_MATCHER_SWAP] });
+writeFileSync(join(out_dir, "meta", "page_keys.json"), JSON.stringify(page_keys.metafile));
 const page_keys_bytes = statSync(page_keys_file).size;
 
 // The compose script is registered by the background with `composeScripts.register`, so the manifest does not name it.
@@ -260,6 +273,11 @@ for (const [actor, bytes] of actor_sizes) {
     }
 }
 
+if (content_key_matcher_bytes > CONTENT_KEY_MATCHER_MAX_BYTES) {
+    console.error(`build: content/key_matcher.js is ${content_key_matcher_bytes} bytes, over the ${CONTENT_KEY_MATCHER_MAX_BYTES} byte budget`);
+    process.exit(1);
+}
+
 if (message_display_bytes > CONTENT_MAX_BYTES) {
     console.error(`build: content/message_display.js is ${message_display_bytes} bytes, over the ${CONTENT_MAX_BYTES} byte message script budget`);
     process.exit(1);
@@ -276,4 +294,4 @@ if (compose_keys_bytes > COMPOSE_MAX_BYTES) {
 }
 
 execFileSync("zip", ["-q", "-X", "-D", "-r", "desertbird.xpi", "manifest.json", "background.js", "experiment", "content", "options", "overlay", "help", "popup", "icons", "vendor"], { cwd: out_dir });
-console.log(`build: ${out_dir} (${[...parent_sizes.map(([name, bytes]) => `${name}.js ${bytes} bytes`), ...actor_sizes.map(([actor, bytes]) => `${actor.name}.sys.mjs ${bytes} bytes`), `message_display.js ${message_display_bytes} bytes`, `page_keys.js ${page_keys_bytes} bytes`, `compose_keys.js ${compose_keys_bytes} bytes`].join(", ")})`);
+console.log(`build: ${out_dir} (${[...parent_sizes.map(([name, bytes]) => `${name}.js ${bytes} bytes`), ...actor_sizes.map(([actor, bytes]) => `${actor.name}.sys.mjs ${bytes} bytes`), `content/key_matcher.js ${content_key_matcher_bytes} bytes`, `message_display.js ${message_display_bytes} bytes`, `page_keys.js ${page_keys_bytes} bytes`, `compose_keys.js ${compose_keys_bytes} bytes`].join(", ")})`);
