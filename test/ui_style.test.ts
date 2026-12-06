@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 import { JSDOM } from "jsdom";
 import { SETTING_DEFAULTS, SETTING_KINDS } from "../src/background/config/settings.ts";
 import { follow_theme } from "../src/shared/follow_theme.ts";
@@ -43,6 +43,15 @@ function open_page(initial_style?: string) {
         opacity: () => dom.window.document.documentElement.style.opacity,
     };
 }
+// The tests assign page globals. Each test starts from the original values and puts them back.
+const GLOBAL_NAMES = ["window", "document", "location", "messenger", "FontFace"] as const;
+const original_globals = new Map(GLOBAL_NAMES.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
+afterEach(() => {
+    for (const [name, descriptor] of original_globals) {
+        if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+        else delete (globalThis as Record<string, unknown>)[name];
+    }
+});
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 test("the ui_style setting is a choice of the vendored looks and defaults to reticle", () => {
@@ -203,7 +212,7 @@ async function run_overlay_page(html_file: string, script: string, style: string
     await settle();
     const document = dom.window.document;
     const head = [...document.head.children].filter((node) => !["META", "TITLE"].includes(node.tagName)).map((node) => (node.tagName === "LINK" ? `link:${node.getAttribute("href")}` : node.tagName.toLowerCase()));
-    return { head, document, links: () => [...document.querySelectorAll("link")] as HTMLLinkElement[] };
+    return { head, document, change_style: page.change_style, links: () => [...document.querySelectorAll("link")] as HTMLLinkElement[] };
 }
 
 test("the command line page links its look after the structure sheet and before the theme sheet", async () => {
@@ -216,6 +225,10 @@ test("the hud page links its look after the structure sheet and before the theme
     const page = await run_overlay_page("hud.html", "hud.ts", "reticle");
     assert.deepEqual(page.head, ["style", "link:ui_style/reticle/panels.css", "style"]);
     page.links()[0]!.onload?.(new Event("load"));
+    page.change_style("neovim");
+    assert.deepEqual(page.links().map((link) => link.getAttribute("href")), ["ui_style/reticle/panels.css", "ui_style/neovim/panels.css"]);
+    page.links()[1]!.onload?.(new Event("load"));
+    assert.deepEqual(page.links().map((link) => link.getAttribute("href")), ["ui_style/neovim/panels.css"]);
 });
 
 test("a failed first read of the theme record still links the default look and frees the page", async () => {
