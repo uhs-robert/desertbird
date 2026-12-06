@@ -24,22 +24,23 @@ const keymap_of = (root: TreeBranch): CompiledKeymap => ({ format_version: COMPI
 // The vendored matcher opens a hold on Space in any group with no Space child: each leaf of the group runs and the walk stays in the group. Only a group the background flagged `hold` keeps it (see `HOLD_GROUPS`). In any other group a held `d` would leave every lone `d` deleting, so the prefix drops and Space is typed again: it falls to the root binding.
 export function matcher_for_tree(tree: { version: number; root: unknown }) {
     const inner = create_matcher(keymap_of(read_root(tree)));
-    let last: MatchResult | undefined;
+    // `opened` is the answer to the Space that opened the hold in force. A repeat answers it again: a held leaf in `last` would run once more.
+    let last: MatchResult | undefined, opened: MatchResult | undefined;
     // `repeat` is true for an auto-repeat keydown. The repeat of the Space that opened or ended a hold changes nothing: only a distinct press ends the hold.
     const feed = (mode: string, token: string, repeat?: boolean): MatchResult => {
         // Each field is absent from the kinds that lack it (`held_` from a no match, `ended_` from the others), so each reads with no kind check.
         const { kind_, typed_, keys, held_, ended_ } = (last ?? {}) as { kind_?: string; typed_?: string[]; keys?: string[]; held_?: string[]; ended_?: true };
-        if (repeat && token === "<Space>" && (held_ || ended_)) return last!;
+        if (repeat && token === "<Space>" && (held_ ? (last = opened) : ended_)) return last!;
         if (token !== "<Backspace>" || !(kind_ === "pending" || held_)) {
             last = inner.feed(mode, token);
-            if (last.kind_ === "pending" && last.held_ && token === "<Space>" && !(last.node as { hold?: true }).hold) {
-                inner.reset();
-                last = inner.feed(mode, token);
+            if (last.kind_ === "pending" && last.held_ && token === "<Space>") {
+                if ((last.node as { hold?: true }).hold) opened = last;
+                else (inner.reset(), (last = inner.feed(mode, token)));
             }
             return last;
         }
-        // In the held group itself Backspace keeps every key, since the matcher left the hold Space out of them. It types the group again with no hold, so the hold ends and the group stays.
-        const kept = held_ && (kind_ === "match" || typed_!.length === held_.length) ? keys! : keys!.slice(0, -1);
+        // In the held group itself (after a held leaf, which has no `typed_`, or with no key typed past the group) Backspace keeps every key, since the matcher left the hold Space out of them. It types the group again with no hold, so the hold ends and the group stays.
+        const kept = held_ && !typed_?.[held_.length] ? keys! : keys!.slice(0, -1);
         inner.reset();
         last = undefined;
         for (const key of kept) last = inner.feed(mode, key);
@@ -50,8 +51,8 @@ export function matcher_for_tree(tree: { version: number; root: unknown }) {
 }
 
 /** What a key runtime tells the hud after a key: the typed prefix, or none when the sequence ended, and `held` while a hold keeps the group open. A leaf run in a hold reports its group, so the panel stays up. */
-// A no match has no `held_`, so the field reads with no kind check.
-export const report_of = (result: MatchResult & { held_?: string[] }): { keys: string[]; held?: true } => ({ keys: result.kind_ === "pending" ? result.typed_ : (result.held_ ?? []), ...(result.held_ && { held: true as const }) });
+// Only a pending result has `typed_` and a no match has no `held_`, so the fields read with no kind check: a held leaf reports its group.
+export const report_of = (result: MatchResult & { typed_?: string[]; held_?: string[] }): { keys: string[]; held?: true } => ({ keys: result.typed_ ?? result.held_ ?? [], ...(result.held_ && { held: true as const }) });
 
 /** A plain printable key is one character. Named keys (Enter, Escape, arrows, Tab, Space) have a token in angle brackets, so they pass through. */
 export const is_plain_printable = (token: string): boolean => [...token].length === 1;

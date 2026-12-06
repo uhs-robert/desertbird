@@ -212,6 +212,8 @@ test("matcher_for_tree: the auto-repeat of the Space that opened or ended a hold
     assert.equal(outcome("<Space>", true), "pending z held");
     assert.equal(outcome("<Space>", true), "pending z held");
     assert.equal(outcome("i"), "zoom.by held");
+    assert.equal(outcome("<Space>", true), "pending z held", "a repeat after a held leaf runs no leaf again");
+    assert.equal(outcome("i"), "zoom.by held");
     assert.equal(outcome("<Space>"), "no_match ended");
     assert.equal(outcome("<Space>", true), "no_match ended", "the held ending Space picks no row");
     assert.equal(outcome("<Space>"), "select.toggle", "a distinct Space after the hold is a root key again");
