@@ -80,6 +80,10 @@ const card_height = (): number => Math.max(0, ...[...document.querySelectorAll<H
 function fit_box(): void {
     if (fitting && !closing && mount >= 1) report_height.report(card_height());
 }
+// A window that changes size reclamps the box in the parent. The page asks again, and the answer carries the height the box has now, which the toasts above a prompt follow.
+window.addEventListener("resize", () => {
+    if (fitting && !closing && mount >= 1) report_height.report(card_height(), true);
+});
 function begin_fitting(): void {
     fitting = true;
     fit_box();

@@ -251,3 +251,28 @@ test("the height reporter sends nothing for an unchanged height, survives a refu
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(sent, [120, 120, 140]);
 });
+
+test("a height queued while a send fails is still sent, and only the failed height is forgotten", async () => {
+    const sent: number[] = [];
+    let fail_first: () => void = () => {};
+    const reporter = create_height_reporter((height) => {
+        sent.push(height);
+        return sent.length === 1 ? new Promise<void>((_, reject) => (fail_first = () => reject(new Error("gone")))) : Promise.resolve();
+    });
+    reporter.report(100);
+    reporter.report(300);
+    fail_first();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(sent, [100, 300]);
+});
+
+test("a forced report sends the same height again", async () => {
+    const sent: number[] = [];
+    const reporter = create_height_reporter(async (height) => void sent.push(height));
+    reporter.report(200);
+    await new Promise((resolve) => setImmediate(resolve));
+    reporter.report(200);
+    reporter.report(200, true);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(sent, [200, 200]);
+});
