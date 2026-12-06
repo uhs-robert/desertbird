@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { createContext, runInContext } from "node:vm";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const PARENT_MAX_BYTES = Number(/PARENT_MAX_BYTES = (\d+);/.exec(readFileSync(join(root, "tools/build.mjs"), "utf8"))?.[1]);
@@ -175,7 +176,7 @@ test("the compose script bundle takes only its own files, the shared protocol an
 test("the manifest injects the body script into message documents and the xpi holds it", () => {
     const manifest = JSON.parse(readFileSync(join(out_dir, "manifest.json"), "utf8")) as { message_display_scripts: { js: string[] }[] };
     const files = manifest.message_display_scripts.flatMap((entry) => entry.js);
-    assert.deepEqual(files, ["content/message_display.js"]);
+    assert.deepEqual(files, ["content/key_matcher.js", "content/message_display.js"]);
     const listing = execFileSync("unzip", ["-Z1", join(out_dir, "desertbird.xpi")], { encoding: "utf8" }).split("\n");
     for (const file of files) assert.ok(listing.includes(file), file);
 });
@@ -261,6 +262,48 @@ test("the shared key matcher is an ES module of the matcher files alone, within 
     for (const name of ["keys", "pages"]) {
         assert.deepEqual(bytes_by_input(`parent_${name}`).filter((input) => KEY_MATCHER_INPUTS.some((matcher) => matcher.test(input))), [], `${name}.js holds matcher code`);
         assert.match(sources[name]!, /importESModule\(`resource:\/\/\$\{root\}\/experiment\/key_matcher\.sys\.mjs`\)/, `${name}.js loads the shared matcher`);
+    }
+});
+
+test("the content key matcher is a script of the matcher files alone that sets its global, within its guard, and the body script and the own page script hold no copy", () => {
+    const file = "content/key_matcher.js";
+    const source = readFileSync(join(out_dir, file), "utf8");
+    assert.match(source, /^var desertbird_key_matcher = \(\(\) => \{/m);
+    for (const input of bytes_by_input("content_key_matcher")) assert.ok(KEY_MATCHER_INPUTS.some((allowed) => allowed.test(input)), `${input} is not allowed in ${file}`);
+    assert.ok(source.length <= number_of("CONTENT_KEY_MATCHER_MAX_BYTES"), `${file} is ${source.length} bytes, over ${number_of("CONTENT_KEY_MATCHER_MAX_BYTES")}`);
+    assert.ok(execFileSync("unzip", ["-Z1", join(out_dir, "desertbird.xpi")], { encoding: "utf8" }).split("\n").includes(file));
+    for (const name of ["message_display", "page_keys"]) {
+        assert.deepEqual(bytes_by_input(name).filter((input) => KEY_MATCHER_INPUTS.some((matcher) => matcher.test(input))), [], `${name}.js holds matcher code`);
+        assert.ok(bytes_by_input(name).includes("src/content/shared_key_matcher.ts"), `${name}.js reads the shared matcher`);
+    }
+});
+
+test("the own pages load the content key matcher before the own page script", () => {
+    for (const page of ["options/options.html", "help/help.html"]) {
+        const scripts = [...readFileSync(join(out_dir, page), "utf8").matchAll(/<script src="([^"]+)"/g)].map((match) => match[1]);
+        const matcher_at = scripts.indexOf("../content/key_matcher.js");
+        assert.ok(matcher_at !== -1 && matcher_at < scripts.indexOf("../content/page_keys.js"), `${page} loads ${scripts.join(", ")}`);
+    }
+});
+
+// A script with no global matcher must stop before it takes a key and say why in the console, since Thunderbird drops the throw of a message document's script unreported. Run after the matcher in one global, as the manifest and the pages run them, it says nothing.
+test("the body script and the own page script stop at load and log the missing content key matcher", () => {
+    const matcher_missing = "desertbird: content/key_matcher.js did not load before this script";
+    for (const name of ["message_display", "page_keys"]) {
+        const script = readFileSync(join(out_dir, `content/${name}.js`), "utf8");
+        const logged: unknown[] = [];
+        const console_stub = { error: (...args: unknown[]) => logged.push(...args) };
+        assert.throws(() => runInContext(script, createContext({ console: console_stub })), { name: "ReferenceError" }, name);
+        assert.deepEqual(logged, [matcher_missing], name);
+        logged.length = 0;
+        const loaded = createContext({ console: console_stub });
+        runInContext(readFileSync(join(out_dir, "content/key_matcher.js"), "utf8"), loaded);
+        try {
+            runInContext(script, loaded);
+        } catch {
+            // The bundle goes on to read `window` and `browser`, which this context lacks. Only the matcher check matters here.
+        }
+        assert.deepEqual(logged, [], name);
     }
 });
 

@@ -283,14 +283,15 @@ The build fails when a bundle passes its guard (`tools/build.mjs`). Each guard h
 | `experiment/menukeys.js` | 5632 | 8192 |
 | `experiment/context.js` | 5691 | 9216 |
 | `experiment/context_actor_child.sys.mjs` | 1898 | 3072 |
-| `content/message_display.js` | 22258 | 24576 |
+| `content/message_display.js` | 15360 | 24576 |
 | `experiment/hints.js` | 19706 | 20480 |
 | `experiment/pages.js` | 24576 | 34816 |
 | `experiment/key_matcher.sys.mjs` | 7168 | 10752 |
 | `experiment/page_actor_child.sys.mjs` | 8704 | 11264 |
 | `experiment/page_actor_parent.sys.mjs` | 5632 | 9216 |
 | `experiment/page_hints_child.sys.mjs` | 9216 | 10240 |
-| `content/page_keys.js` | 21912 | 32768 |
+| `content/page_keys.js` | 15360 | 32768 |
+| `content/key_matcher.js` | 8704 | 12288 |
 | `content/compose_keys.js` | 4012 | 8192 |
 
 The ceilings are provisional, about 1.5 times the guard of the day they were set (2026-11-18). A guard rises in steps of 512 bytes. The guards above predate that step and are not multiples of it, so the step applies to later raises only.
@@ -348,7 +349,13 @@ Backspace drops the last key of a half-typed sequence, as in DesertFox (`key_flo
 - The name is new each load, because Gecko caches a module by URL: a reloaded add-on under the old name would get the old module. Gecko never unloads a system module, so each reload in one session leaves about 6.7 KB of unreachable module behind, as the page actor's parent does.
 - The module loads on the first `keys.install` or `pages.install`, before the first tree, so a failed load fails the install with its reason.
 - Its first build was 6744 bytes. The guard is that rounded up to 512 (7168) and the ceiling 1.5 times the guard (10752).
-- The body script (`content/message_display.js`) and the own page script (`content/page_keys.js`) still carry their own copies.
+- The body script (`content/message_display.js`) and the own page script (`content/page_keys.js`) share a second copy, `content/key_matcher.js`, below. A content script cannot load a chrome module, so the two copies stay.
+
+The content copy, `content/key_matcher.js`, is the same `src/shared/key_matcher.ts` built as a script that sets the global `desertbird_key_matcher`. The same plugin points the imports of `message_display.js` and `page_keys.js` at `src/content/shared_key_matcher.ts`, which reads that global.
+
+- The manifest lists it first in `message_display_scripts`, so it runs before `message_display.js` in the one sandbox of each message document. Thunderbird runs the listed files in order and waits for each before the next. `options.html` and `help.html` load it with a script tag before `page_keys.js`, in the page's window. `test/build.test.ts` checks both orders.
+- Without the global the script stops at load, before it takes a key, and the stand-in logs a console error that names the missing file. The log is the only trace in a message document: Thunderbird runs those scripts one by one through `executeScript` and drops a throw unreported (measured on Betterbird). `test/build.test.ts` runs both scripts with no global and checks the stop and the log.
+- Its first build was 8149 bytes. The guard is 8704 and the ceiling 12288 (1.5 times 8192). The next 512 step up, 8192, would have left 43 bytes.
 
 The page actor's two halves are ES modules with guards of their own. The child holds the token reader and the scroll table, and its first build was 7059 bytes; the parent's was 5261. Each guard is that size rounded up to 512 (7168 and 5632) and each ceiling 1.5 times the guard rounded up to 1024 (11264 and 9216). The child's walk of the page skeleton (a count, a prefix, a capture branch, Backspace) and its own insert mode changes took it to 8167, so its guard rose two steps of 512 to 8192. A flat set of every token at any depth had taken about 20 keys that bind nothing as first keys, so the walk decides what happens to a key. Hints in web pages (the `pick` field that takes every key while labels show, the end on a state push and the lazy load of the hint module) took it from 8152 on main to 8469 (317 bytes), so the guard rose one step of 512 to 8704; that code decides what happens to a key. The scan, the labels and the drawing live in the hint module, outside the key child.
 
@@ -356,7 +363,7 @@ The page actor's hint module (`experiment/page_hints_child.sys.mjs`) is an ES mo
 
 ### Own page script bundle
 
-`content/page_keys.js` runs the message key script on the own pages (options, help). It had no guard. Its first guarded size was 17754 unminified bytes, measured on the rebased branch (PR 94 had grown the shared matcher). That plus 20 percent made 21305, rounded up to 21400. The ceiling is 1.5 times the guard rounded up to 1024. The DesertFox re-vendor to 6cb4e77e (the new matcher code; clause: decides what happens to a key) took it from 21400 to 21501 (101 over), so the guard rose one step of 512 to 21912.
+`content/page_keys.js` runs the message key script on the own pages (options, help). It had no guard. Its first guarded size was 17754 unminified bytes, measured on the rebased branch (PR 94 had grown the shared matcher). That plus 20 percent made 21305, rounded up to 21400. The ceiling is 1.5 times the guard rounded up to 1024. The DesertFox re-vendor to 6cb4e77e (the new matcher code; clause: decides what happens to a key) took it from 21400 to 21501 (101 over), so the guard rose one step of 512 to 21912. Moving the matcher into `content/key_matcher.js` (Shared key module, above) made it 14993 (6671 under main's 21664). The guard fell to 15360, the size rounded up to the next 512-byte step. The ceiling stays.
 
 ### App bundle
 
@@ -398,6 +405,7 @@ The zoom keys run in the mail tab, message documents, own pages, the page tabs a
 - The `hint_letters` setting read in the message script (the stored letters, lowered, handed to the hint session, and a typed key of any single character as a hint letter; clause: decides what happens to a key) made it 20328 (118 over the guard of 20210). The guard rose by one 512-byte step to 20722. `npm run build` gave the sizes. The `tools/measure/` run (`header_ids` on Betterbird) completed before the raise.
 - Escape leaves a focused select on an own page, and plain j and k step its options (clause: decides what happens to a key). The select rule runs only on own pages, so selects in mail keep their native keys. The rule made it 21185 (463 over the guard of 20722). The guard rose by one 512-byte step to 21234.
 - The DesertFox re-vendor to 61427fac grew `keys/matcher.ts` by 68 bytes, from 21185 to 21253 (19 over the guard of 21234): `COUNT_MODES` gains the item modes and the register-key test names them. DesertBird has no item mode and cannot drop the lines from a copied file. Clause: decides what happens to a key. The guard rose by one 512-byte step to 21746. The DesertFox re-vendor to 6cb4e77e grew it again, from 21746 to 21854 (108 over), with the same matcher code. Clause: decides what happens to a key. The guard rose by one 512-byte step to 22258.
+- Moving the matcher into `content/key_matcher.js` (Shared key module) made it 15346 (6671 under main's 22017). The guard fell to 15360, the size rounded up to the next 512-byte step. The ceiling stays.
 
 ### Hints bundle
 
