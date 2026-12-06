@@ -1,4 +1,4 @@
-/* The terminal look of the in-page panels, matched to the owner's quickshell terminal which-key: a flat dark panel in a 1px frame whose top line is the `accent` role and whose other sides are `fg_muted` (the tmux inactive pane color), an uppercase bold title tag filled in `accent` on the top line, small outlined key boxes, plain labels, a dashed rule over a centered muted footer, and a dotted `secondary` outline on the selected item. No shadow, radius or motion. Faces are the system monospace faces, so the style bundles no font. */
+/* The flat terminal look of the in-page panels, such as which-key: a dark panel in a 1px frame whose top line is the `accent` role and whose other sides are `fg_muted` (the tmux inactive pane color), an uppercase bold title tag filled in `accent` on the top line, small outlined key boxes, plain labels, a dashed rule over a centered muted footer, and a dotted `secondary` outline on the selected item. No shadow, radius or motion. Faces are the system monospace faces, so the style bundles no font. */
 
 /* which-key */
 :where(.desertfox-whichkey) {
@@ -45,7 +45,8 @@
 }
 :where(.desertfox-mode)::before { content: "["; }
 :where(.desertfox-mode)::after { content: "]"; }
-:where(.desertfox-mode[data-mode]) { color: var(--desertfox-bg-core, #0c0e13); }
+/* Inverse text only on the modes that have a fill below. Another mode (grab, hint, the recording badges) keeps the card color and the text color, so its label stays readable. */
+:where(.desertfox-mode:is([data-mode="normal"], [data-mode="insert"], [data-mode="ignore"], [data-mode="caret"], [data-mode="media"], [data-mode="item"], [data-mode="item_visual"], [data-mode="visual"], [data-mode="visual_line"], [data-mode="site"])) { color: var(--desertfox-bg-core, #0c0e13); }
 :where(.desertfox-mode[data-mode="normal"]) { background: var(--desertfox-mode-normal, #7fa3c9); }
 :where(.desertfox-mode[data-mode="insert"]) { background: var(--desertfox-mode-insert, #ffa0a0); }
 :where(.desertfox-mode[data-mode="ignore"]) { background: var(--desertfox-mode-ignore, #717a84); }

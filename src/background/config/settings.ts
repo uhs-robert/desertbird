@@ -38,7 +38,7 @@ export const SETTING_KINDS: Record<SettingName, SettingKind> = {
     which_key_delay_ms: { kind: "number" },
     toast_ms: { kind: "number", whole: true, min: TOAST_MIN_MS, max: TOAST_MAX_MS },
     toast_error_ms: { kind: "number", whole: true, min: TOAST_MIN_MS, max: TOAST_MAX_MS },
-    which_key_border: { kind: "choice", choices: ["square", "round", "chamfer"] },
+    which_key_border: { kind: "choice", choices: ["style", "square", "round", "chamfer"] },
     which_key_skip: { kind: "key_list" },
     layout_fallback: { kind: "boolean" },
     mode_indicator: { kind: "choice", choices: MODE_INDICATORS },

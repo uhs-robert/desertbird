@@ -1,0 +1,78 @@
+/* The modern look of Home, New Tab, Commands and Settings: rounded cards with a soft shadow, pills for the current item and the buttons, Geist as the face. The page files and `page_base.css` hold layout and sizes, and this sheet follows them. Every color is a theme role or a blend of roles, and none is declared here. */
+
+/* Geist (SIL OFL 1.1, text in fonts/). Declared here and not in a shadow root: Firefox ignores @font-face there. */
+@font-face { font-family: "Geist"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("fonts/Geist-Variable.woff2") format("woff2"); }
+
+:where(:root) {
+  --desertfox-radius: 14px;
+  --desertfox-font: calc(1rem * var(--desertfox-font-scale, 1))/1.5 var(--desertfox-font-family, "Geist", system-ui, sans-serif);
+  --modern-line: color-mix(in srgb, var(--desertfox-fg-core) 14%, transparent);
+  --modern-shadow: 0 8px 24px rgb(0 0 0 / .22), 0 1px 4px rgb(0 0 0 / .14);
+  --modern-pill: color-mix(in srgb, var(--desertfox-primary) 16%, transparent);
+}
+
+/* The help page sets its own font token on its root, which beats the one above, so it gets the same face. An explicit font_family still comes first. */
+.desertfox-help { --desertfox-font: calc(0.9375rem * var(--desertfox-font-scale, 1))/1.5 var(--desertfox-font-family, "Geist", system-ui, sans-serif); }
+
+/* page_base.css */
+.desertfox-card { border: 1px solid var(--modern-line); border-radius: var(--desertfox-radius); background: var(--desertfox-bg-mantle); box-shadow: var(--modern-shadow); }
+.desertfox-card:hover { border-color: color-mix(in srgb, var(--desertfox-primary) 55%, transparent); }
+.desertfox-keycap { border-radius: 999px; border-bottom-width: 1px; border-color: var(--modern-line); padding: 0.05em 0.6em; }
+
+/* The help page. */
+.desertfox-help-sidebar { background: var(--desertfox-bg-mantle); border-right: 1px solid var(--modern-line); }
+.desertfox-help-sidebar a, .desertfox-help-menu-toggle, .desertfox-help-sections-toggle { border: 0; border-radius: 999px; }
+.desertfox-help-sidebar a:hover, .desertfox-help-menu-toggle:hover, .desertfox-help-sections-toggle:hover { background: color-mix(in srgb, var(--desertfox-fg-core) 8%, transparent); }
+.desertfox-help-sidebar a[aria-current="page"] { background: var(--desertfox-primary); color: var(--desertfox-bg-core); }
+.desertfox-help-sections a[aria-current="location"] { font-weight: 600; }
+.desertfox-help-sidebar .desertfox-help-support { border: 1px solid var(--modern-line); border-radius: var(--desertfox-radius); box-shadow: var(--modern-shadow); }
+.desertfox-help-sidebar .desertfox-help-support-link { border: 1px solid var(--desertfox-primary); border-radius: 999px; }
+.desertfox-help-sidebar .desertfox-help-support-link:hover { background: var(--modern-pill); }
+.desertfox-help h1 { font-weight: 600; letter-spacing: -.01em; }
+.desertfox-help h2 { border-bottom: 1px solid var(--modern-line); font-weight: 600; }
+/* data-accent (commands_view.ts) picks the color of the card's left edge per command group. A card with none, such as a site rule, takes primary. */
+.desertfox-help-command { --bar: var(--desertfox-primary); border: 1px solid var(--modern-line); border-radius: var(--desertfox-radius); background: var(--desertfox-bg-mantle); box-shadow: inset 4px 0 0 var(--bar), var(--modern-shadow); }
+.desertfox-help-command[data-accent="1"] { --bar: var(--desertfox-accent); }
+.desertfox-help-command[data-accent="2"] { --bar: var(--desertfox-info); }
+.desertfox-help-command[data-accent="3"] { --bar: var(--desertfox-ok); }
+.desertfox-help-command[data-accent="4"] { --bar: var(--desertfox-secondary); }
+.desertfox-help-usage, .desertfox-help code { font-family: var(--desertfox-font-family-mono, ui-monospace, monospace); }
+.desertfox-help-usage { border: 1px solid var(--modern-line); border-radius: 10px; background: var(--desertfox-bg-core); }
+.desertfox-help-code { --code-bg: var(--desertfox-bg-mantle); --code-border: var(--modern-line); background: var(--code-bg); border: 1px solid var(--code-border); border-radius: var(--desertfox-radius); box-shadow: var(--modern-shadow); }
+.desertfox-help-inline-code { border-radius: 8px; background: var(--desertfox-bg-mantle); border: 1px solid var(--modern-line); }
+.desertfox-help-code-copy, .desertfox-help-advanced-toggle { border-radius: 999px; }
+.desertfox-help-code-body { font-family: var(--desertfox-font-family-mono, ui-monospace, monospace); }
+.desertfox-help-mode { border-radius: 999px; background: var(--modern-pill); }
+.desertfox-help-tip { border: 1px solid var(--modern-line); border-radius: var(--desertfox-radius); background: var(--desertfox-bg-mantle); box-shadow: inset 4px 0 0 var(--desertfox-primary), var(--modern-shadow); }
+.desertfox-help-params th { font-weight: 600; }
+.desertfox-help-params tr + tr { border-top: 1px solid var(--modern-line); }
+.desertfox-help-badge { border-radius: 999px; background: color-mix(in srgb, var(--desertfox-fg-core) 12%, transparent); }
+/* Each setting is a card, so the long list reads as separate steps. */
+.desertfox-settings-row { margin: 0 0 .6rem; padding: .8rem 1.1rem; border: 1px solid var(--modern-line); border-radius: var(--desertfox-radius); background: var(--desertfox-bg-mantle); box-shadow: var(--modern-shadow); }
+.desertfox-transfer-snippet, .desertfox-transfer-installed { border-bottom: 1px solid var(--modern-line); }
+:where(.desertfox-help-page :is(input:not([type="checkbox"], [type="radio"]), select, textarea, .desertfox-settings-input)) { border: 1px solid var(--modern-line); border-radius: 10px; background: var(--desertfox-bg-core); }
+:where(.desertfox-help-page button) { border: 1px solid var(--modern-line); border-radius: 999px; background: var(--desertfox-bg-core); }
+:where(.desertfox-help-page button:hover:not(:disabled)) { border-color: var(--desertfox-primary); background: var(--modern-pill); }
+.desertfox-help-page :is(input, select, textarea, button):focus-visible { outline: 2px solid var(--desertfox-primary); outline-offset: 2px; }
+@media (max-width: 40rem) {
+  .desertfox-help-topbar { background: var(--desertfox-bg-mantle); border-bottom: 1px solid var(--modern-line); }
+  .desertfox-help-sidebar { box-shadow: var(--modern-shadow); }
+}
+
+/* The new tab page. */
+.desertfox-newtab .clock .bezel { stroke: var(--desertfox-primary); stroke-width: 2; }
+.desertfox-newtab .clock .second { stroke: var(--desertfox-secondary); }
+.desertfox-newtab .digital-clock { border: 1px solid var(--modern-line); border-radius: var(--desertfox-radius); background: var(--desertfox-bg-mantle); box-shadow: var(--modern-shadow); }
+.desertfox-newtab .clock + .date, .desertfox-newtab .digital-clock + .date { border-top: 1px solid var(--modern-line); }
+.desertfox-newtab .tile-icon { border-radius: 12px; box-shadow: var(--modern-shadow); }
+.desertfox-newtab .tile-letter { font-weight: 600; background: color-mix(in srgb, var(--desertfox-primary) 35%, var(--desertfox-bg-mantle)); }
+.desertfox-newtab :is(.tile-site, .weather-label, .weather-ask, .ip-info, .command-hint) { color: color-mix(in srgb, var(--desertfox-fg-core) 65%, transparent); }
+.desertfox-newtab :is(.weather-ask, .weather-more, .command-hint) { border-radius: 999px; }
+.desertfox-newtab .weather-detail { background: var(--desertfox-bg-mantle); border: 1px solid var(--modern-line); border-radius: var(--desertfox-radius); box-shadow: var(--modern-shadow); }
+.desertfox-newtab .weather-divider { border-top: 1px solid var(--modern-line); }
+.desertfox-newtab .weather-rain-bar { border-radius: 2px; background: color-mix(in srgb, var(--desertfox-fg-core) 15%, transparent); }
+.desertfox-newtab .command-hint kbd { border: 1px solid var(--modern-line); border-radius: 999px; background: var(--desertfox-bg-mantle); }
+.settings-gear { border-radius: 999px; }
+.settings-gear:hover, .settings-gear:focus-visible { outline: 1px solid var(--modern-line); background: var(--modern-pill); }
+.builtin-links a { border-radius: 999px; border-bottom: 0; }
+.builtin-links a:hover, .builtin-links a:focus-visible { background: var(--modern-pill); }

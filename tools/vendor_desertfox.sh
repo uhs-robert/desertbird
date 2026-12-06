@@ -8,10 +8,10 @@
 # Stand-ins (files with a STUB header) are written by hand and never touched here.
 set -euo pipefail
 
-PIN_SHA=2291c8edc34e0b7ec1593cbaef6afd0c630f9975
+PIN_SHA=7e6b5d7ff64eb01602ded513e634a34245f03e4c
 UPSTREAM_DIR=src/shared
 # The three style files keep their upstream basenames out of the flat folder: `whichkey_style.ts` and `whichkey_layout.ts` come from `src/shared/whichkey/`, `cmdline_style.ts` from `src/cmdline/style.ts`.
-# `ui_styles/<name>/{cmdline,panels}.css` are the look sheets of the command line and the which-key panel, from `src/ui_styles/`. The Reticle look also carries its `fonts/` folder (two font files and their licenses), copied as bytes.
+# `ui_styles/<name>/{cmdline,panels}.css` are the look sheets of the command line and the which-key panel, from `src/ui_styles/`. The Reticle and Modern looks also carry a `fonts/` folder (the font files and their licenses), copied as bytes.
 # `history_cursor.ts` comes from `src/cmdline/`. `find_match.ts` comes from `src/content/caret/`. Every other file mirrors `src/shared/`.
 COPIED_FILES=(
   keys/token.ts keys/notation.ts keys/matcher.ts keys/compiler.ts
@@ -19,11 +19,12 @@ COPIED_FILES=(
   registry/define.ts registry/check_args.ts registry/check_shape.ts registry/params.ts registry/summary.ts
   registry/command_line.ts registry/usage.ts registry/print_command.ts registry/single_quote.ts
   completion/tokenize.ts completion/keys.ts history_cursor.ts find_match.ts
-  whichkey_style.ts whichkey_layout.ts cmdline_style.ts
+  whichkey_style.ts whichkey_layout.ts cmdline_style.ts ui_style_borders.ts
   themes.ts theme_names.ts theme/roles.ts theme/tokens.ts theme/contrast.ts theme/derive.ts theme/theme_file.ts theme/load.ts theme/older_tables.ts
   ui_styles/neovim/cmdline.css ui_styles/neovim/panels.css
   ui_styles/reticle/cmdline.css ui_styles/reticle/panels.css
   ui_styles/terminal/cmdline.css ui_styles/terminal/panels.css ui_styles/terminal/pages.css
+  ui_styles/modern/cmdline.css ui_styles/modern/panels.css ui_styles/modern/pages.css ui_styles/modern/fonts/Geist-Variable.woff2 ui_styles/modern/fonts/OFL-Geist.txt
   ui_styles/reticle/fonts/ShareTechMono-Regular.ttf ui_styles/reticle/fonts/Jura-Variable.woff2 ui_styles/reticle/fonts/OFL-ShareTechMono.txt ui_styles/reticle/fonts/OFL-Jura.txt
 )
 

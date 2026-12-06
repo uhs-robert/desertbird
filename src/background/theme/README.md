@@ -9,7 +9,7 @@ The `theme` setting picks one of the 16 Oasis themes (default `oasis_moonlight`)
 ## Who reads it
 
 - The hud, the command line and the options page call `follow_theme` (`src/shared/follow_theme.ts`), which turns the stored theme into `--desertfox-*` tokens (`src/shared/theme_css.ts`) and follows `storage.onChanged`. The dark set is the base block and the light set sits under `prefers-color-scheme: light`.
-- The stored theme also carries the `ui_style` name (`reticle`, `neovim` or `terminal`, default `reticle`). The command line and the hud link `ui_style/<name>/` sheets from it (`src/shared/follow_ui_style.ts`). A change of the setting rewrites the record, and the hud swaps its sheet at once while an open command line keeps its look until the next open. An existing install switches to `reticle` with no migration.
+- The stored theme also carries the `ui_style` name (`reticle`, `neovim`, `terminal` or `modern`, default `reticle`). The command line and the hud link `ui_style/<name>/` sheets from it (`src/shared/follow_ui_style.ts`). A change of the setting rewrites the record, and the hud swaps its sheet at once while an open command line keeps its look until the next open. An existing install switches to `reticle` with no migration.
 - The hint labels of the mail window get `hint_label_colors` through `hints.pick` and the Experiment picks the scheme, as for the mode label. The hint labels of a message read `desertbird_hint_style`, which `publish.ts` writes with the theme.
 - The mode label gets `mode_label_colors` through `overlay.setModeLabel` and the Experiment picks the scheme.
 

@@ -1,4 +1,4 @@
-/* The terminal look of Home, New Tab, Commands and Settings, after the owner's quickshell terminal style: square and ruled in fg_muted, the page title as a filled `secondary` tag like the quickshell title tab, uppercase muted section heads and a `secondary` fill for the current item. Every color is a theme role and none is declared here. The page files hold layout and this sheet follows them. */
+/* The flat terminal look of Home, New Tab, Commands and Settings: square and ruled in fg_muted, the page title as a filled `secondary` tag, uppercase muted section heads and a `secondary` fill for the current item. Every color is a theme role and none is declared here. The page files hold layout and this sheet follows them. */
 
 :where(:root) {
   --desertfox-font: calc(0.9375rem * var(--desertfox-font-scale, 1))/1.5 var(--desertfox-font-family-mono, ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace);
@@ -11,7 +11,7 @@
 .desertfox-help-sidebar { border-right-color: var(--terminal-line); }
 .desertfox-help-sidebar a[aria-current="page"] { background: var(--terminal-accent); color: var(--desertfox-bg-core); border-color: var(--terminal-accent); }
 .desertfox-help-sidebar a:hover { border-color: var(--terminal-line); }
-/* The page title is the status line: a bar filled in the accent color, in capitals, as the quickshell title tab. */
+/* The page title is a bar filled in the accent color, in capitals. */
 .desertfox-help h1 { font-weight: 700; text-transform: uppercase; letter-spacing: .04em; background: var(--terminal-accent); color: var(--desertfox-bg-core); padding: 0.1em 0.5em; }
 /* A section head is a named rule: a short stub, the name, then a line to the right edge. */
 .desertfox-help h2 { display: flex; align-items: center; gap: .6em; border-bottom: 0; font-weight: 400; color: var(--desertfox-fg-dim); }

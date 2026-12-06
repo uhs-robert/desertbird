@@ -8,6 +8,8 @@ import { follow_theme } from "../src/shared/follow_theme.ts";
 import { follow_ui_style_file } from "../src/shared/follow_ui_style.ts";
 import { THEME_STORAGE_KEY } from "../src/shared/theme_css.ts";
 import { DEFAULT_UI_STYLE, UI_STYLE_NAMES, ui_style_folder } from "../src/shared/ui_style_names.ts";
+import { which_key_panel } from "../src/background/hud/which_key.ts";
+import { sample_root, settings_with } from "./hud_fakes.ts";
 import { UI_STYLE_FONTS } from "../src/shared/ui_style_fonts.ts";
 import { load_style_fonts } from "../src/overlay/panel_fonts.ts";
 
@@ -90,6 +92,20 @@ test("the terminal look is selectable, ships both overlay sheets and draws with 
     assert.deepEqual(SETTING_KINDS.ui_style, { kind: "choice", choices: UI_STYLE_NAMES });
     assert.deepEqual(UI_STYLE_FONTS.terminal, []);
     assert.ok(sheet_text("terminal", "cmdline.css").length > 0 && sheet_text("terminal", "panels.css").length > 0);
+});
+
+test("the modern look is selectable and ships its font beside its command line sheet", () => {
+    assert.equal(ui_style_folder("modern"), "modern");
+    assert.deepEqual(UI_STYLE_FONTS.modern, []);
+    const url = /url\("([^"]+)"\)/.exec(sheet_text("modern", "cmdline.css"));
+    assert.ok(url && existsSync(join(styles_dir, "modern", url[1]!)), "the Geist file is vendored beside cmdline.css");
+});
+
+test("the which-key border `style` takes the look's shape and an explicit shape wins", () => {
+    assert.equal(SETTING_DEFAULTS.which_key_border, "style");
+    for (const name of UI_STYLE_NAMES) assert.equal(which_key_panel(sample_root(), ["d"], settings_with({ ui_style: name }))?.border, name === "modern" ? "round" : "square", name);
+    assert.equal(which_key_panel(sample_root(), ["d"], settings_with({ ui_style: "modern", which_key_border: "square" }))?.border, "square");
+    assert.equal(which_key_panel(sample_root(), ["d"], settings_with({ ui_style: "reticle", which_key_border: "chamfer" }))?.border, "chamfer");
 });
 
 test("panels.css loads no font itself, and the Reticle command line sheet loads its one font from its own folder", () => {

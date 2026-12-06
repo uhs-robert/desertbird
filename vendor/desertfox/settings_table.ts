@@ -7,7 +7,7 @@ export type BindingTable = Readonly<Record<string, unknown>>;
 export type SiteRuleRow = { site: string; keymap?: Readonly<Record<string, Readonly<Record<string, unknown>>>>; bind?: Readonly<Record<string, unknown>> };
 
 export type ModeIndicator = "always" | "not_normal" | "off";
-export type WhichKeyBorder = "square" | "round" | "chamfer";
+export type WhichKeyBorder = "style" | "square" | "round" | "chamfer";
 
 // The settings that act inside one page. Each matches the type of its DesertFox entry.
 export type PerSiteSettings = {
