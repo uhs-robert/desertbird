@@ -12,4 +12,5 @@ export const UI_STYLE_FONTS: Record<UiStyleName, readonly PanelFont[]> = {
     ],
     neovim: [],
     terminal: [],
+    modern: [],
 };

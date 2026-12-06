@@ -1,0 +1,86 @@
+/* The modern look of the in-page panels: rounded cards with a soft shadow and a one-pixel line at 14 percent of the text color, so a card shows on a dark page too. Keys, the title and the mode badge are pills.
+   A closed shadow root loads no font rule, so panels draw with a system sans stack. Geist reaches the command line and the pages only. */
+
+/* which-key */
+:where(.desertfox-whichkey) {
+  --bg: var(--desertfox-bg-core, #0c0e13);
+  --fg: var(--desertfox-fg-core, #f5f5dc);
+  --primary: var(--desertfox-primary, #7fa3c9);
+  --secondary: var(--desertfox-secondary, #f0e68c);
+  --card: color-mix(in srgb, var(--fg) 4%, var(--bg));
+  --line: color-mix(in srgb, var(--fg) 14%, var(--bg));
+  --dim: color-mix(in srgb, var(--fg) 55%, var(--bg));
+  font: var(--desertfox-font, calc(14px * var(--desertfox-font-scale, 1)) var(--desertfox-font-family, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif));
+}
+:where(.desertfox-whichkey) .frame { background: var(--line); padding: 1px; box-shadow: 0 12px 32px rgb(0 0 0 / .32), 0 2px 8px rgb(0 0 0 / .18); }
+:where(.desertfox-whichkey) .body { background: var(--card); color: var(--fg); padding: 20px 20px 12px; }
+/* The card is the round shape, which `which_key_border` picks by default for this style. A named square or chamfer keeps its own corners. */
+:where(.desertfox-whichkey) .round { border-radius: 14px; }
+:where(.desertfox-whichkey) .round .body { border-radius: 13px; }
+:where(.desertfox-whichkey) .title { background: none; margin-left: 20px; }
+:where(.desertfox-whichkey) .chip { background: var(--primary); color: var(--bg); font-weight: 600; border-radius: 999px; padding: 2px 11px; }
+:where(.desertfox-whichkey) .muted { opacity: .5; }
+:where(.desertfox-whichkey) .divider { background: var(--line); }
+:where(.desertfox-whichkey) .row { border-radius: 8px; }
+:where(.desertfox-whichkey) .current { background: color-mix(in srgb, var(--primary) 18%, transparent); }
+:where(.desertfox-whichkey) .current .key, :where(.desertfox-whichkey) .current .label { color: var(--desertfox-accent, #e0a458); }
+/* A key is a small pill, so the row reads as a menu of keycaps. */
+:where(.desertfox-whichkey) .key { align-self: center; box-sizing: border-box; line-height: 1.5; padding: 0 7px; margin: 0 2px; text-align: center; font-weight: 600; color: var(--secondary); background: color-mix(in srgb, var(--secondary) 13%, transparent); border-radius: 999px; }
+:where(.desertfox-whichkey) .arrow { color: var(--dim); }
+:where(.desertfox-whichkey) .group .label { color: var(--primary); font-weight: 600; }
+:where(.desertfox-whichkey) .footer { border-top: 1px solid var(--line); color: var(--dim); }
+:where(.desertfox-whichkey) .footer span { color: var(--secondary); font-size: 0.8em; }
+/* The card fades in and rises 8px when the panel mounts. A redraw inside an open panel leaves the animated element alone, so it does not replay. */
+@keyframes desertfox-modern-rise { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: no-preference) { :where(.desertfox-whichkey, .desertfox-toast) { animation: desertfox-modern-rise 170ms ease-out; } }
+
+/* toast: a card with a line tinted by the kind. The text stays fg_core in every kind. */
+:where(.desertfox-toast) {
+  --kind: var(--desertfox-error, #ffa0a0);
+  background: color-mix(in srgb, var(--desertfox-fg-core, #f5f5dc) 4%, var(--desertfox-bg-core, #0c0e13)); color: var(--desertfox-fg-core, #f5f5dc);
+  border: 1px solid color-mix(in srgb, var(--kind) 55%, var(--desertfox-bg-core, #0c0e13)); border-radius: 14px;
+  box-shadow: 0 10px 28px rgb(0 0 0 / .32), 0 2px 6px rgb(0 0 0 / .18);
+  font: var(--desertfox-font, calc(14px * var(--desertfox-font-scale, 1)) var(--desertfox-font-family, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif));
+}
+:where(.desertfox-toast.warning) { --kind: var(--desertfox-warn, #f0e68c); }
+:where(.desertfox-toast.info) { --kind: var(--desertfox-info, #81c0ff); }
+:where(.desertfox-toast.success) { --kind: var(--desertfox-ok, #a3e39a); }
+
+/* mode badge: a pill filled with the mode color, so every theme's mode colors stay readable. No fade: each mode change mounts the badge again. */
+:where(.desertfox-mode) {
+  background: var(--desertfox-bg-core, #0c0e13); color: var(--desertfox-fg-core, #f5f5dc); border-radius: 999px;
+  box-shadow: 0 4px 12px rgb(0 0 0 / .28);
+  font: 600 var(--desertfox-font, calc(14px * var(--desertfox-font-scale, 1)) var(--desertfox-font-family, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif));
+}
+/* Inverse text only on the modes that have a fill below. Another mode (grab, hint, the recording badges) keeps the card color and the text color, so its label stays readable. */
+:where(.desertfox-mode:is([data-mode="normal"], [data-mode="insert"], [data-mode="ignore"], [data-mode="caret"], [data-mode="media"], [data-mode="item"], [data-mode="item_visual"], [data-mode="visual"], [data-mode="visual_line"], [data-mode="site"])) { color: var(--desertfox-bg-core, #0c0e13); }
+:where(.desertfox-mode[data-mode="normal"]) { background: var(--desertfox-mode-normal, #7fa3c9); }
+:where(.desertfox-mode[data-mode="insert"]) { background: var(--desertfox-mode-insert, #ffa0a0); }
+:where(.desertfox-mode[data-mode="ignore"]) { background: var(--desertfox-mode-ignore, #717a84); }
+:where(.desertfox-mode[data-mode="caret"]) { background: var(--desertfox-mode-caret, #f0e68c); }
+:where(.desertfox-mode[data-mode="media"]) { background: var(--desertfox-mode-media, #a3e39a); }
+:where(.desertfox-mode[data-mode="item"]) { background: var(--desertfox-mode-item, #c695ff); }
+:where(.desertfox-mode[data-mode="item_visual"]) { background: var(--desertfox-mode-item, #c695ff); }
+:where(.desertfox-mode[data-mode="visual"]) { background: var(--desertfox-mode-visual, #ffba75); }
+:where(.desertfox-mode[data-mode="visual_line"]) { background: var(--desertfox-mode-visual, #ffba75); }
+:where(.desertfox-mode[data-mode="site"]) { background: var(--desertfox-mode-visual, #ffba75); }
+
+/* hints: the label keeps the shared fill in the brand color. The style changes only its shape (a pill, with a one-pixel edge a shade darker than the fill) and its face. No fade: the overlay repaints on every scroll. */
+:where(.desertfox-hints) {
+  --primary: var(--desertfox-primary, #7fa3c9);
+  --label-text: var(--desertfox-bg-core, #0c0e13);
+  font: 700 calc(12px * var(--desertfox-font-scale, 1))/1 var(--desertfox-font-family, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif);
+}
+:where(.desertfox-hint) { text-transform: uppercase; background: var(--primary); color: var(--label-text); border: 1px solid color-mix(in srgb, var(--label-text) 30%, var(--primary)); border-radius: 999px; box-shadow: 0 2px 6px rgb(0 0 0 / .3); }
+:where(.desertfox-hint) b { opacity: .6; font-weight: inherit; }
+:where(.desertfox-hint-text) { background: var(--primary); color: var(--label-text); font: inherit; border-radius: 999px; }
+:where(.desertfox-hint-keys), :where(.desertfox-hint-message) {
+  background: color-mix(in srgb, var(--desertfox-fg-core, #f5f5dc) 4%, var(--desertfox-bg-core, #0c0e13)); color: var(--desertfox-fg-core, #f5f5dc);
+  border: 1px solid color-mix(in srgb, var(--desertfox-fg-core, #f5f5dc) 14%, var(--desertfox-bg-core, #0c0e13)); border-radius: 12px; box-shadow: 0 8px 22px rgb(0 0 0 / .3);
+  font: var(--desertfox-font, calc(14px * var(--desertfox-font-scale, 1)) var(--desertfox-font-family, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif));
+}
+
+/* item box: a rounded line in the item color, over a one-pixel halo in the theme background so the line reads on any page. No fade: the box follows the focus and a timer moves it. */
+:where(.desertfox-item-box, .desertfox-item-selected) { border: 2px solid var(--desertfox-primary, #7fa3c9); border-radius: 10px; }
+:where(.desertfox-item-box) { box-shadow: 0 0 0 1px var(--desertfox-bg-core, #0c0e13), 0 4px 14px rgb(0 0 0 / .3); }
+:where(.desertfox-item-selected) { border-color: var(--desertfox-mode-item, #c695ff); }

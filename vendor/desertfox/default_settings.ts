@@ -20,7 +20,7 @@ export const DEFAULT_SETTINGS: Settings = {
   toast_ms: 3000,
   toast_error_ms: 6000,
   grab_step_px: 3,
-  which_key_border: "square",
+  which_key_border: "style",
   which_key_skip: [],
   layout_fallback: true,
   mode_indicator: "always",

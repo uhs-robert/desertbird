@@ -56,7 +56,8 @@
   background: var(--desertfox-bg-core, #0c0e13); color: var(--desertfox-fg-core, #f5f5dc);
   font: var(--desertfox-font, calc(14px * var(--desertfox-font-scale, 1)) var(--desertfox-font-family, desertfox-reticle-mono, "Share Tech Mono", ui-monospace, "DejaVu Sans Mono", Consolas, "Liberation Mono", monospace)); text-transform: uppercase; letter-spacing: .08em;
 }
-:where(.desertfox-mode[data-mode]) { color: var(--desertfox-bg-core, #0c0e13); }
+/* Inverse text only on the modes that have a fill below. Another mode (grab, hint, the recording badges) keeps the card color and the text color, so its label stays readable. */
+:where(.desertfox-mode:is([data-mode="normal"], [data-mode="insert"], [data-mode="ignore"], [data-mode="caret"], [data-mode="media"], [data-mode="item"], [data-mode="item_visual"], [data-mode="visual"], [data-mode="visual_line"], [data-mode="site"])) { color: var(--desertfox-bg-core, #0c0e13); }
 :where(.desertfox-mode[data-mode="normal"]) { background: var(--desertfox-mode-normal, #7fa3c9); }
 :where(.desertfox-mode[data-mode="insert"]) { background: var(--desertfox-mode-insert, #ffa0a0); }
 :where(.desertfox-mode[data-mode="ignore"]) { background: var(--desertfox-mode-ignore, #717a84); }

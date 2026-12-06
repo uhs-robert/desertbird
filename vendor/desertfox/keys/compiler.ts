@@ -530,7 +530,8 @@ export function compile_keymap(keymap: KeymapConfig, settings: Partial<Settings>
     ...(settings.bridge === true && settings.bridge_share_tabs === true ? { bridge_share_tabs: true as const } : {}),
     ...(settings.item_navigator !== undefined && settings.item_navigator !== false ? { item_navigator: settings.item_navigator } : {}),
     ...(Object.keys(frame_site_globals).length > 0 ? { frame_site_globals } : {}),
-    which_key_border: settings.which_key_border ?? DEFAULT_SETTINGS.which_key_border,
+    // `style` is resolved by `compile_config`, which knows the ui style. Importing the table here puts it in cmdline_page.js, which has 41 bytes of room.
+    which_key_border: settings.which_key_border === undefined || settings.which_key_border === "style" ? "square" : settings.which_key_border,
     which_key_delay_ms: settings.which_key_delay_ms ?? DEFAULT_SETTINGS.which_key_delay_ms,
     toast_ms: settings.toast_ms ?? DEFAULT_SETTINGS.toast_ms,
     toast_error_ms: settings.toast_error_ms ?? DEFAULT_SETTINGS.toast_error_ms,

@@ -1,4 +1,4 @@
-/* The terminal look of the command line page, taken from the owner's quickshell terminal style: a crust-colored square pane, muted keys and metadata, an accent in `secondary` and a selected row drawn as a dotted `secondary` outline with no fill. It sets no position or layout, and the top line stays as the placement piece leaves it. */
+/* The flat terminal look of the command line page: a crust-colored square pane, muted keys and metadata, an accent in `secondary` and a selected row drawn as a dotted `secondary` outline with no fill. It sets no position or layout, and the top line stays as the placement piece leaves it. */
 
 /* The defaults sit on an inner element, like every DesertFox surface. */
 .desertfox-cmdline {
@@ -31,7 +31,7 @@
 .desertfox-cmdline-status { color: var(--desertfox-fg-dim); }
 .desertfox-cmdline-status-ok { color: var(--desertfox-ok); }
 .desertfox-cmdline-status-warn { color: var(--desertfox-warn); }
-/* No fill: a dotted outline in `secondary` and bright text, as the quickshell selection draws. */
+/* No fill: the selected row is a dotted outline in `secondary` with bright text. */
 :where(.desertfox-cmdline-selected) { background: transparent; color: var(--desertfox-fg-core); outline: 1px dotted var(--desertfox-secondary); outline-offset: -1px; }
 .desertfox-cmdline-unavailable { opacity: .5; }
 .desertfox-cmdline-item-discarded:not(.desertfox-cmdline-selected) .desertfox-cmdline-name { color: var(--desertfox-fg-dim); }
