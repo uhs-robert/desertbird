@@ -124,7 +124,7 @@ function coerce(param: ParamDef, given: unknown, sources: EnumSources): Coerced 
       if (typeof given !== "string" || (param.type === "key" && [...given].length !== 1)) return bad(param.type === "key" ? "one key" : "text");
       const allowed = param.strict ? static_values(param) : undefined;
       if (allowed && !allowed.includes(given)) return bad(`one of ${allowed.join(", ")}`);
-      if (param.pattern !== undefined && !param.pattern_arms && !new RegExp(param.pattern).test(given)) return bad(`text matching ${param.pattern}`);
+      if (param.pattern !== undefined && !param.pattern_arms && !new RegExp(param.pattern).test(given)) return param.pattern_message !== undefined ? { ok: false, error: param.pattern_message } : bad(`text matching ${param.pattern}`);
       if (param.format === "url" && !URL.canParse(given)) return bad("an address");
       const key_error = param.format === "keys" ? parse_sequence(given).error : undefined;
       if (key_error !== undefined) return bad(`keys in config notation (${key_error})`);

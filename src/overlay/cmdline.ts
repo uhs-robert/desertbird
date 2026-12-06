@@ -15,8 +15,11 @@ declare const messenger: {
     storage: { local: { get(key: string): Promise<Record<string, unknown>> }; onChanged: { addListener(listener: (changes: Record<string, unknown>, area: string) => void): void } };
 };
 
-// The sheet goes in after cmdline.css, and the theme after the sheet, so the theme beats the sheet's hex fallbacks.
-document.head.append(Object.assign(document.createElement("style"), { textContent: CMDLINE_STYLE }));
+// The structure sheet goes in after cmdline.css, the vendored look sheet after it, and the theme last, so the theme beats the look sheet's hex fallbacks.
+document.head.append(
+    Object.assign(document.createElement("style"), { textContent: CMDLINE_STYLE }),
+    Object.assign(document.createElement("link"), { rel: "stylesheet", href: "ui_style/cmdline.css" }),
+);
 follow_theme(".desertfox-cmdline");
 
 const window_id = Number(new URLSearchParams(location.search).get("window"));

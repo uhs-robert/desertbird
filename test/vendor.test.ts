@@ -17,11 +17,11 @@ const vendor_notes = readFileSync(join(vendor_dir, "VENDOR.md"), "utf8");
 
 const sha256 = (path: string): string => createHash("sha256").update(readFileSync(path)).digest("hex");
 
-function vendored_ts_files(dir = vendor_dir): string[] {
+function vendored_files(dir = vendor_dir): string[] {
     return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
         const path = join(dir, entry.name);
-        if (entry.isDirectory()) return vendored_ts_files(path);
-        return entry.name.endsWith(".ts") ? [path.slice(vendor_dir.length + 1)] : [];
+        if (entry.isDirectory()) return vendored_files(path);
+        return /\.(ts|css)$/.test(entry.name) ? [path.slice(vendor_dir.length + 1)] : [];
     });
 }
 
@@ -35,7 +35,7 @@ const hash_rows: HashRow[] = [...vendor_notes.matchAll(/^\| `([^`]+)` \| (copy|e
 }));
 
 test("VENDOR.md lists every vendored file and no other", () => {
-    assert.deepEqual(hash_rows.map((row) => row.file).sort(), vendored_ts_files().sort());
+    assert.deepEqual(hash_rows.map((row) => row.file).sort(), vendored_files().sort());
 });
 
 test("every vendored file hashes to the local sha256 in VENDOR.md", () => {

@@ -21,6 +21,9 @@ export function register_kind(name: string): RegisterKind | undefined {
   return undefined;
 }
 
+// What the store answers to a write of text from another add-on's page to the unnamed register. The editor page reads it to know that the clipboard is the place left.
+export const UNNAMED_REFUSES_ADDON_TEXT = "The unnamed register keeps no text from another add-on's page";
+
 // The register a name reads and writes: `A` appends to `a`, so both are `a`.
 export const storage_name = (name: string): string => name.toLowerCase();
 

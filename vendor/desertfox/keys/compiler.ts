@@ -3,7 +3,7 @@
 import type { BundleName } from "../bundles.ts";
 import { MODES as RUNTIME_MODES } from "../command.ts";
 import type { CountBehavior, ParamDef, RunsIn } from "../command.ts";
-import { hosts_disjoint, match_regex_source, site_row_columns } from "../match_pattern.ts";
+import { about_pattern_of, hosts_disjoint, match_regex_source, site_row_columns } from "../match_pattern.ts";
 import { COMPILED_KEYMAP_VERSION, FRAME_SITE_SETTINGS } from "../prefix_tree.ts";
 import type { CompiledKeymap, CompiledModeParent, FrameSiteName, LeafStep, SiteBind, SiteRule, SiteRuleSource, TreeBranch, TreeLeaf, TreeNode } from "../prefix_tree.ts";
 import { DEFAULT_SETTINGS } from "../config.ts";
@@ -14,6 +14,7 @@ import { is_choice_list, type BoundInvocation, type KeyBinding, type Prompt } fr
 import type { KeymapConfig, KeymapMode, Modifier } from "../keymap.ts";
 import { default_of, is_dynamic_values } from "../registry/params.ts";
 import { parse_sequence } from "./notation.ts";
+import { is_chord } from "./token.ts";
 
 // `accepts_args` is the registry validator, passed in because the content bundle includes the keys index: importing the validator here grew content.js over its size guard. Without it a modifier variant is never judged and always inserted.
 export type CommandInfo = { runs_in: RunsIn; bundle?: BundleName; label: string; count: CountBehavior; params?: readonly ParamDef[]; accepts_args?: (args: Record<string, unknown>, prompt?: Prompt) => boolean };
@@ -30,7 +31,9 @@ type Layer = "defaults" | "user";
 type Entry = { sequence: string; tokens: string[]; binding: KeyBinding; source_index: number; layer: Layer };
 
 // Explicit bindings win over generated ones, so generated entries go in first.
-function generated_bindings(keymap: KeymapConfig, settings: Partial<Settings>): Record<string, KeyBinding> {
+function generated_bindings(keymap: KeymapConfig, settings: Partial<Settings>, mode: KeymapMode): Record<string, KeyBinding> {
+  if (mode === "tab_visual") return range_container_bindings(keymap, settings);
+  if (mode !== "normal") return {};
   const search_prefixes = { ...DEFAULT_SETTINGS.search_prefixes, ...settings.search_prefixes };
   const container_prefixes = { ...DEFAULT_SETTINGS.container_prefixes, ...settings.container_prefixes };
   const bindings: Record<string, KeyBinding> = {};
@@ -49,6 +52,16 @@ function generated_bindings(keymap: KeymapConfig, settings: Partial<Settings>): 
   for (const [last_key, container] of Object.entries(keymap.container_keys ?? {})) {
     bindings[container_prefixes.reopen + last_key] = { id: "tab.reopen_in_container", args: { container } };
     bindings[container_prefixes.tab + last_key] = { id: "open.url", args: { where: "tab", container }, prompt: { param: "url", prefill: { from: "current_url" } } };
+  }
+  return bindings;
+}
+
+// The range's container keys: the reopen prefix and the container's last key reopen every tab of the range there. The row has no end step, as `d` has none: the strip ends its range at the reply of any action that ran. The tab prefix has no row, because its command opens a prompt, which takes one address and not a range, so `C` ends the range and runs on the focused tab.
+function range_container_bindings(keymap: KeymapConfig, settings: Partial<Settings>): Record<string, KeyBinding> {
+  const reopen_prefix = { ...DEFAULT_SETTINGS.container_prefixes, ...settings.container_prefixes }.reopen;
+  const bindings: Record<string, KeyBinding> = {};
+  for (const [last_key, container] of Object.entries(keymap.container_keys ?? {})) {
+    bindings[reopen_prefix + last_key] = { id: "tab.act", args: { action: "reopen", container } };
   }
   return bindings;
 }
@@ -134,8 +147,8 @@ function entries_for_mode(
   warnings: string[],
   default_layer: KeymapConfig,
 ): Entry[] {
-  const sources = [mode === "normal" ? generated_bindings(keymap, settings) : {}, keymap[mode] ?? {}];
-  const default_sequences = [mode === "normal" ? generated_bindings(default_layer, settings) : {}, default_layer[mode] ?? {}];
+  const sources = [generated_bindings(keymap, settings, mode), keymap[mode] ?? {}];
+  const default_sequences = [generated_bindings(default_layer, settings, mode), default_layer[mode] ?? {}];
   const by_normalized_sequence = new Map<string, Entry>();
   const removed = new Set<string>();
   for (const [source_index, source] of sources.entries()) {
@@ -169,7 +182,7 @@ function entries_for_mode(
   }
   const drops: Drop[] = [];
   drop_default_leaves_under_user_keys(by_normalized_sequence, removed, resolve, drops);
-  // Item and media mode take the variants with the rest of the hint group from normal mode (`mode_parents`).
+  // Item mode takes the variants with the rest of the hint group from normal mode (`mode_parents`). Media mode takes none, because its list names no variant.
   if (mode === "normal") {
     for (const variant of modifier_variants(keymap.modifiers ?? {}, by_normalized_sequence, removed, resolve, warnings)) {
       by_normalized_sequence.set(variant.tokens.join(""), variant);
@@ -391,8 +404,9 @@ function warn_prefix_binds(rows: readonly { site: string; rule: SiteRule }[], wa
   type Scope = { site: string; merges_as: string | undefined; binds: SiteBind[] };
   const scopes = new Map<string, Scope>();
   // A table has binds of its own, so its keys are checked against each other and not against another table's.
+  // An about: rule has a regex that matches nothing, so its pattern names the group.
   const add = (site: string, regex: string, scope_name: string, merges_as: string | undefined, binds: Record<string, SiteBind> | undefined) => {
-    const key = `${regex} ${scope_name}`;
+    const key = `${about_pattern_of(site) ? site : regex} ${scope_name}`;
     const scope = scopes.get(key) ?? { site, merges_as, binds: [] };
     scope.binds.push(...Object.values(binds ?? {}));
     scopes.set(key, scope);
@@ -436,7 +450,7 @@ function compile_rows(rules: Settings["site_rules"], resolve: ResolveCommand, se
     const from_keymap = compile_binds((row.keymap?.normal ?? {}) as BindingTable, resolve, settings, sources, warnings, `keymap "normal" `);
     const compiled_bind = bind === undefined ? {} : { bind: { ...from_keymap, ...compile_binds((row.bind ?? {}) as BindingTable, resolve, settings, sources, warnings) } };
     const compiled_keymap = keymap === undefined ? {} : { keymap: Object.fromEntries(Object.entries(keymap).map(([mode, table]) => [mode, compile_binds(table as BindingTable, resolve, settings, sources, warnings, `keymap "${mode}" `, mode as KeymapMode)])) };
-    const compiled_modes = modes === undefined ? {} : { modes: Object.fromEntries(Object.entries(modes).map(([name, mode]) => [name, { label: mode.label, ...(mode.sticky && { sticky: true }), bind: compile_binds(mode.bind as BindingTable, resolve, settings, sources, warnings, `mode "${name}" `) }])) };
+    const compiled_modes = modes === undefined ? {} : { modes: Object.fromEntries(Object.entries(modes).map(([name, mode]) => [name, { label: mode.label, bind: compile_binds(mode.bind as BindingTable, resolve, settings, sources, warnings, `mode "${name}" `) }])) };
     const rule: SiteRule = { ...(row_sources[index] ?? { origin: "user" }), site: row.site, regex, ...columns, ...compiled_bind, ...compiled_keymap, ...compiled_modes };
     if (keys === undefined) return [{ site: row.site, rule }];
     return [{ site: row.site, rule: { ...rule, keys: "pass" in keys ? { pass: key_sequences(keys.pass, warnings) } : { only: key_sequences(keys.only, warnings) } } }];
@@ -460,16 +474,33 @@ function compiled_mode_parents(keymap: KeymapConfig, resolve: ResolveCommand, wa
     }
     const leave: LeafStep | undefined = set_mode && { invocation: { id: "mode.set", args: { mode: link.parent } }, runs_in: set_mode.runs_in, count_rule: set_mode.count, ...(set_mode.bundle && { bundle: set_mode.bundle }), leave: true };
     // The compile fills `runs` once it has checked the trees against the registry.
-    const entry: CompiledModeParent = { parent: link.parent, ...(leave && { leave }), runs: [], ...(blocked.length > 0 && { blocked }) };
+    const only = link.only?.flatMap((sequence) => {
+      const { tokens, error } = parse_sequence(sequence);
+      if (!tokens) warnings.push(`${child}: takes no "${sequence}" from ${link.parent}: ${error}`);
+      return tokens ? [tokens] : [];
+    });
+    const entry: CompiledModeParent = { parent: link.parent, ...(leave && { leave }), runs: [], ...(only && { only }), ...(blocked.length > 0 && { blocked }) };
     compiled[child] = entry;
   }
   return Object.keys(compiled).length > 0 ? compiled : undefined;
 }
 
+// A browser module keymap mode keeps an empty root: a user who unbinds every key of it sends an empty table, which runs no key, where a missing table gives the surface its fixed keys.
+// A copy of KEYMAP_MODE_NAMES in the protocol, which content.js must not import. test/background/browser_module_keymap_modes.test.ts keeps the two the same.
+export const MODULE_KEYMAP_MODES: readonly string[] = ["popup", "devtools"];
+// Why the devtools mode runs no row on these keys, in the words of the config warnings. The module never reads them: DevTools keeps its chords, and its lists, trees and fields act on the others.
+const DEVTOOLS_OWN_TOKENS: readonly string[] = ["<Enter>", "<Escape>", "<ArrowUp>", "<ArrowDown>", "<ArrowLeft>", "<ArrowRight>", "<Home>", "<End>"];
+export function devtools_key_problem(tokens: readonly string[]): string | undefined {
+  if (tokens.some(is_chord)) return "the devtools mode takes no key with Ctrl, Alt or Meta";
+  if (tokens.some((token) => DEVTOOLS_OWN_TOKENS.includes(token))) return "the devtools mode takes no Enter, Escape, arrow, Home or End key";
+  return undefined;
+}
+export const keeps_empty_root = (mode: string): boolean => MODULE_KEYMAP_MODES.includes(mode);
+
 export function compile_keymap(keymap: KeymapConfig, settings: Partial<Settings>, resolve: ResolveCommand, label_sources: LabelSources = { engine_labels: {} }, default_layer: KeymapConfig = {}, row_sources: readonly SiteRuleSource[] = []): CompileResult {
   const warnings: string[] = [];
   const modes: CompiledKeymap["modes"] = {};
-  const keymap_modes: readonly KeymapMode[] = [...RUNTIME_MODES, "browser"];
+  const keymap_modes: readonly KeymapMode[] = [...RUNTIME_MODES, "browser", "window"];
   const modifier_names = Object.fromEntries(Object.entries(keymap.modifiers ?? {}).flatMap(([sequence, { label }]) => (typeof label === "string" ? [[sequence, label]] : [])));
   const group_names = parse_group_names({ ...modifier_names, ...keymap.group_names }, warnings);
   for (const mode of keymap_modes) {
@@ -478,7 +509,7 @@ export function compile_keymap(keymap: KeymapConfig, settings: Partial<Settings>
       insert_entry(root, mode, entry, resolve, settings, label_sources, group_names, warnings);
     }
     name_groups(root, group_names);
-    if (Object.keys(root.children).length > 0) modes[mode] = root;
+    if (Object.keys(root.children).length > 0 || keeps_empty_root(mode)) modes[mode] = root;
   }
   const mode_parents = compiled_mode_parents(keymap, resolve, warnings);
   const site_rules = compile_site_rules(settings.site_rules ?? DEFAULT_SETTINGS.site_rules, resolve, settings, label_sources, warnings, row_sources);

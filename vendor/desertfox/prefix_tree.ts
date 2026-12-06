@@ -10,7 +10,7 @@ import type { PerSiteName, Settings } from "./settings_table.ts";
 
 export const COMPILED_KEYMAP_STORAGE_KEY = "desertfox_compiled_keymap";
 
-export const COMPILED_KEYMAP_VERSION = 18;
+export const COMPILED_KEYMAP_VERSION = 19;
 
 // One step of a binding. The side that runs it and the count rule are resolved at compile time.
 export type LeafStep = {
@@ -42,6 +42,8 @@ export type TreeLeaf = {
   otherwise?: TreeLeaf;
   // The bind wrote `otherwise = "page"`: the graft keeps the replaced leaf off the chain, so a failed guard leaves the key to the page.
   otherwise_page?: true;
+  // A `browser` chord whose commands run in every mode, so the content script takes it in every mode and ahead of a mode's own key handling: the one-shot normal prefix.
+  any_mode?: true;
   steps: LeafStep[];
 };
 
@@ -72,7 +74,7 @@ export type TreeNode = TreeLeaf | TreeBranch;
 // One `site_rules` row with its columns (see `SiteColumns` in `match_pattern.ts`). `keys` holds parsed key sequences, one token array each. The background prunes the normal tree with them for each page, so the stored keymap does not grow a tree per rule.
 // `off` is set from `off` or a row with nothing but `site`. The background also treats a page as all off when its key rule leaves no normal binding.
 // `modes` holds each site mode with its own binds, compiled as `bind` is. A page grafts them on its own, never on the stored tree.
-// `keymap` holds the binds of the keymap modes other than normal (visual, visual_line, caret), compiled as `bind` is. The normal-mode binds of a row, from `bind` and `keymap.normal`, are all in `bind`.
+// `keymap` holds the binds of the keymap modes other than normal (visual, visual_line, caret, item, media), compiled as `bind` is. The normal-mode binds of a row, from `bind` and `keymap.normal`, are all in `bind`.
 // `bind` maps a normalized key sequence to its tokens and compiled leaf. The background grafts the merged binds onto the normal tree before it prunes.
 export type SiteBind = { tokens: string[]; leaf: TreeLeaf };
 // `site` is the pattern as written, `origin` says whether the user or DesertFox wrote the row, and `name` is the shipped row's name (set only for `default`). The site rules view reads them, so it lists exactly the rows the keys use.
@@ -81,8 +83,8 @@ export type SiteRule = SiteRuleSource & { site: string; regex: string; off?: boo
 
 export type ItemSelectKeys = Record<"down" | "up" | "left" | "right", LeafStep>;
 
-// A mode's parent as the compile stores it. `leave` is the checked step that sets the parent mode. `runs` holds the ids of the keymap's commands that run in the mode a taken key runs in (the parent after a leave step, else the child), so a reader needs no registry. `blocked` holds the keys the child's section unbinds, each as tokens: an inherited key or group there is dropped.
-export type CompiledModeParent = { parent: KeymapMode; leave?: LeafStep; runs: string[]; blocked?: string[][] };
+// A mode's parent as the compile stores it. `leave` is the checked step that sets the parent mode. `runs` holds the ids of the keymap's commands that run in the mode a taken key runs in (the parent after a leave step, else the child), so a reader needs no registry. `only` holds the key paths the child may take, each with everything under it. Absent means any. `blocked` holds the keys the child's section unbinds, each as tokens: an inherited key or group there is dropped.
+export type CompiledModeParent = { parent: KeymapMode; leave?: LeafStep; runs: string[]; only?: string[][]; blocked?: string[][] };
 
 export type CompiledKeymap = {
   format_version: typeof COMPILED_KEYMAP_VERSION;
@@ -94,6 +96,8 @@ export type CompiledKeymap = {
   // In list order. Each column takes the first rule that fits the page and sets it. Absent when no rule exists.
   site_rules?: SiteRule[];
   mode_indicator: ModeIndicator;
+  // Set in a page's reply only, while the browser module's status bar is up (the stored map never has it). The reply then reads `mode_indicator` as `off`, and the page reports its pending keys and mode details for the bar.
+  bar?: true;
   // Set when the `bridge` setting is on. The background reads it to open the bridge port. Pages ignore it.
   bridge?: true;
   // Set when `bridge_share_tabs` is on as well. The bridge then answers the tab verbs. Pages ignore it.
@@ -121,7 +125,7 @@ export type CompiledKeymap = {
 };
 
 // What the background sends a page: the keymap without `site_rules`, its normal tree already trimmed when the page's rule lists keys.
-// `all_off` keeps the whole tree so `,i` can leave ignore mode. `frees` is set only for a listed-keys rule.
+// `all_off` keeps the whole tree so `<S-Escape>` can enter ignore mode (the ignore tree leaves it). `frees` is set only for a listed-keys rule.
 export type PageFrees = { tokens: string[]; invert: boolean };
 export const is_freed = ({ tokens, invert }: PageFrees, token: string): boolean => tokens.includes(token) !== invert;
 // `insert` is set while a manual insert mode (`i`) holds the tab, so a frame that loads late joins it. `recording` is the register a macro is being recorded into. The tree then holds `macro.stop` where the record key was, and the badge says so.
@@ -141,8 +145,8 @@ export type FrameSiteName = (typeof FRAME_SITE_SETTINGS)[number];
 export type FrameSiteValues<Name extends FrameSiteName = FrameSiteName> = Partial<Pick<Settings, Name>>;
 
 // `site_values` holds the page reply site settings resolved for the frame's own address, each only when it differs from its default.
-// What a site mode adds to the page's normal tree: its badge label and the top-level children that differ from the normal tree, which the content script lays over it. A sticky mode ignores mouse presses and keys the page keeps.
-export type PageSiteMode = { label: string; tree: Record<string, TreeNode>; sticky?: boolean };
+// What a site mode adds to the page's normal tree: its badge label and the top-level children that differ from the normal tree, which the content script lays over it.
+export type PageSiteMode = { label: string; tree: Record<string, TreeNode> };
 
 export type PageKeymap = { keymap: Omit<CompiledKeymap, "site_rules" | "frame_site_globals" | "item_navigator" | "item_select_keys" | "mode_parents">; all_off: boolean; site_modes?: Record<string, PageSiteMode>; frees?: PageFrees; recording?: string; join?: "insert" | "media" | "item"; site_values?: FrameSiteValues<(typeof PAGE_REPLY_SITE_SETTINGS)[number]> };
 

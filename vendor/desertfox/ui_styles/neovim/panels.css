@@ -1,0 +1,71 @@
+/* The neovim look of the in-page panels: the look DesertFox had before Reticle. */
+
+/* which-key */
+:where(.desertfox-whichkey) {
+  --bg: var(--desertfox-bg-core, #0c0e13);
+  --fg: var(--desertfox-fg-core, #f5f5dc);
+  --primary: var(--desertfox-primary, #7fa3c9);
+  --secondary: var(--desertfox-secondary, #f0e68c);
+  --border: color-mix(in srgb, var(--primary) 60%, var(--bg));
+  --dim: color-mix(in srgb, var(--fg) 55%, var(--bg));
+  font: var(--desertfox-font, calc(14px * var(--desertfox-font-scale, 1)) var(--desertfox-font-family, system-ui, sans-serif));
+}
+:where(.desertfox-whichkey) .frame { background: var(--border); padding: 1px; }
+:where(.desertfox-whichkey) .body { background: var(--bg); color: var(--fg); }
+:where(.desertfox-whichkey) .title { background: linear-gradient(to bottom, transparent 11px, var(--bg) 11px, var(--bg) 12px, transparent 12px); }
+:where(.desertfox-whichkey) .chip { background: var(--primary); color: var(--bg); font-weight: bold; border-radius: 3px; }
+:where(.desertfox-whichkey) .muted { opacity: .5; }
+:where(.desertfox-whichkey) .divider { background: var(--border); }
+:where(.desertfox-whichkey) .current .key, :where(.desertfox-whichkey) .current .label { color: var(--desertfox-accent, #e0a458); }
+:where(.desertfox-whichkey) .key { color: var(--secondary); }
+:where(.desertfox-whichkey) .arrow { color: var(--dim); }
+:where(.desertfox-whichkey) .group .label { color: var(--primary); font-weight: bold; }
+:where(.desertfox-whichkey) .footer { border-top: 1px solid color-mix(in srgb, var(--fg) 15%, var(--bg)); color: var(--dim); font-style: italic; }
+:where(.desertfox-whichkey) .repeat { font-style: normal; }
+:where(.desertfox-whichkey) .footer span { font-style: normal; color: var(--secondary); font-size: 0.8em; }
+
+/* toast */
+:where(.desertfox-toast) {
+  background: var(--desertfox-bg-core, #0c0e13); color: var(--desertfox-fg-core, #f5f5dc);
+  font: var(--desertfox-font, calc(14px * var(--desertfox-font-scale, 1)) var(--desertfox-font-family, system-ui, sans-serif)); border-radius: var(--desertfox-radius, 6px);
+}
+:where(.desertfox-toast.error) { border: 1px solid var(--desertfox-error, #ffa0a0); border-left-width: 4px; }
+:where(.desertfox-toast.warning) { border: 1px solid var(--desertfox-warn, #f0e68c); border-left-width: 4px; }
+:where(.desertfox-toast.info) { border: 1px solid var(--desertfox-info, #81c0ff); border-left-width: 4px; }
+:where(.desertfox-toast.success) { border: 1px solid var(--desertfox-ok, #a3e39a); border-left-width: 4px; }
+
+/* mode badge */
+:where(.desertfox-mode) {
+  background: var(--desertfox-bg-core, #0c0e13); color: var(--desertfox-fg-core, #f5f5dc);
+  font: var(--desertfox-font, calc(14px * var(--desertfox-font-scale, 1)) var(--desertfox-font-family, system-ui, sans-serif)); border-radius: var(--desertfox-radius, 6px);
+}
+:where(.desertfox-mode[data-mode]) { color: var(--desertfox-bg-core, #0c0e13); }
+:where(.desertfox-mode[data-mode="normal"]) { background: var(--desertfox-mode-normal, #7fa3c9); }
+:where(.desertfox-mode[data-mode="insert"]) { background: var(--desertfox-mode-insert, #ffa0a0); }
+:where(.desertfox-mode[data-mode="ignore"]) { background: var(--desertfox-mode-ignore, #717a84); }
+:where(.desertfox-mode[data-mode="caret"]) { background: var(--desertfox-mode-caret, #f0e68c); }
+:where(.desertfox-mode[data-mode="media"]) { background: var(--desertfox-mode-media, #a3e39a); }
+:where(.desertfox-mode[data-mode="item"]) { background: var(--desertfox-mode-item, #c695ff); }
+:where(.desertfox-mode[data-mode="item_visual"]) { background: var(--desertfox-mode-item, #c695ff); }
+:where(.desertfox-mode[data-mode="visual"]) { background: var(--desertfox-mode-visual, #ffba75); }
+:where(.desertfox-mode[data-mode="visual_line"]) { background: var(--desertfox-mode-visual, #ffba75); }
+:where(.desertfox-mode[data-mode="site"]) { background: var(--desertfox-mode-visual, #ffba75); }
+
+/* hints */
+:where(.desertfox-hints) {
+  --primary: var(--desertfox-primary, #7fa3c9);
+  --label-text: var(--desertfox-bg-core, #0c0e13);
+  font: bold calc(12px * var(--desertfox-font-scale, 1))/1 var(--desertfox-font-family-mono, ui-monospace, monospace);
+}
+:where(.desertfox-hint) { border-radius: 3px; text-transform: uppercase; background: var(--primary); color: var(--label-text); border: 1px solid var(--primary); box-shadow: 0 1px 3px #0008; }
+:where(.desertfox-hint) b { opacity: .6; font-weight: inherit; }
+:where(.desertfox-hint-text) { border-radius: 3px; background: var(--primary); color: var(--label-text); font: inherit; }
+:where(.desertfox-hint-keys), :where(.desertfox-hint-message) {
+  background: var(--desertfox-bg-core, #0c0e13); color: var(--desertfox-fg-core, #f5f5dc);
+  font: var(--desertfox-font, calc(14px * var(--desertfox-font-scale, 1)) var(--desertfox-font-family, system-ui, sans-serif)); border-radius: var(--desertfox-radius, 6px);
+}
+
+/* item box */
+:where(.desertfox-item-box, .desertfox-item-selected) { border: 2px solid var(--desertfox-primary, #7fa3c9); }
+:where(.desertfox-item-box) { border-radius: 3px; box-shadow: 0 0 0 1px var(--desertfox-bg-core, #0c0e13), 0 0 6px #0008; }
+:where(.desertfox-item-selected) { border-color: var(--desertfox-mode-item, #c695ff); }

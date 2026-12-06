@@ -5,7 +5,7 @@ import type { Mode } from "./command.ts";
 export const BUNDLE_NAMES = ["hints", "caret", "whichkey", "cmdline", "ui", "page", "text", "editor", "site_actions", "grab", "item", "item_act", "tree", "next_page"] as const;
 export type BundleName = (typeof BUNDLE_NAMES)[number];
 
-// The modes whose keys go to a sink, and the bundle that registers it.
+// The modes whose keys go to a sink, and the bundle that registers it. Keys typed while one of these loads wait for it.
 export const BUNDLE_FOR_MODE: Partial<Record<Mode, BundleName>> = { hint: "hints", caret: "caret", visual: "caret", visual_line: "caret", cmdline: "cmdline", grab: "grab" };
 
 // A handler of the `whichkey` bundle, not a command. Only the background sends it, so it takes no argument.
