@@ -10,7 +10,7 @@ import { create_list_port } from "../src/chrome/view.ts";
 import type { About3PaneLike, ListPort } from "../src/chrome/view.ts";
 import { COMPILED_KEYMAP_VERSION } from "../src/shared/protocol.ts";
 import type { KeysInvocation, KeysMode, KeysPending } from "../src/shared/protocol.ts";
-import { StubExtensionError, stub_platform } from "./chrome_stubs.ts";
+import { StubExtensionError, add_on_load, stub_platform } from "./chrome_stubs.ts";
 
 class FakeWindow implements KeyTarget {
     listeners = new Set<(event: KeydownEvent) => void>();
@@ -419,7 +419,7 @@ test("the parent removes the window listener on shutdown and every verb rethrows
     const window = new FakeWindow();
     const platform = stub_platform([window]);
     const keys_parent = await import("../src/chrome/parent_keys.ts");
-    const context = { extension: { windowManager: { getWrapper: () => ({ id: 1 }) }, messageManager: { convert: () => null } } };
+    const context = { extension: { ...add_on_load(), windowManager: { getWrapper: () => ({ id: 1 }) }, messageManager: { convert: () => null } } };
     const keys = keys_parent.get_keys_api(context).keys;
 
     await assert.rejects(keys.install({ tree: { version: 0 as never, root: {} }, settings: {}, holdCommands: [] }), (error) => error instanceof StubExtensionError && /^keys\.install: keymap version 0/.test(error.message));
@@ -703,7 +703,7 @@ test("the parent listens for TabSelect on each window and stops on shutdown", as
     const window = new FakeWindow();
     const platform = stub_platform([window]);
     const keys_parent = await import("../src/chrome/parent_keys.ts");
-    await keys_parent.get_keys_api({ extension: { windowManager: { getWrapper: () => ({ id: 1 }) }, messageManager: { convert: () => null } } }).keys.install({ tree: tree(), settings: {}, holdCommands: [] });
+    await keys_parent.get_keys_api({ extension: { ...add_on_load(), windowManager: { getWrapper: () => ({ id: 1 }) }, messageManager: { convert: () => null } } }).keys.install({ tree: tree(), settings: {}, holdCommands: [] });
     assert.equal(window.tab_listeners.size, 1);
     assert.equal(window.blur_listeners.size, 1);
     keys_parent.shutdown();
@@ -719,7 +719,7 @@ test("the parent resets on a blur only when the window lost focus, not when focu
     window.document.getElementById = () => ({ currentTabInfo: { mode: { name: "mail3PaneTab" }, chromeBrowser: { contentWindow: about_3pane } } }) as never;
     const platform = stub_platform([window]);
     const keys_parent = await import("../src/chrome/parent_keys.ts");
-    const keys = keys_parent.get_keys_api({ extension: { windowManager: { getWrapper: () => ({ id: 1 }) }, messageManager: { convert: () => null } } }).keys;
+    const keys = keys_parent.get_keys_api({ extension: { ...add_on_load(), windowManager: { getWrapper: () => ({ id: 1 }) }, messageManager: { convert: () => null } } }).keys;
     const emitted: KeysInvocation[] = [];
     (keys.onInvocation as unknown as { subscribe(listener: (invocation: KeysInvocation) => void): void }).subscribe((invocation) => void ("keys" in invocation || emitted.push(invocation)));
     await keys.install({ tree: tree(), settings: {}, holdCommands: [] });
@@ -747,7 +747,7 @@ async function popup_parent(base_url: string | undefined) {
     Object.defineProperty(window.document, "activeElement", { get: () => focused.active });
     const platform = stub_platform([window]);
     const keys_parent = await import("../src/chrome/parent_keys.ts");
-    const keys = keys_parent.get_keys_api({ extension: { ...(base_url === undefined ? {} : { baseURL: base_url }), windowManager: { getWrapper: () => ({ id: 1 }) }, messageManager: { convert: () => null } } }).keys;
+    const keys = keys_parent.get_keys_api({ extension: { ...add_on_load(), ...(base_url === undefined ? {} : { baseURL: base_url }), windowManager: { getWrapper: () => ({ id: 1 }) }, messageManager: { convert: () => null } } }).keys;
     const emitted: KeysInvocation[] = [];
     (keys.onInvocation as unknown as { subscribe(listener: (invocation: KeysInvocation) => void): void }).subscribe((invocation) => void ("keys" in invocation || emitted.push(invocation)));
     await keys.install({ tree: tree(), settings: {}, holdCommands: [] });

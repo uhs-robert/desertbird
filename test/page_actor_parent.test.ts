@@ -283,7 +283,7 @@ test("a second start after stop registers again", () => {
     assert.equal(registry.registered.length, 2);
 });
 
-test("the pages API loads the actor from a new resource root on each load, after the runtime, and stops it on shutdown", async () => {
+test("the pages API loads the actor from a new resource root on each load, after the runtime, and stops it on shutdown, apart from the root of the shared key matcher", async () => {
     const platform = stub_platform();
     const globals = globalThis as Record<string, any>;
     const roots: string[] = [];
@@ -295,7 +295,8 @@ test("the pages API loads the actor from a new resource root on each load, after
     const now = mock.method(Date, "now", () => 1000);
     try {
         const pages = await import("../src/chrome/parent_pages.ts");
-        const context = { extension: { rootURI: "jar:file:///x.xpi!/", id: "desertbird@uhs-robert", windowManager: { getWrapper: () => null }, messageManager: { convert: () => null } } };
+        const closers: unknown[] = [];
+        const context = { extension: { rootURI: "jar:file:///x.xpi!/", callOnClose: (closer: unknown) => void closers.push(closer), id: "desertbird@uhs-robert", windowManager: { getWrapper: () => null }, messageManager: { convert: () => null } } };
         const install = (api: ReturnType<typeof pages.get_pages_api>) => api.pages.install({ pageTree: page_tree(), messageTree: page_tree(), windowTree: page_tree(), typingTree: typing_tree(), holdCommands: [] } as never);
         await install(pages.get_pages_api(context as never));
         await install(pages.get_pages_api(context as never));
@@ -303,10 +304,14 @@ test("the pages API loads the actor from a new resource root on each load, after
         now.mock.mockImplementation(() => 2000);
         await install(pages.get_pages_api(context as never));
         pages.shutdown();
-        assert.equal(roots.length, 2, "one root per load, not per install");
-        assert.notEqual(roots[0], roots[1]);
+        const actor_roots = roots.filter((root) => root.startsWith("desertbird-actor-"));
+        assert.equal(actor_roots.length, 2, "one root per load, not per install");
+        assert.notEqual(actor_roots[0], actor_roots[1]);
         assert.deepEqual(calls.filter((call) => !call.startsWith("resource://")), ["start", "set_keys", "set_keys", "stop", "start", "set_keys", "stop"]);
-        assert.deepEqual(calls.filter((call) => call.startsWith("resource://")), roots.map((root) => `resource://${root}/experiment/page_actor_parent.sys.mjs`));
+        assert.deepEqual(calls.filter((call) => call.startsWith("resource://")), actor_roots.map((root) => `resource://${root}/experiment/page_actor_parent.sys.mjs`));
+        // The fake context stands for one add-on load throughout, so the matcher keeps the one root it named, and only the close of that load drops it.
+        assert.deepEqual(roots.filter((root) => !actor_roots.includes(root)), ["desertbird-keys-1000"]);
+        assert.equal(closers.length, 1);
     } finally {
         now.mock.restore();
         platform.restore();
