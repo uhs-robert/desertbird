@@ -28,7 +28,7 @@ const PARENT_MAX_BYTES = 27212;
 const PARENT_CEILING_BYTES = 40960;
 
 // `experiment/keys.js`, the key runtime that loads at startup. A verb module may not enter it (test/build.test.ts), so it stays near its measured size.
-const KEYS_MAX_BYTES = 28988;
+const KEYS_MAX_BYTES = 23040;
 const KEYS_CEILING_BYTES = 40960;
 
 // `experiment/app.js`, loaded on the first thread list, pane focus or app call.
@@ -64,12 +64,16 @@ const MENUKEYS_MAX_BYTES = 5632;
 const MENUKEYS_CEILING_BYTES = 8192;
 
 // `experiment/pages.js`, the key runtime of the tabs that are not the mail tab.
-const PAGES_MAX_BYTES = 30480;
+const PAGES_MAX_BYTES = 24576;
 const PAGES_CEILING_BYTES = 34816;
 
 // `content/page_keys.js`, the message key script that runs on the own pages (options, help).
 const PAGE_KEYS_MAX_BYTES = 21912;
 const PAGE_KEYS_CEILING_BYTES = 32768;
+
+// `experiment/key_matcher.sys.mjs`, the one copy of the key matcher that `keys.js` and `pages.js` load at startup.
+const KEY_MATCHER_MAX_BYTES = 7168;
+const KEY_MATCHER_CEILING_BYTES = 10752;
 
 // `experiment/page_actor_child.sys.mjs`, the page actor's child, which runs in the process of every web page and other add-on's page a tab shows.
 const ACTOR_CHILD_MAX_BYTES = 8704;
@@ -137,13 +141,24 @@ var ${parent.name} = class extends ExtensionAPI {
 `,
 }));
 
-// The page actor's two halves. The actor system loads each by URL as an ES module and finds its class by name, so they build as ES modules with no IIFE and no footer.
+// The ES modules the chrome loads by URL: the actor halves and their hint module, which the actor system finds by class name, and the shared key matcher. They build with no IIFE and no footer.
 const ACTORS = [
     { name: "page_actor_child", entry: "src/chrome/page_actor_child.ts", max_bytes: ACTOR_CHILD_MAX_BYTES },
     { name: "page_actor_parent", entry: "src/chrome/page_actor_parent.ts", max_bytes: ACTOR_PARENT_MAX_BYTES },
     { name: "page_hints_child", entry: "src/chrome/page_hints_child.ts", max_bytes: ACTOR_HINTS_MAX_BYTES },
     { name: "context_actor_child", entry: "src/chrome/context_actor_child.ts", max_bytes: CONTEXT_ACTOR_MAX_BYTES },
+    { name: "key_matcher", entry: "src/shared/key_matcher.ts", max_bytes: KEY_MATCHER_MAX_BYTES },
 ];
+
+// `keys.js` and `pages.js` take the matcher from `experiment/key_matcher.sys.mjs` and not from a copy of their own: their imports of the matcher files resolve to the stand-in that loads it.
+const SHARED_KEY_MATCHER_FILES = /(shared\/keymap_tree|keys\/token)\.ts$/;
+const SHARED_KEY_MATCHER_PARENTS = new Set(["keys", "pages"]);
+const shared_key_matcher_plugin = {
+    name: "shared-key-matcher",
+    setup(plugin_build) {
+        plugin_build.onResolve({ filter: SHARED_KEY_MATCHER_FILES }, () => ({ path: join(root, "src/chrome/shared_key_matcher.ts") }));
+    },
+};
 
 const shared_options = {
     bundle: true,
@@ -164,7 +179,7 @@ const background = await build({ ...shared_options, entryPoints: ["src/backgroun
 const parent_sizes = [];
 for (const parent of PARENTS) {
     const outfile = join(out_dir, "experiment", `${parent.name}.js`);
-    const result = await build({ ...shared_options, entryPoints: [parent.entry], outfile, globalName: parent.global_name, footer: { js: parent.footer } });
+    const result = await build({ ...shared_options, entryPoints: [parent.entry], outfile, globalName: parent.global_name, footer: { js: parent.footer }, plugins: SHARED_KEY_MATCHER_PARENTS.has(parent.name) ? [shared_key_matcher_plugin] : [] });
     writeFileSync(join(out_dir, "meta", `parent_${parent.name}.json`), JSON.stringify(result.metafile));
     copyFileSync(join(root, "src", "experiment", `${parent.name}.schema.json`), join(out_dir, "experiment", `${parent.name}.schema.json`));
     parent_sizes.push([parent.name, statSync(outfile).size]);

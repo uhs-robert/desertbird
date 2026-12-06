@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { create_body_requests } from "../src/background/body_requests.ts";
 import type { BodyRequestApi } from "../src/background/body_requests.ts";
 import { registry } from "../src/background/commands/index.ts";
-import { stub_platform, StubExtensionError } from "./chrome_stubs.ts";
+import { add_on_load, stub_platform, StubExtensionError } from "./chrome_stubs.ts";
 
 const api: BodyRequestApi = {
     messageDisplay: { getDisplayedMessages: async () => [] },
@@ -383,7 +383,7 @@ test("hints.pick at the message answers 0 when the focus left the body or its ta
     }
 });
 
-const message_context = (setup: ReturnType<typeof message_setup>) => ({ extension: { windowManager: { getWrapper: (candidate: unknown) => (candidate === setup.main ? { id: 7 } : candidate === setup.message_window ? { id: 9 } : null) }, messageManager: { convert: () => null }, tabManager: { getWrapper: (candidate: unknown) => (candidate === setup.tab ? { id: 5 } : null) } } });
+const message_context = (setup: ReturnType<typeof message_setup>) => ({ extension: { ...add_on_load(), windowManager: { getWrapper: (candidate: unknown) => (candidate === setup.main ? { id: 7 } : candidate === setup.message_window ? { id: 9 } : null) }, messageManager: { convert: () => null }, tabManager: { getWrapper: (candidate: unknown) => (candidate === setup.tab ? { id: 5 } : null) } } });
 const message_colors = { dark: { fill: "#000001", text: "#000002" }, light: { fill: "#000003", text: "#000004" } };
 
 test("hints.pick with no place in a message tab labels its header and body in one set, and only the header of a body the parent cannot read", async () => {

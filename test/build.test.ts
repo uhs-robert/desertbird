@@ -50,8 +50,8 @@ const BANNED_IN_PARENT: [string, RegExp][] = [
     ["compileScript", /compileScript/],
     ["innerHTML", /innerHTML/],
     ["ChromeUtils.import", /ChromeUtils\.import\(/],
-    // Two computed urls are allowed: the page actor's parent under the `resource://` root that `parent_pages.ts` names from a fixed prefix and the load time, and the hint module beside the actor's child.
-    ["importESModule with a computed url", /importESModule\(\s*(?!`resource:\/\/\$\{root\}\/experiment\/page_actor_parent\.sys\.mjs`|new URL\("page_hints_child\.sys\.mjs", import\.meta\.url\)\.href\))[^"'\s]/],
+    // Three computed urls are allowed: the page actor's parent and the shared key matcher, each under a `resource://` root named from a fixed prefix and the load time, and the hint module beside the actor's child.
+    ["importESModule with a computed url", /importESModule\(\s*(?!`resource:\/\/\$\{root\}\/experiment\/(page_actor_parent|key_matcher)\.sys\.mjs`|new URL\("page_hints_child\.sys\.mjs", import\.meta\.url\)\.href\))[^"'\s]/],
 ];
 
 let out_dir = "";
@@ -244,6 +244,24 @@ test("the hint module of the actor's child is an ES module that exports start, h
 test("the actor's key child never bundles the hint pick, the labels or the targets", () => {
     assert.deepEqual(bytes_by_input("page_actor_child").filter((input) => /hint_/.test(input)), []);
     assert.match(readFileSync(join(out_dir, "experiment/page_actor_child.sys.mjs"), "utf8"), /importESModule\(new URL\("page_hints_child\.sys\.mjs", import\.meta\.url\)\.href\)/);
+});
+
+// The matcher files that `experiment/key_matcher.sys.mjs` holds. A copy in a bundle that loads the module would count twice.
+const KEY_MATCHER_INPUTS = [/^vendor\/desertfox\/keys\/(matcher|token)\.ts$/, /^vendor\/desertfox\/(prefix_tree|register_names)\.ts$/, /^src\/shared\/(keymap_tree|key_matcher)\.ts$/];
+
+test("the shared key matcher is an ES module of the matcher files alone, within its guard, and keys.js and pages.js load it by URL and hold no copy", () => {
+    const file = "experiment/key_matcher.sys.mjs";
+    const source = readFileSync(join(out_dir, file), "utf8");
+    assert.match(source, /^export \{\s*NORMAL_MODE,\s*event_to_token,\s*is_plain_printable,\s*matcher_for_tree\s*\};/m);
+    assert.doesNotMatch(source, /^\(\(\) => \{/m);
+    for (const input of bytes_by_input("key_matcher")) assert.ok(KEY_MATCHER_INPUTS.some((allowed) => allowed.test(input)), `${input} is not allowed in ${file}`);
+    for (const [banned, pattern] of BANNED_IN_PARENT) assert.ok(!pattern.test(source), `${file} contains ${banned}`);
+    assert.ok(source.length <= number_of("KEY_MATCHER_MAX_BYTES"), `${file} is ${source.length} bytes, over ${number_of("KEY_MATCHER_MAX_BYTES")}`);
+    assert.ok(execFileSync("unzip", ["-Z1", join(out_dir, "desertbird.xpi")], { encoding: "utf8" }).split("\n").includes(file));
+    for (const name of ["keys", "pages"]) {
+        assert.deepEqual(bytes_by_input(`parent_${name}`).filter((input) => KEY_MATCHER_INPUTS.some((matcher) => matcher.test(input))), [], `${name}.js holds matcher code`);
+        assert.match(sources[name]!, /importESModule\(`resource:\/\/\$\{root\}\/experiment\/key_matcher\.sys\.mjs`\)/, `${name}.js loads the shared matcher`);
+    }
 });
 
 test("the pages bundle loads the actor parent by URL and never bundles either half", () => {
