@@ -52,36 +52,6 @@
         ]
       },
       {
-        "name": "resize",
-        "type": "function",
-        "async": true,
-        "description": "Sets the height of the command line box to the height of its page's card. Resolves to the height the box has now, kept inside the window, or to 0 when the box is gone, is another mount than the page's or the height is not above zero, so a late message changes nothing.",
-        "parameters": [
-          {
-            "name": "args",
-            "type": "object",
-            "properties": {
-              "windowId": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "surface": {
-                "type": "string",
-                "enum": ["cmdline"]
-              },
-              "mount": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "height": {
-                "type": "number",
-                "minimum": 0
-              }
-            }
-          }
-        ]
-      },
-      {
         "name": "setModeLabel",
         "type": "function",
         "async": true,
@@ -132,6 +102,36 @@
                     }
                   }
                 }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "resize",
+        "type": "function",
+        "async": true,
+        "description": "Sets the height of the command line box to the height of its page's card. Resolves to the height the box has now, kept inside the window, or to 0 when the box is gone, is another mount than the page's or the height is not above zero, so a late message changes nothing.",
+        "parameters": [
+          {
+            "name": "args",
+            "type": "object",
+            "properties": {
+              "windowId": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "surface": {
+                "type": "string",
+                "enum": ["cmdline"]
+              },
+              "mount": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "height": {
+                "type": "number",
+                "minimum": 0
               }
             }
           }
