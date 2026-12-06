@@ -1,0 +1,54 @@
+/* The terminal look of the command line page, taken from the owner's quickshell terminal style: a crust-colored square pane, muted keys and metadata, an accent in `secondary` and a selected row drawn as a dotted `secondary` outline with no fill. It sets no position or layout, and the top line stays as the placement piece leaves it. */
+
+/* The defaults sit on an inner element, like every DesertFox surface. */
+.desertfox-cmdline {
+  --desertfox-bg-core: #0c0e13;
+  --desertfox-fg-core: #f5f5dc;
+  --desertfox-primary: #7fa3c9;
+  --desertfox-error: #ffa0a0;
+  --desertfox-ok: #a3e39a;
+  --desertfox-warn: #f0e68c;
+  --desertfox-fg-comment: #69809d;
+  --desertfox-fg-dim: #717a84;
+  --desertfox-fg-muted: #4e6578;
+  --desertfox-selection: #24364d;
+  --desertfox-bg-mantle: #141c24;
+  --desertfox-bg-crust: #0a0d12;
+  --desertfox-secondary: #f0e68c;
+  --desertfox-font: calc(12px * var(--desertfox-font-scale, 1))/1.4 var(--desertfox-font-family-mono, ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace);
+  background: var(--desertfox-bg-crust, var(--desertfox-bg-core));
+  color: var(--desertfox-fg-core);
+  font: var(--desertfox-font);
+  border-top: 1px solid var(--desertfox-primary);
+}
+.desertfox-cmdline-note { color: var(--desertfox-fg-dim); }
+/* List mode: the input dims. */
+.desertfox-cmdline-list .desertfox-cmdline-input { opacity: .6; }
+.desertfox-cmdline-error .desertfox-cmdline-note { color: var(--desertfox-error); }
+.desertfox-cmdline-row { background: var(--desertfox-bg-crust, var(--desertfox-bg-core)); }
+.desertfox-cmdline-prompt { color: var(--desertfox-secondary); font-weight: bold; }
+.desertfox-cmdline-prompt-colon { color: var(--desertfox-secondary); font-weight: normal; }
+.desertfox-cmdline-status { color: var(--desertfox-fg-dim); }
+.desertfox-cmdline-status-ok { color: var(--desertfox-ok); }
+.desertfox-cmdline-status-warn { color: var(--desertfox-warn); }
+/* No fill: a dotted outline in `secondary` and bright text, as the quickshell selection draws. */
+:where(.desertfox-cmdline-selected) { background: transparent; color: var(--desertfox-fg-core); outline: 1px dotted var(--desertfox-secondary); outline-offset: -1px; }
+.desertfox-cmdline-unavailable { opacity: .5; }
+.desertfox-cmdline-item-discarded:not(.desertfox-cmdline-selected) .desertfox-cmdline-name { color: var(--desertfox-fg-dim); }
+.desertfox-cmdline-tab-status { color: var(--desertfox-primary); }
+.desertfox-cmdline-item-selected:not(.desertfox-cmdline-selected) { background: color-mix(in srgb, var(--desertfox-selection) 45%, transparent); }
+.desertfox-cmdline-item-selected::before { color: var(--desertfox-secondary); }
+.desertfox-cmdline-tab-window { color: var(--desertfox-fg-muted); }
+.desertfox-cmdline-lead-num { color: var(--desertfox-fg-muted); }
+.desertfox-cmdline-item-here .desertfox-cmdline-name::before { background: var(--desertfox-accent, #e0a458); }
+.desertfox-cmdline-flag-current { color: var(--desertfox-accent, #e0a458); }
+.desertfox-cmdline-item-current:not(.desertfox-cmdline-selected) .desertfox-cmdline-name { color: var(--desertfox-accent, #e0a458); }
+.desertfox-cmdline-favicon::before { border: 1px solid var(--desertfox-fg-muted); }
+.desertfox-cmdline-link:hover { text-decoration: underline; color: var(--desertfox-primary); }
+.desertfox-cmdline-name b { color: var(--desertfox-secondary, #f0e68c); }
+.desertfox-cmdline-description { color: var(--desertfox-fg-comment); }
+.desertfox-cmdline-args { color: var(--desertfox-fg-comment); }
+.desertfox-cmdline-tag { color: var(--desertfox-fg-comment); }
+.desertfox-cmdline-keys { color: var(--desertfox-fg-dim); font-weight: bold; }
+/* The selected row keeps its parts' colors, but a part that is faint on the page background reads in the core text color. */
+:where(.desertfox-cmdline-selected) :is(.desertfox-cmdline-description, .desertfox-cmdline-args, .desertfox-cmdline-tag, .desertfox-cmdline-tab-window, .desertfox-cmdline-lead-num) { color: var(--desertfox-fg-core); }

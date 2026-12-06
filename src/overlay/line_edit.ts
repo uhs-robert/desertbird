@@ -9,9 +9,11 @@ export interface Pick {
     insert: string;
 }
 
-/** The text after the pick and where the caret goes: just after what was inserted. */
+/** The text after the pick and where the caret goes. A row insert often ends in a space, so a space already after the span would double it: the inserted one is dropped and the caret goes past the kept one. */
 export function apply_pick(text: string, pick: Pick): { text: string; caret: number } {
-    return { text: text.slice(0, pick.start) + pick.insert + text.slice(pick.end), caret: pick.start + pick.insert.length };
+    const tail = text.slice(pick.end);
+    const placed = tail.startsWith(" ") ? pick.insert.replace(/ $/, "") : pick.insert;
+    return { text: text.slice(0, pick.start) + placed + tail, caret: pick.start + pick.insert.length };
 }
 
 /** The command line editing key a keydown is: Ctrl+U clears the line, Ctrl+H opens help. A search line has no command to ask about, so it ignores Ctrl+H. */

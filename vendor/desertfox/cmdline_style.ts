@@ -4,6 +4,14 @@ export const CMDLINE_STYLE = `
       html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
       body { display: flex; flex-direction: column; justify-content: flex-end; }
       .desertfox-cmdline { box-sizing: border-box; flex: none; container-type: inline-size; }
+      /* The place (ui_style_placement.ts) owns these rules, so a style's cmdline.css sets no layout here, only its edges per place on body[data-placement]. At the top and in the middle the line comes first and the list opens below it, best match next to the line. */
+      body[data-placement="top"], body[data-placement="center"] { justify-content: flex-start; }
+      body[data-placement="top"] .desertfox-cmdline, body[data-placement="center"] .desertfox-cmdline { display: flex; flex-direction: column-reverse; }
+      /* Unseen until the host says it moved the frame, so the line never shows at the bottom first. Opacity, not visibility: a hidden input cannot take the focus. */
+      body:is([data-placement="top"], [data-placement="center"]):not([data-placed]) .desertfox-cmdline { opacity: 0; }
+      body[data-placement="top"][data-placed] .desertfox-cmdline { animation: desertfox-cmdline-slide 120ms ease-out; }
+      @keyframes desertfox-cmdline-slide { from { transform: translateY(-100%); } }
+      @media (prefers-reduced-motion: reduce) { body[data-placement="top"][data-placed] .desertfox-cmdline { animation: none; } }
       /* The keys panel of list mode: it never takes a click or the focus from the input. */
       #keys { pointer-events: none; user-select: none; }
       .desertfox-cmdline-note { padding: 0 .75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -16,9 +24,9 @@ export const CMDLINE_STYLE = `
       /* Not focusable and not selectable, so a click or Tab never moves the caret out of the input. The input keeps the room: the area is capped by the address cut and hides on a narrow line. */
       .desertfox-cmdline-status { flex: none; display: flex; gap: 1ch; margin-left: .75rem; white-space: pre; user-select: none; }
       .desertfox-cmdline-status[hidden] { display: none; }
-      /* Each row is 20px at the default scale. The keys column is last and never shrinks: --desertfox-keys-width is its widest text. */
+      /* Each row is 20px at the default scale, or the height a style sets in --desertfox-cmdline-row-height on .desertfox-cmdline. The keys column is last and never shrinks: --desertfox-keys-width is its widest text. */
       .desertfox-cmdline-list { overflow: hidden; }
-      .desertfox-cmdline-item { display: flex; align-items: center; gap: .75rem; height: max(14px, calc(20px * var(--desertfox-font-scale, 1))); padding: 0 .75rem; white-space: nowrap; }
+      .desertfox-cmdline-item { display: flex; align-items: center; gap: .75rem; height: max(14px, calc(var(--desertfox-cmdline-row-height, 20px) * var(--desertfox-font-scale, 1))); padding: 0 .75rem; white-space: nowrap; }
       /* Tab rows lead with fixed-width cells, so the names line up. The flag icons are masks, so they take the text color. */
       .desertfox-cmdline-tab-status { flex: 0 0 calc(14px + var(--desertfox-flags-width, 0px)); display: flex; align-items: center; }
       /* The marker sits in the row's left padding, so selected and unselected rows keep their columns. */

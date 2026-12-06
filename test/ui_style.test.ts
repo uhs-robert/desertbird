@@ -84,6 +84,14 @@ test("every font a look lists is a vendored file under a private family that the
     assert.doesNotMatch(sheet_text("neovim", "panels.css"), /desertfox-reticle/);
 });
 
+test("the terminal look is selectable, ships both overlay sheets and draws with system fonts", () => {
+    assert.ok((UI_STYLE_NAMES as readonly string[]).includes("terminal"));
+    assert.equal(ui_style_folder("terminal"), "terminal");
+    assert.deepEqual(SETTING_KINDS.ui_style, { kind: "choice", choices: UI_STYLE_NAMES });
+    assert.deepEqual(UI_STYLE_FONTS.terminal, []);
+    assert.ok(sheet_text("terminal", "cmdline.css").length > 0 && sheet_text("terminal", "panels.css").length > 0);
+});
+
 test("panels.css loads no font itself, and the Reticle command line sheet loads its one font from its own folder", () => {
     for (const name of UI_STYLE_NAMES) assert.doesNotMatch(sheet_text(name, "panels.css").replace(/\/\*[^]*?\*\//g, ""), /@font-face|url\(/, name);
     const url = /url\("([^"]+)"\)/.exec(sheet_text("reticle", "cmdline.css"));
