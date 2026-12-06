@@ -8,9 +8,10 @@
 # Stand-ins (files with a STUB header) are written by hand and never touched here.
 set -euo pipefail
 
-PIN_SHA=ef9c70a9425fcca90302be1ef1fd3a804b6b9647
+PIN_SHA=6cb4e77e2be48d54f6821e4d1a3b2f876607de84
 UPSTREAM_DIR=src/shared
-# The three style files keep their upstream basenames out of the flat folder: `whichkey_style.ts` and `whichkey_layout.ts` come from `src/content/whichkey/`, `cmdline_style.ts` from `src/cmdline/style.ts`.
+# The three style files keep their upstream basenames out of the flat folder: `whichkey_style.ts` and `whichkey_layout.ts` come from `src/shared/whichkey/`, `cmdline_style.ts` from `src/cmdline/style.ts`.
+# `ui_styles/neovim/{cmdline,panels}.css` are the look sheets of the command line and the which-key panel, from `src/ui_styles/`.
 # `history_cursor.ts` comes from `src/cmdline/`. `find_match.ts` comes from `src/content/caret/`. Every other file mirrors `src/shared/`.
 COPIED_FILES=(
   keys/token.ts keys/notation.ts keys/matcher.ts keys/compiler.ts
@@ -19,12 +20,13 @@ COPIED_FILES=(
   registry/command_line.ts registry/usage.ts registry/print_command.ts registry/single_quote.ts
   completion/tokenize.ts completion/keys.ts history_cursor.ts find_match.ts
   whichkey_style.ts whichkey_layout.ts cmdline_style.ts
-  themes.ts theme_names.ts theme/roles.ts theme/tokens.ts theme/contrast.ts theme/derive.ts theme/theme_file.ts theme/load.ts
+  themes.ts theme_names.ts theme/roles.ts theme/tokens.ts theme/contrast.ts theme/derive.ts theme/theme_file.ts theme/load.ts theme/older_tables.ts
+  ui_styles/neovim/cmdline.css ui_styles/neovim/panels.css
 )
 
 upstream_path_of() {
   local file=$1
-  if [[ $file == history_cursor.ts ]]; then echo "src/cmdline/$file"; elif [[ $file == find_match.ts ]]; then echo "src/content/caret/$file"; elif [[ $file == whichkey_style.ts ]]; then echo src/content/whichkey/style.ts; elif [[ $file == whichkey_layout.ts ]]; then echo src/content/whichkey/layout.ts; elif [[ $file == cmdline_style.ts ]]; then echo src/cmdline/style.ts; else echo "$UPSTREAM_DIR/$file"; fi
+  if [[ $file == history_cursor.ts ]]; then echo "src/cmdline/$file"; elif [[ $file == find_match.ts ]]; then echo "src/content/caret/$file"; elif [[ $file == whichkey_style.ts ]]; then echo src/shared/whichkey/style.ts; elif [[ $file == whichkey_layout.ts ]]; then echo src/shared/whichkey/layout.ts; elif [[ $file == ui_styles/* ]]; then echo "src/$file"; elif [[ $file == cmdline_style.ts ]]; then echo src/cmdline/style.ts; else echo "$UPSTREAM_DIR/$file"; fi
 }
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -73,7 +75,7 @@ done
 write_pinned_tree "$repo_root"
 
 # One row per file: the sha256 of the pinned file ("-" for a stand-in) and of the file as it sits here.
-rows=$(cd "$vendor_dir" && find . -type f -name '*.ts' | sed 's|^\./||' | sort | while read -r file; do
+rows=$(cd "$vendor_dir" && find . -type f \( -name '*.ts' -o -name '*.css' \) | sed 's|^\./||' | sort | while read -r file; do
   local_hash=$(sha256sum "$file" | cut -d' ' -f1)
   if [[ -f $scratch/$file ]]; then
     upstream_hash=$(sha256sum "$scratch/$file" | cut -d' ' -f1)

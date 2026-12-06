@@ -28,7 +28,7 @@ const PARENT_MAX_BYTES = 27212;
 const PARENT_CEILING_BYTES = 40960;
 
 // `experiment/keys.js`, the key runtime that loads at startup. A verb module may not enter it (test/build.test.ts), so it stays near its measured size.
-const KEYS_MAX_BYTES = 27964;
+const KEYS_MAX_BYTES = 28476;
 const KEYS_CEILING_BYTES = 40960;
 
 // `experiment/app.js`, loaded on the first thread list, pane focus or app call.
@@ -44,7 +44,7 @@ const ZOOM_MAX_BYTES = 3544;
 const ZOOM_CEILING_BYTES = 6144;
 
 // `content/message_display.js`, the body script that runs in every message document.
-const CONTENT_MAX_BYTES = 21746;
+const CONTENT_MAX_BYTES = 22258;
 const CONTENT_CEILING_BYTES = 24576;
 
 // `experiment/hints.js`, its own bundle and not chrome runtime code.
@@ -64,11 +64,11 @@ const MENUKEYS_MAX_BYTES = 5632;
 const MENUKEYS_CEILING_BYTES = 8192;
 
 // `experiment/pages.js`, the key runtime of the tabs that are not the mail tab.
-const PAGES_MAX_BYTES = 29456;
+const PAGES_MAX_BYTES = 29968;
 const PAGES_CEILING_BYTES = 34816;
 
 // `content/page_keys.js`, the message key script that runs on the own pages (options, help).
-const PAGE_KEYS_MAX_BYTES = 21400;
+const PAGE_KEYS_MAX_BYTES = 21912;
 const PAGE_KEYS_CEILING_BYTES = 32768;
 
 // `experiment/page_actor_child.sys.mjs`, the page actor's child, which runs in the process of every web page and other add-on's page a tab shows.
@@ -201,6 +201,9 @@ for (const name of ["options.html", "options.css"]) copyFileSync(join(root, "src
 // The command line page is an ordinary extension page. The overlay parent loads it into the window.
 await build({ ...shared_options, entryPoints: ["src/overlay/cmdline.ts"], outfile: join(out_dir, "overlay", "cmdline.js") });
 for (const file of ["cmdline.html", "cmdline.css"]) copyFileSync(join(root, "src", "overlay", file), join(out_dir, "overlay", file));
+// The vendored look sheets of the command line and the which-key panel. The pages link them (`cmdline.ts`, `hud.ts`), after their structure sheets.
+mkdirSync(join(out_dir, "overlay", "ui_style"), { recursive: true });
+for (const file of ["cmdline.css", "panels.css"]) copyFileSync(join(root, "vendor", "desertfox", "ui_styles", "neovim", file), join(out_dir, "overlay", "ui_style", file));
 
 // The hud page draws the which-key panel, the toasts and the mode badge. The overlay parent loads it into the window.
 await build({ ...shared_options, entryPoints: ["src/overlay/hud.ts"], outfile: join(out_dir, "overlay", "hud.js") });

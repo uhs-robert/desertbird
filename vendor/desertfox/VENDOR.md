@@ -2,11 +2,11 @@
 
 This folder holds a pinned copy of part of DesertFox, the keyboard-first Firefox extension. DesertFox is the source of the key matcher, the key notation, the keymap compiler, the command registry validator, the command line parser and printer, the completion tokenizer and scorer, and the search query compiler and match stepper. The copy exists so DesertBird can build from its own repository and the store reviewer can match every file against the pin.
 
-- Source: the DesertFox repository, folder `src/shared/` plus the three style files named below
-- Commit: `ef9c70a9425fcca90302be1ef1fd3a804b6b9647`, a commit on DesertFox `main` after `v1.0.0` (use the commit, since a tag can move)
+- Source: the DesertFox repository, folder `src/shared/` plus the style files named below
+- Commit: `6cb4e77e2be48d54f6821e4d1a3b2f876607de84`, a commit on DesertFox `main` after `v1.0.0` (use the commit, since a tag can move)
 - License: MPL-2.0, the same as DesertBird (see `LICENSE` at the repository root). The copied files keep their text unchanged apart from the edits listed below.
 
-The folder mirrors `src/shared/` (the theme files are `themes.ts`, `theme_names.ts` and `theme/{roles,tokens,contrast,derive,theme_file,load}.ts`, all copies at the same pin), except `history_cursor.ts`, which comes from `src/cmdline/`, and `find_match.ts`, which comes from `src/content/caret/`. The three style modules keep their sheets as pure text and have distinct names here, since two upstream files are called `style.ts`: `whichkey_style.ts` and `whichkey_layout.ts` come from `src/content/whichkey/` (`style.ts`, `layout.ts`), and `cmdline_style.ts` comes from `src/cmdline/style.ts`. A file marked `copy` below is byte-identical to the pin. A file marked `edited` differs only by the edits under Local edits. A file marked `stub` is not a DesertFox file: it carries a `STUB` header and stands in for a DesertFox file that is not copied.
+The folder mirrors `src/shared/` (the theme files are `themes.ts`, `theme_names.ts` and `theme/{roles,tokens,contrast,derive,theme_file,load,older_tables}.ts`, all copies at the same pin), except `history_cursor.ts`, which comes from `src/cmdline/`, and `find_match.ts`, which comes from `src/content/caret/`. The three style modules keep their sheets as pure text and have distinct names here, since two upstream files are called `style.ts`: `whichkey_style.ts` and `whichkey_layout.ts` come from `src/shared/whichkey/` (`style.ts`, `layout.ts`), and `cmdline_style.ts` comes from `src/cmdline/style.ts`. Those sheets hold structure only. The look comes from two CSS files of the `neovim` ui style, `ui_styles/neovim/cmdline.css` and `ui_styles/neovim/panels.css`, copied from `src/ui_styles/neovim/`. DesertBird's overlay pages link them after the structure sheets. DesertBird carries no `ui_style` setting: the overlay always wears the neovim look, which is the look the pages had before the ui styles existed. A file marked `copy` below is byte-identical to the pin. A file marked `edited` differs only by the edits under Local edits. A file marked `stub` is not a DesertFox file: it carries a `STUB` header and stands in for a DesertFox file that is not copied.
 
 ## Commands
 
@@ -60,31 +60,31 @@ DesertBird never imports `COMPILED_KEYMAP_STORAGE_KEY`. It stores its compiled k
 <!-- hash table begin -->
 | File | Role | Pinned sha256 | Local sha256 |
 | --- | --- | --- | --- |
-| `bundles.ts` | copy | `4b54fea19cd39e1fd0d27453b223e3b48f54bddee7ef603dd041451518de8e00` | `4b54fea19cd39e1fd0d27453b223e3b48f54bddee7ef603dd041451518de8e00` |
-| `cmdline_style.ts` | copy | `c9cadd4ff16f2bf8a4e558617025b2e3e3fb48be40525e611275ad8e1e007d36` | `c9cadd4ff16f2bf8a4e558617025b2e3e3fb48be40525e611275ad8e1e007d36` |
-| `command.ts` | edited | `93c7517f42e548fa667c88cb19fc485876b24b736f55e029148a365094b5bed8` | `85fea67fdd60d875379b238403a4e7adf5226ef01acb0cb746e8fcf8b761579a` |
+| `bundles.ts` | copy | `fef4e2b577453d30eaa58f7ef31225548e20c3538adac3c9641e0a646ba0198d` | `fef4e2b577453d30eaa58f7ef31225548e20c3538adac3c9641e0a646ba0198d` |
+| `cmdline_style.ts` | copy | `7fbcd1fc977b81f76b647ec69dbb26b683f1d4f35666b423fbabeab718687eba` | `7fbcd1fc977b81f76b647ec69dbb26b683f1d4f35666b423fbabeab718687eba` |
+| `command.ts` | edited | `888e53a8409aeadd4e8f51c2920dfd9fa326fd0e332e73a412fa8de4f34c8347` | `9293db0a61ad559a1d8c5602aacf4ebb8f7483baf1d0d50991715d999152a9ba` |
 | `completion/keys.ts` | copy | `5844a5c177682bacb0966aa17064e7211739d3ff7ba0e6ef1207afde1021b4ff` | `5844a5c177682bacb0966aa17064e7211739d3ff7ba0e6ef1207afde1021b4ff` |
-| `completion/tokenize.ts` | copy | `34e96e891167a023890e2b1f09477c7edcc11a733605f2b1563e1fc7fea4819d` | `34e96e891167a023890e2b1f09477c7edcc11a733605f2b1563e1fc7fea4819d` |
+| `completion/tokenize.ts` | copy | `2678c13043c39ff07c6c932ffa87a4e73444e23ea148db1aeb783b0c01d56179` | `2678c13043c39ff07c6c932ffa87a4e73444e23ea148db1aeb783b0c01d56179` |
 | `config.ts` | stub | `-` | `782044001ffb548804beac17fbae8f01eafa4c800181b555729418a27cb7f41e` |
 | `default_settings.ts` | stub | `-` | `d52fae25d23c768b51e4d1d7409400b6dfa88a9886c6d11b8ec78f8848ea5f21` |
 | `find_match.ts` | edited | `5498b1552b757414166e60ddf4144121922e73f0ae8df55f74e41899fb85c09e` | `f320289d274b638326562913c43ad2c9a83087df77de5952b4ab486fd2c8e31a` |
 | `history_cursor.ts` | copy | `281922828ff8ce21aa527ce550f439f990102ba9ff3b4667ab6c2aff481d3f84` | `281922828ff8ce21aa527ce550f439f990102ba9ff3b4667ab6c2aff481d3f84` |
 | `invocation.ts` | copy | `c7417bf1998040a648634014061d2be531670f09aafb1836c3549aca94fca0da` | `c7417bf1998040a648634014061d2be531670f09aafb1836c3549aca94fca0da` |
-| `keymap.ts` | copy | `34fd5e1bf312f039a5f7dd5c377267c7e49670dc62c7ec71930135374d298d66` | `34fd5e1bf312f039a5f7dd5c377267c7e49670dc62c7ec71930135374d298d66` |
-| `keys/compiler.ts` | copy | `8e45ea03f119020d8ebc1f08ce11b5f7008e57187af7b6c6bc587576ecc42857` | `8e45ea03f119020d8ebc1f08ce11b5f7008e57187af7b6c6bc587576ecc42857` |
-| `keys/matcher.ts` | copy | `fae6222b3fe77c41bd590c746121e2d367ca8b3ea828463d93d26a8f414361aa` | `fae6222b3fe77c41bd590c746121e2d367ca8b3ea828463d93d26a8f414361aa` |
+| `keymap.ts` | copy | `84966104f1bbfcc0a22d30325eb8f4b9f541835cb3455170ed21803405b7fa71` | `84966104f1bbfcc0a22d30325eb8f4b9f541835cb3455170ed21803405b7fa71` |
+| `keys/compiler.ts` | copy | `352e6694bb7e18438d0118c3b7adbe24e0ab9bd332a0b5c0503ba1cec78f3fd5` | `352e6694bb7e18438d0118c3b7adbe24e0ab9bd332a0b5c0503ba1cec78f3fd5` |
+| `keys/matcher.ts` | copy | `acd875f7eea7ccade7ec3ea1a2b7addc6dde1a63d0e4386bfdbecfe56185a400` | `acd875f7eea7ccade7ec3ea1a2b7addc6dde1a63d0e4386bfdbecfe56185a400` |
 | `keys/notation.ts` | copy | `09556b643ff85cd62cf5839084b6e3117c699084ca6bee0efe70084a030dac4d` | `09556b643ff85cd62cf5839084b6e3117c699084ca6bee0efe70084a030dac4d` |
 | `keys/token.ts` | copy | `51e51b0a508e26fa80d3ec3d44eb34ff87c756f1032c6d981546c18bb48f34c3` | `51e51b0a508e26fa80d3ec3d44eb34ff87c756f1032c6d981546c18bb48f34c3` |
-| `match_pattern.ts` | stub | `-` | `d29cde2dbc27f7eb57f8aefefd4b670259355b4e36403e99cfa3fcc4ecf8a3e7` |
+| `match_pattern.ts` | stub | `-` | `62e020d8ea6dfd92b2bb992163c361dfcfbbf5ea4b808f5ff1c2fb831066f3be` |
 | `messages/content.ts` | stub | `-` | `240adea837d6a8c6f4d6fdb1e366bd813044856263d9ed37ba63f61618ce9350` |
-| `prefix_tree.ts` | copy | `3b3c8a26ea0907dca28c5f5a1e7387144cb19dd610999c65a949b830f6b71479` | `3b3c8a26ea0907dca28c5f5a1e7387144cb19dd610999c65a949b830f6b71479` |
-| `register_names.ts` | copy | `1d75546949b7bab964fde8c482921058b95cbab007d8d244c0bda187721bed01` | `1d75546949b7bab964fde8c482921058b95cbab007d8d244c0bda187721bed01` |
+| `prefix_tree.ts` | copy | `65d7102deffa40473fea18190a9c5fa92b94ab63c817c15b726ef0c472be17da` | `65d7102deffa40473fea18190a9c5fa92b94ab63c817c15b726ef0c472be17da` |
+| `register_names.ts` | copy | `354013a347e722fc9b53af2d51c1ed6f2e5eafdf0b2ebda53a7496b000ea1613` | `354013a347e722fc9b53af2d51c1ed6f2e5eafdf0b2ebda53a7496b000ea1613` |
 | `registry/check_args.ts` | copy | `a9656151caf562f85a3ef7c3d6c639cb5f97b9fe6cd3a9e80cb8cc6aa14dcbf0` | `a9656151caf562f85a3ef7c3d6c639cb5f97b9fe6cd3a9e80cb8cc6aa14dcbf0` |
-| `registry/check_shape.ts` | copy | `6536efefafc6324169922b80de8dcec3317ec24c073e3225c9b2ba16839185c5` | `6536efefafc6324169922b80de8dcec3317ec24c073e3225c9b2ba16839185c5` |
+| `registry/check_shape.ts` | copy | `9cb67d6c974188e922df50e379d66238de473d094f5665d2949a248b5ac5c15f` | `9cb67d6c974188e922df50e379d66238de473d094f5665d2949a248b5ac5c15f` |
 | `registry/command_line.ts` | copy | `3f4a603c09673fdc53535b5147203031e1ef7a3b3b1242f08feccea8dfcbad3b` | `3f4a603c09673fdc53535b5147203031e1ef7a3b3b1242f08feccea8dfcbad3b` |
-| `registry/define.ts` | edited | `373b5a4aa14297de780ce2ea6a68065c7b43175cebba94fbe2a97628cbbff7fb` | `12a652fb35fc445f73499854e510b545bc575b2964b7fc1cceb1dbdf9e5215d6` |
+| `registry/define.ts` | edited | `e9f1f9b87c8d5488c64005fd84ca153831af82dfa939df673d1233f9b120bcac` | `93fb923438cdcba0ba3a6fc1519d7eaf09574941e06e544b7313a59fa2081945` |
 | `registry/params.ts` | copy | `62137e99703e3ab8ec7cb7a04933a78b92fbeeb47bb8908808092d0c728bd9b8` | `62137e99703e3ab8ec7cb7a04933a78b92fbeeb47bb8908808092d0c728bd9b8` |
-| `registry/print_command.ts` | copy | `c79b5b6fe3eef65e9af781926dcd2ccb6d3ae08269c525a03cee903487aef627` | `c79b5b6fe3eef65e9af781926dcd2ccb6d3ae08269c525a03cee903487aef627` |
+| `registry/print_command.ts` | copy | `a9eec28b974b7e2b965b832b6ddd594163109cd031da167ffdfe62a8079281ba` | `a9eec28b974b7e2b965b832b6ddd594163109cd031da167ffdfe62a8079281ba` |
 | `registry/single_quote.ts` | copy | `69108762c4226d0040ca8c53532b00013e1f7ca2ff9581d90da373ea90d233b9` | `69108762c4226d0040ca8c53532b00013e1f7ca2ff9581d90da373ea90d233b9` |
 | `registry/summary.ts` | copy | `3ec30b815417c7f27c2b1dd685f48b033870f21ef2504c505be2606899acb78e` | `3ec30b815417c7f27c2b1dd685f48b033870f21ef2504c505be2606899acb78e` |
 | `registry/usage.ts` | copy | `76ee0dab6e7ae055caa44bbd2a80f148ece2fc270ea59cbe8f1e273ec44156c5` | `76ee0dab6e7ae055caa44bbd2a80f148ece2fc270ea59cbe8f1e273ec44156c5` |
@@ -93,13 +93,16 @@ DesertBird never imports `COMPILED_KEYMAP_STORAGE_KEY`. It stores its compiled k
 | `settings_table.ts` | stub | `-` | `bae884acd649e00d5c46f549870c1130c314f94aa7fa1374c4d1c1fb3e640860` |
 | `table_constants.ts` | stub | `-` | `8e953d6ed720a6477e3c3ff9b76fe8627b177dad5c978ac7336046d2c197ffc2` |
 | `theme/contrast.ts` | copy | `1456a9a3746efac46dc9f19e47c13c06896b4d52cc1349fbd0aab679e99838ce` | `1456a9a3746efac46dc9f19e47c13c06896b4d52cc1349fbd0aab679e99838ce` |
-| `theme/derive.ts` | copy | `43a49337b0c4b3e39ed003b82b7afb673774e55dcbe19881afe8d536225973e1` | `43a49337b0c4b3e39ed003b82b7afb673774e55dcbe19881afe8d536225973e1` |
-| `theme/load.ts` | copy | `87516a677b658f67f81d0dfc8ddc7ec2301e212577f2a867c706e5172855c88c` | `87516a677b658f67f81d0dfc8ddc7ec2301e212577f2a867c706e5172855c88c` |
+| `theme/derive.ts` | copy | `ed0d14d078f15ecd87fe5fe4a7a86cbade00cc263c65a139cad5163e05df03fe` | `ed0d14d078f15ecd87fe5fe4a7a86cbade00cc263c65a139cad5163e05df03fe` |
+| `theme/load.ts` | copy | `fc94badbe88466e0ecdf33cbd70d56d726cacf490ff245f49e8401f6e1e5a757` | `fc94badbe88466e0ecdf33cbd70d56d726cacf490ff245f49e8401f6e1e5a757` |
 | `theme_names.ts` | copy | `6ba4364ee4593f357c9b735e05add0d4844b45610dbfdb4d741e79d232d42a0e` | `6ba4364ee4593f357c9b735e05add0d4844b45610dbfdb4d741e79d232d42a0e` |
-| `theme/roles.ts` | copy | `7c89195245368e91fef2b6ba8c64f30a7c8400b7b4f318987b48cbf9e3484fbb` | `7c89195245368e91fef2b6ba8c64f30a7c8400b7b4f318987b48cbf9e3484fbb` |
-| `themes.ts` | copy | `c994627b9a4016ed3ae2d8e650dae61715c3c03b8a39aac772feb923a45d6515` | `c994627b9a4016ed3ae2d8e650dae61715c3c03b8a39aac772feb923a45d6515` |
+| `theme/older_tables.ts` | copy | `b6f857f2aa3d096cfed09f859a31d0377fe70230fa40926c6f0ec7105a4f8a11` | `b6f857f2aa3d096cfed09f859a31d0377fe70230fa40926c6f0ec7105a4f8a11` |
+| `theme/roles.ts` | copy | `c682daf9a6f282723394f83c39d3b2a9611813a191eb234bd167700c53f67211` | `c682daf9a6f282723394f83c39d3b2a9611813a191eb234bd167700c53f67211` |
+| `themes.ts` | copy | `7cecc9b9afb596e23790ec924d278883d5504e203b887e645eaf889a3608eaf2` | `7cecc9b9afb596e23790ec924d278883d5504e203b887e645eaf889a3608eaf2` |
 | `theme/theme_file.ts` | copy | `260f325a675df05e4f513056f4dc495e8fb4c901aba0b7e1c92b19927a69ab94` | `260f325a675df05e4f513056f4dc495e8fb4c901aba0b7e1c92b19927a69ab94` |
 | `theme/tokens.ts` | copy | `96d1fa86ac7fac8a4a60ccc0c34a8af8de0afaf927a4067783c043d0bd365c30` | `96d1fa86ac7fac8a4a60ccc0c34a8af8de0afaf927a4067783c043d0bd365c30` |
+| `ui_styles/neovim/cmdline.css` | copy | `4bdc44fd8c18853ab405e2d67af8fe9e01f9b10e58c32488d95b294e2c30679f` | `4bdc44fd8c18853ab405e2d67af8fe9e01f9b10e58c32488d95b294e2c30679f` |
+| `ui_styles/neovim/panels.css` | copy | `043041f3f301d94f738342509f53c9adb93b53f8b91cdba8caa8f7bfdfd76024` | `043041f3f301d94f738342509f53c9adb93b53f8b91cdba8caa8f7bfdfd76024` |
 | `whichkey_layout.ts` | copy | `e5e187e5fdacedda2cd1f281af2b88e2dbd44d249fb3aa9c6bbf07afd7b8b3fe` | `e5e187e5fdacedda2cd1f281af2b88e2dbd44d249fb3aa9c6bbf07afd7b8b3fe` |
-| `whichkey_style.ts` | copy | `9359ce66323340995330e101e01fd3a0714f4280a544cacad28174723a06240f` | `9359ce66323340995330e101e01fd3a0714f4280a544cacad28174723a06240f` |
+| `whichkey_style.ts` | copy | `a5d5ea1d1153cc3be3eaa0b20f36094bd8d1e188bc246bbdb42b1629c21f84cb` | `a5d5ea1d1153cc3be3eaa0b20f36094bd8d1e188bc246bbdb42b1629c21f84cb` |
 <!-- hash table end -->

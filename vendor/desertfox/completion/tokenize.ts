@@ -80,9 +80,10 @@ export function cursor_context(text: string, caret: number, find: CommandLookup[
   // A verbatim subject is raw text to the end of the line, so a quote inside it never groups. The parser says where it starts. A lone dash is still a flag being typed.
   const { command: verbatim, subject_start: verbatim_start } = parse_line({ find }, head);
   if (verbatim && verbatim_start !== undefined && head.slice(verbatim_start) !== "-") return { kind: "subject", command: verbatim, position: 0, engine_settled: false, typed: {}, word: head.slice(verbatim_start), start: lead + verbatim_start, end: text.length };
-  const word_start = quote_open ? null : in_word ? (starts.at(-1) as number) : head.length;
-  const tokens = word_start === null ? undefined : tokenize(head);
-  if (word_start === null || !tokens || "error" in tokens) return { kind: "none" };
+  if (quote_open) return open_quote_value(text, lead, head, starts.at(-1) ?? 0, find);
+  const word_start = in_word ? (starts.at(-1) as number) : head.length;
+  const tokens = tokenize(head);
+  if ("error" in tokens) return { kind: "none" };
   const cursor = word_start === head.length ? undefined : tokens.at(-1);
   if (cursor && cursor.quoted_from !== null) return { kind: "none" };
   const before = cursor ? tokens.slice(0, -1) : tokens;
@@ -130,6 +131,15 @@ export function cursor_context(text: string, caret: number, find: CommandLookup[
     return { kind: "subject", command, position: 0, engine_settled, typed, word: subject_words.join(" "), start: from, end: text.length };
   }
   return { kind: "subject", command, position, engine_settled, typed, word, start, end };
+}
+
+// A flag value in an open double quote, as a prompt opens it (`--group="Read la`): the pick replaces the quote and the rest of the line.
+function open_quote_value(text: string, lead: number, head: string, word_start: number, find: CommandLookup["find"]): CursorContext {
+  const match = /^(-{1,2}[^\s="'\\]+=)"([^"\\]*)$/.exec(head.slice(word_start));
+  if (!match) return { kind: "none" };
+  const before_quote = `${text.slice(0, lead)}${head.slice(0, word_start)}${match[1]}`;
+  const flag = cursor_context(before_quote, before_quote.length, find);
+  return flag.kind === "flag_value" ? { ...flag, word: match[2] as string, end: text.length } : { kind: "none" };
 }
 
 // A value with a space or a quote would split into two words, so it goes in double quotes.

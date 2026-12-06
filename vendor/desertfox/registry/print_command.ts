@@ -5,7 +5,7 @@ import type { CommandDef, ContextSource, ParamDef } from "../command.ts";
 import type { EnumSources } from "./check_args.ts";
 import { single_quote } from "./single_quote.ts";
 import { parse_command_line } from "./command_line.ts";
-import { bare_word_param, default_of, is_context_source, is_dynamic_values, positional_params, source_text, static_values, subject_param } from "./params.ts";
+import { bare_word_param, default_of, find_param, is_context_source, is_dynamic_values, positional_params, source_text, static_values, subject_param } from "./params.ts";
 
 type Printable = Pick<CommandDef, "id" | "name" | "params">;
 
@@ -99,6 +99,12 @@ function assemble(command: Printable, args: Record<string, unknown>, options: Pr
 }
 
 const unquoted_text = (value: unknown): string => (is_context_source(value) ? source_text(value) : String(value));
+
+// The text a prompt opens the line with, the caret after it. A flag value ends at a space, so an empty string flag opens in a double quote and a typed name can hold spaces. The line closes the quote at Enter.
+export function prompt_text(command: Printable, args: Record<string, unknown>, open_param: string, sources?: EnumSources): string {
+  const text = print_command(command, args, { open_param, ...(sources && { sources }) });
+  return find_param(command, open_param)?.type === "string" && text.endsWith("=") ? `${text}"` : text;
+}
 
 // Reads back as the same args. A value that would be misread (a source, a flag, an engine name) fails this.
 function reads_back(command: Printable, args: Record<string, unknown>, options: PrintOptions, text: string): boolean {

@@ -14,7 +14,10 @@ declare const messenger: {
 };
 
 follow_theme();
-document.head.append(Object.assign(document.createElement("style"), { textContent: STYLE }));
+document.head.append(
+    Object.assign(document.createElement("style"), { textContent: STYLE }),
+    Object.assign(document.createElement("link"), { rel: "stylesheet", href: "ui_style/panels.css" }),
+);
 
 const window_id = Number(new URLSearchParams(location.search).get("window"));
 const which_key_element = document.getElementById("which_key") as HTMLDivElement;

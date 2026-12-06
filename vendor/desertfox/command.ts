@@ -8,8 +8,11 @@ import type { Outcome } from "./messages/content.ts";
 export type ParamType = "int" | "float" | "string" | "bool" | "enum" | "key";
 
 // Runtime modes. `browser` is not here: it is a keymap section, see KeymapMode.
-export const MODES = ["normal", "insert", "ignore", "hint", "cmdline", "caret", "visual", "visual_line", "media", "grab", "item", "item_visual"] as const;
+export const MODES = ["normal", "insert", "ignore", "hint", "cmdline", "caret", "visual", "visual_line", "media", "grab", "item", "item_visual", "tab_visual", "list", "list_tab", "sidebar", "popup", "devtools"] as const;
 export type Mode = (typeof MODES)[number];
+
+// The command line's list mode. `list` holds the keys every row kind shares, and each `list_<kind>` adds the letters of one kind (`MODE_PARENTS`).
+export const LIST_KIND_MODES = ["list_tab"] as const;
 
 // The modes `mode.set` can switch to.
 export const SETTABLE_MODES = ["normal", "insert", "ignore", "caret", "visual", "visual_line", "item", "item_visual"] as const;
@@ -48,7 +51,7 @@ export type ParamDefault = ParamValue | ContextSource | readonly (DefaultArm | P
 
 // Value lists filled at run time from the user's config or from Firefox. `tabs`, `bookmarks`, `history`, `windows`, `headings`, `sessions`, `registers`, `folders`, `marks`, `quickmarks`, `saved_quickmarks` and `groups` go on a string param and
 // only feed the completion list. The page asks the background for the first three (`complete_items`) and the host script for the headings, nobody checks a typed value against them.
-export type DynamicValues = { from: "search_engines" | "containers" | "tabs" | "bookmarks" | "history" | "open" | "windows" | "headings" | "sessions" | "registers" | "folders" | "marks" | "quickmarks" | "saved_quickmarks" | "anything" | "groups" | "tags" };
+export type DynamicValues = { from: "search_engines" | "containers" | "tabs" | "bookmarks" | "history" | "open" | "windows" | "headings" | "chapters" | "sessions" | "registers" | "folders" | "marks" | "quickmarks" | "saved_quickmarks" | "anything" | "groups" | "workspaces" | "here_workspaces" | "send_workspaces" | "addon_panels" | "tags" };
 
 export type ParamDef = {
   name: string;
@@ -79,6 +82,8 @@ export type ParamDef = {
   max?: number;
   // A `string` or `key` param whose text must match this regular expression (source text, so it travels in `commands.json`). An optional param may still be empty.
   pattern?: string;
+  // What the user reads when the text fails `pattern`, in place of the pattern itself. For a pattern that is a length cap or another rule the user has no way to read from a regular expression.
+  pattern_message?: string;
   // A `string` param whose text must match the pattern of the first arm whose `when` holds, so each value of a sibling (an action) takes its own value set. The final value is checked, explicit or default. With no arm holding, the plain `pattern` applies instead.
   pattern_arms?: readonly PatternArm[];
   // A `string` param with a static `values` list accepts only those values, compared exactly like an enum value. Without it the list is for completion only.
@@ -106,6 +111,12 @@ export type CommandContext = {
   mode: Mode;
   // A page's content script sent the request, so text in its args (a hinted link, the selection, the clipboard) may come from the page.
   from_page?: true;
+  // The command line submitted the request, so the text is what the user typed. The content script that hosts the line sets it, and the page cannot send a message of its own.
+  from_line?: true;
+  // The background checked that the line this request came from is open: its page redeemed the ticket of its tab. Only that line may name tabs by id (`tab.act --tabs`).
+  from_open_line?: true;
+  // An arg of this step was read from a context source (@clipboard, @selection, the page address), so it is not text the user typed even when the line submitted it.
+  from_source?: true;
 };
 
 // What a handler throws for a failure that depends on the state of the browser or the config, such as a tab that is gone or a search engine the config lacks. A bad argument value is never one of these: the param schema rules it out before the handler runs.
@@ -126,7 +137,7 @@ export type ArgsOf<Ps extends readonly ParamDef[]> = string extends Ps[number]["
   ? CheckedArgs
   : { [P in Ps[number] as MaybeAbsent<P> extends true ? never : P["name"]]: ParamValueType<P> } & { [P in Ps[number] as MaybeAbsent<P> extends true ? P["name"] : never]?: ParamValueType<P> };
 
-// A content command may answer with an Outcome, or a promise of one that stays pending while it waits on the user. A background command returns nothing.
+// A content command may answer with an Outcome, or a promise of one that stays pending while it waits on the user. A background command returns nothing, or a cancelled Outcome to end its count.
 export type CommandRun = (ctx: CommandContext, args: CheckedArgs) => Promise<void | Outcome> | void | Outcome;
 
 type CommandCommon = {
@@ -157,6 +168,8 @@ type CommandCommon = {
   bridge?: boolean;
   // Rarely used. The help Commands page hides the card until its "Show advanced commands" toggle is on. Completion and keys are unaffected.
   advanced?: true;
+  // The command runs the user's own code in the page (a snippet).
+  user_code?: true;
 };
 
 export type BackgroundCommandDef = CommandCommon & { runs_in: "background"; run: CommandRun; bundle?: undefined };
