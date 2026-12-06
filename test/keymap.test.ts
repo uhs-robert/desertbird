@@ -167,6 +167,21 @@ test("hint_key_sequences lists the keys bound to a pick in the mail tab tree, an
     assert.deepEqual(hint_key_sequences(root).map((sequence) => sequence.join(" ")).sort(), ["; c", "; f", "; y", "f"]);
 });
 
+test("] and [ hold in the mail list and not in a message view, where each step loads a message in place", async () => {
+    const { compile_tab_keymap } = await import("../src/background/commands/tab_keymaps.ts");
+    const hold_of = (root: unknown, prefix: string) => (root as { children: Record<string, { hold?: true }> }).children[prefix]?.hold;
+    assert.deepEqual(["]", "["].map((prefix) => hold_of(compiled.modes.normal, prefix)), [true, true]);
+    for (const kind of ["message", "window"] as const) {
+        const root = compile_tab_keymap(kind).compiled.modes.normal;
+        assert.deepEqual(["]", "["].map((prefix) => hold_of(root, prefix)), [undefined, undefined], kind);
+        assert.equal(hold_of(root, ";"), true, `${kind}: the hint group still holds`);
+    }
+    const window_matcher = matcher_for_tree({ version: COMPILED_KEYMAP_VERSION, root: compile_tab_keymap("window").compiled.modes.normal });
+    window_matcher.feed("normal", "]");
+    const after_space = window_matcher.feed("normal", "<Space>");
+    assert.ok(after_space.kind_ !== "pending" || !after_space.held_, "] Space in a message window opens no hold");
+});
+
 test("HOLD_GROUPS flags its groups in the compiled mail tree and no other group", () => {
     const flagged = Object.entries(compiled.modes.normal!.children).filter(([, node]) => (node as { hold?: true }).hold).map(([key]) => key);
     assert.deepEqual(flagged.sort(), [...HOLD_GROUPS].sort());
