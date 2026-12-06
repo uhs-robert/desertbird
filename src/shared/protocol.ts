@@ -63,7 +63,7 @@ export interface BodyPendingRequest {
     keys: string[];
     tree?: "own" | "window";
     /** A hold keeps the group of `keys` open. */
-    held?: true;
+    held?: true | undefined;
 }
 
 /** Insert mode started or ended in a message document, for the mode label. The background takes the window from the sender. */

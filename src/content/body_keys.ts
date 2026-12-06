@@ -124,15 +124,14 @@ export async function start_body_script(window: BodyWindow, storage: BodyStorage
     // `parent_pick` labels the header and the body as one set, and the parent then takes the keys. Plain keys typed before its labels show would run as commands here, so they are dropped until the answer, at most 1.5 s. The parent answers once its labels show, and they own the keys from then. An answer below 0 or a failure means the parent cannot read this body, and the body labels itself.
     function pick(action: HintAction | undefined): void {
         const held = (asked = hold_until = Date.now() + 1500);
-        // The held report the key that picked just sent.
-        const shown = last_report;
-        const answered = (count: number) => held === asked && ((hold_until = 0), count < 0 && hints.begin(action) && shown.held && (report(), (hidden_hold = shown)));
+        // The report is read at the answer, so a Backspace before it (which leaves the hold) counts. With nothing to label no labels end, so the held report goes again at once.
+        const answered = (count: number) => held === asked && ((hold_until = 0), count < 0 && (hints.begin(action) ? (hidden_hold = last_report).held && report() : report(last_report)));
         void parent_pick(action).then(answered, () => answered(-1));
     }
 
     const context: BodyContext = { window, step_px: MESSAGE_SCROLL_STEP_PX, finder: create_finder(window), hints, pick };
 
-    // No `hints.onDone` follows labels the body draws itself, so the body hides a held panel while they show and shows it again when they end.
+    // No `hints.onDone` follows labels the body draws itself, so the body hides a held panel while they show and shows it again when they end. It keeps the report from before the labels, held or not: a plain one sends nothing again.
     let hidden_hold: ReturnType<typeof report_of> | undefined;
     function own_labels_gone(): void {
         if (hidden_hold && !hints.active()) (report(hidden_hold), (hidden_hold = undefined));
@@ -146,11 +145,13 @@ export async function start_body_script(window: BodyWindow, storage: BodyStorage
         const joined = [held, ...keys].join(" ");
         if (joined === reported && !held) return;
         reported = joined;
-        void best_effort(runtime.sendMessage({ type: "body.pending", keys, ...(held && { held }), ...(tree_field === "message_tree" ? {} : { tree: tree_field === "own_tree" ? "own" : "window" }) }));
+        void best_effort(runtime.sendMessage({ type: "body.pending", keys, held, ...(tree_field === "message_tree" ? {} : { tree: tree_field === "own_tree" ? "own" : "window" }) }));
     }
 
+    // A hold the labels hid ends with the sequence, so their end sends no held report.
     function reset_sequence(): void {
         matcher?.reset();
+        hidden_hold = undefined;
         report();
     }
 
@@ -246,7 +247,8 @@ export async function start_body_script(window: BodyWindow, storage: BodyStorage
             root_element.removeAttribute(BODY_SCRIPT_LIVE_ATTRIBUTE);
             cancel();
         }
-        report();
+        // The new matcher holds nothing, so labels already up end with no held panel.
+        reset_sequence();
     }
 
     window.addEventListener("keydown", on_keydown, true);
@@ -256,10 +258,10 @@ export async function start_body_script(window: BodyWindow, storage: BodyStorage
         set_insert(false);
         if (tree_field === "window_tree" && event.key === "Escape") event.preventDefault();
     }, false);
+    // A half-typed `d` must not wait across a tab switch, or `d`, `J`, `K`, `d` trashes a message. It runs before the labels end below, so their end sends no held report after the hud closed the panel for the switch.
+    window.addEventListener("blur", () => (reset_sequence(), set_insert(false)), true);
     // The labels sit at fixed places. They end when the page moves under them, the window loses the focus or a click lands elsewhere.
     for (const type of ["scroll", "blur", "pointerdown"] as const) window.addEventListener(type, cancel, true);
-    // A half-typed `d` must not wait across a tab switch, or `d`, `J`, `K`, `d` trashes a message.
-    window.addEventListener("blur", () => (reset_sequence(), set_insert(false)), true);
     runtime.onMessage.addListener((message) => {
         const request = message as Partial<BodyFindRequest> | null;
         return request?.type === "body.find" && typeof request.pattern === "string" ? Promise.resolve({ found: context.finder.start(request.pattern) }) : undefined;

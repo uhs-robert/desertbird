@@ -1212,3 +1212,41 @@ test("labels the body draws with no hold leave the reports alone", async () => {
     window.press("Escape");
     assert.deepEqual(held_reports, []);
 });
+
+test("a held pick whose body has nothing to label sends the held report again at once, since no labels will end", async () => {
+    const { window, held_reports } = await started();
+    for (const key of [";", " ", "c"]) window.press(key);
+    await settle();
+    assert.deepEqual(held_reports, [";", "; held", "; held", "; held"], "the hud hid the panel for the pick, and this brings it back");
+});
+
+test("Backspace before the parent answers leaves the hold, so the body's own labels end with no held panel", async () => {
+    let answer: (count: number) => void = () => {};
+    const { window, held_reports } = await started(undefined, false, () => new Promise((resolve) => (answer = resolve)));
+    window.elements = [new StubElement()];
+    for (const key of [";", " ", "c"]) window.press(key);
+    window.press("Backspace");
+    answer(-1);
+    await settle();
+    window.press("Escape");
+    assert.ok(!held_reports.slice(3).some((report) => report.endsWith("held")), `${held_reports}`);
+});
+
+test("a keymap change while the body's own labels show drops the hidden hold, since the new matcher holds nothing", async () => {
+    const { window, held_reports, change } = await started();
+    window.elements = [new StubElement()];
+    for (const key of [";", " ", "c"]) window.press(key);
+    await settle();
+    change(record());
+    window.press("Escape");
+    assert.ok(!held_reports.slice(4).some((report) => report.endsWith("held")), `${held_reports}`);
+});
+
+test("a blur while the body's own labels show ends the hold with no held report after the end", async () => {
+    const { window, held_reports } = await started();
+    window.elements = [new StubElement()];
+    for (const key of [";", " ", "c"]) window.press(key);
+    await settle();
+    window.fire("blur");
+    assert.ok(!held_reports.slice(4).some((report) => report.endsWith("held")), `${held_reports}`);
+});
