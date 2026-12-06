@@ -70,7 +70,8 @@ window.addEventListener("resize", () => draw_which_key(drawn_panel));
 function draw(state: HudState): void {
     draw_which_key(state.which_key);
     toasts_element.replaceChildren(...state.toasts.map((toast) => make("div", toast.is_error ? "error" : "info", toast.text)));
-    document.body.classList.toggle("lifted", state.lifted);
+    // The toasts clear a confirm prompt by the height its box really has, which the command line page reported.
+    toasts_element.style.bottom = state.lift_px > 0 ? `${state.lift_px}px` : "";
 }
 
 // A later answer replaces an earlier one that arrives after it.

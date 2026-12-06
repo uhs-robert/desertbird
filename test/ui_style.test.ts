@@ -46,7 +46,7 @@ function open_page(initial_style?: string) {
     };
 }
 // The tests assign page globals. Each test starts from the original values and puts them back.
-const GLOBAL_NAMES = ["window", "document", "location", "messenger", "FontFace"] as const;
+const GLOBAL_NAMES = ["window", "document", "location", "messenger", "FontFace", "ResizeObserver"] as const;
 const original_globals = new Map(GLOBAL_NAMES.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
 afterEach(() => {
     for (const [name, descriptor] of original_globals) {
@@ -228,10 +228,10 @@ async function run_overlay_page(html_file: string, script: string, style: string
     const listeners = page.listeners;
     const messenger = {
         storage: { local: { get: async (key: string) => ({ [key]: { dark: {}, light: {}, ui_style: style } }) }, onChanged: { addListener: (listener: Listener) => void listeners.push(listener) } },
-        runtime: { sendMessage: async () => ({ which_key, toasts: [], lifted: false, rows: [], start: 0, end: 0, prompt: "caret" }), onMessage: { addListener: () => {} } },
+        runtime: { sendMessage: async () => ({ which_key, toasts: [], lift_px: 0, rows: [], start: 0, end: 0, prompt: "caret" }), onMessage: { addListener: () => {} } },
     };
     Object.assign(dom.window.document, { fonts: new Set() });
-    Object.assign(globalThis, { FontFace: class { family = ""; async load() {} }, window: dom.window, document: dom.window.document, location: dom.window.location, messenger });
+    Object.assign(globalThis, { FontFace: class { family = ""; async load() {} }, ResizeObserver: class { observe() {} }, window: dom.window, document: dom.window.document, location: dom.window.location, messenger });
     await import(`../src/overlay/${script}?run=${Math.random()}`);
     await settle();
     const document = dom.window.document;

@@ -2,6 +2,7 @@
 
 import type { Settings } from "../config/settings.ts";
 import type { TreeBranch } from "../../../vendor/desertfox/prefix_tree.ts";
+import { CMDLINE_INITIAL_HEIGHT_PX, LIFT_GAP_PX, MAX_LIFT_PX } from "../../shared/protocol.ts";
 import type { HudRequest, HudState, KeysEvent, KeysMode, OverlayApi } from "../../shared/protocol.ts";
 import { mode_label_colors, resolve_theme } from "../theme/palette.ts";
 import { create_toasts } from "./toasts.ts";
@@ -35,6 +36,8 @@ export interface HudService {
     toast(window_id: number, text: string, is_error: boolean): Promise<boolean>;
     /** The command line opened or closed in the window. Its box covers the bottom of the window, so the toasts move above it. */
     set_lifted(window_id: number, lifted: boolean): void;
+    /** The page of the command line box reported its card height. The toasts above a prompt follow it. Ignored while the toasts are not lifted. */
+    set_box_height(window_id: number, height_px: number): void;
     /** Shows the panel of the root keys in the window, with no typed prefix and no delay. It stays until the next key is reported, a tab change or a window blur. */
     show_root(window_id: number, source?: WhichKeySource): Promise<void>;
     /** Closes the which-key panel of every window, or of every window but one. A tab change or a window losing focus calls this. */
@@ -76,6 +79,8 @@ interface WindowHud {
     /** Counts each key event. A slower answer from an earlier event finds a newer number and stops. */
     sequence: number;
     lifted: boolean;
+    /** The height of the command line box while `lifted`: the starting height until the page reports its card. */
+    box_px: number;
     mode: KeysMode["mode"];
     delay_timer: unknown;
     mounted: boolean;
@@ -91,7 +96,7 @@ export function create_hud_service(deps: HudDeps): HudService {
     function hud_of(window_id: number): WindowHud {
         let hud = windows.get(window_id);
         if (hud === undefined) {
-            hud = { tracked: false, has_label: true, shows_toasts: true, toasts: create_toasts(deps.timers, () => void changed(window_id)), which_key_keys: null, which_key_held: false, suspended: false, which_key_source: "main", reported_source: "main", sequence: 0, lifted: false, mode: "normal", delay_timer: undefined, mounted: false, queue: Promise.resolve() };
+            hud = { tracked: false, has_label: true, shows_toasts: true, toasts: create_toasts(deps.timers, () => void changed(window_id)), which_key_keys: null, which_key_held: false, suspended: false, which_key_source: "main", reported_source: "main", sequence: 0, lifted: false, box_px: CMDLINE_INITIAL_HEIGHT_PX, mode: "normal", delay_timer: undefined, mounted: false, queue: Promise.resolve() };
             windows.set(window_id, hud);
         }
         return hud;
@@ -180,7 +185,7 @@ export function create_hud_service(deps: HudDeps): HudService {
         const hud = hud_of(window_id);
         const settings = await deps.read_settings();
         const keys = hud.which_key_keys;
-        const base = { toasts: hud.toasts.list(), lifted: hud.lifted };
+        const base = { toasts: hud.toasts.list(), lift_px: hud.lifted ? Math.min(hud.box_px + LIFT_GAP_PX, MAX_LIFT_PX) : 0 };
         if (keys === null || hud.suspended) return { which_key: null, ...base };
         const root = await deps.read_root(hud.which_key_source);
         const panel = which_key_panel(root, keys, settings, hud.which_key_held);
@@ -247,6 +252,13 @@ export function create_hud_service(deps: HudDeps): HudService {
             const hud = windows.get(window_id);
             if (hud === undefined) return;
             hud.lifted = lifted;
+            hud.box_px = CMDLINE_INITIAL_HEIGHT_PX;
+            void changed(window_id);
+        },
+        set_box_height(window_id, height_px) {
+            const hud = windows.get(window_id);
+            if (hud === undefined || !hud.lifted || hud.box_px === height_px) return;
+            hud.box_px = height_px;
             void changed(window_id);
         },
         show_root,
@@ -294,7 +306,7 @@ export function create_hud_service(deps: HudDeps): HudService {
 }
 
 /** The overlay API with a window's toasts lifted above the command line box when `lifts` is true, and set back down when `lifts` is false or the surface goes. Wraps the calls that open and close the surface, so the commands that use the overlay need no knowledge of the hud. The confirm prompt lifts, since it fills the whole box. The command line does not lift, since its panel is short and sits at the bottom. Its mounts still set the lift down, because a command line can replace a prompt. */
-export function lifting_toasts(overlay: OverlayApi, hud: Pick<HudService, "set_lifted">, lifts: boolean): OverlayApi {
+export function lifting_toasts(overlay: OverlayApi, hud: Pick<HudService, "set_lifted" | "set_box_height">, lifts: boolean): OverlayApi {
     return {
         ...overlay,
         async mount(args) {
@@ -309,6 +321,12 @@ export function lifting_toasts(overlay: OverlayApi, hud: Pick<HudService, "set_l
         async unmount(args) {
             if (args.surface === "cmdline") hud.set_lifted(args.windowId, false);
             await overlay.unmount(args);
+        },
+        // Only a height the Experiment applied counts: a stale message of an earlier page is refused there.
+        async resize(args) {
+            const applied = await overlay.resize(args);
+            if (applied) hud.set_box_height(args.windowId, args.height);
+            return applied;
         },
     };
 }

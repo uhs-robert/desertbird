@@ -52,6 +52,36 @@
         ]
       },
       {
+        "name": "resize",
+        "type": "function",
+        "async": true,
+        "description": "Sets the height of the command line box to the height of its page's card. Resolves to false when the box is gone or is another mount than the page's, so a late message changes nothing.",
+        "parameters": [
+          {
+            "name": "args",
+            "type": "object",
+            "properties": {
+              "windowId": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "surface": {
+                "type": "string",
+                "enum": ["cmdline"]
+              },
+              "mount": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "height": {
+                "type": "number",
+                "minimum": 0
+              }
+            }
+          }
+        ]
+      },
+      {
         "name": "setModeLabel",
         "type": "function",
         "async": true,

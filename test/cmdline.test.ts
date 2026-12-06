@@ -505,6 +505,19 @@ test("close drops the session and unmounts, and an unmount event from the Experi
     assert.deepEqual(await ask<CmdlineHello>(service, { type: "cmdline.hello", windowId: 4 }), { open: false });
 });
 
+test("a resize from the page reaches the Experiment with its mount, with or without a session, and a bad shape is not a request", async () => {
+    const { service, calls } = service_setup();
+    // A confirm prompt has no session and fits its box the same way.
+    assert.deepEqual(await ask(service, { type: "cmdline.resize", windowId: 3, mount: 4, height: 311 }), { applied: true });
+    service.begin(3, { message_ids: [], text: "" });
+    await ask(service, { type: "cmdline.resize", windowId: 3, mount: 4, height: 412.5 });
+    assert.deepEqual(calls.filter((call) => call.startsWith("overlay.resize")), ["overlay.resize 3 4 311", "overlay.resize 3 4 412.5"]);
+    for (const bad of [{ mount: "4", height: 3 }, { mount: 4.5, height: 3 }, { mount: 4, height: Infinity }, { mount: 4, height: "3" }, { height: 3 }]) {
+        assert.equal(service.handle({ type: "cmdline.resize", windowId: 3, ...bad }), undefined);
+    }
+    assert.equal(calls.filter((call) => call.startsWith("overlay.resize")).length, 2);
+});
+
 test("a second window keeps its own session", async () => {
     const { service } = service_setup();
     service.begin(3, { message_ids: [], text: "a " });

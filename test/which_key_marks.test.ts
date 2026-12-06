@@ -44,7 +44,7 @@ test("a mark stored under Space shows as <Space>", async () => {
 async function rows_under_m(read_marks: () => Promise<Record<string, { path: string }>>): Promise<string[]> {
     const timers = fake_timers();
     const hud = create_hud_service({
-        overlay: { mount: async () => {}, unmount: async () => {}, setModeLabel: async () => {}, onClosed: { addListener: () => {}, removeListener: () => {} } },
+        overlay: { mount: async () => {}, unmount: async () => {}, resize: async () => true, setModeLabel: async () => {}, onClosed: { addListener: () => {}, removeListener: () => {} } },
         read_settings: async () => settings_with({ which_key_delay_ms: 100 }),
         read_root: async () => mail_root,
         read_marks,
