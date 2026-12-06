@@ -3,6 +3,7 @@ import { afterEach, beforeEach, mock, test } from "node:test";
 import * as key_matcher from "../src/shared/key_matcher.ts";
 import { COMPILED_KEYMAP_VERSION } from "../vendor/desertfox/prefix_tree.ts";
 import type * as SharedKeyMatcher from "../src/chrome/shared_key_matcher.ts";
+import { add_on_load as stub_add_on_load, stub_platform } from "./chrome_stubs.ts";
 
 // Each bundle that loads the stand-in has its own copy of it, so each import here takes a URL of its own and gets a fresh module scope, as `keys.js` and `pages.js` do.
 let scope_count = 0;
@@ -115,4 +116,36 @@ test("the names fail before the load and answer as the shared module does after 
     assert.equal(keys.is_plain_printable("<Esc>"), false);
     const matcher = keys.matcher_for_tree(tree());
     assert.equal(matcher.feed(keys.NORMAL_MODE, "j").kind_, "match");
+});
+
+// A load that fails must fail the install with its reason before any window is hooked: a runtime hooked without its matcher would throw on every key.
+test("a failed load fails keys.install and pages.install with the reason and hooks no window, and the next install loads", async () => {
+    const platform_stub = stub_platform([]);
+    const stub_import = (globals["ChromeUtils"] as { importESModule(url: string): unknown }).importESModule;
+    let module_missing = true;
+    globals["ChromeUtils"] = {
+        importESModule(url: string) {
+            if (module_missing && url.startsWith("resource://desertbird-keys-")) throw new Error("module not found");
+            return stub_import(url);
+        },
+    };
+    try {
+        const keys_parent = await import("../src/chrome/parent_keys.ts");
+        const pages_parent = await import("../src/chrome/parent_pages.ts");
+        const context = { extension: { ...stub_add_on_load(), id: "desertbird@uhs-robert", windowManager: { getWrapper: () => null }, messageManager: { convert: () => null } } };
+        const page_tree = { version: COMPILED_KEYMAP_VERSION, root: { kind: "branch", children: {} } };
+        const install_keys = () => keys_parent.get_keys_api(context).keys.install({ tree: tree(), settings: {}, holdCommands: [] } as never);
+        const install_pages = () => pages_parent.get_pages_api(context).pages.install({ pageTree: page_tree, messageTree: page_tree, windowTree: page_tree, typingTree: page_tree, holdCommands: [] } as never);
+        await assert.rejects(install_keys(), /keys\.install: module not found/);
+        await assert.rejects(install_pages(), /pages\.install: module not found/);
+        assert.equal(platform_stub.register_calls, 0);
+        module_missing = false;
+        await install_keys();
+        await install_pages();
+        assert.equal(platform_stub.register_calls, 2);
+        keys_parent.shutdown();
+        pages_parent.shutdown();
+    } finally {
+        platform_stub.restore();
+    }
 });
