@@ -68,7 +68,7 @@ const PAGES_MAX_BYTES = 25088;
 const PAGES_CEILING_BYTES = 34816;
 
 // `content/page_keys.js`, the message key script that runs on the own pages (options, help).
-const PAGE_KEYS_MAX_BYTES = 15360;
+const PAGE_KEYS_MAX_BYTES = 15872;
 const PAGE_KEYS_CEILING_BYTES = 32768;
 
 // `experiment/key_matcher.sys.mjs`, the one copy of the key matcher that `keys.js` and `pages.js` load at startup.

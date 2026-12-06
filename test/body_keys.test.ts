@@ -1185,3 +1185,30 @@ test("Space after a group with no hold flag in a message falls to the root bindi
     assert.deepEqual(window.scrolls, [], "the second g only starts a sequence");
     assert.deepEqual(held_reports, ["g", "", "g"]);
 });
+
+test("labels the body draws itself hide the held panel, and their end shows it again, by a pick, Escape or a scroll", async () => {
+    const { window, held_reports } = await started();
+    window.elements = [new StubElement(), new StubElement({ top: 40, left: 10, width: 50, height: 12 })];
+    for (const key of [";", " ", "c"]) window.press(key);
+    await settle();
+    assert.deepEqual(held_reports, [";", "; held", "; held", ""], "no hints.onDone comes for these labels, so the body hides the panel itself");
+    window.press("Escape");
+    assert.deepEqual(held_reports.slice(-1), ["; held"]);
+    window.press("f");
+    await settle();
+    window.fire("scroll");
+    assert.deepEqual(held_reports.slice(-2), ["", "; held"]);
+    window.press("c");
+    await settle();
+    window.press("a");
+    assert.deepEqual(held_reports.slice(-3), ["; held", "", "; held"], "a pick ends the labels, and the hold stays");
+});
+
+test("labels the body draws with no hold leave the reports alone", async () => {
+    const { window, held_reports } = await started();
+    window.elements = [new StubElement()];
+    window.press("f");
+    await settle();
+    window.press("Escape");
+    assert.deepEqual(held_reports, []);
+});

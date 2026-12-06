@@ -291,7 +291,7 @@ The build fails when a bundle passes its guard (`tools/build.mjs`). Each guard h
 | `experiment/page_actor_child.sys.mjs` | 8704 | 11264 |
 | `experiment/page_actor_parent.sys.mjs` | 5632 | 9216 |
 | `experiment/page_hints_child.sys.mjs` | 9216 | 10240 |
-| `content/page_keys.js` | 15360 | 32768 |
+| `content/page_keys.js` | 15872 | 32768 |
 | `content/key_matcher.js` | 8704 | 12288 |
 | `content/compose_keys.js` | 4012 | 8192 |
 
@@ -344,7 +344,7 @@ Space after a group prefix keeps the group open, as in DesertFox: each leaf of t
 
 - Only the groups in `HOLD_GROUPS` (`src/background/commands/index.ts`) hold: `]`, `[`, `z`, `b` and `;`. Their leaves step, zoom or filter again with each press, or start a hint pick. DesertFox holds every group. Here `d` needs a new row between presses, and most other groups end in a one-off jump or open a page, so a held `d` would only leave delete armed. The compile flags each such group node `hold`. `matcher_for_tree` drops the hold of any other group and types Space again, so Space after `d` or `g` runs the root binding (in the mail tab, `select.toggle`). No user setting changes the list.
 - DesertFox keeps the hold in its key flow. DesertBird has three key flows, so the hold rules sit in `matcher_for_tree` with Backspace: in the held group Backspace keeps every key and ends the hold, and the auto-repeat of the Space that opened or ended a hold changes nothing. `report_of` gives each runtime the keys and the held flag to report. The Space that ends a hold is spent in every runtime.
-- A leaf that opens the command line ends the hold, since the line takes the keys. A hint leaf keeps it: its labels take the keys, and the group is back when they end. DesertFox ends the hold on every mode change, hints included. The panel hides while the labels show and comes back on `hints.onDone` (see the hud README).
+- A leaf that opens the command line ends the hold, since the line takes the keys. A hint leaf keeps it: its labels take the keys, and the group is back when they end. DesertFox ends the hold on every mode change, hints included. The panel hides while the labels show and comes back on `hints.onDone` (see the hud README). Labels the body script draws itself (an own page, a remote message body) fire no `onDone`, so the body sends an end report when they show and the held report again when they end.
 - The held footer (ESC leave hold, Space end hold, Backspace back) is DesertFox's. The plain footer stays `ESC close`.
 - A group that also takes any key (`z` and `w` in a message document, which `close_shared_prefixes` closes so that `z a` never archives) never holds, because the matcher keeps Space for the capture. Compose windows walk their own tree and keep their old Space. Web pages walk the page actor child's own copy of the page keys, which knows no hold, so a key of the child never opens one.
 
@@ -374,7 +374,7 @@ The page actor's hint module (`experiment/page_hints_child.sys.mjs`) is an ES mo
 
 ### Own page script bundle
 
-`content/page_keys.js` runs the message key script on the own pages (options, help). It had no guard. Its first guarded size was 17754 unminified bytes, measured on the rebased branch (PR 94 had grown the shared matcher). That plus 20 percent made 21305, rounded up to 21400. The ceiling is 1.5 times the guard rounded up to 1024. The DesertFox re-vendor to 6cb4e77e (the new matcher code; clause: decides what happens to a key) took it from 21400 to 21501 (101 over), so the guard rose one step of 512 to 21912. Moving the matcher into `content/key_matcher.js` (Shared key module, above) made it 14993 (6671 under main's 21664). The guard fell to 15360, the size rounded up to the next 512-byte step. The ceiling stays.
+`content/page_keys.js` runs the message key script on the own pages (options, help). It had no guard. Its first guarded size was 17754 unminified bytes, measured on the rebased branch (PR 94 had grown the shared matcher). That plus 20 percent made 21305, rounded up to 21400. The ceiling is 1.5 times the guard rounded up to 1024. The DesertFox re-vendor to 6cb4e77e (the new matcher code; clause: decides what happens to a key) took it from 21400 to 21501 (101 over), so the guard rose one step of 512 to 21912. Moving the matcher into `content/key_matcher.js` (Shared key module, above) made it 14993 (6671 under main's 21664). The guard fell to 15360, the size rounded up to the next 512-byte step. The ceiling stays. The group hold made it 15507 (346 over 15161). Most of it is the hide of a held panel while labels the body draws itself show, since no `hints.onDone` follows them on an own page (clause: decides what happens to a key). The guard rose by one 512-byte step to 15872.
 
 ### App bundle
 
@@ -417,7 +417,7 @@ The zoom keys run in the mail tab, message documents, own pages, the page tabs a
 - Escape leaves a focused select on an own page, and plain j and k step its options (clause: decides what happens to a key). The select rule runs only on own pages, so selects in mail keep their native keys. The rule made it 21185 (463 over the guard of 20722). The guard rose by one 512-byte step to 21234.
 - The DesertFox re-vendor to 61427fac grew `keys/matcher.ts` by 68 bytes, from 21185 to 21253 (19 over the guard of 21234): `COUNT_MODES` gains the item modes and the register-key test names them. DesertBird has no item mode and cannot drop the lines from a copied file. Clause: decides what happens to a key. The guard rose by one 512-byte step to 21746. The DesertFox re-vendor to 6cb4e77e grew it again, from 21746 to 21854 (108 over), with the same matcher code. Clause: decides what happens to a key. The guard rose by one 512-byte step to 22258.
 - Moving the matcher into `content/key_matcher.js` (Shared key module) made it 15346 (6671 under main's 22017). The guard fell to 15360, the size rounded up to the next 512-byte step. The ceiling stays.
-- The group hold (the hold report with its own dedupe rule, the spent Space and the end of a hold behind the command line; clause: decides what happens to a key) made it 15514 (154 over). The guard rose by one 512-byte step to 15872.
+- The group hold (the hold report with its own dedupe rule, the spent Space, the end of a hold behind the command line and the hide of a held panel while the body's own labels show; clause: decides what happens to a key) made it 15860 (500 over). The guard rose by one 512-byte step to 15872.
 
 ### Hints bundle
 

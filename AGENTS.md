@@ -63,7 +63,7 @@ If code and the design disagree, stop and ask the maintainer. Do not change the 
   - `experiment/page_actor_child.sys.mjs`: guard 8704, ceiling 11264 (`ACTOR_CHILD_MAX_BYTES`).
   - `experiment/page_actor_parent.sys.mjs`: guard 5632, ceiling 9216 (`ACTOR_PARENT_MAX_BYTES`).
   - `experiment/page_hints_child.sys.mjs`: guard 9216, ceiling 10240 (`ACTOR_HINTS_MAX_BYTES`).
-  - `content/page_keys.js`: guard 15360, ceiling 32768 (`PAGE_KEYS_MAX_BYTES`).
+  - `content/page_keys.js`: guard 15872, ceiling 32768 (`PAGE_KEYS_MAX_BYTES`).
   - `content/key_matcher.js`: guard 8704, ceiling 12288 (`CONTENT_KEY_MATCHER_MAX_BYTES`).
   - `experiment/folderpane.js`: guard 7436, ceiling 10240 (`FOLDERPANE_MAX_BYTES`).
   - `experiment/zoom.js`: guard 3544, ceiling 6144 (`ZOOM_MAX_BYTES`).

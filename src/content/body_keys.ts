@@ -119,20 +119,30 @@ export async function start_body_script(window: BodyWindow, storage: BodyStorage
     // The pick whose answer is still out. A cancel, Escape or a keymap change clears it and leaves the hold: a late answer then draws nothing, and keys typed before the parent's labels still run nothing. Only the answer of this pick ends the hold early, else the 1.5 s do.
     let asked = 0;
     const hints = create_hint_session(window, open_pick, () => hint_colors, (text) => void runtime.sendMessage({ type: "body.yank", text }).catch(log_error), () => hint_letters);
-    const cancel = () => ((asked = 0), hints.cancel());
+    const cancel = () => ((asked = 0), hints.cancel(), own_labels_gone());
 
     // `parent_pick` labels the header and the body as one set, and the parent then takes the keys. Plain keys typed before its labels show would run as commands here, so they are dropped until the answer, at most 1.5 s. The parent answers once its labels show, and they own the keys from then. An answer below 0 or a failure means the parent cannot read this body, and the body labels itself.
     function pick(action: HintAction | undefined): void {
         const held = (asked = hold_until = Date.now() + 1500);
-        const answered = (count: number) => held === asked && ((hold_until = 0), count < 0 && hints.begin(action));
+        // The held report the key that picked just sent.
+        const shown = last_report;
+        const answered = (count: number) => held === asked && ((hold_until = 0), count < 0 && hints.begin(action) && shown.held && (report(), (hidden_hold = shown)));
         void parent_pick(action).then(answered, () => answered(-1));
     }
 
     const context: BodyContext = { window, step_px: MESSAGE_SCROLL_STEP_PX, finder: create_finder(window), hints, pick };
 
-    // Tells the background the typed prefix for which-key. It sends only a change, so a plain key with no sequence sends nothing. A held report always goes: a hint pick hid the panel, and a body that labels itself sends no end of its labels, so the next key brings the panel back.
+    // No `hints.onDone` follows labels the body draws itself, so the body hides a held panel while they show and shows it again when they end.
+    let hidden_hold: ReturnType<typeof report_of> | undefined;
+    function own_labels_gone(): void {
+        if (hidden_hold && !hints.active()) (report(hidden_hold), (hidden_hold = undefined));
+    }
+
+    // Tells the background the typed prefix for which-key. It sends only a change, so a plain key with no sequence sends nothing. A held report always goes, since a hint pick may have hidden the panel.
     let reported = "";
-    function report({ keys, held }: ReturnType<typeof report_of> = { keys: [] }): void {
+    let last_report: ReturnType<typeof report_of> = { keys: [] };
+    function report(next: ReturnType<typeof report_of> = { keys: [] }): void {
+        const { keys, held } = (last_report = next);
         const joined = [held, ...keys].join(" ");
         if (joined === reported && !held) return;
         reported = joined;
@@ -173,6 +183,7 @@ export async function start_body_script(window: BodyWindow, storage: BodyStorage
         event.stopPropagation();
         if (MODIFIER_KEYS.has(event.key)) return;
         context.hints.feed([...event.key].length === 1 && !event.ctrlKey && !event.altKey && !event.metaKey ? { kind: "typed", letter: event.key.toLowerCase() } : { kind: "cancel" });
+        own_labels_gone();
     }
 
     // A focused select swallows every key on an own page: Escape does not leave it and j/k only type-ahead. A select in a mail keeps its native keys, so only an own page gets this.

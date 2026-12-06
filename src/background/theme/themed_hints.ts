@@ -18,7 +18,7 @@ export function themed_hints(hints: Pick<HintsApi, "sendEnter" | "pick"> | undef
             pick: async ({ windowId, tabId, action, place }) => {
                 panel?.suspend(windowId);
                 let count = 0;
-                // No labels (none on screen, or a failed call) means no `onDone`, so the panel comes back here. Below 0 the body script labels the body itself and no event follows either: the panel then comes back on the next key.
+                // No labels (none on screen, or a failed call) means no `onDone`, so the panel comes back here. Below 0 the body script labels the body itself, and it hides and shows the panel with its own reports.
                 try {
                     count = await hints.pick({ windowId, ...(action && { action }), ...(place && { place, tabId }), colors: hint_label_colors(resolve_theme(await read_theme_name())), hintKeys: await read_hint_keys(), ...(read_hint_letters && { hintLetters: (await read_hint_letters()).toLowerCase() }) });
                 } finally {
