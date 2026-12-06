@@ -29,7 +29,6 @@ export const WEB_ONLY_REASONS: Readonly<Record<string, readonly string[]>> = {
         "editor_ext", "item_hover", "completion_all_windows", "open_completion", "history_completion_max", "history_list_max", "host_auto_update",
     ],
     "page text appearance in Firefox": ["light_intensity", "font_family", "font_family_mono", "font_scale"],
-    "the look of Firefox pages: DesertBird's overlay always wears the neovim look sheets": ["ui_style"],
     "the Firefox browser bar and browser module": [
         "browser_module", "browser_module_pages", "browser_module_addons", "browser_bar", "browser_bar_left", "browser_bar_right", "browser_bar_border", "browser_bar_mode_style",
     ],

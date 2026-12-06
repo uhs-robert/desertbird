@@ -65,14 +65,17 @@ function fake_storage(initial: Record<string, unknown> = {}) {
 
 test("publish_theme writes the resolved theme, and writes again only when it changed", async () => {
     const storage = fake_storage();
-    await publish_theme(storage, "oasis_desert");
-    assert.deepEqual(storage.data[THEME_STORAGE_KEY], resolve_theme("oasis_desert"));
-    await publish_theme(storage, "oasis_desert");
+    await publish_theme(storage, "oasis_desert", "reticle");
+    assert.deepEqual(storage.data[THEME_STORAGE_KEY], { ...resolve_theme("oasis_desert"), ui_style: "reticle" });
+    await publish_theme(storage, "oasis_desert", "reticle");
     assert.equal(storage.writes.length, 2, "the theme and the hint label style");
-    await publish_theme(storage, "oasis_sol");
+    await publish_theme(storage, "oasis_sol", "reticle");
     assert.equal(storage.writes.length, 4);
     assert.equal(storage.data[HINT_STYLE_STORAGE_KEY], hint_label_style(hint_label_colors(resolve_theme("oasis_sol"))));
-    assert.deepEqual(storage.data[THEME_STORAGE_KEY], resolve_theme("oasis_sol"));
+    assert.deepEqual(storage.data[THEME_STORAGE_KEY], { ...resolve_theme("oasis_sol"), ui_style: "reticle" });
+    await publish_theme(storage, "oasis_sol", "neovim");
+    assert.equal(storage.writes.length, 5, "a look change writes the theme alone");
+    assert.equal((storage.data[THEME_STORAGE_KEY] as { ui_style: string }).ui_style, "neovim");
 });
 
 // The page aliases in hud.css and cmdline.css, rebuilt here: `color-mix(in srgb, A p%, B)` is the per-channel blend.

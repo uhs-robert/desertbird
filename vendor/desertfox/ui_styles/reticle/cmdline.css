@@ -1,0 +1,59 @@
+/* The Reticle look of the command line page. Hairlines are blends of theme roles, so no new color exists. The list rows carry no lines between them. */
+
+/* Share Tech Mono is the command line's own face. The page links this one sheet, so it is declared here. */
+@font-face { font-family: "Share Tech Mono"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/ShareTechMono-Regular.ttf") format("truetype"); }
+
+/* The defaults sit on an inner element, like every DesertFox surface. */
+.desertfox-cmdline {
+  --desertfox-bg-core: #0c0e13;
+  --desertfox-fg-core: #f5f5dc;
+  --desertfox-primary: #7fa3c9;
+  --desertfox-error: #ffa0a0;
+  --desertfox-ok: #a3e39a;
+  --desertfox-warn: #f0e68c;
+  --desertfox-fg-comment: #69809d;
+  --desertfox-fg-dim: #717a84;
+  --desertfox-fg-muted: #4e6578;
+  --desertfox-selection: #24364d;
+  --desertfox-bg-mantle: #141c24;
+  --desertfox-secondary: #f0e68c;
+  --desertfox-font: calc(12px * var(--desertfox-font-scale, 1))/1.4 var(--desertfox-font-family-mono, "Share Tech Mono", ui-monospace, monospace);
+  --reticle-hairline: color-mix(in srgb, var(--desertfox-primary) 40%, var(--desertfox-bg-core));
+  --reticle-hairline-faint: color-mix(in srgb, var(--desertfox-primary) 22%, var(--desertfox-bg-core));
+  --reticle-tick: color-mix(in srgb, var(--desertfox-primary) 16%, var(--desertfox-bg-core));
+  background: var(--desertfox-bg-core);
+  color: var(--desertfox-fg-core);
+  font: var(--desertfox-font);
+  border-top: 1px solid var(--reticle-hairline);
+  font-synthesis: none;
+}
+.desertfox-cmdline-note { color: var(--desertfox-fg-dim); }
+/* List mode: the input dims. */
+.desertfox-cmdline-list .desertfox-cmdline-input { opacity: .6; }
+.desertfox-cmdline-error .desertfox-cmdline-note { color: var(--desertfox-error); }
+.desertfox-cmdline-row { background: color-mix(in srgb, var(--desertfox-bg-mantle, #141c24) 40%, var(--desertfox-bg-core)); box-shadow: inset 0 1px 0 var(--reticle-hairline-faint); }
+.desertfox-cmdline-prompt { color: var(--desertfox-primary); }
+.desertfox-cmdline-prompt-colon { color: var(--desertfox-primary); font-weight: normal; }
+.desertfox-cmdline-status { color: var(--desertfox-fg-dim); }
+.desertfox-cmdline-status-ok { color: var(--desertfox-ok); }
+.desertfox-cmdline-status-warn { color: var(--desertfox-warn); }
+.desertfox-cmdline-selected { background: var(--reticle-tick); color: var(--desertfox-fg-core); box-shadow: inset 2px 0 0 var(--desertfox-primary); }
+.desertfox-cmdline-unavailable { opacity: .5; }
+.desertfox-cmdline-item-discarded:not(.desertfox-cmdline-selected) .desertfox-cmdline-name { color: var(--desertfox-fg-dim); }
+.desertfox-cmdline-tab-status { color: var(--desertfox-primary); }
+.desertfox-cmdline-item-selected:not(.desertfox-cmdline-selected) { background: color-mix(in srgb, var(--desertfox-selection) 45%, transparent); }
+.desertfox-cmdline-item-selected::before { color: var(--desertfox-secondary); }
+.desertfox-cmdline-tab-window { color: var(--desertfox-fg-muted); }
+.desertfox-cmdline-lead-num { color: var(--desertfox-fg-muted); }
+.desertfox-cmdline-item-here .desertfox-cmdline-name::before { background: var(--desertfox-accent, #e0a458); }
+.desertfox-cmdline-flag-current { color: var(--desertfox-accent, #e0a458); }
+.desertfox-cmdline-item-current:not(.desertfox-cmdline-selected) .desertfox-cmdline-name { color: var(--desertfox-accent, #e0a458); }
+.desertfox-cmdline-favicon::before { border: 1px solid var(--desertfox-fg-muted); border-radius: 3px; }
+.desertfox-cmdline-link:hover { text-decoration: underline; color: var(--desertfox-primary); }
+.desertfox-cmdline-name b { color: var(--desertfox-primary); }
+.desertfox-cmdline-description { color: var(--desertfox-fg-comment); }
+/* The comment color is too faint on the selection color, so a selected row reads its description in the core text color. */
+.desertfox-cmdline-selected .desertfox-cmdline-description { color: var(--desertfox-fg-core); }
+.desertfox-cmdline-args { color: var(--desertfox-fg-comment); }
+.desertfox-cmdline-tag { color: var(--desertfox-fg-comment); }
+.desertfox-cmdline-keys { color: var(--desertfox-primary); }
