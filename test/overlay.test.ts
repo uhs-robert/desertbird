@@ -30,7 +30,7 @@ function setup() {
                     window.boxes.splice(window.boxes.indexOf(box), 1);
                     log.push(`remove ${box}`);
                 },
-                set_height: (height_px) => void log.push(`height ${box} ${height_px}`),
+                set_height: (height_px) => (log.push(`height ${box} ${height_px}`), height_px),
             };
         },
         capture_focus: (window) => {
@@ -362,8 +362,8 @@ test("the element the line took the focus from is gone when it closes, so the wi
 test("a resize reaches the box of the mount it names and answers true", () => {
     const { log, host } = setup();
     host.mount({ windowId: 1, surface: "cmdline" });
-    assert.equal(host.resize({ windowId: 1, surface: "cmdline", mount: 1, height: 301 }), true);
-    assert.equal(host.resize({ windowId: 1, surface: "cmdline", mount: 1, height: 305 }), true);
+    assert.equal(host.resize({ windowId: 1, surface: "cmdline", mount: 1, height: 301 }), 301);
+    assert.equal(host.resize({ windowId: 1, surface: "cmdline", mount: 1, height: 305 }), 305);
     assert.deepEqual(log.filter((line) => line.startsWith("height")), ["height cmdline@1 301", "height cmdline@1 305"]);
 });
 
@@ -371,13 +371,13 @@ test("a resize from an earlier page finds no box after the line reopened, closed
     const { windows, log, host } = setup();
     host.mount({ windowId: 1, surface: "cmdline" });
     host.mount({ windowId: 1, surface: "cmdline" });
-    assert.equal(host.resize({ windowId: 1, surface: "cmdline", mount: 1, height: 400 }), false, "the first page was replaced");
-    assert.equal(host.resize({ windowId: 1, surface: "cmdline", mount: 2, height: 90 }), true);
+    assert.equal(host.resize({ windowId: 1, surface: "cmdline", mount: 1, height: 400 }), 0, "the first page was replaced");
+    assert.equal(host.resize({ windowId: 1, surface: "cmdline", mount: 2, height: 90 }), 90);
     host.unmount({ windowId: 1, surface: "cmdline" });
-    assert.equal(host.resize({ windowId: 1, surface: "cmdline", mount: 2, height: 120 }), false, "the line closed with the height in flight");
+    assert.equal(host.resize({ windowId: 1, surface: "cmdline", mount: 2, height: 120 }), 0, "the line closed with the height in flight");
     host.mount({ windowId: 2, surface: "cmdline" });
     for (const listener of windows.get(2)!.unload_listeners) listener();
-    assert.equal(host.resize({ windowId: 2, surface: "cmdline", mount: 3, height: 120 }), false, "the window closed with the height in flight");
+    assert.equal(host.resize({ windowId: 2, surface: "cmdline", mount: 3, height: 120 }), 0, "the window closed with the height in flight");
     assert.deepEqual(log.filter((line) => line.startsWith("height")), ["height cmdline@1 90"]);
 });
 
@@ -385,8 +385,8 @@ test("a resize names its window: another window's page cannot size this box", ()
     const { log, host } = setup();
     host.mount({ windowId: 1, surface: "cmdline" });
     host.mount({ windowId: 2, surface: "cmdline" });
-    assert.equal(host.resize({ windowId: 2, surface: "cmdline", mount: 1, height: 150 }), false);
-    assert.equal(host.resize({ windowId: 2, surface: "cmdline", mount: 2, height: 150 }), true);
+    assert.equal(host.resize({ windowId: 2, surface: "cmdline", mount: 1, height: 150 }), 0);
+    assert.equal(host.resize({ windowId: 2, surface: "cmdline", mount: 2, height: 150 }), 150);
     assert.deepEqual(log.filter((line) => line.startsWith("height")), ["height cmdline@2 150"]);
 });
 
@@ -402,8 +402,8 @@ test("a resize with a bad shape or for the hud is refused", () => {
 function sized_box(window_height = 800) {
     const style = { height: "80px", opacity: "" };
     const waits: { run: () => void; ms: number }[] = [];
-    const set_height = create_box_sizing(style, () => window_height, (run, ms) => void waits.push({ run, ms }));
-    return { style, waits, set_height };
+    const { set_height, refit } = create_box_sizing(style, () => window_height, (run, ms) => void waits.push({ run, ms }));
+    return { style, waits, set_height, refit, set_window_height: (px: number) => (window_height = px) };
 }
 
 test("the box stays hidden at its starting height until the first height arrives, then shows at that height", () => {
@@ -433,4 +433,39 @@ test("a height past the window is held to the window, and a height that is not a
     assert.equal(style.height, "600px");
     for (const bad of [0, -5, Number.NaN, Number.POSITIVE_INFINITY]) set_height(bad);
     assert.equal(style.height, "600px");
+});
+
+test("a height of zero or less is refused at the boundary, so no box and no lift records it", () => {
+    const { log, host } = setup();
+    host.mount({ windowId: 1, surface: "cmdline" });
+    for (const height of [0, -20, Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY]) assert.equal(host.resize({ windowId: 1, surface: "cmdline", mount: 1, height }), 0);
+    assert.deepEqual(log.filter((line) => line.startsWith("height")), []);
+});
+
+test("a resize answers the height the window allows, not the one the page asked for", () => {
+    const style = { height: "80px", opacity: "" };
+    const { set_height } = create_box_sizing(style, () => 600, () => {});
+    assert.equal(set_height(900), 600);
+    assert.equal(set_height(0), 0);
+    assert.equal(style.height, "600px");
+});
+
+test("a window that shrinks while the line is open takes the box with it, and grows it back toward the page's height", () => {
+    let window_height = 800;
+    const style = { height: "80px", opacity: "" };
+    const { set_height, refit } = create_box_sizing(style, () => window_height, () => {});
+    set_height(500);
+    window_height = 300;
+    refit();
+    assert.equal(style.height, "300px");
+    window_height = 700;
+    refit();
+    assert.equal(style.height, "500px");
+});
+
+test("a window change before any height keeps the starting height", () => {
+    const style = { height: "80px", opacity: "0" };
+    const { refit } = create_box_sizing(style, () => 40, () => {});
+    refit();
+    assert.equal(style.height, "80px");
 });

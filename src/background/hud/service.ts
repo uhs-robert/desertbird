@@ -305,7 +305,7 @@ export function create_hud_service(deps: HudDeps): HudService {
     };
 }
 
-/** The overlay API with a window's toasts lifted above the command line box when `lifts` is true, and set back down when `lifts` is false or the surface goes. Wraps the calls that open and close the surface, so the commands that use the overlay need no knowledge of the hud. The confirm prompt lifts, since it fills the whole box. The command line does not lift, since its panel is short and sits at the bottom. Its mounts still set the lift down, because a command line can replace a prompt. */
+/** The overlay API with a window's toasts lifted above the command line box when `lifts` is true, and set back down when `lifts` is false or the surface goes. Wraps the calls that open and close the surface, so the commands that use the overlay need no knowledge of the hud. The confirm prompt lifts, since its card covers the bottom of the window. The command line does not lift, since its panel is short and sits at the bottom. Its mounts still set the lift down, because a command line can replace a prompt. */
 export function lifting_toasts(overlay: OverlayApi, hud: Pick<HudService, "set_lifted" | "set_box_height">, lifts: boolean): OverlayApi {
     return {
         ...overlay,
@@ -325,7 +325,8 @@ export function lifting_toasts(overlay: OverlayApi, hud: Pick<HudService, "set_l
         // Only a height the Experiment applied counts: a stale message of an earlier page is refused there.
         async resize(args) {
             const applied = await overlay.resize(args);
-            if (applied) hud.set_box_height(args.windowId, args.height);
+            // The height the box really has, so a box held inside a short window lifts the toasts by what it covers.
+            if (applied > 0) hud.set_box_height(args.windowId, applied);
             return applied;
         },
     };

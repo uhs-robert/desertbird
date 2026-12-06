@@ -4,7 +4,7 @@
 body.search #list { display: none; }
 /* A confirm prompt (confirm.ts) takes the place of the panel. It wears the panel's class for the colors. */
 body.confirming .desertfox-cmdline:not(.confirm) { display: none; }
-.confirm.desertfox-cmdline { overflow: hidden; padding: 6px 10px; }
+.confirm.desertfox-cmdline { flex: none; overflow: hidden; padding: 6px 10px; }
 .confirm > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .confirm .source { color: var(--desertfox-error); font-weight: 700; }
 .confirm .headline { font-weight: 700; margin: 4px 0; }

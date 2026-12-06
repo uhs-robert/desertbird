@@ -177,7 +177,7 @@ export function row_for_click<Rows>(drawn: Rows, current: Rows, index: number, r
 }
 
 /**
- * Tells the host the height of the card, one message at a time. A new height that comes while a message is on its way replaces the ones waiting, so the host always ends on the last height, in order, and a burst of heights while typing costs one message in flight. A height equal to the last one sent sends nothing. A refused or failed send is dropped: the box keeps its last size.
+ * Tells the host the height of the card, one message at a time. A new height that comes while a message is on its way replaces the ones waiting, so the host always ends on the last height, in order, and a burst of heights while typing costs one message in flight. A height equal to the last one sent sends nothing. A failed send is forgotten, so the next report of the same height sends it again. The box keeps its last size meanwhile.
  */
 export function create_height_reporter(send: (height_px: number) => Promise<unknown>): { report(height_px: number): void } {
     let told = -1;
@@ -190,7 +190,9 @@ export function create_height_reporter(send: (height_px: number) => Promise<unkn
             try {
                 await send(told);
             } catch {
-                // The page is going away, or the background is. The next height tries again.
+                // The page is going away, or the background is. The box never got this height, so forget it: the next report sends it again, and nothing retries in a loop.
+                told = -1;
+                break;
             }
         }
         sending = false;

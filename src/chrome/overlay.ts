@@ -6,8 +6,8 @@ import type { OverlayMountArgs, OverlayResizeArgs, OverlaySurface, OverlayUnmoun
 /** What a mounted surface lets the host do to its box. */
 export interface OverlayBox {
     remove(): void;
-    /** Sets the height of the box to the page's card (`create_box_sizing`). */
-    set_height(height_px: number): void;
+    /** Sets the height of the box to the page's card (`create_box_sizing`). Returns the height the box has now, kept inside the window, or 0 for a height that is not a positive number. */
+    set_height(height_px: number): number;
 }
 
 /** How long a command line box stays at opacity 0 for the page's first height. A page that never reports (no background, a broken load) shows its box after this, at the starting height. */
@@ -18,16 +18,31 @@ interface SizedStyle {
     opacity: string;
 }
 
+/** True for a height the box can take: a finite number above zero. */
+export const is_box_height = (height_px: unknown): height_px is number => typeof height_px === "number" && Number.isFinite(height_px) && height_px > 0;
+
 /**
- * The height of a box that fits its page. The box starts at opacity 0 and the first height, or the failsafe, shows it, so the first frame never draws at the wrong size. Opacity and not `visibility`: a hidden browser cannot take the focus. A height is kept inside `max_px()`, and a value that is not a positive number is dropped.
+ * The height of a box that fits its page. The box starts at opacity 0 and the first height, or the failsafe, shows it, so the first frame never draws at the wrong size. Opacity and not `visibility`: a hidden browser cannot take the focus. A height is kept inside `max_px()`, and one that is not a positive number is dropped. The page's height is remembered, so `refit` keeps the box inside a window that changed size while the line is open.
  */
-export function create_box_sizing(style: SizedStyle, max_px: () => number, wait: (run: () => void, ms: number) => void): (height_px: number) => void {
+export function create_box_sizing(style: SizedStyle, max_px: () => number, wait: (run: () => void, ms: number) => void): { set_height(height_px: number): number; refit(): void } {
     style.opacity = "0";
     wait(() => (style.opacity = ""), FIRST_FIT_FAILSAFE_MS);
-    return (height_px) => {
-        if (!Number.isFinite(height_px) || height_px <= 0) return;
-        style.height = `${Math.min(Math.ceil(height_px), Math.max(max_px(), 1))}px`;
-        style.opacity = "";
+    let wanted = 0;
+    const apply = (): number => {
+        const applied = Math.min(Math.ceil(wanted), Math.max(max_px(), 1));
+        style.height = `${applied}px`;
+        return applied;
+    };
+    return {
+        set_height(height_px) {
+            if (!is_box_height(height_px)) return 0;
+            wanted = height_px;
+            style.opacity = "";
+            return apply();
+        },
+        refit() {
+            if (wanted > 0) apply();
+        },
     };
 }
 
@@ -52,8 +67,8 @@ export interface OverlayDeps<Window> {
 export interface OverlayHost {
     mount(args: OverlayMountArgs): void;
     unmount(args: OverlayUnmountArgs): void;
-    /** True when the height reached the box of that mount. False for a box that is gone or a later mount: the message is stale. */
-    resize(args: OverlayResizeArgs): boolean;
+    /** The height the box of that mount has now, in pixels. 0 for a box that is gone or a later mount (the message is stale) and for a height that is not a positive number. */
+    resize(args: OverlayResizeArgs): number;
     shutdown(): void;
 }
 
@@ -143,14 +158,14 @@ export function create_overlay_host<Window extends object>(deps: OverlayDeps<Win
         resize(args) {
             const window_id = checked_window_id(args);
             if (args.surface !== "cmdline") throw new Error(`surface ${String(args.surface)} has no box that fits its page`);
-            if (!Number.isInteger(args.mount) || typeof args.height !== "number" || !Number.isFinite(args.height)) throw new Error("resize needs a mount number and a height");
+            if (!Number.isInteger(args.mount) || typeof args.height !== "number" || Number.isNaN(args.height)) throw new Error("resize needs a mount number and a height");
+            if (!is_box_height(args.height)) return 0;
             for (const of_window of mounted.values()) {
                 const entry = of_window.get("cmdline");
                 if (entry?.window_id !== window_id || entry.mount !== args.mount) continue;
-                entry.box.set_height(args.height);
-                return true;
+                return entry.box.set_height(args.height);
             }
-            return false;
+            return 0;
         },
         shutdown() {
             for (const [window, of_window] of [...mounted]) for (const entry of [...of_window.values()]) take_down(window, entry);

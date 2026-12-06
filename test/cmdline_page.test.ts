@@ -20,7 +20,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 const PROMPT: ConfirmPrompt = { token: "t", action: "trash", count: 2, items: [{ subject: "s", from: "f" }], more: 1 };
 
-async function open_page(options: { address?: string; confirm?: boolean; hold_completion?: boolean } = {}) {
+async function open_page(options: { address?: string; confirm?: boolean; hold_completion?: boolean; hang_first_completion?: boolean } = {}) {
     const dom = new JSDOM(html, { url: `moz-extension://x/overlay/cmdline.html?${options.address ?? "window=1&mount=7"}` });
     const heights = { panel: 100, confirm: 240 };
     // The hidden card has no height, as in a browser: the page shows one card at a time.
@@ -34,6 +34,7 @@ async function open_page(options: { address?: string; confirm?: boolean; hold_co
     const sent: { type: string; [key: string]: unknown }[] = [];
     const observers: (() => void)[] = [];
     let release_completion = () => {};
+    let completions = 0;
     const messenger = {
         storage: { local: { get: async () => ({}) }, onChanged: { addListener: () => {} } },
         runtime: {
@@ -41,6 +42,7 @@ async function open_page(options: { address?: string; confirm?: boolean; hold_co
                 sent.push(message as never);
                 if (message.type === "cmdline.hello") return options.confirm ? { open: false, confirm: PROMPT } : { open: true, text: "", prompt: "caret" };
                 if (message.type === "cmdline.complete") {
+                    if (options.hang_first_completion && ++completions === 1) return new Promise(() => {});
                     if (options.hold_completion) await new Promise<void>((resolve) => (release_completion = resolve));
                     return { rows: [], start: 0, end: 0 };
                 }
@@ -127,4 +129,14 @@ test("a page loaded without a mount number reports nothing", async () => {
     const page = await open_page({ address: "window=1" });
     await settle();
     assert.deepEqual(page.resizes(), []);
+});
+
+test("a later completion that draws turns reporting on while the opening one is still pending, with its taller card", async () => {
+    const page = await open_page({ hang_first_completion: true });
+    await settle();
+    assert.deepEqual(page.resizes(), [], "the opening completion has not answered");
+    page.heights.panel = 441;
+    page.window.document.getElementById("input")!.dispatchEvent(new page.window.Event("input"));
+    await settle();
+    assert.deepEqual(page.resizes(), [441]);
 });
