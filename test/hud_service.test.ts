@@ -855,3 +855,18 @@ test("a message load ends the panel of a message document's keys and keeps the m
     await settle();
     assert.equal((await state()).which_key, null, "the new document has no keys typed, so the labels' end shows nothing");
 });
+
+test("a message load stops the delayed panel of a message document's prefix, and leaves the mail tab's delayed panel", async () => {
+    const { hud, timers, pending, state } = setup({ which_key_delay_ms: 300 });
+    await pending(["j"]);
+    await hud.on_body_pending(1, ["g"], "message");
+    hud.message_loaded(1);
+    timers.advance(1000);
+    await settle();
+    assert.equal((await state()).which_key, null, "the old document's prefix opens no panel over the new one");
+    await pending(["g"]);
+    hud.message_loaded(1);
+    timers.advance(1000);
+    await settle();
+    assert.deepEqual((await state()).which_key?.title, ["+Go"], "a mail tab hold steps through messages, so its prefix survives a load");
+});

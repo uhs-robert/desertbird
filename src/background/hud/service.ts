@@ -71,6 +71,8 @@ interface WindowHud {
     suspended: boolean;
     /** Whose keys the panel lists. The redraw reads the same tree the panel opened from. */
     which_key_source: WhichKeySource;
+    /** Whose keys the newest report typed, set as it arrives. A panel still waiting on its delay has no `which_key_source` yet. */
+    reported_source: WhichKeySource;
     /** Counts each key event. A slower answer from an earlier event finds a newer number and stops. */
     sequence: number;
     lifted: boolean;
@@ -89,7 +91,7 @@ export function create_hud_service(deps: HudDeps): HudService {
     function hud_of(window_id: number): WindowHud {
         let hud = windows.get(window_id);
         if (hud === undefined) {
-            hud = { tracked: false, has_label: true, shows_toasts: true, toasts: create_toasts(deps.timers, () => void changed(window_id)), which_key_keys: null, which_key_held: false, suspended: false, which_key_source: "main", sequence: 0, lifted: false, mode: "normal", delay_timer: undefined, mounted: false, queue: Promise.resolve() };
+            hud = { tracked: false, has_label: true, shows_toasts: true, toasts: create_toasts(deps.timers, () => void changed(window_id)), which_key_keys: null, which_key_held: false, suspended: false, which_key_source: "main", reported_source: "main", sequence: 0, lifted: false, mode: "normal", delay_timer: undefined, mounted: false, queue: Promise.resolve() };
             windows.set(window_id, hud);
         }
         return hud;
@@ -153,6 +155,7 @@ export function create_hud_service(deps: HudDeps): HudService {
         for (const [other_id, other] of windows) if (other_id !== window_id) void end_which_key(other_id, other);
         const sequence = ++hud.sequence;
         hud.suspended = false;
+        hud.reported_source = source;
         deps.timers.clear(hud.delay_timer);
         hud.delay_timer = undefined;
         const settings = await deps.read_settings();
@@ -199,7 +202,7 @@ export function create_hud_service(deps: HudDeps): HudService {
         deps.timers.clear(hud.delay_timer);
         hud.delay_timer = undefined;
         hud.which_key_keys = [];
-        hud.which_key_source = source;
+        hud.which_key_source = hud.reported_source = source;
         await changed(window_id);
     }
 
@@ -283,7 +286,8 @@ export function create_hud_service(deps: HudDeps): HudService {
         },
         message_loaded(window_id) {
             const hud = windows.get(window_id);
-            if (hud && hud.which_key_source !== "main" && hud.which_key_keys !== null) void end_which_key(window_id, hud);
+            // The end also stops a panel that still waits on its delay.
+            if (hud && hud.reported_source !== "main") void end_which_key(window_id, hud);
         },
         mode_of: (window_id) => windows.get(window_id)?.mode ?? "normal",
     };
