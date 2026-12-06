@@ -28,13 +28,13 @@ export const area_rules = [
   { globs: ["src/background/bridge/**"], areas: [] },
   // Themed hint labels draw in the hint pieces too.
   { globs: ["src/background/theme/themed_hints.ts"], areas: ["theme", "hints"] },
-  { globs: ["src/background/theme/**", "src/shared/{follow_theme,theme_choice,theme_css}.ts"], areas: ["theme"] },
+  { globs: ["src/background/theme/**", "src/shared/{follow_theme,follow_ui_style,theme_choice,theme_css,ui_style_fonts,ui_style_names}.ts"], areas: ["theme"] },
   // The folder list of the command line completes from the folder pane.
   { globs: ["src/background/cmdline/folder_rows.ts"], areas: ["cmdline", "folders"] },
   { globs: ["src/background/cmdline/**", "src/background/{commands,handlers}/cmdline.ts", "src/overlay/{cmdline,confirm,line_edit}.*"], areas: ["cmdline"] },
   // The message window type is read by the command line, the body requests and the tab close.
   { globs: ["src/background/window_types.ts"], areas: ["cmdline", "message_body", "tabs"] },
-  { globs: ["src/background/hud/**", "src/overlay/{hud,which_key_height}.*", "src/background/new_mail_notify.ts", "src/background/commands/new_mail.ts"], areas: ["hud"] },
+  { globs: ["src/background/hud/**", "src/overlay/{hud,panel_fonts,which_key_height}.*", "src/background/new_mail_notify.ts", "src/background/commands/new_mail.ts"], areas: ["hud"] },
   // The help page shows in the hud piece and the own_pages piece.
   { globs: ["src/help/**", "src/background/{commands,handlers}/help.ts"], areas: ["hud", "own_pages"] },
   { globs: ["src/options/**"], areas: ["own_pages"] },

@@ -21,7 +21,7 @@ function vendored_files(dir = vendor_dir): string[] {
     return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
         const path = join(dir, entry.name);
         if (entry.isDirectory()) return vendored_files(path);
-        return /\.(ts|css)$/.test(entry.name) ? [path.slice(vendor_dir.length + 1)] : [];
+        return /\.(ts|css|ttf|woff2|txt)$/.test(entry.name) ? [path.slice(vendor_dir.length + 1)] : [];
     });
 }
 

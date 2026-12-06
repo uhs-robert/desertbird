@@ -10,6 +10,8 @@ export const THEME_STORAGE_KEY = "desertbird_theme";
 export interface StoredTheme {
     dark: RoleColors;
     light: RoleColors;
+    /** The `ui_style` setting: the folder name of the look the overlay pages link. A record from before the setting has none and reads as the default. */
+    ui_style?: string;
 }
 
 /** Dark is the base block and light sits under the light scheme. A page in the Thunderbird window reads that scheme from Thunderbird itself, not from the OS. */
