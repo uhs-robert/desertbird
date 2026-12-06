@@ -4,6 +4,7 @@ import { blur_text_field, focus_chain, hints_done, overlay_is_loading } from "./
 import { run_scroll, scroll_axis_of, scroll_focus, scroll_target } from "./page_actions.ts";
 import type { ScrollDocument, ScrollNode } from "./page_actions.ts";
 import { create_page_runtime } from "./page_runtime.ts";
+import { load_shared_key_matcher } from "./shared_key_matcher.ts";
 import type { PageRuntime } from "./page_runtime.ts";
 import { MAIN_WINDOW_TYPE, MESSAGE_WINDOW_TYPE, guard, load_platform, open_windows, tabmail_of, window_kind_of } from "./platform.ts";
 import type { ExtensionContext, MainWindow } from "./platform.ts";
@@ -61,6 +62,7 @@ const front_tab_of = (window: PagesWindow): FrontTabInfo | null => {
 };
 
 function ensure_runtime(context: ExtensionContext): PageRuntime {
+    load_shared_key_matcher(context);
     runtime ??= create_page_runtime<PagesWindow>({
         register_window_listener(listener: WindowListener<PagesWindow>) {
             load_platform().ExtensionSupport.registerWindowListener(WINDOW_LISTENER_ID, {

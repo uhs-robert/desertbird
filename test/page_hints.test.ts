@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { compile_tab_keymap, compile_typing_keymap, page_message_tree } from "../src/background/commands/tab_keymaps.ts";
 import { COMPILED_KEYMAP_VERSION, HINTS_LIVE_ATTRIBUTE } from "../src/shared/protocol.ts";
-import { stub_platform } from "./chrome_stubs.ts";
+import { add_on_load, stub_platform } from "./chrome_stubs.ts";
 
 const tree_of = (result: ReturnType<typeof compile_tab_keymap>) => ({ version: COMPILED_KEYMAP_VERSION, root: JSON.parse(JSON.stringify(result.compiled.modes.normal)) as unknown });
 
@@ -20,7 +20,7 @@ test("the page keys pass every key while the window root carries the hint marker
     const platform = stub_platform([window]);
     try {
         const { get_pages_api, shutdown } = await import("../src/chrome/parent_pages.ts");
-        const context = { extension: { windowManager: { getWrapper: () => ({ id: 3 }) }, messageManager: { convert: () => null } } };
+        const context = { extension: { ...add_on_load(), windowManager: { getWrapper: () => ({ id: 3 }) }, messageManager: { convert: () => null } } };
         const pages = get_pages_api(context as never).pages;
         const ran: string[] = [];
         (pages.onInvocation as { subscribe(listener: (event: { command: string }) => void): void }).subscribe((event) => ran.push(event.command));
@@ -59,7 +59,7 @@ test("a message window header runs message mode: j scrolls the body, m s flags t
     const platform = stub_platform([window]);
     try {
         const { get_pages_api, shutdown } = await import("../src/chrome/parent_pages.ts");
-        const context = { extension: { windowManager: { getWrapper: () => ({ id: 4 }) }, messageManager: { convert: (header: unknown) => (header === message_header ? { id: 77 } : null) } } };
+        const context = { extension: { ...add_on_load(), windowManager: { getWrapper: () => ({ id: 4 }) }, messageManager: { convert: (header: unknown) => (header === message_header ? { id: 77 } : null) } } };
         const pages = get_pages_api(context as never).pages;
         const ran: { command: string; messageIds?: number[] }[] = [];
         (pages.onInvocation as { subscribe(listener: (event: { command: string; messageIds?: number[] }) => void): void }).subscribe((event) => ran.push(event));
