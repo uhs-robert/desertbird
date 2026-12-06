@@ -2,6 +2,9 @@
 
 import type { HudChanged, HudRequest, HudState } from "../shared/protocol.ts";
 import { follow_theme } from "../shared/follow_theme.ts";
+import { follow_ui_style_file } from "../shared/follow_ui_style.ts";
+import type { UiStyleName } from "../shared/ui_style_names.ts";
+import { load_style_fonts } from "./panel_fonts.ts";
 import { choose_columns, fit_title } from "../../vendor/desertfox/whichkey_layout.ts";
 import { STYLE } from "../../vendor/desertfox/whichkey_style.ts";
 import { height_for_column_chooser } from "./which_key_height.ts";
@@ -13,11 +16,9 @@ declare const messenger: {
     };
 };
 
-follow_theme();
-document.head.append(
-    Object.assign(document.createElement("style"), { textContent: STYLE }),
-    Object.assign(document.createElement("link"), { rel: "stylesheet", href: "ui_style/panels.css" }),
-);
+document.head.append(Object.assign(document.createElement("style"), { textContent: STYLE }));
+// The page draws at once. A face joins the font set when its file loads, and a face that fails leaves the stack to the next family.
+follow_ui_style_file("panels.css", true, follow_theme(), (style) => void load_style_fonts(style as UiStyleName));
 
 const window_id = Number(new URLSearchParams(location.search).get("window"));
 const which_key_element = document.getElementById("which_key") as HTMLDivElement;

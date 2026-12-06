@@ -5,6 +5,7 @@ import { create_history_cursor } from "../../vendor/desertfox/history_cursor.ts"
 import type { HistoryCursor } from "../../vendor/desertfox/history_cursor.ts";
 import { CMDLINE_HISTORY_STORAGE_KEY, OVERLAY_READY_TITLE, SEARCH_HISTORY_STORAGE_KEY } from "../shared/protocol.ts";
 import { follow_theme } from "../shared/follow_theme.ts";
+import { follow_ui_style_file } from "../shared/follow_ui_style.ts";
 import { ignore_refusal } from "../shared/swallow.ts";
 import { CMDLINE_STYLE } from "../../vendor/desertfox/cmdline_style.ts";
 import { show_confirm } from "./confirm.ts";
@@ -15,12 +16,9 @@ declare const messenger: {
     storage: { local: { get(key: string): Promise<Record<string, unknown>> }; onChanged: { addListener(listener: (changes: Record<string, unknown>, area: string) => void): void } };
 };
 
-// The structure sheet goes in after cmdline.css, the vendored look sheet after it, and the theme last, so the theme beats the look sheet's hex fallbacks.
-document.head.append(
-    Object.assign(document.createElement("style"), { textContent: CMDLINE_STYLE }),
-    Object.assign(document.createElement("link"), { rel: "stylesheet", href: "ui_style/cmdline.css" }),
-);
-follow_theme(".desertfox-cmdline");
+// The structure sheet goes in after cmdline.css, the look sheet before the theme sheet, so the theme beats the look sheet's hex fallbacks. An open line keeps its look until the next open.
+document.head.append(Object.assign(document.createElement("style"), { textContent: CMDLINE_STYLE }));
+follow_ui_style_file("cmdline.css", false, follow_theme(".desertfox-cmdline"));
 
 const window_id = Number(new URLSearchParams(location.search).get("window"));
 const input = document.getElementById("input") as HTMLInputElement;

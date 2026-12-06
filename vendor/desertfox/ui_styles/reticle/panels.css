@@ -1,0 +1,94 @@
+/* The Reticle look of the in-page panels: hairline frames with bright corner brackets, a monospace face and one short fade where a panel mounts.
+   A closed shadow root loads no font rule, and a page's CSP can refuse an extension font. So the content script adds the faces to the page's font set from their bytes (src/content/panel_fonts.ts) under the private names desertfox-reticle-mono and desertfox-reticle-sans.
+   Each stack then names an installed copy of the same face, then the system face. The family names and files are listed in src/shared/ui_style_fonts.ts. */
+
+/* which-key */
+:where(.desertfox-whichkey) {
+  --bg: var(--desertfox-bg-core, #0c0e13);
+  --fg: var(--desertfox-fg-core, #f5f5dc);
+  --primary: var(--desertfox-primary, #7fa3c9);
+  --secondary: var(--desertfox-secondary, #f0e68c);
+  --surface: color-mix(in srgb, var(--desertfox-bg-mantle, var(--bg)) 40%, var(--bg));
+  --hairline: color-mix(in srgb, var(--primary) 40%, var(--bg));
+  --dim: color-mix(in srgb, var(--fg) 55%, var(--bg));
+  font: var(--desertfox-font, calc(14px * var(--desertfox-font-scale, 1)) var(--desertfox-font-family, desertfox-reticle-mono, "Share Tech Mono", ui-monospace, "DejaVu Sans Mono", Consolas, "Liberation Mono", monospace));
+}
+:where(.desertfox-whichkey) .frame { position: relative; background: var(--hairline); padding: 1px; }
+/* The brackets follow the frame's outline, so the square, round and chamfered shapes each keep their corners. */
+:where(.desertfox-whichkey) .frame::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; background: color-mix(in srgb, var(--primary) 65%, var(--fg));
+  mask: linear-gradient(90deg, black 12px, transparent 0 calc(100% - 12px), black 0), linear-gradient(black 12px, transparent 0 calc(100% - 12px), black 0); mask-composite: intersect;
+}
+:where(.desertfox-whichkey) .body { position: relative; background: var(--surface); color: var(--fg); }
+:where(.desertfox-whichkey) .title { background: linear-gradient(transparent 11px, var(--surface) 0 12px, transparent 0); }
+:where(.desertfox-whichkey) .chip { font-family: var(--desertfox-font-family, desertfox-reticle-sans, "Jura", system-ui, sans-serif); font-weight: 600; background: var(--surface); color: var(--primary); border: 1px solid var(--hairline); text-transform: uppercase; letter-spacing: .08em; padding: 1px 7px; }
+:where(.desertfox-whichkey) .muted { opacity: .5; }
+:where(.desertfox-whichkey) .divider { background: var(--hairline); }
+:where(.desertfox-whichkey) .current .key, :where(.desertfox-whichkey) .current .label { color: var(--desertfox-accent, #e0a458); }
+:where(.desertfox-whichkey) .key { color: var(--secondary); }
+:where(.desertfox-whichkey) .arrow { color: var(--dim); }
+:where(.desertfox-whichkey) .group .label { color: var(--primary); font-weight: bold; }
+:where(.desertfox-whichkey) .footer { border-top: 1px solid var(--hairline); color: var(--dim); letter-spacing: .04em; }
+:where(.desertfox-whichkey) .footer span { color: var(--secondary); font-size: 0.8em; }
+/* The fade plays when the panel mounts. A redraw inside an open panel leaves the animated element alone, so it does not replay. */
+@keyframes desertfox-fade-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) { :where(.desertfox-whichkey) { animation: desertfox-fade-in 140ms ease-out; } }
+
+/* toast: a hairline box in the kind's color with bright corner brackets over it. The text stays fg_core in every kind. */
+:where(.desertfox-toast) {
+  --base: var(--desertfox-bg-core, #0c0e13);
+  --kind: var(--desertfox-error, #ffa0a0);
+  background: color-mix(in srgb, var(--desertfox-bg-mantle, var(--base)) 40%, var(--base)); color: var(--desertfox-fg-core, #f5f5dc);
+  border: 1px solid color-mix(in srgb, var(--kind) 40%, var(--base));
+  font: var(--desertfox-font, calc(14px * var(--desertfox-font-scale, 1)) var(--desertfox-font-family, desertfox-reticle-mono, "Share Tech Mono", ui-monospace, "DejaVu Sans Mono", Consolas, "Liberation Mono", monospace));
+}
+:where(.desertfox-toast)::after {
+  content: ""; position: absolute; inset: -1px; border: 1px solid var(--kind); pointer-events: none;
+  mask: linear-gradient(90deg, black 10px, transparent 0 calc(100% - 10px), black 0), linear-gradient(black 10px, transparent 0 calc(100% - 10px), black 0); mask-composite: intersect;
+}
+:where(.desertfox-toast.warning) { --kind: var(--desertfox-warn, #f0e68c); }
+:where(.desertfox-toast.info) { --kind: var(--desertfox-info, #81c0ff); }
+:where(.desertfox-toast.success) { --kind: var(--desertfox-ok, #a3e39a); }
+@media (prefers-reduced-motion: no-preference) { :where(.desertfox-toast) { animation: desertfox-fade-in 140ms ease-out; } }
+
+/* mode badge: filled with the mode color, so every theme's mode colors stay readable. No fade: each mode change mounts the badge again, and a fade would replay on every change. */
+:where(.desertfox-mode) {
+  background: var(--desertfox-bg-core, #0c0e13); color: var(--desertfox-fg-core, #f5f5dc);
+  font: var(--desertfox-font, calc(14px * var(--desertfox-font-scale, 1)) var(--desertfox-font-family, desertfox-reticle-mono, "Share Tech Mono", ui-monospace, "DejaVu Sans Mono", Consolas, "Liberation Mono", monospace)); text-transform: uppercase; letter-spacing: .08em;
+}
+:where(.desertfox-mode[data-mode]) { color: var(--desertfox-bg-core, #0c0e13); }
+:where(.desertfox-mode[data-mode="normal"]) { background: var(--desertfox-mode-normal, #7fa3c9); }
+:where(.desertfox-mode[data-mode="insert"]) { background: var(--desertfox-mode-insert, #ffa0a0); }
+:where(.desertfox-mode[data-mode="ignore"]) { background: var(--desertfox-mode-ignore, #717a84); }
+:where(.desertfox-mode[data-mode="caret"]) { background: var(--desertfox-mode-caret, #f0e68c); }
+:where(.desertfox-mode[data-mode="media"]) { background: var(--desertfox-mode-media, #a3e39a); }
+:where(.desertfox-mode[data-mode="item"]) { background: var(--desertfox-mode-item, #c695ff); }
+:where(.desertfox-mode[data-mode="item_visual"]) { background: var(--desertfox-mode-item, #c695ff); }
+:where(.desertfox-mode[data-mode="visual"]) { background: var(--desertfox-mode-visual, #ffba75); }
+:where(.desertfox-mode[data-mode="visual_line"]) { background: var(--desertfox-mode-visual, #ffba75); }
+:where(.desertfox-mode[data-mode="site"]) { background: var(--desertfox-mode-visual, #ffba75); }
+
+/* hints: square labels stay filled in the brand color, because a hairline label would not read over a page. The key line and the message are hairline boxes. No fade: the overlay repaints on every scroll. */
+:where(.desertfox-hints) {
+  --primary: var(--desertfox-primary, #7fa3c9);
+  --label-text: var(--desertfox-bg-core, #0c0e13);
+  --surface: color-mix(in srgb, var(--desertfox-bg-mantle, var(--desertfox-bg-core, #0c0e13)) 40%, var(--desertfox-bg-core, #0c0e13));
+  --hairline: color-mix(in srgb, var(--primary) 40%, var(--desertfox-bg-core, #0c0e13));
+  font: bold calc(12px * var(--desertfox-font-scale, 1))/1 var(--desertfox-font-family-mono, desertfox-reticle-mono, "Share Tech Mono", ui-monospace, "DejaVu Sans Mono", Consolas, "Liberation Mono", monospace);
+}
+:where(.desertfox-hint) { text-transform: uppercase; background: var(--primary); color: var(--label-text); border: 1px solid var(--primary); box-shadow: 0 1px 3px color-mix(in srgb, var(--label-text) 55%, transparent); }
+:where(.desertfox-hint) b { opacity: .6; font-weight: inherit; }
+:where(.desertfox-hint-text) { background: var(--primary); color: var(--label-text); font: inherit; }
+:where(.desertfox-hint-keys), :where(.desertfox-hint-message) {
+  background: var(--surface); color: var(--desertfox-fg-core, #f5f5dc); border: 1px solid var(--hairline);
+  font: var(--desertfox-font, calc(14px * var(--desertfox-font-scale, 1)) var(--desertfox-font-family, desertfox-reticle-mono, "Share Tech Mono", ui-monospace, "DejaVu Sans Mono", Consolas, "Liberation Mono", monospace));
+}
+
+/* item box: a thin line in the item color with brackets at the four corners, over a one-pixel halo in the theme background so the line reads on any page. No fade: the box follows the focus and a timer moves it. */
+:where(.desertfox-item-box, .desertfox-item-selected) { --line: var(--desertfox-primary, #7fa3c9); border: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+:where(.desertfox-item-box) { box-shadow: 0 0 0 1px var(--desertfox-bg-core, #0c0e13); }
+:where(.desertfox-item-selected) { --line: var(--desertfox-mode-item, #c695ff); }
+:where(.desertfox-item-box, .desertfox-item-selected)::after {
+  content: ""; position: absolute; inset: -1px; border: 2px solid var(--line);
+  mask: linear-gradient(90deg, black 10px, transparent 0 calc(100% - 10px), black 0), linear-gradient(black 10px, transparent 0 calc(100% - 10px), black 0); mask-composite: intersect;
+}
