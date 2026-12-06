@@ -363,7 +363,7 @@ The page actor's hint module (`experiment/page_hints_child.sys.mjs`) is an ES mo
 
 ### Own page script bundle
 
-`content/page_keys.js` runs the message key script on the own pages (options, help). It had no guard. Its first guarded size was 17754 unminified bytes, measured on the rebased branch (PR 94 had grown the shared matcher). That plus 20 percent made 21305, rounded up to 21400. The ceiling is 1.5 times the guard rounded up to 1024. The DesertFox re-vendor to 6cb4e77e (the new matcher code; clause: decides what happens to a key) took it from 21400 to 21501 (101 over), so the guard rose one step of 512 to 21912. Moving the matcher into `content/key_matcher.js` (Shared key module, above) made it 14995 (6669 under main's 21664). The guard fell to 15360, the size rounded up to the next 512-byte step. The ceiling stays.
+`content/page_keys.js` runs the message key script on the own pages (options, help). It had no guard. Its first guarded size was 17754 unminified bytes, measured on the rebased branch (PR 94 had grown the shared matcher). That plus 20 percent made 21305, rounded up to 21400. The ceiling is 1.5 times the guard rounded up to 1024. The DesertFox re-vendor to 6cb4e77e (the new matcher code; clause: decides what happens to a key) took it from 21400 to 21501 (101 over), so the guard rose one step of 512 to 21912. Moving the matcher into `content/key_matcher.js` (Shared key module, above) made it 14993 (6671 under main's 21664). The guard fell to 15360, the size rounded up to the next 512-byte step. The ceiling stays.
 
 ### App bundle
 
@@ -405,7 +405,7 @@ The zoom keys run in the mail tab, message documents, own pages, the page tabs a
 - The `hint_letters` setting read in the message script (the stored letters, lowered, handed to the hint session, and a typed key of any single character as a hint letter; clause: decides what happens to a key) made it 20328 (118 over the guard of 20210). The guard rose by one 512-byte step to 20722. `npm run build` gave the sizes. The `tools/measure/` run (`header_ids` on Betterbird) completed before the raise.
 - Escape leaves a focused select on an own page, and plain j and k step its options (clause: decides what happens to a key). The select rule runs only on own pages, so selects in mail keep their native keys. The rule made it 21185 (463 over the guard of 20722). The guard rose by one 512-byte step to 21234.
 - The DesertFox re-vendor to 61427fac grew `keys/matcher.ts` by 68 bytes, from 21185 to 21253 (19 over the guard of 21234): `COUNT_MODES` gains the item modes and the register-key test names them. DesertBird has no item mode and cannot drop the lines from a copied file. Clause: decides what happens to a key. The guard rose by one 512-byte step to 21746. The DesertFox re-vendor to 6cb4e77e grew it again, from 21746 to 21854 (108 over), with the same matcher code. Clause: decides what happens to a key. The guard rose by one 512-byte step to 22258.
-- Moving the matcher into `content/key_matcher.js` (Shared key module) made it 15348 (6669 under main's 22017). The guard fell to 15360, the size rounded up to the next 512-byte step. The ceiling stays.
+- Moving the matcher into `content/key_matcher.js` (Shared key module) made it 15346 (6671 under main's 22017). The guard fell to 15360, the size rounded up to the next 512-byte step. The ceiling stays.
 
 ### Hints bundle
 
