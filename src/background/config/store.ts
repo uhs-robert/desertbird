@@ -49,10 +49,14 @@ export function create_config_store(api: ConfigStorage, options: StoreOptions = 
     // Counts storage changes, so a read that began before a change never fills the copy with data older than the change.
     let generation = 0;
 
-    api.storage.onChanged.addListener((changes, area) => {
-        if (area !== "local" || !CONFIG_KEYS.some((key) => key in changes)) return;
+    // A write forgets the copy too: `onChanged` may fire after the write resolves, and the next read must not see the old data.
+    const forget = () => {
         generation++;
         cached = undefined;
+    };
+    api.storage.onChanged.addListener((changes, area) => {
+        if (area !== "local" || !CONFIG_KEYS.some((key) => key in changes)) return;
+        forget();
     });
 
     // A write leaves the version key alone: the next read stamps it after any migration, and a newer add-on's stamp is never lowered.
@@ -89,10 +93,12 @@ export function create_config_store(api: ConfigStorage, options: StoreOptions = 
         write_settings: async (overrides) => {
             await refuse_newer();
             await api.storage.local.set({ [SETTINGS_KEY]: overrides });
+            forget();
         },
         write_user_keymap: async (user_keymap) => {
             await refuse_newer();
             await api.storage.local.set({ [USER_KEYMAP_KEY]: user_keymap });
+            forget();
         },
     };
 }

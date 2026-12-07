@@ -11,7 +11,6 @@ import type { HandlerScope } from "./message.ts";
 
 export type SettingsApi = ConfigStorage & NotificationsApi;
 
-
 async function apply(scope: HandlerScope<SettingsApi>, plan: (overrides: Partial<Settings>) => SettingPlan): Promise<void> {
     const { api } = scope;
     const result = await edit_overrides(api, plan);
