@@ -1,8 +1,7 @@
 /* What the options page adds to the shared sheets (`page_base.css`, `page_layout.css`, the look's `pages.css`). The colors all come from them. */
 
-/* The binding tables have four columns, not the five of DesertFox's parameter table, so the fixed widths of its sheet give way to the content. */
+/* The binding tables use the content for column widths, not the fixed layout of DesertFox's parameter table. */
 .desertfox-help-params.bindings { table-layout: auto; }
-.desertfox-help-params.bindings :is(th, td):nth-child(n) { width: auto; }
 .desertfox-help-params.bindings .desertfox-settings-input { width: 100%; }
 .desertfox-settings-row textarea { width: 32em; }
 .desertfox-settings-row > .desertfox-settings-head { font-weight: bold; }

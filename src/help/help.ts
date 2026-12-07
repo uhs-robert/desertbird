@@ -59,7 +59,7 @@ async function render(): Promise<void> {
     groups_element.replaceChildren(
         ...help_groups(registry, effective_keymap(config.user_keymap), default_keymap_of("message"), default_typing_keymap(), effective_menu_keymap(config.user_keymap.menu)).map((group, index) => {
             const section = make("section");
-            section.append(make("h2", group.name), ...group.entries.map((entry) => command_card(entry, index)));
+            section.append(make("h2", group.name.charAt(0).toUpperCase() + group.name.slice(1)), ...group.entries.map((entry) => command_card(entry, index)));
             return section;
         }),
     );

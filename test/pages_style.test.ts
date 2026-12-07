@@ -135,6 +135,7 @@ test("the own pages are built on the classes the look sheets select", async () =
     await settle();
     const card = help.document.querySelector(".desertfox-help-command");
     assert.ok(card, "a command card");
+    assert.match(help.document.querySelector(".desertfox-help-page h2")!.textContent!, /^[A-Z]/, "group headings are capitalized, as the deleted help.css did");
     assert.ok(card.querySelector(".desertfox-help-command-head kbd.desertfox-keycap, .desertfox-help-command-head .desertfox-help-muted"));
     assert.ok(help.document.querySelector(".desertfox-help-usage"));
     const options = await open_own_page("options", "reticle");
