@@ -1,4 +1,4 @@
-// The settings and the user's key bindings in `storage.local`. The background page and the options page each build one store. The memory copy refills from storage and drops on `storage.onChanged`, so an edit from either side applies at once.
+// The settings and the user's key bindings in `storage.local`. The background page and the options page each build one store. The memory copy refills from storage and drops on `storage.onChanged` and after its own write, so an edit from either side applies at once.
 
 import { SETTINGS_STORAGE_KEY } from "../../shared/protocol.ts";
 import { keep_chain } from "../../shared/swallow.ts";
