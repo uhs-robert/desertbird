@@ -116,3 +116,25 @@ export function sanitize_settings(raw: unknown, on_problem: (message: string) =>
 export const SETTING_DEFAULTS: Settings = { ...DEFAULT_SETTINGS, message_scroll_step_px: MESSAGE_SCROLL_STEP_PX, notify_new_mail: false, notice_show_subject: true, mode_indicator: "always", mode_indicator_style: "classic", theme: DEFAULT_THEME, ui_style: DEFAULT_UI_STYLE, external_editor: false, compose_send: false, cmdline_prompt: "caret", statusbar_widgets: ["folder", "position"], hint_letters: "asdfghjkl", bridge_share_headers: false, bridge_share_bodies: false, bridge_share_attachments: false, bridge_share_folders: false, bridge_share_contacts: false, bridge_allow_drafts: false, bridge_allow_actions: false };
 
 export const settings_with_defaults = (overrides: Partial<Settings>): Settings => ({ ...SETTING_DEFAULTS, ...overrides });
+
+const is_list_kind = (kind: string) => kind === "list" || kind === "key_list" || kind === "choice_list";
+
+/** The form text of a setting value: a list reads as comma-separated text. */
+export function setting_to_text(name: SettingName, value: unknown): string {
+    return is_list_kind(SETTING_KINDS[name].kind) ? (value as string[]).join(", ") : String(value);
+}
+
+export type SettingParse = { value: Settings[SettingName] } | { error: string };
+
+/** Reads the text of a setting value, from the options page or the command line. A list takes commas or, without a comma, spaces between items, and `[]` or nothing is the empty list. */
+export function parse_setting_text(name: SettingName, text: string): SettingParse {
+    const spec = SETTING_KINDS[name];
+    const trimmed = text.trim();
+    // A line keeps its spaces: a prompt such as "$ " needs the one at its end.
+    let value: unknown = spec.kind === "line" ? text : trimmed;
+    if (spec.kind === "number") value = trimmed === "" ? Number.NaN : Number(trimmed);
+    else if (spec.kind === "boolean") value = trimmed === "true" ? true : trimmed === "false" ? false : trimmed;
+    else if (is_list_kind(spec.kind)) value = trimmed === "[]" || trimmed === "" ? [] : trimmed.includes(",") ? trimmed.split(",").map((item) => item.trim()) : trimmed.split(/\s+/);
+    const problem = setting_problem(name, value);
+    return problem === undefined ? { value: value as Settings[SettingName] } : { error: problem };
+}

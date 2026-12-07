@@ -16,6 +16,7 @@ import { offered_in } from "../commands/tab_keymaps.ts";
 import type { TabKind } from "../commands/tab_keymaps.ts";
 import type { TabChoice } from "../handlers/tabs.ts";
 import type { FolderChoice, FolderQuery } from "./folder_rows.ts";
+import { setting_values } from "./setting_values.ts";
 
 /** One line of the list. `insert` replaces the word under the caret. `positions` are the letters of `name` the query matched. `args` is the flags and subject of a command, shown in the third column, and empty for other rows. */
 export type CompletionRow = CmdlineRow;
@@ -198,6 +199,11 @@ export function create_completer(registry: Registry, sources: ValueSources): (te
         if (context.kind === "none") return NOTHING;
         if (context.kind === "command") return finish(context, listed(await command_keys(), session.kind));
         if (context.kind === "flag") return finish(context, flag_rows(context.command, context.typed), context.command);
+        if (context.kind === "subject" && context.command.id === "settings.set" && context.position >= 1) {
+            // The name is a positional word, so the context does not hold it: read it from the line before the caret.
+            const [, name = ""] = text.slice(0, context.start).trim().split(/\s+/);
+            return finish(context, setting_values(name).map(({ value, description }) => row_of(value, `${quote_word(value)} `, description)), context.command);
+        }
         const param = context.kind === "flag_value" ? context.param : context.position === 0 ? first_word_param(context.command) : undefined;
         const lists_values = param !== undefined && (is_dynamic_values(param.values) || static_values(param) !== undefined);
         // `open` offers every account. Move and copy offer the selection's account, the only one they can reach without `--account`.
