@@ -1,0 +1,63 @@
+/* The base of the help and new tab pages. Each page links it first, so the theme sheet and style.css, which follow it, win.
+   :where() gives every fallback here zero specificity. A theme or user rule on :root or on a page's inner element always replaces it. */
+:where(:root) {
+  --desertfox-bg-core: #0c0e13;
+  --desertfox-bg-mantle: #1a2330;
+  --desertfox-fg-core: #f5f5dc;
+  --desertfox-primary: #7fa3c9;
+  --desertfox-secondary: #f0e68c;
+  --desertfox-border: #4e6578;
+  --desertfox-accent: #e0a458;
+  --desertfox-info: #81c0ff;
+  --desertfox-ok: #a3e39a;
+  --desertfox-warn: #f0c674;
+  --desertfox-error: #ff9a9a;
+  --desertfox-font: calc(1rem * var(--desertfox-font-scale, 1))/1.5 var(--desertfox-font-family, system-ui, sans-serif);
+  --desertfox-mono: ui-monospace, monospace;
+  --desertfox-space-1: 0.25rem;
+  --desertfox-space-2: 0.5rem;
+  --desertfox-space-3: 1rem;
+  --desertfox-space-4: 1.5rem;
+  --desertfox-text-small: calc(0.85rem * var(--desertfox-font-scale, 1));
+  --desertfox-text-large: 1.25rem;
+  color-scheme: dark light;
+}
+@media (prefers-color-scheme: light) {
+  :where(:root) {
+    --desertfox-bg-core: #fafaf5;
+    --desertfox-bg-mantle: #ecece4;
+    --desertfox-fg-core: #1f2430;
+    --desertfox-primary: #2b5f94;
+    --desertfox-secondary: #8a6d00;
+    --desertfox-border: #9aa5b1;
+    --desertfox-accent: #a35b00;
+    --desertfox-info: #1f5f9f;
+    --desertfox-ok: #1e6b2e;
+    --desertfox-warn: #8a5a00;
+    --desertfox-error: #b3261e;
+  }
+}
+/* The new tab page's rem unit. The help page sets its own 16px root after this sheet, because its layout is measured in 16px rems. */
+html { font-size: 15px; }
+
+.desertfox-keycaps { display: inline-flex; flex-wrap: wrap; gap: var(--desertfox-space-1); vertical-align: middle; }
+.desertfox-keycap {
+  display: inline-block; min-width: 1.4em; padding: 0.05em 0.4em; box-sizing: border-box;
+  border: 1px solid var(--desertfox-border); border-bottom-width: 2px; border-radius: calc(var(--desertfox-radius, 0px) / 2);
+  background: var(--desertfox-bg-mantle); color: var(--desertfox-primary);
+  font: 0.9em var(--desertfox-font-family-mono, var(--desertfox-mono)); text-align: center;
+}
+
+.desertfox-card {
+  display: flex; flex-direction: column; gap: var(--desertfox-space-2); padding: var(--desertfox-space-3);
+  color: var(--desertfox-fg-core);
+}
+.desertfox-card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--desertfox-space-2); font-weight: bold; }
+.desertfox-card-body { display: flex; flex-direction: column; gap: var(--desertfox-space-1); }
+.desertfox-card:focus-visible, .desertfox-card:focus-within { outline: 2px solid var(--desertfox-primary); outline-offset: 2px; }
+
+.desertfox-pill {
+  display: inline-block; padding: 0.1rem 0.6rem; border: 1px solid var(--desertfox-primary); border-radius: 999px;
+  color: var(--desertfox-primary); font-size: var(--desertfox-text-small); text-decoration: none;
+}
+.desertfox-pill:hover, .desertfox-pill:focus-visible { background: color-mix(in srgb, var(--desertfox-primary) 15%, transparent); }

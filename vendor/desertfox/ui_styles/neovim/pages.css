@@ -1,0 +1,79 @@
+/* The neovim look of Home, New Tab, Commands and Settings: the look the pages had before Reticle. The page files and `page_base.css` hold layout and sizes, and this sheet follows them, so each rule below restores a line, a corner or a fill that the page files leave bare. */
+
+:where(:root) { --desertfox-radius: 6px; }
+
+/* page_base.css */
+.desertfox-card { border: 1px solid var(--desertfox-border); border-radius: calc(var(--desertfox-radius) * 1.5); background: var(--desertfox-bg-mantle); }
+.desertfox-card:hover { border-color: var(--desertfox-primary); }
+
+/* The help page. */
+.desertfox-help { font-weight: normal; }
+.desertfox-help-sidebar { background: color-mix(in srgb, var(--desertfox-fg-core) 6%, var(--desertfox-bg-core)); border-right: 0; }
+.desertfox-help-menu-toggle { border: 0; border-radius: var(--desertfox-radius); }
+.desertfox-help-menu-toggle:hover { background: color-mix(in srgb, var(--desertfox-fg-core) 12%, transparent); }
+.desertfox-help-sidebar a { border: 0; border-radius: var(--desertfox-radius); }
+.desertfox-help-sidebar a:hover { background: color-mix(in srgb, var(--desertfox-fg-core) 12%, transparent); }
+.desertfox-help-sidebar a[aria-current="page"] { color: var(--desertfox-primary); background: color-mix(in srgb, var(--desertfox-primary) 15%, transparent); }
+.desertfox-help-sections-toggle { border: 0; border-radius: var(--desertfox-radius); }
+.desertfox-help-sections-toggle:hover { background: color-mix(in srgb, var(--desertfox-fg-core) 12%, transparent); }
+.desertfox-help-sections a[aria-current="location"] { font-weight: 600; }
+.desertfox-help-sidebar .desertfox-help-support { border: 1px solid var(--desertfox-primary); border-radius: calc(var(--desertfox-radius) * 2); }
+.desertfox-help-sidebar .desertfox-help-support-link { border: 1px solid var(--desertfox-primary); border-radius: 999px; }
+.desertfox-help-sidebar .desertfox-help-support-link:hover { background: color-mix(in srgb, var(--desertfox-primary) 15%, transparent); }
+.desertfox-help h2 { border-bottom: 1px solid var(--desertfox-border); }
+/* data-accent (commands_view.ts) picks the bar color per command group. A card with none, such as a site rule, takes primary. */
+.desertfox-help-command { --bar: var(--desertfox-primary); border: 1px solid var(--desertfox-border); border-left: 4px solid var(--bar); border-radius: var(--desertfox-radius); background: var(--desertfox-bg-mantle); }
+.desertfox-help-command[data-accent="1"] { --bar: var(--desertfox-accent); }
+.desertfox-help-command[data-accent="2"] { --bar: var(--desertfox-info); }
+.desertfox-help-command[data-accent="3"] { --bar: var(--desertfox-ok); }
+.desertfox-help-command[data-accent="4"] { --bar: var(--desertfox-secondary); }
+.desertfox-help-usage, .desertfox-help code { font-family: ui-monospace, monospace; }
+.desertfox-help kbd { font-family: var(--desertfox-font-family-mono, ui-monospace, monospace); }
+.desertfox-help-usage { border: 1px solid var(--desertfox-border); border-radius: var(--desertfox-radius); background: var(--desertfox-bg-core); }
+.desertfox-help-code { --code-bg: var(--desertfox-bg-mantle); --code-border: var(--desertfox-border); background: var(--code-bg); border: 1px solid var(--code-border); border-radius: var(--desertfox-radius); }
+.desertfox-help-inline-code { border-radius: calc(var(--desertfox-radius) / 2); background: var(--desertfox-bg-mantle); border: 1px solid var(--desertfox-border); }
+.desertfox-help-code-lang { font: .8em ui-monospace, monospace; }
+.desertfox-help-code-copy { font: .8em var(--desertfox-font-family, system-ui, sans-serif); border: 1px solid var(--code-border); border-radius: var(--desertfox-radius); }
+.desertfox-help-code-copy:hover, .desertfox-help-code-copy:focus-visible { border-color: var(--desertfox-primary); color: var(--desertfox-primary); }
+.desertfox-help-advanced-toggle { border: 1px solid color-mix(in srgb, var(--desertfox-fg-core) 25%, transparent); border-radius: var(--desertfox-radius); }
+.desertfox-help-advanced-toggle:hover, .desertfox-help-advanced-toggle:focus-visible { border-color: var(--desertfox-primary); color: var(--desertfox-primary); }
+.desertfox-help-code-body { font-family: ui-monospace, monospace; }
+.desertfox-help-mode { border-radius: 999px; background: color-mix(in srgb, var(--desertfox-primary) 18%, transparent); }
+.desertfox-help-tip { border-left: 4px solid var(--desertfox-primary); border-radius: var(--desertfox-radius); background: var(--desertfox-bg-mantle); }
+.desertfox-help-params th { font-weight: 600; letter-spacing: .04em; }
+.desertfox-help-params tr + tr { border-top: 1px solid color-mix(in srgb, var(--desertfox-border) 60%, transparent); }
+.desertfox-help-badge { border-radius: var(--desertfox-radius); background: color-mix(in srgb, var(--desertfox-fg-core) 15%, transparent); }
+.desertfox-settings-row { border-bottom: 1px solid color-mix(in srgb, var(--desertfox-fg-core) 15%, transparent); }
+.desertfox-files-text { font-family: monospace; }
+.desertfox-transfer-snippet, .desertfox-transfer-installed { border-bottom: 1px solid color-mix(in srgb, var(--desertfox-fg-core) 15%, transparent); }
+/* One look for every form control, at zero specificity, so a class rule above still wins. */
+:where(.desertfox-help-page :is(input:not([type="checkbox"], [type="radio"]), select, textarea, .desertfox-settings-input)) { border: 1px solid var(--desertfox-border); border-radius: var(--desertfox-radius); background: var(--desertfox-bg-core); }
+:where(.desertfox-help-page button) { border: 1px solid var(--desertfox-border); border-radius: var(--desertfox-radius); background: var(--desertfox-bg-mantle); }
+:where(.desertfox-help-page button:hover:not(:disabled)) { border-color: var(--desertfox-primary); color: var(--desertfox-primary); }
+.desertfox-help-page :is(input, select, textarea, button):focus-visible { outline: 2px solid var(--desertfox-primary); outline-offset: 1px; }
+@media (max-width: 40rem) {
+  .desertfox-help-topbar { background: color-mix(in srgb, var(--desertfox-fg-core) 6%, var(--desertfox-bg-core)); border-bottom: 0; }
+  .desertfox-help-sidebar { box-shadow: 0 0 1.5rem color-mix(in srgb, var(--desertfox-bg-core) 70%, transparent); }
+}
+
+/* The new tab page. */
+.desertfox-newtab { font-weight: normal; }
+.desertfox-newtab .clock .bezel { stroke: var(--desertfox-primary); stroke-width: 2; }
+.desertfox-newtab .clock .second { stroke: var(--desertfox-secondary); }
+.desertfox-newtab .date { font-weight: 500; }
+.desertfox-newtab .digital-clock { border-radius: 8px; background: var(--desertfox-bg-mantle); }
+.desertfox-newtab .clock + .date, .desertfox-newtab .digital-clock + .date { border-top: 2px solid var(--desertfox-border); }
+.desertfox-newtab .lists h4 { font-weight: 500; }
+.desertfox-newtab .tile-icon { border-radius: 6px; }
+.desertfox-newtab .tile-letter { font-weight: 600; background: color-mix(in srgb, var(--desertfox-primary) 35%, var(--desertfox-bg-mantle)); }
+.desertfox-newtab :is(.tile-site, .weather-label, .weather-ask, .ip-info, .command-hint) { color: color-mix(in srgb, var(--desertfox-fg-core) 65%, transparent); }
+.desertfox-newtab .weather-ask, .desertfox-newtab .weather-more, .desertfox-newtab .command-hint { border-radius: 6px; }
+.desertfox-newtab .weather-ask:hover, .desertfox-newtab .weather-ask:focus-visible, .desertfox-newtab .weather-more:hover, .desertfox-newtab .weather-more:focus-visible, .desertfox-newtab .command-hint:hover, .desertfox-newtab .command-hint:focus-visible { border-color: var(--desertfox-border); }
+.desertfox-newtab .weather-detail { background: var(--desertfox-bg-mantle); border: 1px solid var(--desertfox-border); border-radius: 8px; }
+.desertfox-newtab .weather-divider { border-top: 1px solid color-mix(in srgb, var(--desertfox-border) 70%, transparent); }
+.desertfox-newtab .weather-rain-bar { border-radius: 1px; background: color-mix(in srgb, var(--desertfox-fg-core) 15%, transparent); }
+.desertfox-newtab .command-hint kbd { border: 1px solid var(--desertfox-border); border-radius: 4px; background: var(--desertfox-bg-mantle); }
+.settings-gear { border-radius: 6px; }
+.settings-gear:hover, .settings-gear:focus-visible { outline: 1px solid var(--desertfox-border); }
+.builtin-links { font-family: var(--desertfox-font-family, inherit); }
+.builtin-links a:hover, .builtin-links a:focus-visible { border-bottom-color: var(--desertfox-border); }

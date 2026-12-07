@@ -1,0 +1,124 @@
+/* The Reticle look of the help and new tab pages, and the tokens and fonts the toolbar popup shares. The pages link it last, after their own structure and layout, so every rule here dresses a box that the page already sized and placed. The popup links it for the tokens and fonts and keeps its own look rules.
+   Colors are blends of the theme's own roles, so none is declared here. Every rule that holds a fallback sits in `:where()` or sets only a look property, so a rule of one class in a user's style.css still wins. */
+
+/* Tokens. They resolve at :root, so a color set on a part's class does not reach them. */
+:where(:root) {
+  --desertfox-font: calc(1rem * var(--desertfox-font-scale, 1))/1.5 var(--desertfox-font-family, "Jura", system-ui, sans-serif);
+  --desertfox-mono: "Share Tech Mono", ui-monospace, monospace;
+/* Hairlines and fills are mixes of the theme's own roles, so no color is declared here. */
+  --reticle-hairline: color-mix(in srgb, var(--desertfox-primary) 40%, var(--desertfox-bg-core));
+  --reticle-hairline-faint: color-mix(in srgb, var(--desertfox-primary) 22%, var(--desertfox-bg-core));
+  --reticle-hairline-bright: color-mix(in srgb, var(--desertfox-primary) 65%, var(--desertfox-fg-core));
+  --reticle-accent: var(--desertfox-primary);
+  --reticle-surface: color-mix(in srgb, var(--desertfox-bg-mantle) 40%, var(--desertfox-bg-core));
+  --reticle-text-muted: color-mix(in srgb, var(--desertfox-fg-core) 80%, var(--desertfox-bg-core));
+  /* The font_family_mono setting is the first name when set. */
+  --reticle-font-label: var(--desertfox-font-family-mono, "Share Tech Mono", ui-monospace, monospace);
+  /* Share Tech Mono has one weight, so a bold label would be synthesized smear. */
+  font-synthesis: none;
+}
+
+/* Jura and Share Tech Mono (SIL OFL 1.1, texts in fonts/). Declared here and not in a shadow root: Firefox ignores @font-face and @property there. */
+@font-face { font-family: "Jura"; font-style: normal; font-weight: 300 700; font-display: swap; src: url("fonts/Jura-Variable.woff2") format("woff2"); }
+@font-face { font-family: "Share Tech Mono"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/ShareTechMono-Regular.ttf") format("truetype"); }
+
+/* The help page. */
+.desertfox-help { --desertfox-font: calc(0.9375rem * var(--desertfox-font-scale, 1))/1.5 var(--desertfox-font-family, "Jura", system-ui, sans-serif); }
+.desertfox-help-sidebar { border-right-color: var(--reticle-hairline); }
+.desertfox-help-sidebar a { font-family: var(--reticle-font-label); font-weight: 400; letter-spacing: 0.02em }
+.desertfox-help-sidebar a:hover { border-color: var(--reticle-hairline-faint) }
+.desertfox-help-sidebar a[aria-current="page"] { border-color: var(--reticle-hairline); color: var(--reticle-accent) }
+.desertfox-help-sidebar .desertfox-help-support { border-color: var(--reticle-hairline) }
+.desertfox-help-sidebar .desertfox-help-support-link { border-color: var(--reticle-hairline) }
+.desertfox-help-sidebar .desertfox-help-support-link:hover { border-color: var(--reticle-hairline-bright); background: color-mix(in srgb, var(--reticle-accent) 12%, transparent) }
+.desertfox-help h2 { border-bottom-color: var(--reticle-hairline) }
+.desertfox-help-params tr + tr { border-top-color: var(--reticle-hairline-faint) }
+.desertfox-settings-row { border-bottom-color: var(--reticle-hairline-faint) }
+.desertfox-transfer-snippet, .desertfox-transfer-installed { border-bottom-color: var(--reticle-hairline-faint) }
+@keyframes reticle-edge-glow {
+  0%, 55% { border-right-color: var(--reticle-accent); box-shadow: 0 0 8px var(--reticle-accent); }
+}
+.desertfox-help h1 { font-weight: 500; letter-spacing: 0.14em; text-transform: uppercase; }
+.desertfox-help :is(h2, h3) { font-weight: 600; }
+.desertfox-help :is(code, kbd, .desertfox-help-usage, .desertfox-help-code-body, .desertfox-help-code-lang, .desertfox-files-text) { font-family: var(--desertfox-font-family-mono, var(--desertfox-mono)); font-weight: 400; }
+/* The tick on the left edge of the current row. */
+.desertfox-help-sidebar a[aria-current="page"]::before { content: ""; position: absolute; top: 50%; left: -1px; width: 0.4rem; height: 1px; background: var(--reticle-accent); translate: -100% 0; }
+:is(.desertfox-help-sections-toggle, .desertfox-help-menu-toggle):hover { border-color: var(--reticle-hairline-faint); background: transparent; }
+:is(.desertfox-help-usage, .desertfox-help-inline-code, .desertfox-help-badge, .desertfox-help-mode) { border: 1px solid var(--reticle-hairline-faint); border-radius: 0; background: transparent; font-weight: 400; }
+:is(.desertfox-help-inline-code, .desertfox-help-badge, .desertfox-help-mode) { font-family: var(--reticle-font-label); }
+.desertfox-help-mode { border-color: var(--reticle-hairline); }
+.desertfox-help-params th { border-bottom: 1px solid var(--reticle-hairline); font-family: var(--reticle-font-label); font-weight: 400; letter-spacing: 0.08em; }
+:where(.desertfox-help-page :is(button, input:not([type="checkbox"], [type="radio"]), select, textarea, .desertfox-settings-input)) { border-color: var(--reticle-hairline); border-radius: 0; background: transparent; }
+:where(.desertfox-help-page :is(input:not([type="checkbox"], [type="radio"]), select, textarea, .desertfox-settings-input)) { background: var(--desertfox-bg-core); }
+:where(.desertfox-help-page :is(button, .desertfox-help-advanced-toggle, .desertfox-help-code-copy)) { font-family: var(--reticle-font-label); font-weight: 400; }
+.desertfox-help-page button:hover:not(:disabled) { border-color: var(--reticle-hairline-bright); background: color-mix(in srgb, var(--reticle-accent) 12%, transparent); color: var(--desertfox-fg-core); }
+.desertfox-help-page :is(input, select, textarea, button):focus-visible { outline: 1px solid var(--reticle-accent); outline-offset: 2px; }
+@media (max-width: 40rem) { .desertfox-help-topbar { border-bottom-color: var(--reticle-hairline); } }
+/* The narrow-window drawer opens slower than it closes, and its edge glows once (sidebar.ts sets data-opening) before it settles to the hairline. */
+@media (max-width: 40rem) and (prefers-reduced-motion: no-preference) {
+  .desertfox-help-drawer-open .desertfox-help-sidebar { transition: transform 260ms cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .desertfox-help-sidebar[data-opening] { animation: reticle-edge-glow 460ms ease-out; }
+}
+
+/* The new tab page. */
+.desertfox-newtab .clock .bezel { stroke: var(--reticle-hairline-bright) }
+.desertfox-newtab .clock .second { stroke: var(--reticle-accent) }
+.desertfox-newtab .clock + .date, .desertfox-newtab .digital-clock + .date { border-top-color: var(--reticle-hairline) }
+.desertfox-newtab .weather-ask:hover, .desertfox-newtab .weather-ask:focus-visible { border-color: var(--reticle-hairline) }
+.desertfox-newtab .weather-more:hover, .desertfox-newtab .weather-more:focus-visible { border-color: var(--reticle-hairline) }
+.desertfox-newtab .weather-detail { box-shadow: inset 0 0 0 1px var(--reticle-hairline-faint) }
+.desertfox-newtab .weather-divider { border-top-color: var(--reticle-hairline-faint) }
+.desertfox-newtab .weather-rain-bar { background: var(--reticle-hairline-faint) }
+.desertfox-newtab .command-hint:hover, .desertfox-newtab .command-hint:focus-visible { border-color: var(--reticle-hairline) }
+.desertfox-newtab .command-hint kbd { border-color: var(--reticle-hairline) }
+.settings-gear:hover, .settings-gear:focus-visible { outline: 1px solid var(--reticle-hairline) }
+.builtin-links { font-family: var(--reticle-font-label); letter-spacing: 0.04em; text-transform: uppercase }
+.builtin-links a:hover, .builtin-links a:focus-visible { border-bottom-color: var(--reticle-hairline-bright) }
+.desertfox-newtab :is(.date, .lists h4, .tile-site, .weather-label, .weather-ask, .weather-more, .ip-info, .command-hint, .digital-clock .meridiem) { font-family: var(--reticle-font-label); font-weight: 400; letter-spacing: 0.04em; }
+.desertfox-newtab .date { text-transform: uppercase; letter-spacing: 0.14em; }
+.desertfox-newtab .lists h4 { text-transform: uppercase; letter-spacing: 0.08em; }
+.desertfox-newtab :is(.tile-site, .weather-label, .ip-info, .weather-ask, .command-hint) { color: var(--reticle-text-muted); }
+.desertfox-newtab .tile:hover { border-color: var(--reticle-hairline); }
+.desertfox-newtab .tile-letter { border: 1px solid var(--reticle-hairline); background: transparent; font-family: var(--reticle-font-label); font-weight: 400; }
+/* Boxes, selection and the one-time reveal, shared by both pages and the popup card. Each box rule sits in `:where()`, at zero specificity. The boxes carry no border or background of their own, so nothing else competes. */
+:root ::selection {
+  background: color-mix(in srgb, var(--reticle-accent) 35%, transparent);
+  color: var(--desertfox-fg-core);
+}
+
+/* Registered so the keyframes can interpolate them. The initial values apply only to a box the rules below do not reach. */
+@property --bracket { syntax: "<length-percentage>"; inherits: true; initial-value: 0px; }
+@property --bracket-color { syntax: "<color>"; inherits: true; initial-value: transparent; }
+
+/* Each box's brackets start as full accent edges and pull back to the corners while the content fades up. */
+@keyframes reticle-lock-on-frame {
+  0% { --bracket: 50%; --bracket-color: var(--reticle-accent); opacity: 0; }
+  12% { --bracket: 50%; --bracket-color: var(--reticle-accent); opacity: 1; }
+  70% { --bracket-color: var(--reticle-accent); }
+  100% { --bracket: 0.7rem; --bracket-color: var(--reticle-hairline-bright); }
+}
+@keyframes reticle-lock-on-content { from { opacity: 0; } }
+/* Corner brackets: a one-pixel border with the middle of each side masked away. A border is at least one device pixel wide, where a 1px gradient can round away when the page is zoomed out. */
+:where(.desertfox-help-command, .desertfox-help-tip, .desertfox-help-code, .desertfox-card, .digital-clock, .weather-detail, .desertfox-popup-card) {
+  --bracket: 0.7rem;
+  --bracket-color: var(--reticle-hairline-bright);
+  position: relative;
+  border: 1px solid var(--reticle-hairline-faint);
+  border-radius: var(--desertfox-radius, 0);
+  background: var(--reticle-surface);
+}
+:where(.desertfox-help-command, .desertfox-help-tip, .desertfox-help-code, .desertfox-card, .digital-clock, .weather-detail, .desertfox-popup-card)::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border: 1px solid var(--bracket-color);
+  mask: linear-gradient(black 0 0), linear-gradient(black 0 0) center / calc(100% - 2 * var(--bracket)) 100% no-repeat, linear-gradient(black 0 0) center / 100% calc(100% - 2 * var(--bracket)) no-repeat;
+  mask-composite: subtract, add;
+  pointer-events: none;
+}
+
+/* Lock-on: the page script marks the boxes in view at the first draw (lock_on.ts), so a redraw plays nothing. */
+@media (prefers-reduced-motion: no-preference) {
+  :root [data-lock-on] { animation: reticle-lock-on-frame 520ms cubic-bezier(0.2, 0.7, 0.1, 1) var(--lock-on-delay, 0ms) backwards; }
+  :root [data-lock-on] > * { animation: reticle-lock-on-content 380ms ease-out calc(var(--lock-on-delay, 0ms) + 160ms) backwards; }
+}
