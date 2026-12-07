@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { create_completer } from "../src/background/cmdline/completion.ts";
+import { create_router } from "../src/background/router.ts";
+import type { RouterApi } from "../src/background/router.ts";
+import { toggle_new_mail_notify } from "../src/background/new_mail_notify.ts";
 import { registry } from "../src/background/commands/index.ts";
-import { SETTING_DEFAULTS, parse_setting_text } from "../src/background/config/settings.ts";
+import { SETTING_DEFAULTS, SETTING_KINDS, SETTING_NAMES, parse_setting_text, setting_to_text } from "../src/background/config/settings.ts";
 import { plan_set, plan_toggle, plan_unset } from "../src/background/config/settings_plan.ts";
 import { SETTINGS_KEY } from "../src/background/config/store.ts";
 import { set_setting, toggle_setting, unset_setting } from "../src/background/handlers/settings.ts";
@@ -141,4 +144,28 @@ test("two commands at once keep both changes", async () => {
     const { data, scope } = handler_api();
     await Promise.all([set_setting(scope, { name: "ui_style", value: "terminal" }), toggle_setting(scope, { name: "notify_new_mail" }), unset_setting(scope, { name: "theme" })]);
     assert.deepEqual(data[SETTINGS_KEY], { ui_style: "terminal", notify_new_mail: true });
+});
+
+test("a list shows as text and parses back to the same list", () => {
+    const lists = SETTING_NAMES.filter((name) => ["list", "key_list", "choice_list"].includes(SETTING_KINDS[name].kind));
+    assert.ok(lists.length >= 2);
+    for (const name of lists) assert.deepEqual(parse_setting_text(name, setting_to_text(name, SETTING_DEFAULTS[name])), { value: SETTING_DEFAULTS[name] }, name);
+    for (const sample of [["g<Space>u", "<C-w>x"], ["gu"]]) assert.deepEqual(parse_setting_text("which_key_skip", setting_to_text("which_key_skip", sample)), { value: sample });
+});
+
+test("a whitespace-only value reaches the handler through the router, and an omitted one still shows", async () => {
+    const { api, data, toasts } = handler_api();
+    const run = (args: Record<string, unknown>) => create_router(registry, api as unknown as RouterApi).run({ command: "settings.set", args: args as never, count: 1, windowId: 3, messageIds: [] });
+    await run({ name: "cmdline_prompt", value: " " });
+    assert.deepEqual(data[SETTINGS_KEY], { cmdline_prompt: " " });
+    await run({ name: "cmdline_prompt" });
+    assert.match(toasts.at(-1)?.text ?? "", /^cmdline_prompt is  , default/);
+    assert.deepEqual(data[SETTINGS_KEY], { cmdline_prompt: " " });
+});
+
+test("a :set racing notify.toggle keeps both changes", async () => {
+    const { api, data, scope } = handler_api();
+    await Promise.all([set_setting(scope, { name: "ui_style", value: "terminal" }), toggle_new_mail_notify(scope), unset_setting(scope, { name: "theme" })]);
+    assert.deepEqual(data[SETTINGS_KEY], { ui_style: "terminal", notify_new_mail: true });
+    assert.ok(api);
 });

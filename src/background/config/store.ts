@@ -1,6 +1,7 @@
 // The settings and the user's key bindings in `storage.local`. The background page and the options page each build one store. The memory copy refills from storage and drops on `storage.onChanged`, so an edit from either side applies at once.
 
 import { SETTINGS_STORAGE_KEY } from "../../shared/protocol.ts";
+import { keep_chain } from "../../shared/swallow.ts";
 import type { Settings } from "./settings.ts";
 import { sanitize_user_keymap } from "./keymap.ts";
 import type { UserKeymap } from "./keymap.ts";
@@ -94,4 +95,22 @@ export function create_config_store(api: ConfigStorage, options: StoreOptions = 
             await api.storage.local.set({ [USER_KEYMAP_KEY]: user_keymap });
         },
     };
+}
+
+// One store and one queue for every writer of the setting overrides that edits what it just read (`:set`, `:toggle`, `:unset`, `notify.toggle`). Two such edits at once would read the same map and the later write would drop the earlier change. One store per storage object also keeps one cache, so a read after a write never sees the old map. The options page save is not in the queue.
+const shared_stores = new WeakMap<object, ConfigStore>();
+let edit_queue: Promise<unknown> = Promise.resolve();
+
+/** Reads the overrides, lets `plan` edit them and writes the result when `plan` returns `overrides`. Edits run one at a time, in call order. The plan's other fields come back to the caller. */
+export function edit_overrides<T extends { overrides?: Partial<Settings> }>(api: ConfigStorage, plan: (overrides: Partial<Settings>) => T): Promise<T> {
+    let store = shared_stores.get(api.storage);
+    if (store === undefined) shared_stores.set(api.storage, (store = create_config_store(api)));
+    const shared = store;
+    const run = edit_queue.then(async () => {
+        const planned = plan((await shared.read()).setting_overrides);
+        if (planned.overrides !== undefined) await shared.write_settings(planned.overrides);
+        return planned;
+    });
+    edit_queue = keep_chain(run);
+    return run;
 }
