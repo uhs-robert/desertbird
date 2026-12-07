@@ -1,4 +1,4 @@
-// Keeps the theme tokens of an extension page current. The hud, the command line and the options page call it first.
+// Keeps the theme tokens of an extension page current. The hud, the command line, the options page and the help page call it first.
 
 import { THEME_STORAGE_KEY, theme_css } from "./theme_css.ts";
 import type { StoredTheme } from "./theme_css.ts";
@@ -38,15 +38,16 @@ export function hold_page_for_first_read(): () => void {
 /** Calls `on_theme` with the stored theme (`undefined` when none is stored or the read failed) once the first read returns and again at every change. Adds one listener to the page. */
 export function watch_stored_theme(on_theme: (theme: StoredTheme | undefined) => void, after_first_read: () => void = () => {}): void {
     // A change that arrives before the first read returns is newer than that read, so the read must not overwrite it.
-    let changed_before_first_read = false;
-    messenger.storage.local.get(THEME_STORAGE_KEY).then((stored) => void (changed_before_first_read || on_theme(stored[THEME_STORAGE_KEY] as StoredTheme | undefined))).catch((error: unknown) => {
+    // Stays true after the first read, where it only means the read already has a newer change to defer to.
+    let seen_change = false;
+    messenger.storage.local.get(THEME_STORAGE_KEY).then((stored) => void (seen_change || on_theme(stored[THEME_STORAGE_KEY] as StoredTheme | undefined))).catch((error: unknown) => {
         console.error(error);
         // A failed read still gives the page its default look and tokens.
-        if (!changed_before_first_read) on_theme(undefined);
+        if (!seen_change) on_theme(undefined);
     }).finally(after_first_read);
     messenger.storage.onChanged.addListener((changes, area) => {
         if (area !== "local" || !(THEME_STORAGE_KEY in changes)) return;
-        changed_before_first_read = true;
+        seen_change = true;
         on_theme(changes[THEME_STORAGE_KEY]!.newValue as StoredTheme | undefined);
     });
 }
