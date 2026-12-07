@@ -1,9 +1,9 @@
 // Desktop notifications for new mail. Off by default, switched by the `notify_new_mail` setting. Thunderbird's own new-mail alert stays as it is, so this one is opt-in.
 // Buttons on a notification do not work on 153 (see docs/thunderbird-behavior.md), so the only action is a click that opens the message.
 
-import { create_config_store } from "./config/store.ts";
-import { SETTINGS_KEY } from "./config/store.ts";
-import type { ConfigStorage, ConfigStore } from "./config/store.ts";
+import { SETTINGS_KEY, edit_overrides } from "./config/store.ts";
+import type { ConfigStorage } from "./config/store.ts";
+import { SETTING_DEFAULTS } from "./config/settings.ts";
 import type { HandlerScope } from "./handlers/message.ts";
 import { notify_refusal, notify_result } from "./notify.ts";
 import type { NotificationsApi } from "./notify.ts";
@@ -107,16 +107,12 @@ export function create_new_mail_notifier(api: NewMailApi, is_enabled: () => Prom
     };
 }
 
-// One store per storage object: each store adds its own `onChanged` listener. The write fires `onChanged`, which drops the cache of the store main.ts reads from, so the running listener sees the new value.
-const toggle_stores = new WeakMap<object, ConfigStore>();
-
 /** Flips `notify_new_mail` and says which way it went. */
 export async function toggle_new_mail_notify(scope: HandlerScope<ConfigStorage & NotificationsApi>): Promise<void> {
     const { api } = scope;
-    let store = toggle_stores.get(api.storage);
-    if (store === undefined) toggle_stores.set(api.storage, (store = create_config_store(api)));
-    const config = await store.read();
-    const enabled = !config.settings.notify_new_mail;
-    await store.write_settings({ ...config.setting_overrides, notify_new_mail: enabled });
+    const { enabled } = await edit_overrides(api, (overrides) => {
+        const enabled = !(overrides.notify_new_mail ?? SETTING_DEFAULTS.notify_new_mail);
+        return { enabled, overrides: { ...overrides, notify_new_mail: enabled } };
+    });
     await notify_result(api, `New-mail notifications are ${enabled ? "on" : "off"}.`, scope.window_id);
 }

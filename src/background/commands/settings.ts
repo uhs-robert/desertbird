@@ -17,7 +17,7 @@ export const setting_commands: CommandGroup = {
             repeatable: false,
             params: [
                 { name: "name", type: "string", strict: true, values: SETTING_NAMES, description: "Name the setting." },
-                { name: "value", type: "string", main: true, rest: true, optional: true, value_of: "name", description: "Write the new value." },
+                { name: "value", type: "string", main: true, rest: true, default: "", value_of: "name", description: "Write the new value." },
             ],
             run: scoped<SettingsApi>((scope, args) => set_setting(scope, args as { name: string; value?: string })),
         },
