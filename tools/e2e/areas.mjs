@@ -40,6 +40,7 @@ export const area_rules = [
   // The help page shows in the hud piece and the own_pages piece.
   { globs: ["src/help/**", "src/background/{commands,handlers}/help.ts"], areas: ["hud", "own_pages"] },
   { globs: ["src/options/**"], areas: ["own_pages"] },
+  { globs: ["src/shared/{follow_ui_style_pages.ts,page_layout.css}"], areas: ["own_pages", "theme"] },
   // The toolbar popup and its icon run only by hand: no piece clicks a toolbar button, and the unit tests read the request handler.
   { globs: ["src/popup/**", "src/icons/**", "src/background/popup_requests.ts"], areas: [] },
   // No piece clicks Grant: a headless run cannot answer the permission prompt.
