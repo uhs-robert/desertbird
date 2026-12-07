@@ -6,29 +6,12 @@ import { default_menu_keymap, menu_direction_of, menu_key_table } from "../backg
 import { parse_sequence } from "../../vendor/desertfox/keys/notation.ts";
 import { compile_effective_keymap } from "../background/config/keymap.ts";
 import type { UserKeymap } from "../background/config/keymap.ts";
-import { SETTING_KINDS, setting_problem } from "../background/config/settings.ts";
+import { SETTING_KINDS, parse_setting_text, setting_to_text } from "../background/config/settings.ts";
 import type { SettingName, Settings } from "../background/config/settings.ts";
 
-const is_list_kind = (kind: string) => kind === "list" || kind === "key_list" || kind === "choice_list";
-
-/** The form text of a setting value: a list reads as comma-separated text. */
-export function setting_to_text(name: SettingName, value: unknown): string {
-    return is_list_kind(SETTING_KINDS[name].kind) ? (value as string[]).join(", ") : String(value);
-}
-
-export type SettingParse = { value: Settings[SettingName] } | { error: string };
-
-export function parse_setting_text(name: SettingName, text: string): SettingParse {
-    const spec = SETTING_KINDS[name];
-    const trimmed = text.trim();
-    // A line keeps its spaces: a prompt such as "$ " needs the one at its end.
-    let value: unknown = spec.kind === "line" ? text : trimmed;
-    if (spec.kind === "number") value = trimmed === "" ? Number.NaN : Number(trimmed);
-    else if (spec.kind === "boolean") value = trimmed === "true" ? true : trimmed === "false" ? false : trimmed;
-    else if (is_list_kind(spec.kind)) value = trimmed === "" ? [] : trimmed.split(",").map((item) => item.trim());
-    const problem = setting_problem(name, value);
-    return problem === undefined ? { value: value as Settings[SettingName] } : { error: problem };
-}
+// The parser and the form text moved to the config folder, where the `:set` command shares them.
+export { parse_setting_text, setting_to_text };
+export type { SettingParse } from "../background/config/settings.ts";
 
 /** The overrides the form holds: a field equal to its default is no override. */
 export function overrides_from_texts(texts: Record<SettingName, string>, defaults: Settings): { overrides: Partial<Settings>; errors: Partial<Record<SettingName, string>> } {

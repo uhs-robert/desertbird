@@ -28,6 +28,7 @@ import { new_mail } from "./new_mail.ts";
 import { page } from "./page.ts";
 import { motion } from "./motion.ts";
 import { search } from "./search.ts";
+import { setting_commands } from "./settings.ts";
 import { snooze } from "./snooze.ts";
 import { quick_reply } from "./quick_reply.ts";
 import { reading } from "./reading.ts";
@@ -40,7 +41,7 @@ import { zoom } from "./zoom.ts";
 
 export type { ScopedContext } from "./define.ts";
 
-export const GROUPS: Record<string, CommandGroup> = { motion, messages, compose, view, clipboard, tabs, cmdline, snooze, reading, folders, thread, unsubscribe, attachments, new_mail, quick_reply, followup, step, help, app, search, hints, page, zoom, menu, context };
+export const GROUPS: Record<string, CommandGroup> = { motion, messages, compose, view, clipboard, tabs, cmdline, snooze, reading, folders, thread, unsubscribe, attachments, new_mail, quick_reply, followup, step, help, app, search, hints, page, zoom, menu, context, settings: setting_commands };
 
 export const registry = create_registry();
 

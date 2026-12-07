@@ -55,6 +55,8 @@ The check reads the pin only. After a re-vendor to a newer pin, run it and fix w
 
 DesertBird never imports `COMPILED_KEYMAP_STORAGE_KEY`. It stores its compiled keymap under its own key.
 
+`settings_schema.ts` is a stub that reads `src/background/config/settings.ts`: `is_setting_name` and `parse_setting_text` answer for the DesertBird settings, so `define` accepts a `value_of` param (`:set`) and `check_args` checks the value in the one validator. `tools/vendor_desertfox.sh` leaves it alone.
+
 ## Files
 
 <!-- hash table begin -->
@@ -90,7 +92,7 @@ DesertBird never imports `COMPILED_KEYMAP_STORAGE_KEY`. It stores its compiled k
 | `registry/summary.ts` | copy | `3ec30b815417c7f27c2b1dd685f48b033870f21ef2504c505be2606899acb78e` | `3ec30b815417c7f27c2b1dd685f48b033870f21ef2504c505be2606899acb78e` |
 | `registry/usage.ts` | copy | `76ee0dab6e7ae055caa44bbd2a80f148ece2fc270ea59cbe8f1e273ec44156c5` | `76ee0dab6e7ae055caa44bbd2a80f148ece2fc270ea59cbe8f1e273ec44156c5` |
 | `score.ts` | copy | `30841c73642a307befde7b4019b2df70d322d7b357155c4ffe092515c3afa1ef` | `30841c73642a307befde7b4019b2df70d322d7b357155c4ffe092515c3afa1ef` |
-| `settings_schema.ts` | stub | `-` | `376fcfdfe3c389f1451d5b291db23effc5ef77d6445ddae3627a4ee92d2a93aa` |
+| `settings_schema.ts` | stub | `-` | `2887d8db67612f60d7219c8e17d9549b26700e3f27aff43371ef9d2cd77fca4a` |
 | `settings_table.ts` | stub | `-` | `40c33f4ca3da3a9759725871af0407005ab974bf56606188122ac7f03fabaa9a` |
 | `table_constants.ts` | stub | `-` | `8e953d6ed720a6477e3c3ff9b76fe8627b177dad5c978ac7336046d2c197ffc2` |
 | `theme/contrast.ts` | copy | `1456a9a3746efac46dc9f19e47c13c06896b4d52cc1349fbd0aab679e99838ce` | `1456a9a3746efac46dc9f19e47c13c06896b4d52cc1349fbd0aab679e99838ce` |
