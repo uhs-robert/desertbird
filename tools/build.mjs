@@ -234,7 +234,7 @@ for (const file of ["cmdline.html", "cmdline.css"]) copyFileSync(join(root, "src
 for (const style of readdirSync(join(root, "vendor", "desertfox", "ui_styles"))) {
     const style_dir = join(out_dir, "overlay", "ui_style", style);
     mkdirSync(style_dir, { recursive: true });
-    for (const file of ["cmdline.css", "panels.css"]) copyFileSync(join(root, "vendor", "desertfox", "ui_styles", style, file), join(style_dir, file));
+    for (const file of ["cmdline.css", "panels.css", "pages.css"]) copyFileSync(join(root, "vendor", "desertfox", "ui_styles", style, file), join(style_dir, file));
     const fonts_dir = join(root, "vendor", "desertfox", "ui_styles", style, "fonts");
     if (existsSync(fonts_dir)) cpSync(fonts_dir, join(style_dir, "fonts"), { recursive: true });
 }
@@ -258,7 +258,9 @@ copyFileSync(join(root, "src", "icons", "desertbird-128.png"), join(out_dir, "ic
 // The help page is generated at run time from the command registry, so it bundles the registry as the options page does.
 mkdirSync(join(out_dir, "help"), { recursive: true });
 await build({ ...shared_options, entryPoints: ["src/help/help.ts"], outfile: join(out_dir, "help", "help.js") });
-for (const file of ["help.html", "help.css"]) copyFileSync(join(root, "src", "help", file), join(out_dir, "help", file));
+for (const file of ["help.html"]) copyFileSync(join(root, "src", "help", file), join(out_dir, "help", file));
+// The two own pages link the page base sheet and the shared layout sheet from their folders. The look sheet comes from `overlay/ui_style/<look>/pages.css` (`follow_ui_style_pages`).
+for (const dir of ["options", "help"]) for (const [from, name] of [[join(root, "vendor", "desertfox", "page_base.css"), "page_base.css"], [join(root, "src", "shared", "page_layout.css"), "page_layout.css"]]) copyFileSync(from, join(out_dir, dir, name));
 
 // The vendored libraries ship as their exact release files, beside the bundle and never in it, so the store can match them against the release. The manifest loads them before `background.js`.
 for (const file of VENDORED_LIBRARY_FILES) {

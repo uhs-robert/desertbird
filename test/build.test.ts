@@ -183,9 +183,26 @@ test("the manifest injects the body script into message documents and the xpi ho
 
 test("the xpi holds the manifest and every file it names", () => {
     const listing = execFileSync("unzip", ["-Z1", join(out_dir, "desertbird.xpi")], { encoding: "utf8" }).split("\n");
-    for (const file of ["manifest.json", "background.js", "experiment/keys.schema.json", "experiment/keys.js", "experiment/overlay.schema.json", "experiment/overlay.js", "experiment/folderpane.schema.json", "experiment/folderpane.js", "experiment/app.schema.json", "experiment/app.js", "experiment/hints.schema.json", "experiment/hints.js", "experiment/pages.schema.json", "experiment/pages.js", "experiment/zoom.schema.json", "experiment/zoom.js", "experiment/composewin.schema.json", "experiment/composewin.js", "experiment/filter.schema.json", "experiment/filter.js", "experiment/menukeys.schema.json", "experiment/menukeys.js", "experiment/context.schema.json", "experiment/context.js", "experiment/context_actor_child.sys.mjs", "overlay/cmdline.html", "overlay/cmdline.js", "overlay/cmdline.css", "overlay/hud.html", "overlay/hud.js", "overlay/hud.css", "overlay/ui_style/reticle/cmdline.css", "overlay/ui_style/reticle/panels.css", "overlay/ui_style/reticle/fonts/ShareTechMono-Regular.ttf", "overlay/ui_style/reticle/fonts/Jura-Variable.woff2", "overlay/ui_style/reticle/fonts/OFL-ShareTechMono.txt", "overlay/ui_style/reticle/fonts/OFL-Jura.txt", "overlay/ui_style/neovim/cmdline.css", "overlay/ui_style/neovim/panels.css", "overlay/ui_style/terminal/cmdline.css", "overlay/ui_style/terminal/panels.css", "overlay/ui_style/modern/cmdline.css", "overlay/ui_style/modern/panels.css", "overlay/ui_style/modern/fonts/Geist-Variable.woff2", "overlay/ui_style/modern/fonts/OFL-Geist.txt", "help/help.html", "help/help.js", "help/help.css", "popup/popup.html", "popup/popup.js", "popup/popup.css", "grant/grant.html", "grant/grant.js", "grant/grant.css", "icons/desertbird.svg"]) assert.ok(listing.includes(file), file);
+    for (const file of ["manifest.json", "background.js", "experiment/keys.schema.json", "experiment/keys.js", "experiment/overlay.schema.json", "experiment/overlay.js", "experiment/folderpane.schema.json", "experiment/folderpane.js", "experiment/app.schema.json", "experiment/app.js", "experiment/hints.schema.json", "experiment/hints.js", "experiment/pages.schema.json", "experiment/pages.js", "experiment/zoom.schema.json", "experiment/zoom.js", "experiment/composewin.schema.json", "experiment/composewin.js", "experiment/filter.schema.json", "experiment/filter.js", "experiment/menukeys.schema.json", "experiment/menukeys.js", "experiment/context.schema.json", "experiment/context.js", "experiment/context_actor_child.sys.mjs", "overlay/cmdline.html", "overlay/cmdline.js", "overlay/cmdline.css", "overlay/hud.html", "overlay/hud.js", "overlay/hud.css", "overlay/ui_style/reticle/cmdline.css", "overlay/ui_style/reticle/panels.css", "overlay/ui_style/reticle/fonts/ShareTechMono-Regular.ttf", "overlay/ui_style/reticle/fonts/Jura-Variable.woff2", "overlay/ui_style/reticle/fonts/OFL-ShareTechMono.txt", "overlay/ui_style/reticle/fonts/OFL-Jura.txt", "overlay/ui_style/neovim/cmdline.css", "overlay/ui_style/neovim/panels.css", "overlay/ui_style/terminal/cmdline.css", "overlay/ui_style/terminal/panels.css", "overlay/ui_style/modern/cmdline.css", "overlay/ui_style/modern/panels.css", "overlay/ui_style/modern/fonts/Geist-Variable.woff2", "overlay/ui_style/modern/fonts/OFL-Geist.txt", "help/help.html", "help/help.js", "help/page_base.css", "help/page_layout.css", "options/page_base.css", "options/page_layout.css", "popup/popup.html", "popup/popup.js", "popup/popup.css", "grant/grant.html", "grant/grant.js", "grant/grant.css", "icons/desertbird.svg"]) assert.ok(listing.includes(file), file);
     assert.ok(!listing.some((file) => file.startsWith("meta/")));
-    assert.ok(!listing.some((file) => file.endsWith("/pages.css")), "pages.css is copied but not shipped");
+    for (const style of ["reticle", "neovim", "terminal", "modern"]) assert.ok(listing.includes(`overlay/ui_style/${style}/pages.css`), `${style} ships pages.css`);
+});
+
+test("every look ships pages.css with the fonts it loads, and each own page can reach its sheets", () => {
+    for (const style of ["reticle", "neovim", "terminal", "modern"]) {
+        const style_dir = join(out_dir, "overlay", "ui_style", style);
+        const sheet = readFileSync(join(style_dir, "pages.css"), "utf8");
+        assert.equal(sheet, readFileSync(join(root, "vendor", "desertfox", "ui_styles", style, "pages.css"), "utf8"), `${style} pages.css is the vendored copy`);
+        for (const match of sheet.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)) assert.ok(existsSync(join(style_dir, match[1]!)), `${style} pages.css loads ${match[1]}, which ships beside it`);
+    }
+    for (const page of ["options", "help"]) {
+        const html = readFileSync(join(out_dir, page, `${page}.html`), "utf8");
+        const linked = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map((match) => match[1]!);
+        assert.ok(linked.includes("page_base.css") && linked.includes("page_layout.css"), page);
+        for (const href of linked) assert.ok(existsSync(join(out_dir, page, href)), `${page} links ${href}`);
+        assert.ok(existsSync(join(out_dir, page, "..", "overlay", "ui_style", "reticle", "pages.css")), `${page} reaches ../overlay/ui_style/<look>/pages.css`);
+        assert.ok(!/<style|style="/.test(html), `${page} has no inline style, which the extension CSP forbids`);
+    }
 });
 
 // The child runs in every web page's process. It may hold the token reader and the scroll table and nothing else: no matcher, no focus reader of the chrome, no platform globals.

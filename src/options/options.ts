@@ -11,19 +11,22 @@ import { create_quick_reply_store } from "../background/quick_reply_store.ts";
 import { permissions_needed, request_permissions } from "../background/native_permission.ts";
 import type { PermissionsApi } from "../background/native_permission.ts";
 import { follow_theme } from "../shared/follow_theme.ts";
+import { follow_ui_style_pages } from "../shared/follow_ui_style_pages.ts";
 import { build_user_keymap, default_menu_rows, default_rows, edits_from_user_keymap, menu_edits_from_user_keymap, overrides_from_texts, setting_to_text } from "./model.ts";
 import type { BindingRow } from "./model.ts";
 
 // Both stores read `storage.local`. Their `get` types differ only in the argument shape, so the page holds the intersection.
 declare const messenger: ConfigStorage & RecordStorageApi & PermissionsApi;
 
-follow_theme();
+follow_ui_style_pages(follow_theme());
 
 const store = create_config_store(messenger);
 const quick_reply_store = create_quick_reply_store(messenger);
 const quick_reply_inputs: HTMLTextAreaElement[] = [];
 // Stays false when the load failed, so a Save cannot write nine empty slots over the stored texts.
 let quick_replies_loaded = false;
+/** The class of the look sheets for a field. */
+const INPUT_CLASS = "desertfox-settings-input";
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: Node[]): HTMLElementTagNameMap[K] {
@@ -53,19 +56,19 @@ function render_settings(overrides: Record<string, unknown>): void {
         const value = setting_to_text(name, name in overrides ? overrides[name] : SETTING_DEFAULTS[name]);
         let input: HTMLInputElement | HTMLSelectElement;
         if (spec.kind === "choice") {
-            input = make("select", {}, ...spec.choices.map((choice) => make("option", { value: choice, textContent: choice, selected: choice === value })));
+            input = make("select", { className: INPUT_CLASS }, ...spec.choices.map((choice) => make("option", { value: choice, textContent: choice, selected: choice === value })));
         } else if (spec.kind === "boolean") {
-            input = make("select", {}, ...["true", "false"].map((choice) => make("option", { value: choice, textContent: choice, selected: choice === value })));
+            input = make("select", { className: INPUT_CLASS }, ...["true", "false"].map((choice) => make("option", { value: choice, textContent: choice, selected: choice === value })));
         } else {
-            input = make("input", { type: "text", value });
+            input = make("input", { className: INPUT_CLASS, type: "text", value });
         }
         setting_inputs.set(name, input);
-        form.append(make("label", {}, make("span", { textContent: name }), input));
+        form.append(make("label", { className: "desertfox-settings-row" }, make("span", { className: "desertfox-settings-head", textContent: name }), input));
     }
 }
 
 function text_cell(row: BindingRow, field: keyof BindingRow): HTMLTableCellElement {
-    return make("td", {}, make("input", { type: "text", value: row[field], oninput: (event) => void (row[field] = (event.target as HTMLInputElement).value) }));
+    return make("td", {}, make("input", { className: INPUT_CLASS, type: "text", value: row[field], oninput: (event) => void (row[field] = (event.target as HTMLInputElement).value) }));
 }
 
 function render_bindings(): void {
@@ -127,9 +130,9 @@ function render_quick_replies(slots: string[]): void {
     form.replaceChildren();
     quick_reply_inputs.length = 0;
     slots.forEach((text, index) => {
-        const input = make("textarea", { rows: 3, value: text });
+        const input = make("textarea", { className: INPUT_CLASS, rows: 3, value: text });
         quick_reply_inputs.push(input);
-        form.append(make("label", {}, make("span", { textContent: `Slot ${index + 1}` }), input));
+        form.append(make("label", { className: "desertfox-settings-row" }, make("span", { className: "desertfox-settings-head", textContent: `Slot ${index + 1}` }), input));
     });
 }
 

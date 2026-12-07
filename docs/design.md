@@ -174,7 +174,7 @@ These parts carry over with few changes:
 - `define`, the define-time checks and `check_args`.
 - The command line parser, the printer and completion.
 - The key notation and the prefix tree compiler.
-- The which-key panel, toasts, the mode label and themes. The 16 Oasis themes are in: the `theme` setting picks one, the background publishes its role colors to `storage.local`, and the hud, the command line and the options page read them as `--desertfox-*` tokens. Thunderbird tells its own color scheme to the pages and to the window, and the background page sees only the OS scheme (measured), so the background sends both schemes and the pages and the label pick.
+- The which-key panel, toasts, the mode label and themes. The 16 Oasis themes are in: the `theme` setting picks one, the background publishes its role colors to `storage.local`, and the hud, the command line, the options page and the help page read them as `--desertfox-*` tokens. The options and help pages also take the look of the `ui_style` setting, live, from the `pages.css` of that look, on DesertFox's page classes (`src/shared/follow_ui_style_pages.ts`, `src/shared/page_layout.css`). Thunderbird tells its own color scheme to the pages and to the window, and the background page sees only the OS scheme (measured), so the background sends both schemes and the pages and the label pick.
 - The `commands.json` build and help generation.
 - The native host verbs `editor_start` and `editor_collect`.
 
