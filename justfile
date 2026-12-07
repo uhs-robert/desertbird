@@ -73,6 +73,11 @@ owner-test-status worktree=".":
 owner-test-close worktree=".":
     node --no-warnings tools/owner_test/cli.ts close {{quote(worktree)}}
 
+# Copy dist/desertbird.xpi into the everyday profile (default: Betterbird's, from installs.ini), back up the old xpi and start the app with -purgecaches. Refuses while Betterbird or Thunderbird runs. Options: --app thunderbird, --profile <dir>, --no-start. Only for the real profile: `owner-test` is the throwaway-profile path.
+[positional-arguments]
+install-profile *args: build
+    node --no-warnings tools/install_profile.ts "$@"
+
 # Run the e2e pieces on 3 workers at once (E2E_SHARDS, default 3 here) with the built xpi, in a capped systemd scope. A full run of both apps takes about 20 minutes. One run at a time per machine: a second waits up to 3600 s for the lock, and it builds only after it holds the lock. Arguments go to `npm run e2e`, for example `just e2e betterbird`. E2E_KINDS, E2E_ONLY and E2E_SCALE pick the pieces. Never wrap the recipe in `flock`.
 [positional-arguments]
 e2e *args:

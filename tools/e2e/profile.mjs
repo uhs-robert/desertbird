@@ -256,11 +256,17 @@ export function build_profile(profile_dir, { kind = "default" } = {}) {
   return { profile_dir, folder_dir };
 }
 
-// An app loads a file named <extension id>.xpi from <profile>/extensions. The id comes from the manifest's gecko id.
-export function install_xpi(profile_dir, xpi_path) {
+// The gecko id in an xpi's manifest.
+export function xpi_gecko_id(xpi_path) {
   const manifest = JSON.parse(execFileSync("unzip", ["-p", xpi_path, "manifest.json"], { encoding: "utf8" }));
   const id = manifest.browser_specific_settings?.gecko?.id ?? manifest.applications?.gecko?.id;
   if (!id) throw new Error(`${xpi_path} has no gecko id in its manifest`);
+  return id;
+}
+
+// An app loads a file named <extension id>.xpi from <profile>/extensions. The id comes from the manifest's gecko id.
+export function install_xpi(profile_dir, xpi_path) {
+  const id = xpi_gecko_id(xpi_path);
   copyFileSync(xpi_path, join(profile_dir, "extensions", `${id}.xpi`));
   return id;
 }
