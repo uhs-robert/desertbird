@@ -78,7 +78,7 @@ test("plan_unset drops one override or all of them", () => {
     assert.equal(plan_unset({}, "all").toast, "No settings are edited");
 });
 
-function handler_api(data: Record<string, unknown> = {}) {
+function handler_api(data: Record<string, unknown> = {}, options: { late_changed?: boolean } = {}) {
     const toasts: { text: string; is_error: boolean }[] = [];
     const listeners: ((changes: Record<string, unknown>, area: string) => void)[] = [];
     const api: SettingsApi = {
@@ -87,7 +87,10 @@ function handler_api(data: Record<string, unknown> = {}) {
                 get: async (keys) => Object.fromEntries(keys.filter((key) => key in data).map((key) => [key, structuredClone(data[key])])),
                 set: async (items) => {
                     Object.assign(data, structuredClone(items));
-                    listeners.forEach((listener) => listener(Object.fromEntries(Object.keys(items).map((key) => [key, {}])), "local"));
+                    const fire = () => listeners.forEach((listener) => listener(Object.fromEntries(Object.keys(items).map((key) => [key, {}])), "local"));
+                    // Thunderbird may deliver onChanged on a later task than the one that resolves the write.
+                    if (options.late_changed) setTimeout(fire, 5);
+                    else fire();
                 },
             },
             onChanged: { addListener: (listener) => void listeners.push(listener) },
@@ -164,8 +167,13 @@ test("a whitespace-only value reaches the handler through the router, and an omi
 });
 
 test("a :set racing notify.toggle keeps both changes", async () => {
-    const { api, data, scope } = handler_api();
+    const { data, scope } = handler_api();
     await Promise.all([set_setting(scope, { name: "ui_style", value: "terminal" }), toggle_new_mail_notify(scope), unset_setting(scope, { name: "theme" })]);
     assert.deepEqual(data[SETTINGS_KEY], { ui_style: "terminal", notify_new_mail: true });
-    assert.ok(api);
+});
+
+test("queued edits keep every change when onChanged arrives after the write resolves", async () => {
+    const { data, scope } = handler_api({}, { late_changed: true });
+    await Promise.all([set_setting(scope, { name: "ui_style", value: "terminal" }), toggle_setting(scope, { name: "notify_new_mail" }), set_setting(scope, { name: "toast_ms", value: "1000" })]);
+    assert.deepEqual(data[SETTINGS_KEY], { ui_style: "terminal", notify_new_mail: true, toast_ms: 1000 });
 });
