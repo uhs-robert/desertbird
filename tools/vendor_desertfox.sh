@@ -10,8 +10,8 @@ set -euo pipefail
 
 PIN_SHA=7e6b5d7ff64eb01602ded513e634a34245f03e4c
 UPSTREAM_DIR=src/shared
-# `ui_styles/<name>/{cmdline,panels,pages}.css` are the look sheets of the command line, the which-key panel and the pages (`pages.css` is vendored for the options and help pages), from `src/ui_styles/`. `page_base.css` is the shared base of the pages sheets. The Reticle and Modern looks also carry a `fonts/` folder (the font files and their licenses), copied as bytes.
-# `ui_styles/<name>/{cmdline,panels}.css` are the look sheets of the command line and the which-key panel, from `src/ui_styles/`. The Reticle and Modern looks also carry a `fonts/` folder (the font files and their licenses), copied as bytes.
+# The three style files keep their upstream basenames out of the flat folder: `whichkey_style.ts` and `whichkey_layout.ts` come from `src/shared/whichkey/`, `cmdline_style.ts` from `src/cmdline/style.ts`.
+# `ui_styles/<name>/{cmdline,panels,pages}.css` are the look sheets of the command line, the which-key panel and the pages, from `src/ui_styles/`. `pages.css` and `page_base.css` (from `src/shared/`) are vendored for the options and help pages. The Reticle and Modern looks also carry a `fonts/` folder (the font files and their licenses), copied as bytes.
 # `history_cursor.ts` comes from `src/cmdline/`. `find_match.ts` comes from `src/content/caret/`. Every other file mirrors `src/shared/`.
 COPIED_FILES=(
   keys/token.ts keys/notation.ts keys/matcher.ts keys/compiler.ts
