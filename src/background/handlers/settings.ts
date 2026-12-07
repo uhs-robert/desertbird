@@ -5,6 +5,7 @@ import type { ConfigStorage, ConfigStore } from "../config/store.ts";
 import { plan_set, plan_toggle, plan_unset } from "../config/settings_plan.ts";
 import type { SettingPlan } from "../config/settings_plan.ts";
 import type { SettingName, Settings } from "../config/settings.ts";
+import { keep_chain } from "../../shared/swallow.ts";
 import { notify_refusal, notify_result } from "../notify.ts";
 import type { NotificationsApi } from "../notify.ts";
 import type { HandlerScope } from "./message.ts";
@@ -19,7 +20,7 @@ let queue: Promise<unknown> = Promise.resolve();
 
 function apply(scope: HandlerScope<SettingsApi>, plan: (overrides: Partial<Settings>) => SettingPlan): Promise<void> {
     const run = queue.then(() => apply_now(scope, plan));
-    queue = run.catch(() => undefined);
+    queue = keep_chain(run);
     return run;
 }
 
