@@ -323,7 +323,7 @@ const no_session = async (): Promise<never> => {
 const external_editor = create_external_editor({
     session: messenger.storage.session ?? { get: no_session, set: no_session },
     client: create_editor_client(async (message) => {
-        await require_native_permission(messenger, "The external editor", "external_editor");
+        await require_native_permission(messenger, "The external editor");
         return messenger.runtime.sendNativeMessage(EDITOR_HOST_NAME, message);
     }),
     compose: messenger.compose,
@@ -358,7 +358,7 @@ const bridge = create_bridge_port({
     connect: () => messenger.runtime.connectNative(BRIDGE_HOST_NAME),
     native_permission_granted: () => messenger.permissions.contains({ permissions: ["nativeMessaging"] }),
     say_permission_missing() {
-        const text = missing_permission_message("The bridge", "bridge");
+        const text = missing_permission_message("The bridge");
         console.warn(`desertbird: ${text}`);
         notify_refusal({ ...messenger, toasts: hud }, text).catch(console.error);
     },

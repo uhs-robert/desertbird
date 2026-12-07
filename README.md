@@ -312,7 +312,7 @@ Saving a draft needs the `compose.save` permission, which Thunderbird shows on i
 - Thunderbird 153 does not support action buttons on notifications, so DesertBird notifications have none.
 - Some keys stay Thunderbird's, such as `Ctrl+Enter` and `Ctrl+S` in the compose window. A single key that is missing from a table reaches Thunderbird. See [docs/thunderbird-behavior.md](docs/thunderbird-behavior.md).
 - The privileged part is an Experiment, and it can break when Thunderbird internals change between ESR releases. A fixed table of calls keeps the breakage in one small file. See [Risks](docs/design.md#risks).
-- The `nativeMessaging` permission is optional. The options page asks for it when you save `external_editor` or `bridge` as true. The `addressBooks` permission is optional too and is asked for when you save `bridge_share_contacts` as true. A key or a bridge start with no grant refuses with a message that says how to grant it. The native host itself is optional too.
+- The `nativeMessaging` permission is optional. The options page asks for it when you save `external_editor` or `bridge` as true. The `addressBooks` permission is optional too and is asked for when you save `bridge_share_contacts` as true. `:permissions.grant nativeMessaging` (or `addressBooks`) opens a page with a Grant button for the same prompt, and the bridge connects after it with no restart. A key or a bridge start with no grant refuses with a message that says how to grant it. The native host itself is optional too.
 - A first install opens the help page once. An update does not.
 
 ## 🔒 Privacy

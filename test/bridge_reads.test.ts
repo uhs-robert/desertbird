@@ -254,7 +254,7 @@ test("contacts refuses while the addressBooks permission is missing, and makes n
     const { read, calls } = reads_under_test({ contacts: [card()] }, {}, false);
     const answer = (await read("contacts", { query: "ann" })) as { ok: boolean; message: string };
     assert.equal(answer.ok, false);
-    assert.match(answer.message, /addressBooks permission is not granted.*bridge_share_contacts/);
+    assert.match(answer.message, /addressBooks permission is not granted.*:permissions\.grant addressBooks/);
     assert.deepEqual(calls, ["permission"]);
 });
 
