@@ -6,11 +6,17 @@ import type { ConfigStorage } from "../background/config/store.ts";
 import { registry } from "../background/commands/index.ts";
 import { default_keymap_of, default_typing_keymap, effective_menu_keymap } from "../background/commands/tab_keymaps.ts";
 import { help_groups } from "./model.ts";
-import type { HelpEntry } from "./model.ts";
+import type { HelpEntry, HelpKey } from "./model.ts";
+import { follow_theme } from "../shared/follow_theme.ts";
+import { follow_ui_style_pages } from "../shared/follow_ui_style_pages.ts";
 
 declare const messenger: ConfigStorage;
 
+follow_ui_style_pages(follow_theme());
+
 const store = create_config_store(messenger);
+/** The number of `data-accent` values the look sheets color. */
+const COMMAND_ACCENTS = 5;
 const groups_element = document.getElementById("groups") as HTMLElement;
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, class_name?: string): HTMLElementTagNameMap[K] {
@@ -20,40 +26,40 @@ function make<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, clas
     return node;
 }
 
-function keys_cell(entry: HelpEntry): HTMLTableCellElement {
-    const cell = make("td");
-    if (entry.keys.length === 0) cell.append(make("span", "none", "none"));
+const KEY_PLACE: Record<HelpKey["where"], string> = { message: "in a message", typing: "in a text field", menu: "in an open menu", "": "" };
+
+function key_list(entry: HelpEntry): HTMLElement {
+    const list = make("div", undefined, "desertfox-help-keys");
+    if (entry.keys.length === 0) list.append(make("span", "no keys", "desertfox-help-muted"));
     for (const key of entry.keys) {
-        cell.append(make("kbd", key.keys));
-        const note = [{ message: "in a message", typing: "in a text field", menu: "in an open menu", "": "" }[key.where], key.args].filter((part) => part !== "").join(", ");
-        if (note !== "") cell.append(make("span", note, "args"));
-        cell.append(document.createElement("br"));
+        const line = make("div", undefined, "desertfox-help-key-line");
+        if (key.where !== "") line.append(make("span", KEY_PLACE[key.where], "desertfox-help-mode"));
+        line.append(make("span", undefined, "desertfox-keycaps"));
+        line.lastElementChild!.append(make("kbd", key.keys, "desertfox-keycap"));
+        if (key.args !== "") line.append(make("span", key.args, "desertfox-help-muted"));
+        list.append(line);
     }
-    return cell;
+    return list;
 }
 
-function command_cell(entry: HelpEntry): HTMLTableCellElement {
-    const cell = make("td");
+function command_card(entry: HelpEntry, group_index: number): HTMLElement {
+    const head = make("div", undefined, "desertfox-help-command-head");
+    head.append(make("h3", entry.label), key_list(entry));
+    const card = make("section", undefined, "desertfox-help-command");
+    // The number cycles over the groups, so a look can color the cards by group.
+    card.dataset.accent = String(group_index % COMMAND_ACCENTS);
+    card.append(head, make("p", entry.intent));
     // A command that runs in the mail window has no command line form: the keys are its only way in.
-    cell.append(make("code", entry.runs_in === "background" ? entry.usage : "keys only"));
-    return cell;
+    card.append(entry.runs_in === "background" ? make("pre", entry.usage, "desertfox-help-usage") : make("p", "Keys only. It has no command line form.", "desertfox-help-muted"));
+    return card;
 }
 
 async function render(): Promise<void> {
     const config = await store.read();
     groups_element.replaceChildren(
-        ...help_groups(registry, effective_keymap(config.user_keymap), default_keymap_of("message"), default_typing_keymap(), effective_menu_keymap(config.user_keymap.menu)).map((group) => {
-            const table = make("table");
-            const head = make("tr");
-            head.append(...["Keys", "Command", "What it does"].map((title) => make("th", title)));
-            table.append(head);
-            for (const entry of group.entries) {
-                const row = make("tr");
-                row.append(keys_cell(entry), command_cell(entry), make("td", entry.intent));
-                table.append(row);
-            }
+        ...help_groups(registry, effective_keymap(config.user_keymap), default_keymap_of("message"), default_typing_keymap(), effective_menu_keymap(config.user_keymap.menu)).map((group, index) => {
             const section = make("section");
-            section.append(make("h2", group.name), table);
+            section.append(make("h2", group.name), ...group.entries.map((entry) => command_card(entry, index)));
             return section;
         }),
     );

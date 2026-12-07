@@ -1,15 +1,10 @@
-/* The theme tokens (--desertfox-*) come from the stored theme through follow_theme. */
-:root { color-scheme: light dark; }
-body { font: message-box; max-width: 52em; margin: 1em auto; background: var(--desertfox-bg-core); color: var(--desertfox-fg-core); }
-h1, h2 { color: var(--desertfox-primary); }
-label { display: block; margin: 0.4em 0; }
-label span { display: inline-block; min-width: 14em; }
-input, select, textarea, button { background: var(--desertfox-bg-mantle); color: var(--desertfox-fg-core); border: 1px solid var(--desertfox-border); border-radius: 3px; font: inherit; }
-button:hover { background: var(--desertfox-selection); }
-input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible { outline: 2px solid var(--desertfox-accent); outline-offset: 1px; }
-table { border-collapse: collapse; width: 100%; }
-td, th { padding: 0.15em 0.4em; text-align: left; }
-tr.removed td { text-decoration: line-through; opacity: 0.6; }
-label textarea { vertical-align: top; width: 32em; }
+/* What the options page adds to the shared sheets (`page_base.css`, `page_layout.css`, the look's `pages.css`). The colors all come from them. */
+
+/* The binding tables have four columns, not the five of DesertFox's parameter table, so the fixed widths of its sheet give way to the content. */
+.desertfox-help-params.bindings { table-layout: auto; }
+.desertfox-help-params.bindings :is(th, td):nth-child(n) { width: auto; }
+.desertfox-help-params.bindings .desertfox-settings-input { width: 100%; }
+.desertfox-settings-row textarea { width: 32em; }
+.desertfox-settings-row > .desertfox-settings-head { font-weight: bold; }
 #status { min-height: 1.5em; }
 #status.error { color: var(--desertfox-error); }

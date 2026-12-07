@@ -1,0 +1,51 @@
+/* The layout of DesertFox's help page, which DesertFox keeps in an inline style of help/home.html. The look sheets (`pages.css`) set only colors, borders, radii and fonts, so the own pages link this sheet after `page_base.css`. Extension pages allow no inline style. The sidebar, the section nav and the drawer rules are left out: the own pages have none. */
+
+/* The layout is measured in 16px rems, so the root stays 16px until the screen is very wide. `page_base.css` sets 15px for the new tab page. */
+html { background: var(--desertfox-bg-core); font-size: 16px; }
+@media (min-width: 1600px) { html { font-size: clamp(16px, calc(16px + (100vw - 1600px) * 2 / 1840), 18px); } }
+body { margin: 0; }
+.desertfox-help {
+  --desertfox-font: calc(0.9375rem * var(--desertfox-font-scale, 1))/1.5 var(--desertfox-font-family, system-ui, sans-serif);
+  display: flex; min-height: 100vh;
+  background: var(--desertfox-bg-core); color: var(--desertfox-fg-core);
+  font: var(--desertfox-font); font-weight: 500; accent-color: var(--desertfox-primary);
+}
+.desertfox-help-page { box-sizing: border-box; flex: 1; min-width: 0; max-width: clamp(60rem, calc(60rem + (100vw - 1600px) * .5), 110rem); padding: var(--desertfox-space-3) 2rem 4rem; }
+.desertfox-help-page :is(p, li, .desertfox-help-tip) { max-width: 80ch; }
+@media (min-width: 1600px) { .desertfox-help-page { margin-inline: auto; } }
+.desertfox-help-page a { color: var(--desertfox-primary); text-underline-offset: .15em; }
+.desertfox-help h1 { margin: 0 0 var(--desertfox-space-3); color: var(--desertfox-primary); font-size: 1.85em; line-height: 1.2; }
+.desertfox-help h2 { margin: var(--desertfox-space-4) 0 var(--desertfox-space-3); padding-bottom: var(--desertfox-space-1); border-bottom: 1px solid transparent; font-size: 1.35em; line-height: 1.3; }
+.desertfox-help h3 { margin: 0 0 var(--desertfox-space-1); font-size: 1.1em; }
+.desertfox-help [hidden] { display: none; }
+.desertfox-help kbd { color: var(--desertfox-primary); }
+.desertfox-help-muted { opacity: .6; }
+.desertfox-help-tip { margin: 0 0 1rem; padding: .6rem .9rem; }
+
+.desertfox-help-command { margin: var(--desertfox-space-3) 0; padding: .75rem 1rem; }
+.desertfox-help-command p { margin: var(--desertfox-space-1) 0; }
+.desertfox-help-command-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--desertfox-space-1) var(--desertfox-space-3); }
+.desertfox-help-command-head h3 { margin: 0; }
+.desertfox-help-keys { display: flex; flex-direction: column; align-items: flex-end; gap: var(--desertfox-space-1); font-size: .9em; }
+.desertfox-help-key-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--desertfox-space-2); }
+.desertfox-help-usage { margin: var(--desertfox-space-2) 0; padding: .35rem .6rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.desertfox-help-mode { padding: 0 .55rem; font-size: .8em; line-height: 1.5; }
+
+.desertfox-help table { border-collapse: collapse; margin: .5rem 0; }
+.desertfox-help th, .desertfox-help td { padding: .3rem 1rem .3rem 0; text-align: left; vertical-align: top; }
+.desertfox-help-params { width: 100%; table-layout: fixed; }
+.desertfox-help-params :is(th, td) { overflow-wrap: anywhere; }
+.desertfox-help-params th { color: color-mix(in srgb, var(--desertfox-fg-core) 70%, transparent); font-size: .85em; text-transform: uppercase; }
+.desertfox-help-params tr + tr { border-top: 1px solid transparent; }
+
+.desertfox-settings-row { display: flex; flex-direction: column; gap: .25rem; padding: .6rem 0; border-bottom: 1px solid transparent; }
+.desertfox-settings-head { display: flex; align-items: center; gap: .5rem; }
+.desertfox-settings-doc { margin: 0; }
+/* One look for every form control. :where() keeps the specificity at zero, so a class rule still wins. */
+:where(.desertfox-help-page :is(input:not([type="checkbox"], [type="radio"]), select, textarea, .desertfox-settings-input)) {
+  max-width: 100%; box-sizing: border-box; padding: .25rem .5rem; border-style: solid; border-width: 1px;
+  color: var(--desertfox-fg-core); font: inherit;
+}
+:where(.desertfox-help-page button) { padding: .2rem .75rem; border-style: solid; border-width: 1px; color: var(--desertfox-fg-core); font: inherit; cursor: pointer; }
+:where(.desertfox-help-page button:disabled) { opacity: .4; cursor: default; }
+.desertfox-help-page .desertfox-settings-input[aria-invalid="true"] { border-color: var(--desertfox-error); }
