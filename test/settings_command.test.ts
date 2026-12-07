@@ -55,10 +55,10 @@ test("plan_set writes a value, drops one equal to the default and shows with no 
     const set = plan_set({}, "toast_ms", "1000");
     assert.deepEqual(set.overrides, { toast_ms: 1000 });
     assert.deepEqual(plan_set({ toast_ms: 1000 }, "toast_ms", String(SETTING_DEFAULTS.toast_ms)).overrides, {});
-    const shown = plan_set({ toast_ms: 1000 }, "toast_ms", "");
+    const shown = plan_set({ toast_ms: 1000 }, "toast_ms", undefined);
     assert.equal(shown.overrides, undefined);
     assert.match(shown.toast, /toast_ms is 1000, default/);
-    assert.match(plan_set({}, "toast_ms", "").toast, /, the default$/);
+    assert.match(plan_set({}, "toast_ms", undefined).toast, /, the default$/);
     assert.equal(plan_set({}, "toast_ms", "5").refused, true);
 });
 
@@ -127,4 +127,18 @@ test("completion offers the setting names, then the values of a boolean, a choic
     assert.deepEqual(await names("set toast_ms "), []);
     assert.ok(!(await names("toggle ")).includes("toast_ms"));
     assert.ok((await names("unset ")).includes("all"));
+});
+
+test("a value of only spaces is set, not shown", async () => {
+    assert.deepEqual(plan_set({}, "cmdline_prompt", " ").overrides, { cmdline_prompt: " " });
+    assert.deepEqual(args_of('set cmdline_prompt " "'), { name: "cmdline_prompt", value: " " });
+    const { data, scope } = handler_api();
+    await set_setting(scope, { name: "cmdline_prompt", value: " " });
+    assert.deepEqual(data[SETTINGS_KEY], { cmdline_prompt: " " });
+});
+
+test("two commands at once keep both changes", async () => {
+    const { data, scope } = handler_api();
+    await Promise.all([set_setting(scope, { name: "ui_style", value: "terminal" }), toggle_setting(scope, { name: "notify_new_mail" }), unset_setting(scope, { name: "theme" })]);
+    assert.deepEqual(data[SETTINGS_KEY], { ui_style: "terminal", notify_new_mail: true });
 });

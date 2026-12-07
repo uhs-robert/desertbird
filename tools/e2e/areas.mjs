@@ -32,6 +32,8 @@ export const area_rules = [
   // The folder list of the command line completes from the folder pane.
   { globs: ["src/background/cmdline/folder_rows.ts"], areas: ["cmdline", "folders"] },
   { globs: ["src/background/cmdline/**", "src/background/{commands,handlers}/cmdline.ts", "src/overlay/{cmdline,confirm,line_edit}.*"], areas: ["cmdline"] },
+  // The setting commands run from the command line and change what the options page shows.
+  { globs: ["src/background/{commands,handlers}/settings.ts"], areas: ["cmdline", "own_pages"] },
   // The message window type is read by the command line, the body requests and the tab close.
   { globs: ["src/background/window_types.ts"], areas: ["cmdline", "message_body", "tabs"] },
   { globs: ["src/background/hud/**", "src/overlay/{hud,panel_fonts,which_key_height}.*", "src/background/new_mail_notify.ts", "src/background/commands/new_mail.ts"], areas: ["hud"] },

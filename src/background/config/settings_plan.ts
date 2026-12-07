@@ -30,9 +30,9 @@ function with_value(overrides: Partial<Settings>, name: SettingName, value: unkn
     return JSON.stringify(value) === JSON.stringify(SETTING_DEFAULTS[name]) ? rest : { ...rest, [name]: value };
 }
 
-/** An empty `text` shows the setting. A value that does not parse is refused with the reason. */
-export function plan_set(overrides: Partial<Settings>, name: SettingName, text: string): SettingPlan {
-    if (text.trim() === "") return show(overrides, name);
+/** No `text` shows the setting. Text that is empty or only spaces is a value like any other, since a line takes spaces. A value that does not parse is refused with the reason. */
+export function plan_set(overrides: Partial<Settings>, name: SettingName, text: string | undefined): SettingPlan {
+    if (text === undefined) return show(overrides, name);
     const parsed = parse_setting_text(name, text);
     if ("error" in parsed) return { toast: `${name}: ${parsed.error}`, refused: true };
     return { toast: `${name} is ${text_of(name, parsed.value)}`, overrides: with_value(overrides, name, parsed.value) };

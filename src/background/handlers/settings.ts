@@ -14,7 +14,16 @@ export type SettingsApi = ConfigStorage & NotificationsApi;
 // One store per storage object: each store adds its own `onChanged` listener.
 const stores = new WeakMap<object, ConfigStore>();
 
-async function apply(scope: HandlerScope<SettingsApi>, plan: (overrides: Partial<Settings>) => SettingPlan): Promise<void> {
+// Two commands from two windows would read the same override map and the later write would drop the earlier change, so each read-plan-write waits for the one before it. The options page save is not in this queue.
+let queue: Promise<unknown> = Promise.resolve();
+
+function apply(scope: HandlerScope<SettingsApi>, plan: (overrides: Partial<Settings>) => SettingPlan): Promise<void> {
+    const run = queue.then(() => apply_now(scope, plan));
+    queue = run.catch(() => undefined);
+    return run;
+}
+
+async function apply_now(scope: HandlerScope<SettingsApi>, plan: (overrides: Partial<Settings>) => SettingPlan): Promise<void> {
     const { api } = scope;
     let store = stores.get(api.storage);
     if (store === undefined) stores.set(api.storage, (store = create_config_store(api)));
@@ -23,7 +32,7 @@ async function apply(scope: HandlerScope<SettingsApi>, plan: (overrides: Partial
     await (result.refused ? notify_refusal : notify_result)(api, result.toast, scope.window_id);
 }
 
-export const set_setting = (scope: HandlerScope<SettingsApi>, args: { name: string; value?: string }): Promise<void> => apply(scope, (overrides) => plan_set(overrides, args.name as SettingName, args.value ?? ""));
+export const set_setting = (scope: HandlerScope<SettingsApi>, args: { name: string; value?: string }): Promise<void> => apply(scope, (overrides) => plan_set(overrides, args.name as SettingName, args.value));
 
 export const toggle_setting = (scope: HandlerScope<SettingsApi>, args: { name: string }): Promise<void> => apply(scope, (overrides) => plan_toggle(overrides, args.name as SettingName));
 
