@@ -39,7 +39,8 @@ const differing_rows = (one, other) => {
 
 // DesertBird's toolbar button and its open popup on Betterbird, read from the shots. Thunderbird places the button elsewhere and is not pinned.
 const DESERTBIRD_BUTTON = { betterbird: [1127, 21] };
-const DESERTBIRD_POPUP_REGION = "1066,38 170x72";
+// Inset from the original "1066,38 170x72": 2 px left and top, 4 px right and bottom, the most that keeps the focus rings in. The edge band holds the popup's antialiased border and shadow, which shift by a value between shots since Betterbird 153.8.
+const DESERTBIRD_POPUP_REGION = "1068,40 164x66";
 const DESERTBIRD_HELP_ENTRY = [1100, 89];
 // The share of bytes two shots of the popup region differ in. A closed popup leaves at most a hover mark of the page below (measured 1.4%), an open one covers most of it (65%).
 const share_differing = (one, other) => one.reduce((count, byte, index) => count + (byte !== other[index] ? 1 : 0), 0) / one.length;
