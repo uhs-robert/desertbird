@@ -83,7 +83,7 @@ const NO_SUCH_FOLDER = refuse("no such folder");
 const NO_SUCH_MESSAGE = refuse("no such message");
 const ENCRYPTED = refuse("the message is encrypted, so its body never leaves Thunderbird");
 
-const NO_CONTACTS_PERMISSION = refuse("the addressBooks permission is not granted, open the DesertBird options, set bridge_share_contacts to true and press Save, then allow the prompt");
+const NO_CONTACTS_PERMISSION = refuse("the addressBooks permission is not granted, run :permissions.grant addressBooks and press Grant");
 const QUERY_TOO_SHORT = refuse("the query is too short, every word needs at least 2 characters");
 const CONTACTS_FAILED = refuse("the address book could not be searched");
 

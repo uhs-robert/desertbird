@@ -1,0 +1,6 @@
+:root {
+    color-scheme: light dark;
+}
+body { margin: 0; padding: 2em; font: 15px sans-serif; }
+main { max-width: 32em; margin: 0 auto; }
+button { padding: 6px 18px; font: inherit; cursor: pointer; }

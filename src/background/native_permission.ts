@@ -1,7 +1,13 @@
-// The `nativeMessaging` and `addressBooks` permissions are optional. The options page asks for them when the user saves a setting that needs them, and every native call and every contacts search checks its permission first. `addressBooks` is one grant for reading and changing contacts, which Thunderbird does not split. `test/no_address_book_write.test.ts` limits which files may name an address-book API.
+// The `nativeMessaging` and `addressBooks` permissions are optional. The options page asks for them when the user saves a setting that needs them, `:permissions.grant` opens a page that asks, and every native call and every contacts search checks its permission first. `addressBooks` is one grant for reading and changing contacts, which Thunderbird does not split. `test/no_address_book_write.test.ts` limits which files may name an address-book API.
 
 export const NATIVE_PERMISSION = "nativeMessaging";
 export const ADDRESS_BOOKS_PERMISSION = "addressBooks";
+
+/** The permissions the grant page can ask for. The names live here because this file is one of the two allowed to name `addressBooks` (`test/no_address_book_write.test.ts`). */
+export const GRANTABLE_PERMISSIONS = [NATIVE_PERMISSION, ADDRESS_BOOKS_PERMISSION] as const;
+export type GrantablePermission = (typeof GRANTABLE_PERMISSIONS)[number];
+
+export const is_grantable = (value: unknown): value is GrantablePermission => (GRANTABLE_PERMISSIONS as readonly unknown[]).includes(value);
 
 export interface PermissionsApi {
     permissions: {
@@ -13,10 +19,10 @@ export interface PermissionsApi {
 /** Thrown before a native call when the permission is not granted. The message says how to grant it and can be shown as it is. */
 export class NativePermissionMissing extends Error {}
 
-export const missing_permission_message = (feature: string, setting: string): string => `${feature} needs the ${NATIVE_PERMISSION} permission, which is not granted. Open the DesertBird options, set ${setting} to true and press Save, then allow the prompt.`;
+export const missing_permission_message = (feature: string): string => `${feature} needs the ${NATIVE_PERMISSION} permission, which is not granted. Run :permissions.grant ${NATIVE_PERMISSION} and press Grant.`;
 
-export async function require_native_permission(api: PermissionsApi, feature: string, setting: string): Promise<void> {
-    if (!(await api.permissions.contains({ permissions: [NATIVE_PERMISSION] }))) throw new NativePermissionMissing(missing_permission_message(feature, setting));
+export async function require_native_permission(api: PermissionsApi, feature: string): Promise<void> {
+    if (!(await api.permissions.contains({ permissions: [NATIVE_PERMISSION] }))) throw new NativePermissionMissing(missing_permission_message(feature));
 }
 
 /** The optional permissions a save of these settings needs, in the order they are asked for. Empty when none of the settings is on. */

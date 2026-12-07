@@ -17,8 +17,8 @@ test("the manifest lists nativeMessaging and addressBooks as optional only", () 
 });
 
 test("a missing grant throws a message that says how to grant it, and a grant passes", async () => {
-    await assert.rejects(require_native_permission(api_with(false), "The external editor", "external_editor"), (error: Error) => error instanceof NativePermissionMissing && /options.*external_editor.*Save/.test(error.message));
-    await require_native_permission(api_with(true), "The bridge", "bridge");
+    await assert.rejects(require_native_permission(api_with(false), "The external editor"), (error: Error) => error instanceof NativePermissionMissing && error.message === "The external editor needs the nativeMessaging permission, which is not granted. Run :permissions.grant nativeMessaging and press Grant.");
+    await require_native_permission(api_with(true), "The bridge");
 });
 
 test("a request asks for the permissions in one call and returns the answer", async () => {

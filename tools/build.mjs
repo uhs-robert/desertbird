@@ -247,6 +247,10 @@ for (const file of ["hud.html", "hud.css"]) copyFileSync(join(root, "src", "over
 mkdirSync(join(out_dir, "popup"), { recursive: true });
 await build({ ...shared_options, entryPoints: ["src/popup/popup.ts"], outfile: join(out_dir, "popup", "popup.js") });
 for (const file of ["popup.html", "popup.css"]) copyFileSync(join(root, "src", "popup", file), join(out_dir, "popup", file));
+// The grant page is an extension page that asks Thunderbird for an optional permission.
+mkdirSync(join(out_dir, "grant"), { recursive: true });
+await build({ ...shared_options, entryPoints: ["src/grant/grant.ts"], outfile: join(out_dir, "grant", "grant.js") });
+for (const file of ["grant.html", "grant.css"]) copyFileSync(join(root, "src", "grant", file), join(out_dir, "grant", file));
 mkdirSync(join(out_dir, "icons"), { recursive: true });
 copyFileSync(join(root, "src", "icons", "desertbird.svg"), join(out_dir, "icons", "desertbird.svg"));
 copyFileSync(join(root, "src", "icons", "desertbird-128.png"), join(out_dir, "icons", "desertbird-128.png"));
@@ -299,5 +303,5 @@ if (compose_keys_bytes > COMPOSE_MAX_BYTES) {
     process.exit(1);
 }
 
-execFileSync("zip", ["-q", "-X", "-D", "-r", "desertbird.xpi", "manifest.json", "background.js", "experiment", "content", "options", "overlay", "help", "popup", "icons", "vendor"], { cwd: out_dir });
+execFileSync("zip", ["-q", "-X", "-D", "-r", "desertbird.xpi", "manifest.json", "background.js", "experiment", "content", "options", "overlay", "help", "popup", "grant", "icons", "vendor"], { cwd: out_dir });
 console.log(`build: ${out_dir} (${[...parent_sizes.map(([name, bytes]) => `${name}.js ${bytes} bytes`), ...actor_sizes.map(([actor, bytes]) => `${actor.name}.sys.mjs ${bytes} bytes`), `content/key_matcher.js ${content_key_matcher_bytes} bytes`, `message_display.js ${message_display_bytes} bytes`, `page_keys.js ${page_keys_bytes} bytes`, `compose_keys.js ${compose_keys_bytes} bytes`].join(", ")})`);
