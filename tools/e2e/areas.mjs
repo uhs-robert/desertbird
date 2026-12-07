@@ -42,6 +42,8 @@ export const area_rules = [
   { globs: ["src/options/**"], areas: ["own_pages"] },
   // The toolbar popup and its icon run only by hand: no piece clicks a toolbar button, and the unit tests read the request handler.
   { globs: ["src/popup/**", "src/icons/**", "src/background/popup_requests.ts"], areas: [] },
+  // No piece clicks Grant: a headless run cannot answer the permission prompt.
+  { globs: ["src/grant/**", "src/background/{commands,handlers}/{permissions,grant}.ts"], areas: [] },
   { globs: ["src/content/body_hints.ts"], areas: ["hints", "message_body"] },
   // The own pages (options, help) run these same body scripts for j, q and /.
   { globs: ["src/content/{body_find,body_keys,shared_key_matcher}.ts"], areas: ["message_body", "own_pages"] },
