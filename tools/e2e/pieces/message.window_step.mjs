@@ -145,7 +145,9 @@ async function run_window_step(instance, ctx) {
     await after_keys(["m", "u"], id, `m u to mark ${id} unread`, (flags) => flags.read === false);
     await step_to(gap_window_id, ["K"], subject, `K after marking ${id} unread`);
   }
-  if ((await instance.ask("state")).flags["reading-plain@fixture.invalid"]?.flagged !== true) await after_keys(["m", "s"], "reading-plain", "m s to star the plain message", (flags) => flags.flagged === true);
+  // The star must be the last mark before the gap keys, so the first undo a gap u runs takes it off. Plain keeps its star from the Escape section, so m s clears it first: else the last mark is the m u on html, and an undo would leave the star.
+  if ((await instance.ask("state")).flags["reading-plain@fixture.invalid"]?.flagged === true) await after_keys(["m", "s"], "reading-plain", "m s to clear the star of the plain message", (flags) => flags.flagged === false);
+  await after_keys(["m", "s"], "reading-plain", "m s to star the plain message as the last mark", (flags) => flags.flagged === true);
   const gap_since = Date.now();
   for (const key of [["]"], ["-k", "space"], ["u"], ["u"], ["u"]]) (await instance.press(key), await sleep(GAP_MS));
   await sleep(2000);
