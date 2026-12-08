@@ -168,7 +168,7 @@ test("the view keys run the planned commands with the planned args", () => {
         sd: { id: "sort.set", args: { by: "date", order: "descending" }, label: "Date" },
         so: { id: "sort.set", args: { by: "current", order: "toggle" }, label: "Toggle direction" },
         eM: { id: "pane.toggle", args: { pane: "message" }, label: "Toggle message pane" },
-        eF: { id: "pane.toggle", args: { pane: "folder" }, label: "Toggle folder pane" },
+        eE: { id: "pane.toggle", args: { pane: "folder" }, label: "Toggle folder pane" },
     };
     for (const [keys, binding] of Object.entries(planned)) assert.deepEqual(normal[keys], binding, keys);
 });

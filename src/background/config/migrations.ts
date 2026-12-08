@@ -46,9 +46,26 @@ const move_pane_keys: Migration = (stored) => {
     return { ...stored, [USER_KEYMAP_STORAGE_KEY]: { ...keymap, normal: next } };
 };
 
+/** Version 4 moves the folder pane toggle from `eF` to `eE`. Unlike version 3 it moves a user binding too, because `eF` held the default and a row there is a choice about that key. A `null` that unbinds the default moves to `eE` and a user binding moves with it. A row the user already has on `eE` wins: the `eF` row then goes if it is a `null` and stays if it is a binding, so no binding is lost. */
+const move_folder_toggle: Migration = (stored) => {
+    const keymap = stored[USER_KEYMAP_STORAGE_KEY];
+    if (typeof keymap !== "object" || keymap === null || Array.isArray(keymap)) return stored;
+    const normal = (keymap as { normal?: unknown }).normal;
+    if (typeof normal !== "object" || normal === null || Array.isArray(normal)) return stored;
+    const next: Record<string, unknown> = { ...normal };
+    const old_row = Object.keys(next).find((spelled) => token_form(spelled) === token_form("eF"));
+    if (old_row === undefined) return stored;
+    const has_new_row = Object.keys(next).some((spelled) => token_form(spelled) === token_form("eE"));
+    if (!has_new_row) {
+        next["eE"] = next[old_row];
+        delete next[old_row];
+    } else if (next[old_row] === null) delete next[old_row];
+    return { ...stored, [USER_KEYMAP_STORAGE_KEY]: { ...keymap, normal: next } };
+};
+
 /** `MIGRATIONS[n]` turns data at version `n + 1` into version `n + 2`. Version 1 is the first shape, so the list starts empty. */
 export type Migration = (stored: StoredConfig) => StoredConfig;
-export const MIGRATIONS: readonly Migration[] = [bound_settings, move_pane_keys];
+export const MIGRATIONS: readonly Migration[] = [bound_settings, move_pane_keys, move_folder_toggle];
 
 export const CONFIG_VERSION = MIGRATIONS.length + 1;
 
