@@ -27,14 +27,30 @@ test("a remote tab gets the focus when nothing or the tab strip has it", () => {
 });
 
 // The popup opens the Settings or help tab while its own browser still holds the focus.
-test("a remote tab gets the focus from an add-on's toolbar popup, and not from another browser", () => {
-    const popup_browser = { localName: "browser", getAttribute: (name: string) => (name === "webextension-view-type" ? "popup" : null) };
+test("a remote tab gets the focus from an add-on's toolbar popup, and not from a browser inside the tab panels", () => {
+    const popup_browser = { localName: "browser", closest: () => null, getAttribute: (name: string) => (name === "webextension-view-type" ? "popup" : null) };
     const from_popup = window_with(popup_browser, { isRemoteBrowser: true });
     focus_remote_tab(from_popup.window);
     assert.deepEqual(from_popup.focused, ["browser"]);
-    const from_other_browser = window_with({ localName: "browser", getAttribute: () => null } as never, { isRemoteBrowser: true });
-    focus_remote_tab(from_other_browser.window);
-    assert.deepEqual(from_other_browser.focused, []);
+    const in_panels = (selector: string) => selector === "#tabpanelcontainer";
+    const from_panel_browser = window_with({ localName: "browser", closest: in_panels } as never, { isRemoteBrowser: true });
+    focus_remote_tab(from_panel_browser.window);
+    assert.deepEqual(from_panel_browser.focused, []);
+});
+
+// The spaces toolbar's Mail button holds the focus after F6, and the page never saw its keys.
+test("a remote tab gets the focus from a toolbar button, and not from a text field outside the tab panels", () => {
+    const outside_panels = () => null;
+    for (const id of ["mailButton", "calendarButton"]) {
+        const { window, focused } = window_with({ localName: "button", id, closest: outside_panels } as never, { isRemoteBrowser: true });
+        focus_remote_tab(window);
+        assert.deepEqual(focused, ["browser"], id);
+    }
+    for (const localName of ["input", "search-textbox"]) {
+        const { window, focused } = window_with({ localName, closest: outside_panels } as never, { isRemoteBrowser: true });
+        focus_remote_tab(window);
+        assert.deepEqual(focused, [], localName);
+    }
 });
 
 test("an element the user focused keeps the focus, and a page that is not remote is left alone", () => {
