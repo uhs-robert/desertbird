@@ -13,6 +13,7 @@ import { guard, load_platform, open_label_windows, open_overlay_windows, tabmail
 import type { ExtensionContext, MainWindow } from "./platform.ts";
 import type { KeydownEvent } from "./runtime.ts";
 import { front_about_3pane } from "./view.ts";
+import { release_start_page, release_start_page_unless_quitting } from "./start_page.ts";
 import { CMDLINE_INITIAL_HEIGHT_PX, OVERLAY_READY_TITLE } from "../shared/protocol.ts";
 import type { OverlayClosed, OverlayMountArgs, OverlayResizeArgs, OverlaySetModeLabelArgs, OverlaySurface, OverlayUnmountArgs } from "../shared/protocol.ts";
 
@@ -246,6 +247,7 @@ export function get_overlay_api(context: ExtensionContext & { extension: Overlay
             unmount: guard("overlay.unmount", (args: OverlayUnmountArgs): void => ensure_host(context).unmount(args)),
             resize: guard("overlay.resize", (args: OverlayResizeArgs): number => ensure_host(context).resize(args)),
             setModeLabel: guard("overlay.setModeLabel", (args: OverlaySetModeLabelArgs): void => ensure_mode_label(context).set(args)),
+            releaseStartPage: guard("overlay.releaseStartPage", release_start_page),
             onClosed: new (load_platform().ExtensionCommon.EventManager)({
                 context,
                 name: "overlay.onClosed",
@@ -259,7 +261,7 @@ export function get_overlay_api(context: ExtensionContext & { extension: Overlay
     };
 }
 
-/** Removes every overlay and every listener, and forgets the event subscribers. */
+/** Removes every overlay and every listener, forgets the event subscribers, and gives the old start page back unless the app quits. */
 export function shutdown(): void {
     host?.shutdown();
     host = null;
@@ -271,4 +273,5 @@ export function shutdown(): void {
     remove_cursor_sheet?.();
     remove_cursor_sheet = null;
     closed_listeners.clear();
+    release_start_page_unless_quitting();
 }

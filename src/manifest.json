@@ -96,6 +96,14 @@
                 "script": "experiment/zoom.js"
             }
         },
+        "startpage": {
+            "schema": "experiment/startpage.schema.json",
+            "parent": {
+                "scopes": ["addon_parent"],
+                "paths": [["startpage"]],
+                "script": "experiment/startpage.js"
+            }
+        },
         "context": {
             "schema": "experiment/context.schema.json",
             "parent": {

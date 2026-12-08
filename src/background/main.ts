@@ -3,7 +3,7 @@
 import { COMPILED_KEYMAP_VERSION, KEYMAP_STORAGE_KEY, SEARCH_HISTORY_STORAGE_KEY } from "../shared/protocol.ts";
 import type { KeyTrees } from "./cmdline/completion.ts";
 import type { TreeBranch } from "../../vendor/desertfox/prefix_tree.ts";
-import type { AppApi, ComposewinApi, HintsApi, HudChanged, KeymapTree, KeysApi, KeysEvent, MenukeysApi, OverlayApi, PagesApi } from "../shared/protocol.ts";
+import type { AppApi, ComposewinApi, HintsApi, HudChanged, KeymapTree, KeysApi, KeysEvent, MenukeysApi, OverlayApi, OverlayStartPageApi, PagesApi } from "../shared/protocol.ts";
 import { KEEPS_SELECTION_IDS, UNREPEATABLE_IDS, hold_command_ids, registry } from "./commands/index.ts";
 import { COMPOSE_COMMANDS, compile_tab_keymap, compile_typing_keymap, bound_message_commands, keymap_of, menu_key_table, page_message_tree } from "./commands/tab_keymaps.ts";
 import { record_activation, tab_choices } from "./handlers/tabs.ts";
@@ -96,6 +96,7 @@ interface KeymapRecord {
 }
 
 interface StorageChange {
+    oldValue?: unknown;
     newValue?: unknown;
 }
 
@@ -138,7 +139,7 @@ interface Messenger extends Omit<RouterApi, "keys" | "app" | "overlay" | "cmdlin
     // The Experiment namespace is absent when it fails to load.
     keys?: KeysApi;
     app?: AppApi;
-    overlay?: OverlayApi;
+    overlay?: OverlayApi & OverlayStartPageApi;
     pages?: PagesApi;
     composewin?: ComposewinApi;
     menukeys?: MenukeysApi;
@@ -481,6 +482,24 @@ messenger.storage.onChanged.addListener((changes, area) => {
     hud.settings_changed().catch(console.error);
     publish_current_theme();
     void bridge.settings_changed();
+});
+
+// Thunderbird's start page follows the `start_page` setting. While it is on, every start holds it again, which an update needs, since the old version gave it back at its shutdown. Turning it off gives the old start page back at once. One call at a time, so the last setting wins.
+let start_page_calls: Promise<void> = Promise.resolve();
+function follow_start_page_setting(): void {
+    start_page_calls = start_page_calls
+        .then(async () => {
+            const { start_page } = (await config_store.read()).settings;
+            await (start_page ? messenger.startpage?.holdStartPage() : messenger.overlay?.releaseStartPage());
+        })
+        .catch(console.error);
+}
+follow_start_page_setting();
+// Only a change of this one setting acts, so another setting never writes over a start page the user set by hand since.
+const start_page_of = (overrides: unknown) => (overrides as Partial<Record<"start_page", unknown>> | undefined)?.start_page;
+messenger.storage.onChanged.addListener((changes, area) => {
+    const change = changes[SETTINGS_KEY];
+    if (area === "local" && change && start_page_of(change.oldValue) !== start_page_of(change.newValue)) follow_start_page_setting();
 });
 
 // The pages read the theme from storage, so it is published at every start and again when the setting changes.

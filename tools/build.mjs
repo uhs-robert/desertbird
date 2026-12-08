@@ -43,6 +43,10 @@ const FOLDERPANE_CEILING_BYTES = 10240;
 const ZOOM_MAX_BYTES = 3544;
 const ZOOM_CEILING_BYTES = 6144;
 
+// `experiment/startpage.js`, loaded on the first start page call.
+const STARTPAGE_MAX_BYTES = 4096;
+const STARTPAGE_CEILING_BYTES = 6144;
+
 // `content/message_display.js`, the body script that runs in every message document.
 const CONTENT_MAX_BYTES = 15872;
 const CONTENT_CEILING_BYTES = 24576;
@@ -130,6 +134,7 @@ const PARENTS = [
     { name: "app", entry: "src/chrome/parent_app.ts", max_bytes: APP_MAX_BYTES },
     { name: "folderpane", entry: "src/chrome/parent_folderpane.ts", max_bytes: FOLDERPANE_MAX_BYTES },
     { name: "zoom", entry: "src/chrome/parent_zoom.ts", max_bytes: ZOOM_MAX_BYTES },
+    { name: "startpage", entry: "src/chrome/parent_start.ts", max_bytes: STARTPAGE_MAX_BYTES },
     { name: "composewin", entry: "src/chrome/parent_composewin.ts", max_bytes: COMPOSEWIN_MAX_BYTES },
     { name: "filter", entry: "src/chrome/parent_filter.ts", max_bytes: FILTER_MAX_BYTES },
     { name: "menukeys", entry: "src/chrome/parent_menukeys.ts", max_bytes: MENUKEYS_MAX_BYTES },

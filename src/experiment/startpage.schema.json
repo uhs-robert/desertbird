@@ -1,0 +1,22 @@
+[
+  {
+    "namespace": "startpage",
+    "description": "DesertBird's own page as Thunderbird's message pane start page. The parent takes the page from the add-on's own base address and no caller names one. The restore is overlay.releaseStartPage.",
+    "functions": [
+      {
+        "name": "holdStartPage",
+        "type": "function",
+        "async": true,
+        "description": "Makes the add-on's own start page Thunderbird's message pane start page and turns the start page on. It first backs up the old values in an add-on pref. A backup stays while the start page is still the one the add-on wrote, so a start after a crash keeps it.",
+        "parameters": []
+      },
+      {
+        "name": "goStartPage",
+        "type": "function",
+        "async": true,
+        "description": "Shows the start page in the mail tab of the most recent main window (cmd_goStartPage). Resolves to true when it showed it, false when another tab is in front or Thunderbird has the command disabled.",
+        "parameters": []
+      }
+    ]
+  }
+]
