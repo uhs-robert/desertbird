@@ -47,7 +47,8 @@ export function hold_start_page(own_url: string): void {
     const old_values = backup?.[0] === url ? backup.slice(1) : [prefs.prefHasUserValue(URL_PREF) && url !== own_url ? url : null, prefs.prefHasUserValue(ENABLED_PREF) ? prefs.getBoolPref(ENABLED_PREF) : null];
     prefs.setStringPref(BACKUP_PREF, JSON.stringify([own_url, ...old_values]));
     prefs.setStringPref(URL_PREF, own_url);
-    prefs.setBoolPref(ENABLED_PREF, true);
+    // An untick of "Show the start page" in Thunderbird's settings while DesertBird holds the page is the user's choice, as a changed URL is, so it stays off.
+    if (!(backup?.[0] === url && !prefs.getBoolPref(ENABLED_PREF))) prefs.setBoolPref(ENABLED_PREF, true);
 }
 
 /** Gives back the backed-up start page and drops the backup. A start page the user set since DesertBird wrote its own stays. */
@@ -56,9 +57,12 @@ export function release_start_page(): void {
     const backup = read_backup();
     if (backup?.[0] === current_url()) {
         prefs.clearUserPref(URL_PREF);
-        prefs.clearUserPref(ENABLED_PREF);
         if (backup[1] !== null) prefs.setStringPref(URL_PREF, backup[1]);
-        if (backup[2] !== null) prefs.setBoolPref(ENABLED_PREF, backup[2]);
+        // Only a switch that still holds the value DesertBird wrote goes back. One the user turned off stays off.
+        if (prefs.getBoolPref(ENABLED_PREF)) {
+            prefs.clearUserPref(ENABLED_PREF);
+            if (backup[2] !== null) prefs.setBoolPref(ENABLED_PREF, backup[2]);
+        }
     }
     prefs.clearUserPref(BACKUP_PREF);
 }

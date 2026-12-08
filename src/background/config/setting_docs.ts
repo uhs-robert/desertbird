@@ -25,7 +25,7 @@ export const SETTING_DOCS: Record<SettingName, string> = {
     newtab_clock: "`true` or `analog` (the default) shows a clock face with hands. `digital` shows the time in digits. `false` hides the clock.",
     newtab_clock_format: "Choose `12` (the default) or `24`. The clock with hands ignores this setting.",
     newtab_date: "On by default. With the clock off, the date shows alone.",
-    newtab_command_hint: "On by default. Click the hint to open the command line.",
+    newtab_command_hint: "On by default. The hint is plain text with the key that opens the command line. It is not a button.",
     newtab_favorite_folders: "Off by default. A click shows the folder in the mail tab. Set how many show with newtab_favorite_folders_max.",
     newtab_favorite_folders_max: "A whole number, `0` or more. The default is `8`. It applies only while the start page lists favorite folders (newtab_favorite_folders).",
     newtab_recent_folders: "Off by default. The folder you used last shows first. A click shows the folder in the mail tab. Set how many show with newtab_recent_folders_max.",

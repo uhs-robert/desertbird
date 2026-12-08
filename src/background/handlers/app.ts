@@ -50,5 +50,5 @@ export async function step_message(scope: HandlerScope<AppHandlerApi & MainWindo
 }
 
 export async function go_start_page(scope: HandlerScope<{ startpage: StartPageApi }>): Promise<void> {
-    if (!(await scope.api.startpage.goStartPage())) throw new RuntimeRefusal("The window shows no start page: the message pane is hidden or no mail window is open.");
+    if (!(await scope.api.startpage.goStartPage())) throw new RuntimeRefusal("The mail tab is not in front.");
 }
