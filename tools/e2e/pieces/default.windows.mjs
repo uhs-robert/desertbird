@@ -113,4 +113,5 @@ async function run_event_prompt(instance, ctx, first) {
   check(app, kind, "Save in the prompt closes the window", tabs_of(state, editing) === null && main_ids(state).includes(first), `main windows ${JSON.stringify(main_ids(state))}`);
 }
 
-export const piece = section_piece({ section: "windows", only: [], run: run_windows });
+// Profile kind "windows" adds the local calendar and event editing in a tab that the Save Event checks need.
+export const piece = { ...section_piece({ section: "windows", only: [], run: run_windows }), profile_kind: "windows" };
