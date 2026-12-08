@@ -106,7 +106,7 @@ const PANES = [
     (pane: AppPane) => pane.threadTree.table?.body,
     (pane: AppPane) => {
         const body = pane.messageBrowser.contentWindow?.getMessagePaneBrowser?.();
-        return pane.paneLayout.messagePaneVisible && (body?.contentDocument?.documentElement?.hasAttribute(BODY_SCRIPT_LIVE_ATTRIBUTE) ? body : is_start_page(pane.webBrowser) && pane.webBrowser);
+        return pane.paneLayout.messagePaneVisible && (is_start_page(pane.webBrowser) ? pane.webBrowser : body?.contentDocument?.documentElement?.hasAttribute(BODY_SCRIPT_LIVE_ATTRIBUTE) && body);
     },
 ];
 

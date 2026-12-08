@@ -83,30 +83,26 @@ async function run_start_page(instance, ctx) {
   check(app, kind, "g h shows the start page over the message", hint_after_gh === hint_on_folder);
   await shot("start_page_after_gh", "message pane after g h: the clock, the date, the lists and the command hint show");
 
-  // The start page is pane 2: `L` (pane.right) and `g m` (pane.focus message) put the focus in it, so `k` reaches the page script and the page stays. In the thread list `k` selects the message above and replaces the page, which the control shows first. The page tree has no pane keys, so a click puts the focus back in the list.
+  // The start page is pane 2. `L` (pane.right) and `g m` (pane.focus message) put the focus in it, and `H` typed there reaches the page script, which sends pane.left and moves the focus to the thread list. The `k` that follows then selects the message above and replaces the page. That happens only when the focus reached the page and a key in it reached its script: with the focus anywhere else `H` moves elsewhere and `k` leaves the page standing. The control is the same `k` with the focus in the list.
   const settle = () => new Promise((resolve) => setTimeout(resolve, 1500));
-  const page_after = async (name, steps) => {
-    for (const step of steps) await instance.press(step);
-    await settle();
+  const hint_after = async (name, steps) => {
+    for (const step of steps) {
+      await instance.press(step);
+      await settle();
+    }
     return hud_pixels(instance, `${app}_${name}`, COMMAND_HINT_REGION);
   };
-  const back_to_page_from_list = async () => {
-    await instance.click(500, 152);
-    await wait_pixels(instance, "a message to replace the start page", `${app}_hint_list_click`, COMMAND_HINT_REGION, (hash) => hash !== hint_on_folder, { timeout_ms: 8000 });
+  const show_page_again = async () => {
     await instance.press(["g"]);
     await instance.press(["h"]);
-    await wait_pixels(instance, "the start page to draw over the message", `${app}_hint_list_gh`, COMMAND_HINT_REGION, (hash) => hash === hint_on_folder, { timeout_ms: 8000 });
+    await wait_pixels(instance, "the start page to draw over the message", `${app}_hint_again`, COMMAND_HINT_REGION, (hash) => hash === hint_on_folder, { timeout_ms: 8000 });
   };
-  check(app, kind, "control: k in the thread list selects the message above and replaces the start page", (await page_after("hint_control_k", [["k"]])) !== hint_on_folder);
-  await back_to_page_from_list();
-  check(app, kind, "L from the thread list focuses the start page, so k reaches its script and the page stays", (await page_after("hint_after_L_k", [["L"], ["k"]])) === hint_on_folder);
-  await back_to_page_from_list();
-  // The which-key panel opens after `g`, and an `m` typed before it drew lost the sequence, so the keys wait.
-  await instance.press(["g"]);
-  await settle();
-  const after_gm_k = await page_after("hint_after_gm_k", [["m"], ["k"]]);
-  check(app, kind, "g m focuses the start page, so k reaches its script and the page stays", after_gm_k === hint_on_folder);
-  await back_to_page_from_list();
+  check(app, kind, "control: k in the thread list selects the message above and replaces the start page", (await hint_after("hint_control_k", [["k"]])) !== hint_on_folder);
+  await show_page_again();
+  check(app, kind, "L focuses the start page and H there moves the focus to the thread list, so k replaces the page", (await hint_after("hint_after_L_H_k", [["L"], ["H"], ["k"]])) !== hint_on_folder);
+  await show_page_again();
+  check(app, kind, "g m focuses the start page and H there moves the focus to the thread list, so k replaces the page", (await hint_after("hint_after_gm_H_k", [["g"], ["m"], ["H"], ["k"]])) !== hint_on_folder);
+  await show_page_again();
 
   // A DesertBird key on the page: a click puts the focus in the page, and the colon key opens the command line. The open retries the key while nothing draws.
   await instance.click(800, 560);

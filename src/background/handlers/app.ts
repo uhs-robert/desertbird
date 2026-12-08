@@ -29,7 +29,7 @@ export async function open_page(scope: HandlerScope<AppHandlerApi & MainWindowAp
 }
 
 export async function focus_pane(scope: AppScope, args: CheckedArgs): Promise<void> {
-    if (!(await scope.api.app.paneFocus({ windowId: scope.window_id, pane: args["pane"] as Pane }))) throw new RuntimeRefusal("That pane is hidden or shows no message.");
+    if (!(await scope.api.app.paneFocus({ windowId: scope.window_id, pane: args["pane"] as Pane }))) throw new RuntimeRefusal("That pane is hidden or shows neither a message nor the start page.");
 }
 
 export async function resize_pane(scope: AppScope, args: CheckedArgs): Promise<void> {

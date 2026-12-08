@@ -8,13 +8,14 @@ import { stub_platform } from "./chrome_stubs.ts";
 /** A main window with one mail tab. `focus` names the pane whose element holds the focus, and each pane's `focus()` moves it there. */
 function mail_window({ folder_pane = true, message_pane = true, body_live = true, start_page = false } = {}) {
     let focus: Pane | "header" = "threads";
+    let focused_element = "";
     const focusable = (pane: Pane) => ({ focus: () => void (focus = pane) });
     const node_of = (pane: Pane | "header") => ({ folders: { id: "folderTree" }, threads: { localName: "tbody" }, header: { localName: "button" }, message: start_page ? { id: "webBrowser", currentURI: { spec: `moz-extension://abc/${START_PAGE_PATH}` } } : { id: "messageBrowser" } })[pane];
-    const message_body = { ...focusable("message"), contentDocument: { documentElement: { hasAttribute: (name: string) => body_live && name === BODY_SCRIPT_LIVE_ATTRIBUTE } } };
+    const message_body = { focus: () => void ((focus = "message"), (focused_element = "body")), contentDocument: { documentElement: { hasAttribute: (name: string) => body_live && name === BODY_SCRIPT_LIVE_ATTRIBUTE } } };
     const about_3pane = {
         folderTree: focusable("folders"),
         threadTree: { table: { body: focusable("threads") } },
-        webBrowser: { ...focusable("message"), id: "webBrowser", currentURI: { spec: start_page ? `moz-extension://abc/${START_PAGE_PATH}` : "about:blank" } },
+        webBrowser: { focus: () => void ((focus = "message"), (focused_element = "webBrowser")), id: "webBrowser", currentURI: { spec: start_page ? `moz-extension://abc/${START_PAGE_PATH}` : "about:blank" } },
         messageBrowser: { contentWindow: { getMessagePaneBrowser: () => message_body } },
         paneLayout: { folderPaneVisible: folder_pane, messagePaneVisible: message_pane },
         browsingContext: { topChromeWindow: {} as unknown },
@@ -27,7 +28,7 @@ function mail_window({ folder_pane = true, message_pane = true, body_live = true
         hasFocus: () => true,
     };
     about_3pane.browsingContext.topChromeWindow = { document };
-    return { window: { document, addEventListener() {}, removeEventListener() {} }, focused: () => focus, set_focus: (pane: Pane | "header") => void (focus = pane) };
+    return { window: { document, addEventListener() {}, removeEventListener() {} }, focused: () => focus, focused_node: () => focused_element, set_focus: (pane: Pane | "header") => void (focus = pane) };
 }
 
 function verbs(window: unknown) {
@@ -105,5 +106,14 @@ test("the start page counts as the message pane: right and focus message reach i
     assert.equal(await focus("right"), false);
     assert.equal(await focus("left"), true);
     assert.equal(mail.focused(), "threads");
+    restore();
+});
+
+test("a live body behind the start page is not the target: the page takes the focus", async () => {
+    const mail = mail_window({ body_live: true, start_page: true });
+    const { focus, restore } = verbs(mail.window);
+    assert.equal(await focus("message"), true);
+    assert.equal(mail.focused(), "message");
+    assert.equal(mail.focused_node(), "webBrowser");
     restore();
 });

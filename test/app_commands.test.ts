@@ -100,7 +100,7 @@ test("pane.left and pane.right ask for the pane beside the focused one and stay 
 test("pane.focus on a hidden pane or an empty message pane is refused with a message", async () => {
     const fake = app_fake(true, false);
     await fake.run("pane.focus", { pane: "folders" });
-    assert.deepEqual(fake.calls, ["paneFocus folders", "notify That pane is hidden or shows no message."]);
+    assert.deepEqual(fake.calls, ["paneFocus folders", "notify That pane is hidden or shows neither a message nor the start page."]);
 });
 
 test("folder.collapse collapses in the folder pane and focuses the folder pane from any other", async () => {
@@ -195,4 +195,13 @@ test("gh shows the start page in the mail tab only", () => {
     assert.ok(registry.get("app.go_start_page")?.needs?.includes("list"));
     assert.equal(default_keymap_of("message").normal?.["gh"], undefined);
     assert.equal(default_keymap_of("page").normal?.["gh"], undefined);
+});
+
+test("the pane keys work on own pages and message documents, and nowhere else but the mail tab", () => {
+    for (const kind of ["own", "message"] as const) {
+        const normal = default_keymap_of(kind).normal ?? {};
+        assert.equal((normal["H"] as { id: string }).id, "pane.left", kind);
+        assert.equal((normal["L"] as { id: string }).id, "pane.right", kind);
+    }
+    for (const kind of ["page", "window", "compose"] as const) assert.equal((default_keymap_of(kind).normal ?? {})["H"], undefined, kind);
 });
