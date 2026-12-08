@@ -1,5 +1,7 @@
 import { RuntimeRefusal } from "../../../vendor/desertfox/command.ts";
 import { refused_as } from "../../shared/swallow.ts";
+import { notify_result } from "../notify.ts";
+import type { NotificationsApi } from "../notify.ts";
 import { MESSAGE_WINDOW_TYPE } from "../window_types.ts";
 import type { HandlerScope } from "./message.ts";
 
@@ -10,7 +12,7 @@ interface WindowInfo {
     type?: string;
 }
 
-export interface WindowApi {
+export interface WindowApi extends NotificationsApi {
     windows: {
         create(properties: { type: "normal" }): Promise<unknown>;
         getAll(): Promise<WindowInfo[]>;
@@ -27,7 +29,7 @@ export async function new_window(scope: WindowScope): Promise<void> {
     await scope.api.windows.create({ type: "normal" });
 }
 
-// `windows.remove` closes at once with no prompt. Closing the last main window quits Thunderbird.
+// `windows.remove` closes at once with no prompt. Closing the last window of the app, not only the last main window, quits Thunderbird: a compose or message window that stays open keeps it running.
 export async function close_window(scope: WindowScope): Promise<void> {
     if (scope.window_id < 0) throw new RuntimeRefusal("This key has no window to close.");
     await scope.api.windows.remove(scope.window_id);
@@ -43,6 +45,8 @@ export async function close_other_windows(scope: WindowScope): Promise<void> {
     const failed_ids = closing.filter((_window, index) => results[index]?.status === "rejected").map((window) => window.id);
     // A remove that failed because the window had already closed is no stayed-open window, so read the list again.
     const still_open = failed_ids.length === 0 ? [] : (await refused_as(scope.api.windows.getAll(), [])).filter((window) => failed_ids.includes(window.id));
-    const stayed_open = kept_open_by_rule + still_open.length;
-    if (stayed_open > 0) throw new RuntimeRefusal(`Closed ${windows_word(closing.length - still_open.length)}, ${windows_word(stayed_open)} stayed open.`);
+    const closed = `Closed ${windows_word(closing.length - still_open.length)}`;
+    // A refusal is for a window that should have closed and did not. Windows kept by the rule are the normal result, so they show as a result.
+    if (still_open.length > 0) throw new RuntimeRefusal(`${closed}, ${windows_word(kept_open_by_rule + still_open.length)} stayed open.`);
+    if (kept_open_by_rule > 0) await notify_result(scope.api, `${closed}, ${windows_word(kept_open_by_rule)} stayed open.`, scope.window_id);
 }

@@ -12,7 +12,7 @@ export const window_commands: CommandGroup = {
             runs_in: "background",
             needs: ["main"],
             label: "Close window",
-            intent: "Close this window with no prompt. In the last main window, Thunderbird quits.",
+            intent: "Close this window with no prompt. Thunderbird quits when this is the last window of any kind, so a compose or message window left open keeps it running.",
             repeatable: false,
             run: scoped<WindowApi>(close_window),
         },

@@ -19,10 +19,11 @@ async function run_windows(instance, ctx) {
   let state = await key_and_state(instance, ["n"], main_count_is(2));
   const second = main_ids(state).find((id) => id !== first);
   check(app, kind, "W n opens a second main window", main_ids(state).length === 2 && second !== undefined, `main windows ${JSON.stringify(main_ids(state))}`);
-  await wait_for_state(instance, window_has_focus(second));
+  state = await wait_for_state(instance, window_has_focus(second));
 
-  // Wc in the new window closes it and leaves the first. A window that has just opened can drop a key before its runtime is live, so the press repeats while the window stays.
-  for (let attempt = 0; attempt < 3 && main_ids(state).includes(second); attempt++) {
+  // Wc in the new window closes it and leaves the first. A window that has just opened can drop a key before its runtime is live, so the press repeats while the second window still has the focus. Once it loses the focus the close is under way, and a repeat would reach the first window, the last main window, and quit the app.
+  const has_focus = (id) => (snapshot) => snapshot.windows.some((window) => window.id === id && window.focused === true);
+  for (let attempt = 0; attempt < 3 && has_focus(second)(state); attempt++) {
     await sleep(1500);
     await instance.press(["W"]);
     await instance.press(["c"]);
@@ -33,6 +34,7 @@ async function run_windows(instance, ctx) {
   check(app, kind, "W c closes the window it runs in and leaves the other main window", main_ids(state).length === 1 && main_ids(state)[0] === first, `main windows ${JSON.stringify(main_ids(state))}`);
 
   // Wo from the first window, with a second main window and a compose window open: the second closes, the compose window and the first window stay.
+  await wait_for_state(instance, window_has_focus(first));
   await instance.press(["W"]);
   state = await key_and_state(instance, ["n"], main_count_is(2));
   const third = main_ids(state).find((id) => id !== first);
