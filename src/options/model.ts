@@ -8,6 +8,8 @@ import { compile_effective_keymap } from "../background/config/keymap.ts";
 import type { UserKeymap } from "../background/config/keymap.ts";
 import { SETTING_KINDS, parse_setting_text, setting_to_text } from "../background/config/settings.ts";
 import type { SettingName, Settings } from "../background/config/settings.ts";
+import { SETTING_HELP } from "../background/config/setting_help.ts";
+import { SETTING_DOCS } from "../background/config/setting_docs.ts";
 
 // The parser and the form text moved to the config folder, where the `:set` command shares them.
 export { parse_setting_text, setting_to_text };
@@ -23,6 +25,18 @@ export function overrides_from_texts(texts: Record<SettingName, string>, default
         else if (JSON.stringify(parsed.value) !== JSON.stringify(defaults[name])) overrides[name] = parsed.value;
     }
     return { overrides: overrides as Partial<Settings>, errors };
+}
+
+export interface FieldRow {
+    name: SettingName;
+    label: string;
+    summary: string;
+    long_text: string;
+}
+
+/** The text of each setting row, in the order of the form. */
+export function field_rows(): FieldRow[] {
+    return (Object.keys(SETTING_KINDS) as SettingName[]).map((name) => ({ name, ...SETTING_HELP[name], long_text: SETTING_DOCS[name] }));
 }
 
 export interface BindingRow {

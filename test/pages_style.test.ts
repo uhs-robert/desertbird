@@ -142,6 +142,16 @@ test("the own pages are built on the classes the look sheets select", async () =
     await settle();
     assert.ok(options.document.querySelector(".desertfox-help > .desertfox-help-page"));
     assert.ok(options.document.querySelector("#settings_form .desertfox-settings-row .desertfox-settings-input"));
+    const row = options.document.querySelector("#settings_form > .desertfox-settings-row")!;
+    assert.equal(row.tagName, "DIV", "a row is a div, so the fold is valid markup");
+    const head = row.querySelector("label.desertfox-settings-head") as HTMLLabelElement;
+    assert.equal(head.htmlFor, (row.querySelector(".desertfox-settings-input") as HTMLElement).id, "the label head points at the input");
+    assert.ok(row.querySelector("small code"), "the setting name sits in code");
+    assert.ok(row.querySelector("p.desertfox-settings-doc"), "the summary");
+    const fold = row.querySelector("details.desertfox-settings-more")!;
+    assert.equal(fold.querySelector("summary")!.textContent, "More");
+    assert.ok(fold.querySelector("p")!.textContent !== "", "the long text");
+    assert.equal(options.document.querySelectorAll("#settings_form label label, #settings_form label details").length, 0);
     (options.document.getElementById("add_binding") as HTMLButtonElement).click();
     assert.ok(options.document.querySelector("#bindings_table.desertfox-help-params input.desertfox-settings-input"), "a binding row holds look-styled fields");
     assert.ok(options.document.querySelector("#quick_replies_form textarea.desertfox-settings-input"));
