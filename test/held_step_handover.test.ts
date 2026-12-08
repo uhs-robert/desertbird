@@ -167,23 +167,26 @@ test("an Escape report that comes while the step's invoke still waits on the win
     assert.deepEqual(await answer, { tree: "window_tree" });
 });
 
-test("a step that never runs (a gone window, a command not bound) takes its share back", async () => {
-    for (const api_window of [Promise.reject(new Error("gone")), Promise.resolve({ type: "messageCompose" })]) {
+test("a step that never runs (a gone window, a command not bound) or that Thunderbird refuses takes its share back", async () => {
+    // The first held step runs and fills the record. Only the second one meets the refusal, so its share is gone only if it gives it back: two asks then find one share, not two.
+    const second_steps: Record<string, { window?: () => Promise<unknown>; allowed?: () => Promise<ReadonlySet<string>>; run?: () => Promise<boolean> }> = {
+        "a gone window": { window: () => Promise.reject(new Error("gone")) },
+        "a window of another kind": { window: async () => ({ type: "messageCompose" }) },
+        "a command not bound": { allowed: async () => new Set() },
+        "a step Thunderbird refuses": { run: async () => false },
+    };
+    for (const [what, second] of Object.entries(second_steps)) {
+        let window_reads = 0;
+        let allowed_reads = 0;
+        let runs = 0;
         const handle = create_body_requests({
             registry: {} as Registry,
-            api: { messageDisplay: { getDisplayedMessages: async () => [] }, windows: { get: () => api_window } } as unknown as BodyRequestApi,
-            allowed: async () => new Set(["step.message"]),
-            run: async () => true,
+            api: { messageDisplay: { getDisplayedMessages: async () => [] }, windows: { get: () => (window_reads++ === 1 && second.window ? second.window() : Promise.resolve({ type: MESSAGE_WINDOW_TYPE })) } } as unknown as BodyRequestApi,
+            allowed: () => (allowed_reads++ === 1 && second.allowed ? second.allowed() : Promise.resolve(new Set(["step.message"]))),
+            run: () => (runs++ === 1 && second.run ? second.run() : Promise.resolve(true)),
         });
-        await handle({ type: "body.invoke", command: "step.message", args: {}, count: 1, held: ["]"] }, in_window);
-        assert.equal(((await handle({ type: "body.tree" }, in_window)) as { held?: string[] }).held, undefined);
+        for (let step = 0; step < 2; step++) await handle({ type: "body.invoke", command: "step.message", args: {}, count: 1, held: ["]"] }, in_window);
+        const held_of = async () => ((await handle({ type: "body.tree" }, in_window)) as { held?: string[] }).held;
+        assert.deepEqual([await held_of(), await held_of()], [["]"], undefined], what);
     }
-    const handle = create_body_requests({
-        registry: {} as Registry,
-        api: { messageDisplay: { getDisplayedMessages: async () => [] }, windows: { get: async () => ({ type: MESSAGE_WINDOW_TYPE }) } } as unknown as BodyRequestApi,
-        allowed: async () => new Set(),
-        run: async () => true,
-    });
-    await handle({ type: "body.invoke", command: "step.message", args: {}, count: 1, held: ["]"] }, in_window);
-    assert.deepEqual(await handle({ type: "body.tree" }, in_window), { tree: "window_tree" });
 });
