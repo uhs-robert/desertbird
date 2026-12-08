@@ -79,6 +79,11 @@
                       "text": {
                         "type": "string",
                         "pattern": "^#[0-9a-f]{6}$"
+                      },
+                      "shape": {
+                        "type": "string",
+                        "pattern": "^(?!.*[u]rl\\()[-a-zA-Z0-9 .,:;%()#\"'/!]{1,600}$",
+                        "description": "The rest of the look as inline declarations: font, case, border, corners, shadow. Declarations only: no `url(` function, no nested rule, no script."
                       }
                     }
                   },
@@ -92,6 +97,11 @@
                       "text": {
                         "type": "string",
                         "pattern": "^#[0-9a-f]{6}$"
+                      },
+                      "shape": {
+                        "type": "string",
+                        "pattern": "^(?!.*[u]rl\\()[-a-zA-Z0-9 .,:;%()#\"'/!]{1,600}$",
+                        "description": "The rest of the look as inline declarations: font, case, border, corners, shadow. Declarations only: no `url(` function, no nested rule, no script."
                       }
                     }
                   }

@@ -1,10 +1,9 @@
 // The hint labels of a web page or another add-on's page, shipped as `experiment/page_hints_child.sys.mjs`. The page actor's child loads it on the first hint pick in its process, so the key reader that runs in every page stays small. It labels the controls on screen in the page, takes the keys until a pick or an end, and acts in the page. Only the count of labels goes back to the parent. A yank copies through the clipboard service of the page's process, which hands the text to the parent's clipboard itself, so the text never goes through the actor.
 
 import { end_pick, start_pick } from "./hint_pick.ts";
-import type { PickAction, PickKeyEvent } from "./hint_pick.ts";
+import type { LabelPaint, PickAction, PickKeyEvent } from "./hint_pick.ts";
 import { collect_window_targets } from "./hint_targets.ts";
 import type { HintWindow } from "../shared/hint_view.ts";
-import type { HintLabelScheme } from "../shared/protocol.ts";
 
 declare const Cc: Record<string, { getService(iface: unknown): { copyString(text: string): void } }>;
 declare const Ci: Record<string, unknown>;
@@ -27,7 +26,7 @@ export interface HintsChild {
 
 /** What the parent sends with a pick: the colors of the scheme Thunderbird shows, and what a typed label does. */
 export interface HintsRequest {
-    scheme: HintLabelScheme;
+    scheme: LabelPaint;
     action: PickAction;
     /** The `hint_letters` setting, or absent for the default alphabet. */
     letters?: string;

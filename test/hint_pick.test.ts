@@ -9,7 +9,7 @@ interface FakeNode extends HintLabelNode {
     removed: boolean;
 }
 
-const SCHEME = { fill: "#112233", text: "#ffffff" };
+const SCHEME = { fill: "#112233", text: "#ffffff", shape: "border-radius: 3px !important;" };
 
 function fake_window(name: string): { window: HintWindow; containers: FakeNode[]; spans: FakeNode[] } {
     const containers: FakeNode[] = [];
@@ -220,4 +220,21 @@ test("the labels come from the hint letters, and a digit in them can be typed", 
     assert.deepEqual(spans.map((span) => span.textContent), ["J", "1"]);
     press("1");
     assert.deepEqual(acted, ["t1"]);
+});
+
+test("a label carries the colors and the shape of the look, and its document gets the font once", () => {
+    const { host } = fake_host();
+    const { window, spans } = fake_window("only");
+    const faces: unknown[] = [];
+    const doc = (window as unknown as { document: object }).document;
+    Object.assign(doc, { fonts: { add: (face: unknown) => void faces.push(face) } });
+    Object.assign(window, { FontFace: class {} });
+    const paint = { ...SCHEME, fontUrl: "moz-extension://x/font.ttf" };
+    start_pick(host, targets_in(window, 2, []), paint);
+    end_pick();
+    start_pick(host, targets_in(window, 2, []), paint);
+    end_pick();
+    assert.match(spans[0]!.style.cssText, /background: #112233 !important; color: #ffffff !important; border-radius: 3px !important; padding: 1px 3px !important;/);
+    assert.ok(!spans[0]!.style.cssText.includes("monospace"), "the font comes from the shape alone");
+    assert.equal(faces.length, 1, "one face per document, whatever the number of picks");
 });

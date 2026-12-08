@@ -7,6 +7,8 @@ import { luminance } from "../../../vendor/desertfox/theme/contrast.ts";
 import type { HintLabelColors, HintLabelScheme, ModeLabelColors, ModeLabelScheme } from "../../shared/protocol.ts";
 import { DEFAULT_THEME } from "../../shared/theme_choice.ts";
 import type { StoredTheme } from "../../shared/theme_css.ts";
+import type { UiStyleName } from "../../shared/ui_style_names.ts";
+import { hint_shape } from "./label_looks.ts";
 
 /** The theme of a name. A name the table does not know, such as one from a hand-edited setting, gives the default. */
 export function resolve_theme(name: string): StoredTheme {
@@ -39,14 +41,14 @@ export function mode_label_colors(theme: StoredTheme): ModeLabelColors {
     return { dark: scheme_of(theme.dark), light: scheme_of(theme.light) };
 }
 
-/** The declarations of a message hint label. `light-dark()` follows the scheme the document shows, so one string serves both. Literal values, because a custom property would pass through `all: initial` and a mail could set it. */
-export function hint_label_style(colors: HintLabelColors): string {
-    const pair = (role: keyof HintLabelScheme) => `light-dark(${colors.light[role]}, ${colors.dark[role]})`;
-    return `color-scheme: light dark !important; background: ${pair("fill")} !important; color: ${pair("text")} !important;`;
+/** The declarations of a message hint label. `light-dark()` follows the scheme the document shows, so one string serves both. Literal values, because a custom property would pass through `all: initial` and a mail could set it. The shape of the look is built from the same pairs. */
+export function hint_label_style(colors: HintLabelColors, ui_style: UiStyleName): string {
+    const pair = (role: "fill" | "text") => `light-dark(${colors.light[role]}, ${colors.dark[role]})`;
+    return `color-scheme: light dark !important; background: ${pair("fill")} !important; color: ${pair("text")} !important; ${hint_shape(ui_style, pair("fill"), pair("text"))}`;
 }
 
-/** The hint label sits on the window it labels, so the box takes the brand color and the letters the theme background of the matching set. */
-export function hint_label_colors(theme: StoredTheme): HintLabelColors {
-    const scheme = (colors: RoleColors): HintLabelScheme => ({ fill: colors.primary, text: colors.bg_core });
+/** The hint label sits on the window it labels, so the box takes the brand color and the letters the theme background of the matching set. The shape comes with each scheme because the border and shadow of a look mix its colors. */
+export function hint_label_colors(theme: StoredTheme, ui_style: UiStyleName): HintLabelColors {
+    const scheme = (colors: RoleColors): HintLabelScheme => ({ fill: colors.primary, text: colors.bg_core, shape: hint_shape(ui_style, colors.primary, colors.bg_core) });
     return { dark: scheme(theme.dark), light: scheme(theme.light) };
 }

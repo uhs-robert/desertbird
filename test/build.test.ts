@@ -38,6 +38,8 @@ const PARENT_ALLOWED_INPUTS = [
     /^src\/shared\/(keymap_tree|protocol)\.ts$/,
     // The hint labels and the on-screen check, which the body script and the hints bundle share, and the rule of the hold after a hint typo, which the hints and pages bundles share.
     /^src\/shared\/hint_(labels|view|hold)\.ts$/,
+    // The face of the Reticle look, which the label drawers (the mode label, the compose label and the hint labels) register in their document.
+    /^src\/shared\/label_font\.ts$/,
 ];
 
 // The body script bundle may take the same matcher side and the shared files, plus its own folder and the typing check of the chrome runtime. It never takes the registry or the background.
@@ -240,7 +242,7 @@ const ACTOR_ALLOWED_INPUTS: Record<string, RegExp[]> = {
     // The context menu actor holds its one file and nothing of the key runtime.
     context_actor_child: [/^src\/chrome\/context_actor_child\.ts$/],
     // The hint module a child loads on the first pick: the pick, the page controls, the shared labels and on-screen check, and the plain-key rule of the hold after a typo.
-    page_hints_child: [/^src\/chrome\/(page_hints_child|hint_pick|hint_targets)\.ts$/, /^src\/shared\/hint_(labels|view|hold)\.ts$/],
+    page_hints_child: [/^src\/chrome\/(page_hints_child|hint_pick|hint_targets)\.ts$/, /^src\/shared\/(hint_(labels|view|hold)|label_font)\.ts$/],
 };
 
 const bytes_by_input = (name: string) => {

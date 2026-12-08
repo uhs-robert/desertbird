@@ -3,18 +3,19 @@ import { test } from "node:test";
 import { pick_in_window } from "../src/background/handlers/hint_window.ts";
 import type { HintWindowApi } from "../src/background/handlers/hint_window.ts";
 import { contrast_ratio, hint_label_colors, hint_label_style, resolve_theme } from "../src/background/theme/palette.ts";
+import { hint_shape } from "../src/background/theme/label_looks.ts";
 import { themed_hints } from "../src/background/theme/themed_hints.ts";
 import type { HintsPickArgs } from "../src/shared/protocol.ts";
 import { OASIS_THEME_NAMES } from "../src/shared/theme_choice.ts";
 
 test("the hint label is the brand color with the theme background as its letters", () => {
     const theme = resolve_theme("oasis_sol");
-    assert.deepEqual(hint_label_colors(theme), { dark: { fill: theme.dark.primary, text: theme.dark.bg_core }, light: { fill: theme.light.primary, text: theme.light.bg_core } });
+    assert.deepEqual(hint_label_colors(theme, "neovim"), { dark: { fill: theme.dark.primary, text: theme.dark.bg_core, shape: hint_shape("neovim", theme.dark.primary, theme.dark.bg_core) }, light: { fill: theme.light.primary, text: theme.light.bg_core, shape: hint_shape("neovim", theme.light.primary, theme.light.bg_core) } });
 });
 
 test("every Oasis theme gives a hint label whose letters can be read on its box", () => {
     for (const name of OASIS_THEME_NAMES) {
-        const colors = hint_label_colors(resolve_theme(name));
+        const colors = hint_label_colors(resolve_theme(name), "reticle");
         for (const scheme of [colors.dark, colors.light]) assert.ok(contrast_ratio(scheme.fill, scheme.text) >= 3, `${name} ${scheme.fill} on ${scheme.text}`);
     }
 });
@@ -28,10 +29,10 @@ test("the themed hints fill in the colors of the setting at each pick, and pass 
     await hints!.pick({ windowId: 4 });
     await hints!.sendEnter({ windowId: 4 });
     await hints!.pick({ windowId: 4, action: "yank" });
-    assert.deepEqual(calls, [["pick", { windowId: 4, colors: hint_label_colors(resolve_theme("oasis_sol")), hintKeys: [] }], ["pick", { windowId: 4, colors: hint_label_colors(resolve_theme("oasis_moonlight")), hintKeys: [] }], ["enter", { windowId: 4 }], ["pick", { windowId: 4, action: "yank", colors: hint_label_colors(resolve_theme("oasis_moonlight")), hintKeys: [] }]]);
+    assert.deepEqual(calls, [["pick", { windowId: 4, colors: hint_label_colors(resolve_theme("oasis_sol"), "reticle"), hintKeys: [] }], ["pick", { windowId: 4, colors: hint_label_colors(resolve_theme("oasis_moonlight"), "reticle"), hintKeys: [] }], ["enter", { windowId: 4 }], ["pick", { windowId: 4, action: "yank", colors: hint_label_colors(resolve_theme("oasis_moonlight"), "reticle"), hintKeys: [] }]]);
     calls.length = 0;
     await hints!.pick({ windowId: 4, tabId: 7, place: "message" });
-    assert.deepEqual(calls, [["pick", { windowId: 4, place: "message", tabId: 7, colors: hint_label_colors(resolve_theme("oasis_moonlight")), hintKeys: [] }]], "a message pick carries the tab of the body that asked, or the parent answers 0");
+    assert.deepEqual(calls, [["pick", { windowId: 4, place: "message", tabId: 7, colors: hint_label_colors(resolve_theme("oasis_moonlight"), "reticle"), hintKeys: [] }]], "a message pick carries the tab of the body that asked, or the parent answers 0");
     const keyed: HintsPickArgs[] = [];
     await themed_hints({ sendEnter: async () => {}, pick: async (args) => (keyed.push(args), 1) }, async () => name, async () => [["f"], [";", "f"]])!.pick({ windowId: 4 });
     assert.deepEqual(keyed[0]?.hintKeys, [["f"], [";", "f"]], "each pick carries the keys that start one");
@@ -49,8 +50,8 @@ test("the hint command refuses when nothing is labelled, and says nothing when s
 });
 
 test("the message label style is literal colors for both schemes, with no custom property", () => {
-    const colors = hint_label_colors(resolve_theme("oasis_sol"));
-    const style = hint_label_style(colors);
+    const colors = hint_label_colors(resolve_theme("oasis_sol"), "reticle");
+    const style = hint_label_style(colors, "reticle");
     assert.ok(style.includes(`background: light-dark(${colors.light.fill}, ${colors.dark.fill}) !important`));
     assert.ok(style.includes(`color: light-dark(${colors.light.text}, ${colors.dark.text}) !important`));
     assert.ok(style.includes("color-scheme: light dark !important") && !style.includes("var("));

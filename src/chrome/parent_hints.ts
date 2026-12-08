@@ -5,11 +5,12 @@ import type { FocusDocument } from "./focus.ts";
 import { guard, load_platform } from "./platform.ts";
 import type { ExtensionContext } from "./platform.ts";
 import { HINTS_DONE_ATTRIBUTE, HINTS_HOLD_ATTRIBUTE, HINTS_LIVE_ATTRIBUTE } from "../shared/protocol.ts";
-import type { HintAction, HintLabelScheme, HintsDone, HintsPickArgs, HintsSendEnterArgs } from "../shared/protocol.ts";
+import type { HintAction, HintsDone, HintsPickArgs, HintsSendEnterArgs } from "../shared/protocol.ts";
 import { collect_message_targets, collect_page_targets, collect_targets } from "./hint_targets.ts";
 import type { HintMailPane } from "./hint_targets.ts";
 import { end_pick, start_pick } from "./hint_pick.ts";
-import type { PickHost, PickKeyEvent } from "./hint_pick.ts";
+import type { LabelPaint, PickHost, PickKeyEvent } from "./hint_pick.ts";
+import { LABEL_FONT_PATH } from "../shared/label_font.ts";
 import { OPENABLE } from "../shared/hint_view.ts";
 import type { HintWindow } from "../shared/hint_view.ts";
 import { front_about_3pane } from "./view.ts";
@@ -146,7 +147,7 @@ function message_document_of(main: PickMainWindow, tab: FrontTab | null | undefi
 }
 
 /** Labels the header of `message` and its body, or the header alone when the body is remote (a feed shown as a web page) or not loaded. */
-function pick_in_message(main: PickMainWindow, window_id: number, message: MessageDocument, scheme: HintLabelScheme, action: HintAction | undefined, hint_keys: string[][], hint_letters?: string): number {
+function pick_in_message(main: PickMainWindow, window_id: number, message: MessageDocument, scheme: LabelPaint, action: HintAction | undefined, hint_keys: string[][], hint_letters?: string): number {
     const pane = message.document.getElementById("messagepane") as MessagePane | null;
     const body = pane && !pane.isRemoteBrowser && pane.contentDocument ? pane.contentWindow : null;
     // The Enter waits for the end of the key that picked, and goes only to the picked element while it holds the focus.
@@ -155,7 +156,7 @@ function pick_in_message(main: PickMainWindow, window_id: number, message: Messa
 }
 
 /** The tab manager maps a tab of `tabmail` to its MailExtension tab id. */
-type HintsContext = ExtensionContext & { extension: { tabManager: { getWrapper(tab: unknown): { id: number } | null } } };
+type HintsContext = ExtensionContext & { extension: { baseURI: { resolve(path: string): string }; tabManager: { getWrapper(tab: unknown): { id: number } | null } } };
 
 export function get_hints_api(context: HintsContext) {
     return {
@@ -171,7 +172,7 @@ export function get_hints_api(context: HintsContext) {
                 const tabmail = (main?.document.getElementById("tabmail") ?? null) as TabmailLike | null;
                 const tab = tabmail?.currentTabInfo as FrontTab | null | undefined;
                 if (!main) throw new Error(`no window ${windowId}`);
-                const scheme = main.matchMedia("(prefers-color-scheme: light)").matches ? colors.light : colors.dark;
+                const scheme: LabelPaint = { ...(main.matchMedia("(prefers-color-scheme: light)").matches ? colors.light : colors.dark), fontUrl: context.extension.baseURI.resolve(LABEL_FONT_PATH) };
                 if (place) {
                     const pane = focus_chain(main.document as unknown as FocusDocument).find((node) => node.id === "messagepane") as MessagePane | undefined;
                     // The focus left the body during the trip from the body script, or the body that asked lost the front to another tab on the way (a message window has one message and no tabs), so the key is stale.

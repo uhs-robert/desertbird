@@ -18,7 +18,7 @@ function compose_tree(user: Parameters<typeof compile_tab_keymap>[1] = {}) {
     return { version: COMPILED_KEYMAP_VERSION, root };
 }
 
-const LABEL = { labelStyle: "classic" as const, labelColors: { dark: { normal: "#111111", visual: "#222222", insert: "#333333", resize: "#444444", on_badge: "#000000" }, light: { normal: "#aaaaaa", visual: "#bbbbbb", insert: "#cccccc", resize: "#dddddd", on_badge: "#ffffff" } } };
+const LABEL = { labelLook: { badge: "font: 14px sans-serif;", classic: "font-family: sans-serif;", bracketed: false }, labelStyle: "classic" as const, labelColors: { dark: { normal: "#111111", visual: "#222222", insert: "#333333", resize: "#444444", on_badge: "#000000" }, light: { normal: "#aaaaaa", visual: "#bbbbbb", insert: "#cccccc", resize: "#dddddd", on_badge: "#ffffff" } } };
 
 type Listener = (event: ComposeKeyEvent) => void;
 
@@ -36,11 +36,13 @@ function compose_window(id: number) {
     const listeners = new Set<Listener>();
     const element = (element_id: string, localName: string): FakeElement => ({ id: element_id, localName, closest(selector: string) { return selector === "mail-address-pill" && this.in_pill ? {} : null; } });
     const fields = { to: element("toAddrInput", "input"), cc: element("ccAddrInput", "input"), bcc: element("bccAddrInput", "input"), subject: element("msgSubject", "input"), body: element("messageEditor", "editor"), from: element("msgIdentity", "menulist") };
+    const fonts: unknown[] = [];
     const bar_children: { id: string; textContent: string; style: { cssText: string }; remove(): void }[] = [];
     const status_bar = { append: (node: (typeof bar_children)[number]) => void bar_children.push(node) };
     const document = {
         activeElement: fields.body as FakeElement | null,
         documentElement: { getAttribute: () => "msgcompose" },
+        fonts: { add: (face: unknown) => void fonts.push(face) },
         getElementById: (wanted: string) => (wanted === "status-bar" ? status_bar : wanted === "msgSubject" ? { focus: () => void (document.activeElement = fields.subject) } : (bar_children.find((child) => child.id === wanted) ?? null)),
         createElementNS: () => {
             const node = { id: "", textContent: "", style: { cssText: "" }, remove: () => void bar_children.splice(bar_children.indexOf(node), 1) };
@@ -53,6 +55,7 @@ function compose_window(id: number) {
     const scheme = { dark: false };
     const window = {
         id,
+        FontFace: class {},
         matchMedia: () => ({ matches: scheme.dark }),
         windowRoot: { addEventListener: (_type: string, listener: Listener) => void listeners.add(listener), removeEventListener: (_type: string, listener: Listener) => void listeners.delete(listener) },
         document,
@@ -73,7 +76,7 @@ function compose_window(id: number) {
     const label = () => bar_children.find((child) => child.id === "desertbird-compose-mode")?.textContent ?? null;
     const label_css = () => bar_children.find((child) => child.id === "desertbird-compose-mode")?.style.cssText ?? null;
     const focus = (name: keyof typeof fields) => void (document.activeElement = fields[name]);
-    return { window, scheme, label_css, fields, press, run_timers, label, focus, commands, timers, revealed, listener_count: () => listeners.size, label_count: () => bar_children.length };
+    return { window, scheme, fonts, label_css, fields, press, run_timers, label, focus, commands, timers, revealed, listener_count: () => listeners.size, label_count: () => bar_children.length };
 }
 
 type FakeCompose = ReturnType<typeof compose_window>;
@@ -83,7 +86,7 @@ async function setup(open: FakeCompose[] = [compose_window(1)], { tree = compose
     // `emitted` holds the finished commands and `reports` the pending-prefix events for the hud.
     const emitted: KeysEvent[] = [];
     const reports: KeysEvent[] = [];
-    const context = { extension: { windowManager: { getWrapper: (window: { id: number }) => ({ id: window.id }) }, messageManager: { convert: () => null } } };
+    const context = { extension: { windowManager: { getWrapper: (window: { id: number }) => ({ id: window.id }) }, messageManager: { convert: () => null }, baseURI: { resolve: (path: string) => `moz-extension://x/${path}` } } };
     const api = get_composewin_api(context as never).composewin;
     (api.onInvocation as unknown as { subscribe(listener: (event: KeysEvent) => void): void }).subscribe((event) => void (event.command === "pending" ? reports : emitted).push(event));
     await api.install({ composeTree: tree as never, allowSend: allow_send, ...LABEL });
@@ -561,7 +564,7 @@ test("the label takes the mode color of the scheme the window shows, and a new i
         a.press("i");
         a.press("Escape");
         assert.match(a.label_css()!, /color: #111111;/);
-        await api.install({ composeTree: compose_tree() as never, allowSend: false, labelStyle: "badge", labelColors: LABEL.labelColors });
+        await api.install({ composeTree: compose_tree() as never, allowSend: false, labelStyle: "badge", labelColors: LABEL.labelColors, labelLook: LABEL.labelLook });
         assert.match(a.label_css()!, /background-color: #111111; color: #000000;/);
         assert.equal(a.label(), "NORMAL");
     } finally {

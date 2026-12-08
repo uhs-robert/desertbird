@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, before, test } from "node:test";
 import type { HintsChild, HintsRequest } from "../src/chrome/page_hints_child.ts";
 
-const SCHEME = { fill: "#112233", text: "#ffffff" };
+const SCHEME = { fill: "#112233", text: "#ffffff", shape: "border-radius: 3px !important;" };
 const copied: string[] = [];
 let start: (child: HintsChild, request: HintsRequest) => number;
 let end_pick: () => void;

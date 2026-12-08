@@ -1,7 +1,7 @@
 // The mode label at the start of the status bar of a main window or a message window. It holds no Thunderbird global: the parent hands in `ModeLabelDeps`, so node tests drive every path with fakes.
 
 import { MODE_INDICATORS, MODE_LABEL_STYLES, MODE_NAMES } from "../shared/protocol.ts";
-import type { ModeIndicator, ModeLabelScheme, ModeLabelStyle, ModeName, OverlaySetModeLabelArgs } from "../shared/protocol.ts";
+import type { ModeIndicator, ModeLabelLook, ModeLabelScheme, ModeLabelStyle, ModeName, OverlaySetModeLabelArgs } from "../shared/protocol.ts";
 
 export interface LabelElement {
     style: { cssText: string };
@@ -32,6 +32,8 @@ export interface ModeLabelDeps<Window> {
     is_dark(window: Window): boolean;
     /** Calls `listener` when that scheme changes. Returns the way to stop listening. */
     on_scheme_change(window: Window, listener: () => void): () => void;
+    /** Adds the label font to the window's document. Called on each draw, and a repeat is harmless. */
+    load_font?(window: Window): void;
 }
 
 export interface ModeLabel {
@@ -43,11 +45,11 @@ export interface ModeLabel {
 /** Whether the indicator setting shows the label in the mode. */
 export const label_shows = (indicator: ModeIndicator, mode: ModeName): boolean => indicator === "always" || (indicator === "not_normal" && mode !== "normal");
 
-/** The text and the inline style of the label for a mode and a style. The badge text color comes with the scheme and holds at least 4.5 to 1 on all three mode colors (`test/theme.test.ts`). */
-export function label_look(mode: ModeName, style: ModeLabelStyle, scheme: ModeLabelScheme): { text: string; css: string } {
+/** The text and the inline style of the label for a mode, a style and a look. The badge text color comes with the scheme and holds at least 4.5 to 1 on all three mode colors (`test/theme.test.ts`). The look strings carry the font, the weight, the spacing and, for a badge, the shape: classic text takes the font only. */
+export function label_look(mode: ModeName, style: ModeLabelStyle, scheme: ModeLabelScheme, look: ModeLabelLook): { text: string; css: string } {
     const name = mode.toUpperCase();
-    if (style === "classic") return { text: `-- ${name} --`, css: `color: ${scheme[mode]}; font-weight: bold; margin-inline: 6px;` };
-    return { text: name, css: `background-color: ${scheme[mode]}; color: ${scheme.on_badge}; font-weight: bold; padding: 0 8px; margin-inline: 6px; border-radius: 8px;` };
+    const classic = style === "classic";
+    return { text: classic ? `-- ${name} --` : look.bracketed ? `[${name}]` : name, css: classic ? `color: ${scheme[mode]}; ${look.classic}` : `background-color: ${scheme[mode]}; color: ${scheme.on_badge}; ${look.badge}` };
 }
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/;
@@ -81,7 +83,8 @@ export function create_mode_label<Window>(deps: ModeLabelDeps<Window>): ModeLabe
         duplicates.forEach((duplicate) => duplicate.remove());
         const mode: ModeName = deps.in_text_field(window) ? "insert" : args.mode;
         if (!label_shows(args.indicator, mode)) return kept?.remove();
-        const look = label_look(mode, args.style, deps.is_dark(window) ? args.colors.dark : args.colors.light);
+        const look = label_look(mode, args.style, deps.is_dark(window) ? args.colors.dark : args.colors.light, args.look);
+        deps.load_font?.(window);
         const label = kept ?? bar.create_label();
         label.className = "statusbarpanel";
         label.style.cssText = look.css;

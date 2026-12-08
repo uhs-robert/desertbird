@@ -40,6 +40,26 @@
                 ],
                 "description": "How the mode label draws: colored text or a colored badge. The `mode_indicator_style` setting."
               },
+              "labelLook": {
+                "type": "object",
+                "description": "The look of the label for the active ui style: inline CSS declarations the background builds from its table,. Declarations only: no `url(` function, no nested rule, no script.",
+                "properties": {
+                  "badge": {
+                    "type": "string",
+                    "pattern": "^(?!.*[u]rl\\()[-a-zA-Z0-9 .,:;%()#\"'/!]{1,600}$",
+                    "description": "The font and shape of the badge."
+                  },
+                  "classic": {
+                    "type": "string",
+                    "pattern": "^(?!.*[u]rl\\()[-a-zA-Z0-9 .,:;%()#\"'/!]{1,600}$",
+                    "description": "The font of the classic text."
+                  },
+                  "bracketed": {
+                    "type": "boolean",
+                    "description": "Whether the badge text sits in square brackets."
+                  }
+                }
+              },
               "labelColors": {
                 "type": "object",
                 "description": "The label colors as #rrggbb for each color scheme, from the theme. The parent uses the scheme Thunderbird itself shows.",
