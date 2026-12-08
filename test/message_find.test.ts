@@ -14,7 +14,7 @@ const find = (pattern: unknown) => ({ command: "search.message", args: { pattern
 const notifications = (calls: string[]) => calls.filter((call) => call.startsWith("notify"));
 
 /** The router with the find API added to the fake: the tab list and the body script's answer. */
-function find_router(reply: { found: boolean } | "none" | "throws", tabs: { id?: number }[] = [{ id: 7 }]) {
+function find_router(reply: { found: boolean; word?: string; other?: boolean } | "none" | "throws", tabs: { id?: number }[] = [{ id: 7 }]) {
     const base = fake_api();
     const sent: string[] = [];
     const tabs_api: MessageFindApi["tabs"] = {
@@ -54,6 +54,27 @@ test("no match, no message and no tab each end in a notification", async () => {
         [find_router({ found: true }, []), "This window has no message to search."],
     ] as const) {
         await setup.router.run(find("zzz"));
+        assert.deepEqual(notifications(setup.calls), [`notify ${expected}`]);
+    }
+});
+
+const find_word = (direction?: string) => ({ command: "search.word", args: (direction ? { direction } : {}) as never, count: 1, windowId: 3, messageIds: [] });
+
+test("search.word sends the direction of the key to the body script and refuses with no word or no other match", async () => {
+    const forward = find_router({ found: true, word: "cat", other: true });
+    await forward.router.run(find_word());
+    const backward = find_router({ found: true, word: "cat", other: true });
+    await backward.router.run(find_word("backward"));
+    assert.deepEqual([...forward.sent, ...backward.sent], ['7 {"type":"body.find","source":"word","backwards":false}', '7 {"type":"body.find","source":"word","backwards":true}']);
+    assert.deepEqual([...notifications(forward.calls), ...notifications(backward.calls)], []);
+    for (const [setup, expected] of [
+        [find_router({ found: false, word: "" }), "Select a word or find one first."],
+        [find_router({ found: true, word: "cat", other: false }), '"cat" has no other match.'],
+        [find_router({ found: false, word: "cat", other: false }), '"cat" has no other match.'],
+        [find_router("none"), "No message is shown to search."],
+        [find_router({ found: true, word: "cat", other: true }, []), "This window has no message to search."],
+    ] as const) {
+        await setup.router.run(find_word());
         assert.deepEqual(notifications(setup.calls), [`notify ${expected}`]);
     }
 });

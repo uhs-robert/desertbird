@@ -138,6 +138,15 @@ async function run_message_scripts(instance, ctx) {
     check(app, kind, `${where}: N wraps from the first match to the last`, near(body.scroll_y, second), `scrollY ${body.scroll_y}, last match at ${second}`);
     body = await body_after(["N"], scrolls_near(first));
     check(app, kind, `${where}: N goes back to the first match`, near(body.scroll_y, first), `scrollY ${body.scroll_y}, first match at ${first}`);
+    // `*` takes the whole word of the current match and goes forward, `#` goes back, and `n` then follows the direction of `#`.
+    body = await body_after(["*"], scrolls_near(second));
+    check(app, kind, `${where}: * goes to the next match of the selected word`, near(body.scroll_y, second) && body.selection === "marker", `scrollY ${body.scroll_y}, selection ${JSON.stringify(body.selection)}, second match at ${second}`);
+    body = await body_after(["#"], scrolls_near(first));
+    check(app, kind, `${where}: # goes back to the match before`, near(body.scroll_y, first) && body.selection === "marker", `scrollY ${body.scroll_y}, selection ${JSON.stringify(body.selection)}, first match at ${first}`);
+    body = await body_after(["n"], scrolls_near(second));
+    check(app, kind, `${where}: n after # goes the way # went, which wraps from the first match to the last`, near(body.scroll_y, second), `scrollY ${body.scroll_y}, last match at ${second}`);
+    body = await body_after(["N"], scrolls_near(first));
+    check(app, kind, `${where}: N after # goes forward again`, near(body.scroll_y, first), `scrollY ${body.scroll_y}, first match at ${first}`);
     await shot(`${where.replaceAll(" ", "_")}_found`, `${where} with the match selected`);
     await instance.press(["g"]);
     await key_and_state(instance, ["g"], scrolls_near(0));
@@ -197,6 +206,12 @@ async function run_message_scripts(instance, ctx) {
   await show_in_pane("reading-html");
   let hint_body = body_state(await instance.ask("state"));
   check(app, kind, "hints: the html message starts at the top", hint_body.scroll_y === 0, `scrollY ${hint_body.scroll_y}`);
+  // Edge scroll: the html message carries a block 3000 px wide, so `$` scrolls to the right edge and `0` back to the left edge.
+  const edge_x = async (key, until) => body_state(await key_and_state(instance, [key], { what: `${key} to scroll sideways`, until: (state) => until(body_state(state)), show: (state) => `scrollX ${body_state(state).scroll_x}` }));
+  hint_body = await edge_x("$", (current) => current.scroll_x > 0);
+  check(app, kind, "edge scroll: $ scrolls to the right edge", hint_body.scroll_x > 0, `scrollX ${hint_body.scroll_x}`);
+  hint_body = await edge_x("0", (current) => current.scroll_x === 0);
+  check(app, kind, "edge scroll: 0 scrolls back to the left edge", hint_body.scroll_x === 0, `scrollX ${hint_body.scroll_x}`);
   await instance.press(["f"]);
   await sleep(800);
   await shot("hint_labels", "reading pane with the hint labels on the header and the links");

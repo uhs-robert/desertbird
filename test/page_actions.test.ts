@@ -17,7 +17,7 @@ function node(options: { scroll_height?: number; client_height?: number; overflo
         getRootNode: () => ({ host: options.host ?? null }),
         ownerDocument: { scrollingElement: options.scrolling_element ?? null, defaultView: { getComputedStyle: () => ({ overflowY: options.overflow ?? "visible" }) } },
         scrollBy: (move) => void calls.push(move.left === undefined ? `by ${move.top}` : `by left ${move.left}`),
-        scrollTo: (move) => void calls.push(`to ${move.top}`),
+        scrollTo: (move) => void calls.push(move.left === undefined ? `to ${move.top}` : `to left ${move.left}`),
     };
     return fake;
 }
@@ -146,4 +146,12 @@ test("an id outside the table does nothing, and a missing target is no failure",
 
 test("the find ids have no scroll action, so n and N in a message header do nothing", () => {
     for (const id of ["message.find_next", "message.find_prev"]) assert.equal(run_scroll(id, null, 1), false, id);
+});
+
+test("the edge actions scroll to the left edge and to the width of the target, and keep the x axis", () => {
+    const target = { ...node({ scroll_height: 1000, client_height: 400 }), scrollWidth: 900 };
+    run_scroll("page.edge_right", target, 4);
+    run_scroll("message.edge_left", target, undefined);
+    assert.deepEqual(target.calls, ["to left 1000000000", "to left -1000000000"]);
+    assert.deepEqual(["page.edge_left", "message.edge_right"].map(scroll_axis_of), ["x", "x"]);
 });

@@ -1,4 +1,4 @@
-import { find_in_message } from "../handlers/message_find.ts";
+import { find_in_message, find_word_in_message } from "../handlers/message_find.ts";
 import type { MessageFindApi } from "../handlers/message_find.ts";
 import { needing, scoped } from "./define.ts";
 import type { CommandGroup } from "./define.ts";
@@ -14,6 +14,8 @@ export const reading: CommandGroup = {
         "message.page_up": { runs_in: "message", bridge: true, label: "Scroll a page up", intent: "Scroll the message up by a page.", count: "repeat" },
         "message.scroll_left": { runs_in: "message", bridge: true, label: "Scroll left", intent: "Scroll the message to the left.", count: "repeat" },
         "message.scroll_right": { runs_in: "message", bridge: true, label: "Scroll right", intent: "Scroll the message to the right.", count: "repeat" },
+        "message.edge_left": { runs_in: "message", bridge: true, label: "Scroll to the left edge", intent: "Scroll the message to its left edge." },
+        "message.edge_right": { runs_in: "message", bridge: true, label: "Scroll to the right edge", intent: "Scroll the message to its right edge." },
         "message.top": { runs_in: "message", bridge: true, label: "Go to top", intent: "Scroll to the top of the message." },
         "message.bottom": { runs_in: "message", bridge: true, label: "Go to bottom", intent: "Scroll to the bottom of the message." },
         // `n` and `N` follow the find line, so they need `line` as `find` does.
@@ -38,6 +40,16 @@ export const reading: CommandGroup = {
             params: [{ name: "pattern", type: "string", description: "Find this text, case sensitive if it has a capital.", main: true, rest: true, pattern: "\\S" }],
             run: scoped<MessageFindApi>(find_in_message),
         },
+        "search.word": {
+            bridge: false,
+            runs_in: "background",
+            name: "find_word",
+            needs: ["body", "line"],
+            label: "Find the word",
+            intent: "Find the next or previous match of the selected word.",
+            params: [{ name: "direction", type: "enum", values: ["forward", "backward"], default: "forward", short: { backward: "b" }, description: { backward: "Search backward." } }],
+            run: scoped<MessageFindApi>(find_word_in_message),
+        },
     }),
     normal_keys: {},
     message_keys: {
@@ -47,6 +59,11 @@ export const reading: CommandGroup = {
         "<C-u>": { id: "message.half_page_up", label: "Half page up" },
         "<C-f>": { id: "message.page_down", label: "Page down" },
         "<C-b>": { id: "message.page_up", label: "Page up" },
+        "0": { id: "message.edge_left" },
+        "^": { id: "message.edge_left" },
+        $: { id: "message.edge_right" },
+        "*": { id: "search.word", label: "Find word" },
+        "#": { id: "search.word", args: { direction: "backward" }, label: "Find word backward" },
         h: { id: "message.scroll_left" },
         l: { id: "message.scroll_right" },
         gg: { id: "message.top" },

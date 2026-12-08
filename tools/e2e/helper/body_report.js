@@ -13,6 +13,7 @@ function report() {
       is_top: window === window.top,
       live: root.hasAttribute(LIVE_ATTRIBUTE),
       scroll_y: Math.round(window.scrollY),
+      scroll_x: Math.round(window.scrollX),
       scroll_height: root.scrollHeight,
       inner_height: window.innerHeight,
       selection: String(window.getSelection()),

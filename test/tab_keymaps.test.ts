@@ -272,7 +272,7 @@ test("the message window tree holds the reading keys, the hint picks, the mail a
         ["zoom.by", "zoom.by", "zoom.set", "msg.new", "help.open", "help.open", "help.open", "options.open", "app.open_page", "app.open_page", "app.open_page"],
     );
     const ids = new Set(ids_under(root));
-    for (const id of ids) assert.ok(!/^(tab\.(?!close$)|pane\.|folder\.|jump\.|mark\.|motion\.|view\.|thread\.(?!open_conversation$)|step\.(?!message$)|search\.|help\.whichkey$)/.test(id), id);
+    for (const id of ids) assert.ok(!/^(tab\.(?!close$)|pane\.|folder\.|jump\.|mark\.|motion\.|view\.|thread\.(?!open_conversation$)|step\.(?!message$)|search\.(?!word$)|help\.whichkey$)/.test(id), id);
     assert.deepEqual(
         [[":"], ["m", "t"], ["m", "m"], ["m", "c"]].map((tokens) => [leaf_at(root, ...tokens)?.id, leaf_at(root, ...tokens)?.args]),
         [["cmdline.open", undefined], ["cmdline.open", { text: "tag " }], ["cmdline.open", { text: "move " }], ["cmdline.open", { text: "copy " }]],
@@ -351,4 +351,18 @@ test("a stray key after W in a message document runs nothing, so a mail key neve
         const stray = branch?.kind === "branch" ? branch.children[ANY_KEY] : undefined;
         assert.deepEqual(stray, { kind: "leaf", steps: [] });
     }
+});
+
+test("the edge scroll keys bind in the page, message, window and own trees, and the find word keys in the three message trees, but neither in the mail tab", () => {
+    const page = compile_tab_keymap("page").compiled.modes.normal as TreeBranch;
+    assert.deepEqual(["0", "^", "$"].map((key) => leaf_at(page, key)?.id), ["page.edge_left", "page.edge_left", "page.edge_right"]);
+    assert.equal(leaf_at(page, "*"), undefined);
+    for (const root of [message_root(), window_root(), own_root()]) {
+        assert.deepEqual(["0", "^", "$", "*", "#"].map((key) => leaf_at(root, key)?.id), ["message.edge_left", "message.edge_left", "message.edge_right", "search.word", "search.word"]);
+        assert.deepEqual(leaf_at(root, "#")?.args, { direction: "backward" });
+    }
+    const mail = compile_default_keymap().compiled.modes.normal as TreeBranch;
+    for (const key of ["0", "^", "$", "*", "#"]) assert.equal(leaf_at(mail, key), undefined, key);
+    const compose = compile_tab_keymap("compose").compiled.modes.normal as TreeBranch;
+    for (const key of ["0", "^", "$", "*", "#"]) assert.equal(leaf_at(compose, key), undefined, key);
 });

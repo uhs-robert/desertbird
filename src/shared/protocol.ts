@@ -88,9 +88,18 @@ export interface BodyFindRequest {
     pattern: string;
 }
 
-/** `found` is false when the text is not in the message. */
+/** The background asks the body script to find the whole word the selection holds, which after a find is the current match. `backwards` is the direction of the search, and `n` then follows it. */
+export interface BodyFindWordRequest {
+    type: "body.find";
+    source: "word";
+    backwards: boolean;
+}
+
+/** `found` is false when the text is not in the message. For a word search `word` is empty when the message has no selection to take a word from, and `other` is false when the word has no match but the one it started on. */
 export interface BodyFindReply {
     found: boolean;
+    word?: string;
+    other?: boolean;
 }
 
 /** The key matcher reads no setting: it walks the tree alone. The object stays so a setting can join without a new verb shape. */
