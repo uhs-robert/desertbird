@@ -189,10 +189,10 @@ test("the tab commands keep their keys and bridge values: moving between tabs is
     for (const id of ["tab.close", "tab.move"]) assert.equal(registry.get(id)?.bridge, false, id);
 });
 
-test("tab.switch takes a typed value, so its one default key is t0 and its validator needs a value", () => {
+test("tab.switch takes a typed value, so its default keys are t0, g0 and [T and its validator needs a value", () => {
     const switch_tab = registry.get("tab.switch");
     assert.ok(switch_tab);
-    assert.deepEqual(Object.entries(DEFAULT_KEYMAP.normal ?? {}).filter(([, binding]) => binding && !Array.isArray(binding) && binding.id === "tab.switch").map(([keys]) => keys), ["t0"]);
+    assert.deepEqual(Object.entries(DEFAULT_KEYMAP.normal ?? {}).filter(([, binding]) => binding && !Array.isArray(binding) && binding.id === "tab.switch").map(([keys]) => keys), ["t0", "g0", "[T"]);
     assert.equal(check_args(switch_tab, { tab: "2" }).ok, true);
     assert.equal(check_args(switch_tab, {}).ok, false);
     assert.equal(check_args(switch_tab, { tab: "2", extra: "x" }).ok, false);

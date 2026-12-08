@@ -70,7 +70,7 @@ test("the moved keys run their commands, and the old keys are free", () => {
     assert.deepEqual(command_at(mail_root, ["b", "r"]), { id: "filter.set", args: { state: "all" } });
     assert.equal(command_at(mail_root, ["a"])?.id, "msg.archive");
     assert.equal(node_at(mail_root, ["x"]), undefined);
-    for (const keys of [["g", "x"], ["g", "T"], ["g", "c"], ["g", "o"], ["b", "A"], ["<C-h>"]]) assert.equal(node_at(mail_root, keys), undefined, keys.join(" "));
+    for (const keys of [["g", "x"], ["g", "c"], ["g", "o"], ["b", "A"], ["<C-h>"]]) assert.equal(node_at(mail_root, keys), undefined, keys.join(" "));
     assert.equal(command_at(mail_root, ["g", "e"])?.args?.["pane"], "threads");
 });
 
@@ -84,8 +84,8 @@ test("the keys that act on the displayed message resolve in the message tree", (
 });
 
 test("which-key in a message shows no row and no panel for a mail sequence that runs nothing there", () => {
-    for (const keys of [["]"], ["b"], [";", ";"]]) assert.equal(which_key_panel(message_root, keys, settings_with({})), null, keys.join(" "));
-    for (const key of ["]", "b", "s"]) assert.equal(rows_of(message_root, [])[key], undefined, key);
+    for (const keys of [["b"], [";", ";"]]) assert.equal(which_key_panel(message_root, keys, settings_with({})), null, keys.join(" "));
+    for (const key of ["b", "s"]) assert.equal(rows_of(message_root, [])[key], undefined, key);
     assert.deepEqual(rows_of(message_root, ["g", "p"]), { a: "Add-ons", t: "Themes", c: "Config", m: "Mail", b: "Address book", l: "Calendar", k: "Tasks", h: "Chat", s: "Settings", n: "Account settings", d: "Saved files", y: "Activity manager", i: "Troubleshooting" });
     assert.deepEqual(rows_of(message_root, [";"]), { f: "Focus link", c: "Click link", y: "Copy link" });
 });
@@ -94,7 +94,7 @@ test("the leader opens help, the Settings page and the key list in the mail tree
     for (const root of [mail_root, message_root]) {
         assert.equal(command_at(root, [",", "h"])?.id, "help.open");
         assert.equal(command_at(root, [",", "s"])?.id, "options.open");
-        assert.equal(node_at(root, [",", ","]), undefined);
+        assert.equal(command_at(root, [",", ","])?.id, "cmdline.open");
     }
     assert.equal(command_at(mail_root, [",", "?"])?.id, "help.whichkey");
     assert.equal(command_at(message_root, [",", "?"])?.id, "help.open");

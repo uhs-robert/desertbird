@@ -54,6 +54,8 @@ export const reading: CommandGroup = {
         "/": { id: "cmdline.open", args: { text: "find " }, label: "Find in message" },
         n: { id: "message.find_next" },
         N: { id: "message.find_prev" },
+        "<C-g>": { id: "message.find_next" },
+        "<CS-g>": { id: "message.find_prev" },
         f: { id: "hint.pick", label: "Click link" },
         ";f": { id: "hint.pick", args: { action: "focus" }, label: "Focus link" },
         ";c": { id: "hint.pick", args: { action: "activate" }, label: "Click link" },

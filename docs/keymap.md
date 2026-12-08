@@ -8,7 +8,7 @@ A command shows in the long form the command line takes. A note "(prompts)" mean
 
 <!-- BEGIN generated -->
 
-bound: 556 (Mail tab 177, Message 114, Message window 95, Compose window 24, Own pages 75, Other tabs 63, Text fields 4, Open menus 4)
+bound: 619 (Mail tab 192, Message 129, Message window 100, Compose window 25, Own pages 90, Other tabs 75, Text fields 4, Open menus 4)
 
 ### Mail tab
 
@@ -33,6 +33,8 @@ The thread list and the folder pane.
 | `K` | `tab.prev` |
 | `<A-j>` | `tab.next` |
 | `<A-k>` | `tab.prev` |
+| `<<` | `tab.move --offset=-1` |
+| `>>` | `tab.move --offset=1` |
 | `q` | `tab.close` |
 | `<C-x>` | `tab.close_mail` |
 | `<C-c>` | `tab.close_mail` |
@@ -49,6 +51,7 @@ The thread list and the folder pane.
 | `l` | `motion.right` |
 | `<C-d>` | `view.half_page next` |
 | `<C-u>` | `view.half_page previous` |
+| `<F1>` | `help` |
 | `<A-?>` | `help.whichkey` |
 | `u` | `undo` |
 | `H` | `pane.left` |
@@ -68,6 +71,10 @@ The thread list and the folder pane.
 | --- | --- |
 | `gg` | `motion.top` |
 | `gF` | `msg.forward` |
+| `gT` | `tab.prev` |
+| `gl` | `tab.alternate` |
+| `g0` | `tab 1` |
+| `g$` | `tab.goto -1` |
 | `gi` | `open --inbox` |
 | `gt` | `open --trash` |
 | `gd` | `open --drafts` |
@@ -171,9 +178,12 @@ The thread list and the folder pane.
 
 | Key | Command |
 | --- | --- |
+| `,,` | `cmdline.open` |
+| `,t` | `cmdline.open 'toggle '` |
 | `,h` | `help` |
 | `,s` | `options` |
 | `,?` | `help.whichkey` |
+| `,e` | `pane.focus folders` |
 | `,m` | `context.menu` |
 
 #### Sort
@@ -204,6 +214,7 @@ The thread list and the folder pane.
 | `tm` | `cmdline.open 'tab.move '` |
 | `tM` | `cmdline.open tab.move --offset=` |
 | `tT` | `cmdline.open 'tab '` |
+| `tt` | `cmdline.open 'tab '` |
 
 #### Panes
 
@@ -264,6 +275,8 @@ The thread list and the folder pane.
 
 | Key | Command |
 | --- | --- |
+| `]T` | `tab.goto -1` |
+| `]j` | `jump.forward` |
 | `]t` | `step.thread_root next` |
 | `]u` | `step.unread --next` |
 | `]U` | `step.unread --next --all-folders` |
@@ -274,6 +287,8 @@ The thread list and the folder pane.
 
 | Key | Command |
 | --- | --- |
+| `[T` | `tab 1` |
+| `[j` | `jump.back` |
 | `[t` | `step.thread_root previous` |
 | `[u` | `step.unread --previous` |
 | `[U` | `step.unread --previous --all-folders` |
@@ -306,6 +321,8 @@ A message in a tab or the message pane.
 | `/` | `cmdline.open 'find '` |
 | `n` | `message.find_next` |
 | `N` | `message.find_prev` |
+| `<C-g>` | `message.find_next` |
+| `<CS-g>` | `message.find_prev` |
 | `f` | `hint.pick` |
 | `<A-?>` | `help` |
 | `a` | `msg.archive` |
@@ -317,10 +334,13 @@ A message in a tab or the message pane.
 | `K` | `tab.prev` |
 | `<A-j>` | `tab.next` |
 | `<A-k>` | `tab.prev` |
+| `<<` | `tab.move --offset=-1` |
+| `>>` | `tab.move --offset=1` |
 | `q` | `tab.close` |
 | `<A-q>` | `tab.close` |
 | `:` | `cmdline.open` |
 | `T` | `cmdline.open 'tab '` |
+| `<F1>` | `help` |
 | `u` | `undo` |
 | `H` | `pane.left` |
 | `<A-h>` | `pane.left` |
@@ -334,6 +354,10 @@ A message in a tab or the message pane.
 | --- | --- |
 | `gg` | `message.top` |
 | `gF` | `msg.forward` |
+| `gT` | `tab.prev` |
+| `gl` | `tab.alternate` |
+| `g0` | `tab 1` |
+| `g$` | `tab.goto -1` |
 | `gu` | `msg.unsubscribe` |
 | `ga` | `msg.save_attachments` |
 | `g?` | `help` |
@@ -412,6 +436,9 @@ A message in a tab or the message pane.
 | `,h` | `help` |
 | `,s` | `options` |
 | `,?` | `help` |
+| `,,` | `cmdline.open` |
+| `,t` | `cmdline.open 'toggle '` |
+| `,e` | `pane.focus folders` |
 | `,m` | `context.menu` |
 
 #### Tabs
@@ -426,6 +453,7 @@ A message in a tab or the message pane.
 | `tm` | `cmdline.open 'tab.move '` |
 | `tM` | `cmdline.open tab.move --offset=` |
 | `tT` | `cmdline.open 'tab '` |
+| `tt` | `cmdline.open 'tab '` |
 
 #### Panes
 
@@ -468,6 +496,18 @@ A message in a tab or the message pane.
 | `;c` | `hint.pick` |
 | `;y` | `hint.pick --yank` |
 
+#### Next
+
+| Key | Command |
+| --- | --- |
+| `]T` | `tab.goto -1` |
+
+#### Previous
+
+| Key | Command |
+| --- | --- |
+| `[T` | `tab 1` |
+
 #### Delete
 
 | Key | Command |
@@ -496,6 +536,8 @@ A message in a window of its own (message mode), in the body and in the header. 
 | `/` | `cmdline.open 'find '` |
 | `n` | `message.find_next` |
 | `N` | `message.find_prev` |
+| `<C-g>` | `message.find_next` |
+| `<CS-g>` | `message.find_prev` |
 | `f` | `hint.pick` |
 | `<A-?>` | `help` |
 | `a` | `msg.archive` |
@@ -506,6 +548,7 @@ A message in a window of its own (message mode), in the body and in the header. 
 | `q` | `tab.close` |
 | `<A-q>` | `tab.close` |
 | `:` | `cmdline.open` |
+| `<F1>` | `help` |
 | `u` | `undo` |
 | `i` | `mode.insert` |
 
@@ -591,6 +634,8 @@ A message in a window of its own (message mode), in the body and in the header. 
 | `,h` | `help` |
 | `,s` | `options` |
 | `,?` | `help` |
+| `,,` | `cmdline.open` |
+| `,t` | `cmdline.open 'toggle '` |
 | `,m` | `context.menu` |
 
 #### Zoom and scroll
@@ -656,6 +701,7 @@ A message being written, in normal mode: the body and the To, Cc, Bcc and Subjec
 | `?` | `help` |
 | `<A-?>` | `help.whichkey` |
 | `q` | `compose.close` |
+| `<F1>` | `help` |
 
 #### Go
 
@@ -711,6 +757,8 @@ DesertBird's Settings page and the help page.
 | `/` | `cmdline.open 'find '` |
 | `n` | `message.find_next` |
 | `N` | `message.find_prev` |
+| `<C-g>` | `message.find_next` |
+| `<CS-g>` | `message.find_prev` |
 | `f` | `hint.pick` |
 | `<A-?>` | `help` |
 | `c` | `msg.new` |
@@ -718,10 +766,13 @@ DesertBird's Settings page and the help page.
 | `K` | `tab.prev` |
 | `<A-j>` | `tab.next` |
 | `<A-k>` | `tab.prev` |
+| `<<` | `tab.move --offset=-1` |
+| `>>` | `tab.move --offset=1` |
 | `q` | `tab.close` |
 | `<A-q>` | `tab.close` |
 | `:` | `cmdline.open` |
 | `T` | `cmdline.open 'tab '` |
+| `<F1>` | `help` |
 | `H` | `pane.left` |
 | `<A-h>` | `pane.left` |
 | `L` | `pane.right` |
@@ -733,6 +784,10 @@ DesertBird's Settings page and the help page.
 | Key | Command |
 | --- | --- |
 | `gg` | `message.top` |
+| `gT` | `tab.prev` |
+| `gl` | `tab.alternate` |
+| `g0` | `tab 1` |
+| `g$` | `tab.goto -1` |
 | `g?` | `help` |
 | `gm` | `fetch` |
 | `gM` | `fetch --all` |
@@ -764,6 +819,9 @@ DesertBird's Settings page and the help page.
 | `,h` | `help` |
 | `,s` | `options` |
 | `,?` | `help` |
+| `,,` | `cmdline.open` |
+| `,t` | `cmdline.open 'toggle '` |
+| `,e` | `pane.focus folders` |
 | `,m` | `context.menu` |
 
 #### Tabs
@@ -778,6 +836,7 @@ DesertBird's Settings page and the help page.
 | `tm` | `cmdline.open 'tab.move '` |
 | `tM` | `cmdline.open tab.move --offset=` |
 | `tT` | `cmdline.open 'tab '` |
+| `tt` | `cmdline.open 'tab '` |
 
 #### Panes
 
@@ -810,6 +869,18 @@ DesertBird's Settings page and the help page.
 | `;c` | `hint.pick` |
 | `;y` | `hint.pick --yank` |
 
+#### Next
+
+| Key | Command |
+| --- | --- |
+| `]T` | `tab.goto -1` |
+
+#### Previous
+
+| Key | Command |
+| --- | --- |
+| `[T` | `tab 1` |
+
 ### Other tabs
 
 Calendar, tasks, chat, the address book, settings and `about:` pages.
@@ -823,10 +894,13 @@ Calendar, tasks, chat, the address book, settings and `about:` pages.
 | `K` | `tab.prev` |
 | `<A-j>` | `tab.next` |
 | `<A-k>` | `tab.prev` |
+| `<<` | `tab.move --offset=-1` |
+| `>>` | `tab.move --offset=1` |
 | `q` | `tab.close` |
 | `<A-q>` | `tab.close` |
 | `:` | `cmdline.open` |
 | `T` | `cmdline.open 'tab '` |
+| `<F1>` | `help` |
 | `<A-?>` | `help.whichkey` |
 | `f` | `hint` |
 | `i` | `mode.insert` |
@@ -844,6 +918,10 @@ Calendar, tasks, chat, the address book, settings and `about:` pages.
 
 | Key | Command |
 | --- | --- |
+| `gT` | `tab.prev` |
+| `gl` | `tab.alternate` |
+| `g0` | `tab 1` |
+| `g$` | `tab.goto -1` |
 | `g?` | `help` |
 | `gm` | `fetch` |
 | `gM` | `fetch --all` |
@@ -871,6 +949,8 @@ Calendar, tasks, chat, the address book, settings and `about:` pages.
 
 | Key | Command |
 | --- | --- |
+| `,,` | `cmdline.open` |
+| `,t` | `cmdline.open 'toggle '` |
 | `,h` | `help` |
 | `,s` | `options` |
 | `,?` | `help.whichkey` |
@@ -888,6 +968,7 @@ Calendar, tasks, chat, the address book, settings and `about:` pages.
 | `tm` | `cmdline.open 'tab.move '` |
 | `tM` | `cmdline.open tab.move --offset=` |
 | `tT` | `cmdline.open 'tab '` |
+| `tt` | `cmdline.open 'tab '` |
 
 #### Zoom and scroll
 
@@ -911,6 +992,18 @@ Calendar, tasks, chat, the address book, settings and `about:` pages.
 | `;f` | `hint --focus` |
 | `;c` | `hint` |
 | `;y` | `hint --yank` |
+
+#### Next
+
+| Key | Command |
+| --- | --- |
+| `]T` | `tab.goto -1` |
+
+#### Previous
+
+| Key | Command |
+| --- | --- |
+| `[T` | `tab 1` |
 
 ### Text fields
 

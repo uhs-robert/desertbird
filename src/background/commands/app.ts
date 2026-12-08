@@ -125,6 +125,7 @@ export const app: CommandGroup = {
         gpy: { id: "app.open_page", args: { page: "activity" }, label: "Activity manager" },
         gpi: { id: "app.open_page", args: { page: "support" }, label: "Troubleshooting" },
         gf: { id: "pane.focus", args: { pane: "folders" }, label: "Folder pane" },
+        ",e": { id: "pane.focus", args: { pane: "folders" }, label: "Folder pane" },
         ge: { id: "pane.focus", args: { pane: "threads" }, label: "Thread list" },
         ee: { id: "pane.focus", args: { pane: "folders" }, label: "Folder pane" },
         em: { id: "pane.focus", args: { pane: "message" }, label: "Message pane" },

@@ -34,6 +34,9 @@ export const cmdline: CommandGroup = {
         bt: { id: "cmdline.open", args: { text: "filter --tag --tag=" }, label: "Tag" },
         T: { id: "cmdline.open", args: { text: "tab " }, label: "Switch tab" },
         tT: { id: "cmdline.open", args: { text: "tab " }, label: "Switch tab" },
+        tt: { id: "cmdline.open", args: { text: "tab " }, label: "Switch tab" },
+        ",,": { id: "cmdline.open", label: "Command palette" },
+        ",t": { id: "cmdline.open", args: { text: "toggle " }, label: "Toggle a setting" },
         ";;": { id: "cmdline.open", args: { text: "hint " }, label: "Hint command line" },
     },
 };

@@ -12,6 +12,7 @@ export const help: CommandGroup = {
     }),
     normal_keys: {
         "g?": { id: "help.open", label: "Help" },
+        "<F1>": { id: "help.open", label: "Help" },
         ",h": { id: "help.open", label: "Help" },
         ",s": { id: "options.open", label: "Options" },
         ",?": { id: "help.whichkey", label: "Show keys" },
