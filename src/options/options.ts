@@ -135,7 +135,7 @@ function render_settings(): void {
         const spec = SETTING_KINDS[name];
         let input: HTMLInputElement | HTMLSelectElement;
         if (spec.kind === "choice" || spec.kind === "boolean") {
-            const choices = spec.kind === "choice" ? spec.choices : ["true", "false"];
+            const choices = spec.kind === "choice" ? spec.choices.map(String) : ["true", "false"];
             input = make("select", { className: INPUT_CLASS, onchange: () => void commit_setting(name, input.value) }, ...choices.map((choice) => make("option", { value: choice, textContent: choice })));
         } else {
             // Typing only checks. The value is saved when the field is left or Enter is pressed.

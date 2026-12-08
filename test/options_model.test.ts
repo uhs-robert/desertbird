@@ -16,6 +16,16 @@ test("form text parses by kind", () => {
     assert.deepEqual(parse_setting_text("mode_indicator_style", "badge"), { value: "badge" });
 });
 
+// A choice of the DesertFox table can be true and false or a number, and the text must come back as that value, not as its text.
+test("a choice reads back as the value it names, of any type", () => {
+    assert.deepEqual(parse_setting_text("newtab_clock", "true"), { value: true });
+    assert.deepEqual(parse_setting_text("newtab_clock", "digital"), { value: "digital" });
+    assert.deepEqual(parse_setting_text("newtab_clock_format", " 24 "), { value: 24 });
+    assert.ok("error" in parse_setting_text("newtab_clock_format", "13"));
+    assert.ok("error" in parse_setting_text("newtab_clock", "yes"));
+    for (const value of [true, false, "analog", "digital"]) assert.deepEqual(parse_setting_text("newtab_clock", setting_to_text("newtab_clock", value)), { value });
+});
+
 test("bad form text is an error", () => {
     for (const [name, text] of [["toast_ms", "soon"], ["toast_ms", ""], ["toast_ms", "-1"], ["layout_fallback", "maybe"], ["mode_indicator", "sometimes"], ["mode_indicator_style", "pill"]] as [SettingName, string][]) {
         assert.ok("error" in parse_setting_text(name, text), `${name} ${text}`);

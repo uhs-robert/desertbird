@@ -20,12 +20,12 @@ test("no text holds a {key:name} mark", () => {
     for (const name of SETTING_NAMES) for (const [part, text] of Object.entries(texts_of(name))) assert.doesNotMatch(text, /\{key:/, `${name} ${part}`);
 });
 
-// `theme` has 16 choices, too many for a completion row, so its phrase names the Oasis family.
+// `theme` has 16 choices, too many for a completion row, so its phrase names the Oasis family. A choice that is a number or true or false shows bare, as DesertFox writes `true, false, "analog" or "digital"`.
 test("the expectation names every choice and says true or false for a boolean", () => {
     for (const name of SETTING_NAMES) {
         const kind = SETTING_KINDS[name];
         if (kind.kind === "boolean") assert.equal(expectation_of(name), "true or false", name);
-        if (kind.kind === "choice" && name !== "theme") for (const choice of kind.choices) assert.ok(expectation_of(name).includes(`"${choice}"`), `${name} misses ${choice}`);
+        if (kind.kind === "choice" && name !== "theme") for (const choice of kind.choices) assert.ok(expectation_of(name).includes(typeof choice === "string" ? `"${choice}"` : String(choice)), `${name} misses ${choice}`);
         if (kind.kind === "choice_list") for (const choice of kind.choices) assert.ok(expectation_of(name).includes(`"${choice}"`), `${name} misses ${choice}`);
     }
 });

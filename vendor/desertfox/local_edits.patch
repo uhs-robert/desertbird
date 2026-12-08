@@ -166,3 +166,14 @@ diff --git a/vendor/desertfox/dom.ts b/vendor/desertfox/dom.ts
  
  export type Child = Node | string;
  
+diff --git a/vendor/desertfox/newtab/tile.ts b/vendor/desertfox/newtab/tile.ts
+index 0d80175..ee0a50e 100644
+--- a/vendor/desertfox/newtab/tile.ts
++++ b/vendor/desertfox/newtab/tile.ts
+@@ -1,5 +1,5 @@
+ // One card for a link, recent tab or bookmark. The whole card is the anchor, so a hint labels it once.
+-import type { ListRow } from "./lists.ts";
++import type { ListRow } from "../../../src/start/lists.ts";
+ 
+ const letter_tile = (host: string): HTMLElement => {
+   const tile = document.createElement("span");
