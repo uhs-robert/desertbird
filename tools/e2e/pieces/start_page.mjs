@@ -47,8 +47,7 @@ async function run_start_page(instance, ctx) {
   // The helper shows the Inbox, because the keys that open it do not reach it in Thunderbird here (the default pieces fail the same way). A folder is what makes the message pane show the start page.
   // The first read of the hint comes before any folder shows, so the page being up is a change from it.
   const hint_before = await hud_pixels(instance, `${app}_hint_before_folder`, COMMAND_HINT_REGION);
-  // Thunderbird sorts folders by last use through each folder's summary file and rejects the whole query when one folder has none. The fixture folders have none until they show, so each shows once first.
-  for (const path of ["/Html", "/Reading", "/Views"]) await show_folder(instance, path);
+  // The fixture folders /Html, /Reading and /Views have no summary file until they show, so Thunderbird's own recent query rejects here and the page reads each folder alone. The Inbox shows below, which builds its file.
   const shown_state = await show_folder(instance, "/Inbox");
   check(app, kind, "the Inbox shows", shown_state.mail_tab?.folder === "/Inbox");
   // The hint is static text at the foot of the page, so its pixels show the page is up. Two equal reads in a row mean it stopped drawing.

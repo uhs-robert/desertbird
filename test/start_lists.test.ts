@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { folder_rows, open_tab_rows, read_sections } from "../src/start/lists.ts";
+import { folder_rows, open_tab_rows, read_sections, recent_one_by_one } from "../src/start/lists.ts";
 import type { ListSettings, PageReaders, ReadFolder, ReadTab } from "../src/start/lists.ts";
 import { command_line_key } from "../src/start/command_key.ts";
 
@@ -99,4 +99,15 @@ test("the command hint names the first key that opens the command line with no t
 test("a user binding that opens the command line with text is not the key to name", () => {
     assert.equal(command_line_key({ normal: { ":": null, ";": { id: "cmdline.open", args: { text: "open " } } } }), undefined);
     assert.equal(command_line_key({ normal: { ":": null, ";": { id: "cmdline.open" } } }), ";");
+});
+
+test("one folder that fails to answer drops out of the recent list and the rest list newest first", async () => {
+    const times: Record<string, Date | undefined | "fail"> = { A: new Date(1000), B: "fail", C: new Date(3000), D: undefined, E: new Date(2000), F: new Date(4000) };
+    const asked = async (item: ReadFolder) => {
+        const time = times[item.id];
+        if (time === "fail") throw new Error("no summary file");
+        return time;
+    };
+    const found = await recent_one_by_one([folder("A"), folder("B"), folder("C"), folder("D"), folder("E"), folder("F"), folder("root", { isRoot: true })], asked, 3);
+    assert.deepEqual(found.map((item) => item.id), ["F", "C", "E"]);
 });

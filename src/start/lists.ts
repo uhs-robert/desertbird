@@ -82,11 +82,29 @@ export async function read_sections(settings: ListSettings, readers: PageReaders
 }
 
 declare const messenger: {
-    folders: { query(query: { isFavorite?: boolean; recent?: true; limit?: number }): Promise<ReadFolder[]> };
+    folders: { query(query: { isFavorite?: boolean; recent?: true; limit?: number }): Promise<ReadFolder[]>; getFolderInfo(folder: ReadFolder): Promise<{ lastUsed?: Date }> };
     tabs: { query(query: object): Promise<ReadTab[]>; getCurrent(): Promise<{ id?: number } | undefined> };
     mailTabs: { query(query: object): Promise<{ id?: number; displayedFolder?: ReadFolder }[]> };
     accounts: { list(): Promise<{ id: string; name: string }[]> };
 };
+
+/**
+ * The folders last used, newest first, when Thunderbird's own recent query cannot answer. That query reads every folder's summary file and rejects when one folder has none (a folder never opened). Here each folder is asked alone, and one that fails drops out.
+ * `last_used` answers the date of a folder's last use, or undefined for one never used.
+ */
+export async function recent_one_by_one(folders: readonly ReadFolder[], last_used: (folder: ReadFolder) => Promise<Date | undefined>, limit: number): Promise<ReadFolder[]> {
+    const used = await Promise.all(folders.filter(is_listable_folder).map((folder) => last_used(folder).then((date) => ({ folder, time: date?.getTime() ?? 0 }), () => ({ folder, time: 0 }))));
+    return used.filter((entry) => entry.time > 0).sort((a, b) => b.time - a.time).slice(0, limit).map((entry) => entry.folder);
+}
+
+async function read_recent_folders(limit: number): Promise<ReadFolder[]> {
+    try {
+        return await messenger.folders.query({ recent: true, limit });
+    } catch {
+        // The native query failed on a folder with no summary file.
+        return recent_one_by_one(await messenger.folders.query({}), async (folder) => (await messenger.folders.getFolderInfo(folder)).lastUsed, limit);
+    }
+}
 
 /** The tabs without the one that shows this page, whose title is the page's own. A mail tab takes the name of its folder, because every mail tab would read "Mail" otherwise. */
 async function read_open_tabs(): Promise<ReadTab[]> {
@@ -100,7 +118,7 @@ async function read_open_tabs(): Promise<ReadTab[]> {
 
 export const messenger_page_readers: PageReaders = {
     favorite_folders: () => messenger.folders.query({ isFavorite: true }),
-    recent_folders: (limit) => messenger.folders.query({ recent: true, limit }),
+    recent_folders: read_recent_folders,
     tabs: read_open_tabs,
     account_names: async () => new Map((await messenger.accounts.list()).map((account) => [account.id, account.name])),
 };
