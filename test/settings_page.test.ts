@@ -703,3 +703,36 @@ test("a failed read of the command rows is tried again on the next visit to Comm
     assert.ok([...page.document.querySelectorAll(".desertfox-keycap")].some((cap) => cap.textContent === "Z"), "the second visit reads again");
     await page.close();
 });
+
+test("two keymaps saved in a row elsewhere end on the second, whose read the first take overtook", async () => {
+    const storage = await shared_storage();
+    const api = storage.api();
+    const original = api.storage.local.get;
+    let holding = false;
+    const releases: (() => void)[] = [];
+    // Every keymap read taken while holding takes its value at once and hands it back when released.
+    api.storage.local.get = async (keys?: string | string[]) => {
+        const result = await original(keys);
+        if (holding && Array.isArray(keys) && keys.includes(USER_KEYMAP_KEY)) await new Promise<void>((resolve) => void releases.push(resolve));
+        return result;
+    };
+    const page = await open_options(api);
+    const { create_config_store } = await background_store_module();
+    const other_tab = create_config_store(storage.api());
+    holding = true;
+    await other_tab.write_user_keymap({ normal: { Y1: { id: "msg.reply" } } });
+    await settle();
+    await other_tab.write_user_keymap({ normal: { Y2: { id: "msg.reply" } } });
+    await settle();
+    assert.equal(releases.length, 2, "both changes started a read");
+    holding = false;
+    // The first read takes Y1 and moves the epoch, so the second, which began before that take, is dropped and read again.
+    releases[0]!();
+    await settle();
+    releases[1]!();
+    await settle();
+    const shown = [...page.document.querySelectorAll("#bindings_table input")].map((input) => (input as HTMLInputElement).value);
+    assert.ok(shown.includes("Y2"), "the later keymap shows");
+    assert.ok(!shown.includes("Y1"), "the earlier keymap is gone");
+    await page.close();
+});
