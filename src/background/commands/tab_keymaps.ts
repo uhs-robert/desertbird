@@ -19,7 +19,7 @@ import type { KeymapTree, MenuDirection } from "../../shared/protocol.ts";
  */
 export const TAB_KINDS = {
     message: ["message", "tab", "line", "body", "close", "pane", "main", "typing"],
-    own: ["tab", "line", "body", "close", "main", "typing"],
+    own: ["tab", "line", "body", "close", "pane", "main", "typing"],
     page: ["tab", "page", "typing", "line", "close", "main"],
     window: ["message", "line", "body", "close", "main", "typing"],
     compose: ["compose", "main", "tab"],

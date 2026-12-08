@@ -83,6 +83,27 @@ async function run_start_page(instance, ctx) {
   check(app, kind, "g h shows the start page over the message", hint_after_gh === hint_on_folder);
   await shot("start_page_after_gh", "message pane after g h: the clock, the date, the lists and the command hint show");
 
+  // The start page is pane 2. `L` (pane.right) and `g m` (pane.focus message) put the focus in it, and `H` typed there reaches the page script, which sends pane.left and moves the focus to the thread list. The `k` that follows then selects the message above and replaces the page. That happens only when the focus reached the page and a key in it reached its script: with the focus anywhere else `H` moves elsewhere and `k` leaves the page standing. The control is the same `k` with the focus in the list.
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 1500));
+  const hint_after = async (name, steps) => {
+    for (const step of steps) {
+      await instance.press(step);
+      await settle();
+    }
+    return hud_pixels(instance, `${app}_${name}`, COMMAND_HINT_REGION);
+  };
+  const show_page_again = async () => {
+    await instance.press(["g"]);
+    await instance.press(["h"]);
+    await wait_pixels(instance, "the start page to draw over the message", `${app}_hint_again`, COMMAND_HINT_REGION, (hash) => hash === hint_on_folder, { timeout_ms: 8000 });
+  };
+  check(app, kind, "control: k in the thread list selects the message above and replaces the start page", (await hint_after("hint_control_k", [["k"]])) !== hint_on_folder);
+  await show_page_again();
+  check(app, kind, "L focuses the start page and H there moves the focus to the thread list, so k replaces the page", (await hint_after("hint_after_L_H_k", [["L"], ["H"], ["k"]])) !== hint_on_folder);
+  await show_page_again();
+  check(app, kind, "g m focuses the start page and H there moves the focus to the thread list, so k replaces the page", (await hint_after("hint_after_gm_H_k", [["g"], ["m"], ["H"], ["k"]])) !== hint_on_folder);
+  await show_page_again();
+
   // A DesertBird key on the page: a click puts the focus in the page, and the colon key opens the command line. The open retries the key while nothing draws.
   await instance.click(800, 560);
   const prompt_before = await hud_pixels(instance, `${app}_start_prompt_before`, PROMPT_REGION);

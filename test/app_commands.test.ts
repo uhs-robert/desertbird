@@ -8,12 +8,16 @@ import type { RouterApi } from "../src/background/router.ts";
 
 const ok = (id: string, args: Record<string, unknown>) => check_args(registry.get(id)!, args).ok;
 
-function app_fake(command_enabled = true, pane_focused = true, page_offered = true) {
+function app_fake(command_enabled = true, pane_focused = true, page_offered = true, mail_tab = true) {
     const calls: string[] = [];
     const app = {
         appCommand: async ({ name }: { name: string }) => (calls.push(`appCommand ${name}`), command_enabled),
         appOpenPage: async ({ windowId, page }: { windowId: number; page: string }) => (calls.push(`appOpenPage ${page}${windowId === 3 ? "" : ` in ${windowId}`}`), page_offered),
-        paneFocus: async ({ pane }: { pane: string }) => (calls.push(`paneFocus ${pane}`), pane_focused),
+        paneFocus: async ({ pane }: { pane: string }) => {
+            calls.push(`paneFocus ${pane}`);
+            if (!mail_tab) throw new Error("app.paneFocus: the window shows no mail tab");
+            return pane_focused;
+        },
     };
     const notifications = { create: async (_id: string, notification: { message: string }) => (calls.push(`notify ${notification.message}`), "n1") };
     // Window 3 is a main window, window 8 a message window.
@@ -100,7 +104,7 @@ test("pane.left and pane.right ask for the pane beside the focused one and stay 
 test("pane.focus on a hidden pane or an empty message pane is refused with a message", async () => {
     const fake = app_fake(true, false);
     await fake.run("pane.focus", { pane: "folders" });
-    assert.deepEqual(fake.calls, ["paneFocus folders", "notify That pane is hidden or shows no message."]);
+    assert.deepEqual(fake.calls, ["paneFocus folders", "notify That pane is hidden or shows neither a message nor the start page."]);
 });
 
 test("folder.collapse collapses in the folder pane and focuses the folder pane from any other", async () => {
@@ -195,4 +199,21 @@ test("gh shows the start page in the mail tab only", () => {
     assert.ok(registry.get("app.go_start_page")?.needs?.includes("list"));
     assert.equal(default_keymap_of("message").normal?.["gh"], undefined);
     assert.equal(default_keymap_of("page").normal?.["gh"], undefined);
+});
+
+test("the pane keys work on own pages and message documents, and nowhere else but the mail tab", () => {
+    for (const kind of ["own", "message"] as const) {
+        const normal = default_keymap_of(kind).normal ?? {};
+        assert.equal((normal["H"] as { id: string }).id, "pane.left", kind);
+        assert.equal((normal["L"] as { id: string }).id, "pane.right", kind);
+    }
+    for (const kind of ["page", "window", "compose"] as const) assert.equal((default_keymap_of(kind).normal ?? {})["H"], undefined, kind);
+});
+
+test("a pane key outside the mail tab is refused with a note, for a named pane and a step", async () => {
+    for (const [command, args] of [["pane.focus", { pane: "folders" }], ["pane.left", {}]] as const) {
+        const fake = app_fake(true, true, true, false);
+        await fake.run(command, args);
+        assert.ok(fake.calls.includes("notify No mail panes here."), command);
+    }
 });

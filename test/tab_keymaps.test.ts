@@ -98,8 +98,8 @@ test("the message tree has the mail keys that need a message, the reading keys a
     assert.deepEqual(["h", "l", "<C-f>", "<C-b>"].map((key) => leaf_at(root, key)?.id), ["message.scroll_left", "message.scroll_right", "message.page_down", "message.page_up"]);
 });
 
-test("H, L, A-h, A-l, w h and w l step the pane relatively in the mail and message trees, beside the fixed g f, g e, g m jumps", () => {
-    for (const root of [compile_default_keymap().compiled.modes.normal as TreeBranch, message_root()]) {
+test("H, L, A-h, A-l, w h and w l step the pane relatively in the mail, message and own trees, beside the fixed g f, g e, g m jumps", () => {
+    for (const root of [compile_default_keymap().compiled.modes.normal as TreeBranch, message_root(), own_root()]) {
         assert.deepEqual([["w", "h"], ["w", "l"], ["<A-h>"], ["<A-l>"], ["H"], ["L"]].map((keys) => leaf_at(root, ...keys)?.id), ["pane.left", "pane.right", "pane.left", "pane.right", "pane.left", "pane.right"]);
     }
 });
@@ -110,7 +110,8 @@ test("the own page tree is the page tree plus find and hints, with the reading k
     assert.deepEqual(["/", "n", "N", "f"].map((key) => leaf_at(root, key)?.id), ["cmdline.open", "message.find_next", "message.find_prev", "hint.pick"]);
     assert.deepEqual([[";", "f"], [";", "c"], [";", "y"]].map((keys) => leaf_at(root, ...keys)?.id), ["hint.pick", "hint.pick", "hint.pick"]);
     for (const keys of [["T"], ["q"], [":"], ["c"], [",", "h"], ["g", "p", "a"]]) assert.ok(leaf_at(root, ...keys), keys.join(" "));
-    for (const keys of [["a"], ["d", "d"], ["r"], ["m", "t"], ["u"], ["g", "C"], ["g", "f"], ["H"], ["<A-l>"], ["y", "y"]]) assert.equal(leaf_at(root, ...keys)?.id, undefined, keys.join(" "));
+    for (const keys of [["a"], ["d", "d"], ["r"], ["m", "t"], ["u"], ["g", "C"], ["y", "y"]]) assert.equal(leaf_at(root, ...keys)?.id, undefined, keys.join(" "));
+    assert.deepEqual([["g", "f"], ["H"], ["<A-l>"]].map((keys) => leaf_at(root, ...keys)?.id), ["pane.focus", "pane.left", "pane.right"]);
 });
 
 test("a user binding of a page command moves the key, and a null removes one", () => {

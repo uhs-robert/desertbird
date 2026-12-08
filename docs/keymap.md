@@ -8,7 +8,7 @@ A command shows in the long form the command line takes. A note "(prompts)" mean
 
 <!-- BEGIN generated -->
 
-bound: 534 (Mail tab 170, Message 112, Message window 94, Compose window 24, Own pages 64, Other tabs 62, Text fields 4, Open menus 4)
+bound: 543 (Mail tab 170, Message 112, Message window 94, Compose window 24, Own pages 73, Other tabs 62, Text fields 4, Open menus 4)
 
 ### Mail tab
 
@@ -713,6 +713,10 @@ DesertBird's Settings page and the help page.
 | `:` | `cmdline.open` |
 | `T` | `cmdline.open 'tab '` |
 | `e` | `fetch` |
+| `H` | `pane.left` |
+| `<A-h>` | `pane.left` |
+| `L` | `pane.right` |
+| `<A-l>` | `pane.right` |
 | `i` | `mode.insert` |
 
 #### Go
@@ -721,6 +725,9 @@ DesertBird's Settings page and the help page.
 | --- | --- |
 | `gg` | `message.top` |
 | `g?` | `help` |
+| `gf` | `pane.focus folders` |
+| `ge` | `pane.focus threads` |
+| `gm` | `pane.focus message` |
 
 #### Pages
 
@@ -761,6 +768,13 @@ DesertBird's Settings page and the help page.
 | `tm` | `cmdline.open 'tab.move '` |
 | `tM` | `cmdline.open tab.move --offset=` |
 | `tT` | `cmdline.open 'tab '` |
+
+#### Panes
+
+| Key | Command |
+| --- | --- |
+| `wh` | `pane.left` |
+| `wl` | `pane.right` |
 
 #### Zoom and scroll
 
