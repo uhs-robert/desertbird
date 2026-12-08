@@ -27,7 +27,7 @@ function leaf_at(root: TreeBranch, ...tokens: string[]): { id: string; args?: un
 test("the default page tree holds the reading keys, the tab keys, the command line, the key list and the page chords", () => {
     const root = root_of();
     assert.deepEqual(
-        [["j"], ["k"], ["<C-d>"], ["<C-u>"], ["g", "g"], ["G"], ["q"], ["<A-q>"], [":"], ["g", "?"], ["J"], ["K"], ["<A-j>"], ["<A-k>"], ["t", "n"], ["t", "p"], ["t", "0"], ["t", "T"], ["w", "m"], ["<C-j>"], ["g", "p", "a"], ["g", "p", "t"], ["g", "p", "c"]].map((tokens) => leaf_at(root, ...tokens)?.id),
+        [["j"], ["k"], ["<C-d>"], ["<C-u>"], ["g", "g"], ["G"], ["q"], ["<A-q>"], [":"], ["g", "?"], ["J"], ["K"], ["<A-j>"], ["<A-k>"], ["t", "n"], ["t", "p"], ["t", "0"], ["t", "T"], ["e", "M"], ["<C-j>"], ["g", "p", "a"], ["g", "p", "t"], ["g", "p", "c"]].map((tokens) => leaf_at(root, ...tokens)?.id),
         ["page.scroll_down", "page.scroll_up", "page.half_down", "page.half_up", "page.top", "page.bottom", "tab.close", "tab.close", "cmdline.open", "help.open", "tab.next", "tab.prev", "tab.next", "tab.prev", "tab.next", "tab.prev", "tab.switch", "cmdline.open", undefined, undefined, "app.open_page", "app.open_page", "app.open_page"],
     );
     assert.deepEqual([leaf_at(root, "<A-?>")?.id, leaf_at(root, ",", "?")?.id], ["help.whichkey", "help.whichkey"]);
@@ -98,9 +98,9 @@ test("the message tree has the mail keys that need a message, the reading keys a
     assert.deepEqual(["h", "l", "<C-f>", "<C-b>"].map((key) => leaf_at(root, key)?.id), ["message.scroll_left", "message.scroll_right", "message.page_down", "message.page_up"]);
 });
 
-test("H, L, A-h, A-l, w h and w l step the pane relatively in the mail, message and own trees, beside the fixed g f, g e, g m jumps", () => {
+test("H, L, A-h, A-l, e h and e l step the pane relatively in the mail, message and own trees, beside the fixed g f, g e, e e and e m jumps", () => {
     for (const root of [compile_default_keymap().compiled.modes.normal as TreeBranch, message_root(), own_root()]) {
-        assert.deepEqual([["w", "h"], ["w", "l"], ["<A-h>"], ["<A-l>"], ["H"], ["L"]].map((keys) => leaf_at(root, ...keys)?.id), ["pane.left", "pane.right", "pane.left", "pane.right", "pane.left", "pane.right"]);
+        assert.deepEqual([["e", "h"], ["e", "l"], ["<A-h>"], ["<A-l>"], ["H"], ["L"]].map((keys) => leaf_at(root, ...keys)?.id), ["pane.left", "pane.right", "pane.left", "pane.right", "pane.left", "pane.right"]);
     }
 });
 

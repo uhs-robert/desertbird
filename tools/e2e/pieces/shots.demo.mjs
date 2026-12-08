@@ -79,7 +79,7 @@ async function run_demo(instance, ctx) {
   await show_folder(instance, "/Inbox");
   await sleep(1500);
   await instance.press(["-k", "F6"]);
-  if ((await instance.ask("state")).mail_tab?.message_pane_visible) await press_each(["w", "m"]);
+  if ((await instance.ask("state")).mail_tab?.message_pane_visible) await press_each(["e", "M"]);
   await sleep(1500);
   await press_each(["g", "g"]);
   await wait_for_state(instance, { what: "the first row to be selected", until: selected_is("roadmap-1"), timeout_ms: 15000 });
@@ -98,7 +98,7 @@ async function run_demo(instance, ctx) {
   try {
     // 1. Inbox blitz: read, archive, star, junk, delete and a batch archive empty most of the Inbox.
     await title("Inbox zero. No mouse.");
-    await key("w m  Show the message", ["w", "m"], { what: "the message pane to show", until: (state) => state.mail_tab?.message_pane_visible === true }, HOLD_MS);
+    await key("e M  Show the message", ["e", "M"], { what: "the message pane to show", until: (state) => state.mail_tab?.message_pane_visible === true }, HOLD_MS);
     await key("j  Next message", ["j"], to("lunch-1"));
     await key("j  Next message", ["j"], to("order-1"));
     await key("a  Archive", ["a"], gone("order-1"), HOLD_MS);

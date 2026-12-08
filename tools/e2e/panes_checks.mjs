@@ -65,7 +65,7 @@ export async function run_pane_moves(instance, ctx) {
   await wait_for_state(instance, { what: "the selection to stay on the row", until: (state) => first_selected(state) === row, show: (state) => `selected ${first_selected(state)}` });
 }
 
-// Resize mode (`w r`) in the mail tab: the border of the focused pane moves by direction, the label shows RESIZE, and the mode ends where it should. It takes the helpers of `run.mjs` as arguments, as `run_panes` does, and runs at the end of it.
+// Resize mode (`e r`) in the mail tab: the border of the focused pane moves by direction, the label shows RESIZE, and the mode ends where it should. It takes the helpers of `run.mjs` as arguments, as `run_panes` does, and runs at the end of it.
 // The helper add-on reads no pane size, so a size comes from a screenshot: the splitter between the folder pane and the thread list is the darkest pixel of a row inside the window (`edge_x`). The label is compared as a hash of its screenshot strip. The splitter above the message pane is the second border-colored line of a column (`edge_y`). Waits poll those reads. The negative rows end at the barrier of `run.mjs`.
 // The layout is the classic one the run starts in. The vertical layout and a layout change are unit tests (`test/pane_resize.test.ts`, `test/runtime.test.ts`): the helper add-on cannot set a layout.
 const STEP_PX = 24;
@@ -131,9 +131,9 @@ export async function run_resize_mode(instance, ctx) {
   note(app, kind, "resize mode: start", `splitter at x ${start_x}`);
   check(app, kind, "the folder pane border is found in the screenshot row", start_x > 100 && start_x < 700, `x ${start_x}`);
 
-  await press("w", "r");
-  const resize_label = await label_leaves("the label to change when w r starts the mode", normal_label);
-  check(app, kind, "w r shows the RESIZE label, which is not the normal one", resize_label !== normal_label);
+  await press("e", "r");
+  const resize_label = await label_leaves("the label to change when e r starts the mode", normal_label);
+  check(app, kind, "e r shows the RESIZE label, which is not the normal one", resize_label !== normal_label);
   await shot("panes_resize_label", "the label in resize mode with the folder pane focused");
 
   await press("l");
@@ -185,7 +185,7 @@ export async function run_resize_mode(instance, ctx) {
 
   // Each way out. The label returns to the normal one, and l then moves nothing.
   async function ends(what, end, { restore = async () => {} } = {}) {
-    await press("w", "r");
+    await press("e", "r");
     await label_reaches(`the label to show resize again (${what})`, resize_label);
     await end();
     const back = await label_leaves(`the label to leave resize (${what})`, resize_label);
@@ -198,7 +198,7 @@ export async function run_resize_mode(instance, ctx) {
     const edge_after = await edge_x();
     check(app, kind, `l after ${what} moves no border`, near(edge_before, edge_after), `x ${edge_before} then ${edge_after}`);
   }
-  await press("w", "r");
+  await press("e", "r");
   await label_reaches("the label to show resize before Escape", resize_label);
   await press(["-k", "Escape"]);
   check(app, kind, "Escape ends resize mode and the label returns to normal", (await label_reaches("the label to return to normal after Escape", normal_label)) === normal_label);
@@ -223,12 +223,12 @@ export async function run_resize_mode(instance, ctx) {
     await wait_state(instance, "the popup window to close", (state) => state.windows.length === 1, { timeout_ms: 8000 });
   } });
 
-  // Re-entering while in the mode: the second w r is swallowed, and one Escape ends it.
-  await press("w", "r");
-  await label_reaches("the label to show resize before the second w r", resize_label);
-  await press("w", "r");
+  // Re-entering while in the mode: the second e r is swallowed, and one Escape ends it.
+  await press("e", "r");
+  await label_reaches("the label to show resize before the second e r", resize_label);
+  await press("e", "r");
   await press(["-k", "Escape"]);
-  check(app, kind, "w r while in the mode changes nothing, and one Escape ends it", (await label_reaches("the label to return to normal after w r twice", normal_label)) === normal_label);
+  check(app, kind, "e r while in the mode changes nothing, and one Escape ends it", (await label_reaches("the label to return to normal after e r twice", normal_label)) === normal_label);
 
   await press("g", "e");
   edge_before = await edge_x();

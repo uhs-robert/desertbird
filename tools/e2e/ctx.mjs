@@ -82,15 +82,16 @@ export function create_ctx({ app, kind, section, piece_dir, deps }) {
 
   const wait_state = (instance, what, until, options) => wait_for(instance, what, () => instance.ask("state"), until, options);
 
-  // The barrier is an observed key: w m flips the message pane, the helper reads the flip, and a second w m flips it back. Escape first ends a half-typed sequence or count, as in the startup probe. It needs the focus in the thread list.
+  // The barrier is an observed key: e M flips the message pane, the helper reads the flip, and a second e M flips it back. Escape first ends a half-typed sequence or count, as in the startup probe. It needs the focus in the thread list.
   // The flip proves that the keys before it reached the key runtime. Each key's background command runs on its own, so the flip does not prove that a longer command pressed before it has finished: a fold makes four Experiment calls, the flip two. The two flips and their reads give such a command time, and `measure_barrier` checks that on the fold path.
   async function barrier(instance) {
     const pane_start = (await instance.ask("state")).mail_tab?.message_pane_visible;
-    const pane_is = (visible) => ({ what: `the barrier w m to ${visible ? "show" : "hide"} the message pane`, until: (state) => state.mail_tab?.message_pane_visible === visible, show: (state) => `message pane visible ${state.mail_tab?.message_pane_visible}` });
-    for (const key of ["Escape", "w"]) await instance.press(["-k", key]);
-    await key_and_state(instance, ["m"], pane_is(!pane_start));
-    await instance.press(["w"]);
-    return key_and_state(instance, ["m"], pane_is(pane_start));
+    const pane_is = (visible) => ({ what: `the barrier e M to ${visible ? "show" : "hide"} the message pane`, until: (state) => state.mail_tab?.message_pane_visible === visible, show: (state) => `message pane visible ${state.mail_tab?.message_pane_visible}` });
+    await instance.press(["-k", "Escape"]);
+    await instance.press(["e"]);
+    await key_and_state(instance, ["M"], pane_is(!pane_start));
+    await instance.press(["e"]);
+    return key_and_state(instance, ["M"], pane_is(pane_start));
   }
 
   // Records a check that nothing happened. A refused or unbound key has no completion signal, so the check waits `margin_ms`, the fixed wait it had before the polled waits, then reads the state through the barrier where the thread list has the focus (`in_list`). `found` returns what appeared, or null. A key that never arrived also leaves nothing, so the caller needs an earlier proof that its keys work.
@@ -139,9 +140,10 @@ export function create_ctx({ app, kind, section, piece_dir, deps }) {
     check(app, kind, `the app really restarted for the ${label}`, alive && pid_after !== pid_before, `pid ${pid_before} then ${pid_after}, exited ${JSON.stringify(instance.exited())}`);
     // The restart ends the app with SIGTERM, and the app can keep the hidden pane of a barrier's first flip in the profile. The checks after a restart expect the pane shown.
     if ((await instance.ask("state")).mail_tab?.message_pane_visible === false) {
-      note(app, kind, `message pane after the restart for the ${label}`, "hidden, shown again with w m");
-      for (const key of ["Escape", "w"]) await instance.press(["-k", key]);
-      await key_and_state(instance, ["m"], { what: "w m to show the message pane after the restart", until: (state) => state.mail_tab?.message_pane_visible === true });
+      note(app, kind, `message pane after the restart for the ${label}`, "hidden, shown again with e M");
+      await instance.press(["-k", "Escape"]);
+    await instance.press(["e"]);
+      await key_and_state(instance, ["M"], { what: "e M to show the message pane after the restart", until: (state) => state.mail_tab?.message_pane_visible === true });
     }
   }
 

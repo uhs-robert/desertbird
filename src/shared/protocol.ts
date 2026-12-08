@@ -124,7 +124,7 @@ export interface KeysPending {
     held?: true;
 }
 
-/** The third thing `keys.onInvocation` carries: visual mode, resize mode (`w r`) or manual insert mode (`i` in a page tab) started or ended in a window. Only the key runtimes know them. Insert from a focused text field is not sent: the status bar label reads the focus itself. */
+/** The third thing `keys.onInvocation` carries: visual mode, resize mode (`e r`) or manual insert mode (`i` in a page tab) started or ended in a window. Only the key runtimes know them. Insert from a focused text field is not sent: the status bar label reads the focus itself. */
 export interface KeysMode {
     command: "mode";
     mode: ModeName;

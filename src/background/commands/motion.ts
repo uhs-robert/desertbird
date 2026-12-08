@@ -21,6 +21,6 @@ export const motion: CommandGroup = {
         ".": { id: "repeat.last" },
         v: { id: "visual.toggle", label: "Select range" },
         "<Space>": { id: "select.toggle", label: "Toggle row" },
-        wr: { id: "pane.resize_mode", label: "Resize mode" },
+        er: { id: "pane.resize_mode", label: "Resize mode" },
     },
 };

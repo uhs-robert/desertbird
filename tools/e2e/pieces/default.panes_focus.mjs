@@ -122,21 +122,21 @@ async function run_panes_focus(instance, ctx) {
 
   // A hidden pane takes no focus: the keys stay in the thread list, so Down moves the selection. Each check starts on the first row, so Down has a row to reach.
   await keys(["g", "g"], at_top);
-  state = await keys(["w", "f"], pane_is("folder", false));
+  state = await keys(["e", "F"], pane_is("folder", false));
   const folder_pane_hidden = state.mail_tab?.folder_pane_visible === false;
   let list_row = first_selected(await keys(["H"], 1500));
   state = await down(leaves_row(list_row));
   check(app, kind, "H with the folder pane hidden leaves the focus in the thread list", folder_pane_hidden && first_selected(state) !== list_row && folder_of(state) === "/Inbox", `hidden ${folder_pane_hidden}, selected ${list_row} then ${first_selected(state)}, folder ${folder_of(state)}`);
   await shot("panes_hidden_folder_H", "H with the folder pane hidden: the focus stays");
-  await keys(["w", "f"], pane_is("folder", true));
+  await keys(["e", "F"], pane_is("folder", true));
   await keys(["g", "g"], at_top);
-  state = await keys(["w", "m"], pane_is("message", false));
+  state = await keys(["e", "M"], pane_is("message", false));
   const message_pane_hidden = state.mail_tab?.message_pane_visible === false;
   list_row = first_selected(await press_state(ALT("l"), 1500));
   await shot("panes_hidden_message_alt_l", "A-l with the message pane hidden: the focus stays");
   state = await down(leaves_row(list_row));
   check(app, kind, "A-l with the message pane hidden leaves the focus in the thread list", message_pane_hidden && first_selected(state) !== list_row, `hidden ${message_pane_hidden}, selected ${list_row} then ${first_selected(state)}, folder ${folder_of(state)}`);
-  await keys(["w", "m"], pane_is("message", true));
+  await keys(["e", "M"], pane_is("message", true));
 
   // A chord typed into a text field passes through to it: H types into the quick filter. After each chord an a typed next must still reach the field: no subject holds "Ha", so the list empties. Had the focus left for the list, a would archive instead.
   const listed_before = (await keys(["g", "g"], at_top)).listed.length;
@@ -182,10 +182,10 @@ async function run_panes_focus(instance, ctx) {
   state = await down(leaves_row(list_before));
   check(app, kind, "g e puts the focus in the thread list: Down moves the selection and not the folder", first_selected(state) !== list_before && folder_of(state) === "/Inbox", `selected ${list_before} then ${first_selected(state)}, folder ${folder_of(state)}`);
   await keys(["G"], at_bottom);
-  const message_before = first_selected(await keys(["g", "m"]));
+  const message_before = first_selected(await keys(["e", "m"]));
   state = await down();
-  check(app, kind, "g m puts the focus in the message pane: Down leaves the selection alone", first_selected(state) === message_before, `selected ${message_before} then ${first_selected(state)}`);
-  await shot("panes_gm", "the message pane focused by g m");
+  check(app, kind, "e m puts the focus in the message pane: Down leaves the selection alone", first_selected(state) === message_before, `selected ${message_before} then ${first_selected(state)}`);
+  await shot("panes_gm", "the message pane focused by e m");
   await keys(["g", "e"]);
 
   // Each page opens in a tab of the window. The reset closes it so the next key runs in the mail tab.

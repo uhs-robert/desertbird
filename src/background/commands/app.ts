@@ -8,16 +8,13 @@ import { needing, scoped } from "./define.ts";
 import type { CommandGroup } from "./define.ts";
 
 // `msg.undo` reverses DesertBird's own changes from its undo log, never Thunderbird's: Thunderbird records no step for an API change, and mixing the two stacks would undo in the wrong order. It and the two commands that open a tab or a window change mail or open pages, so `bridge` is false. The pane commands only move the focus.
-// The relative pair `pane.left` and `pane.right` sit on `H` and `L`, `<A-h>` and `<A-l>`, and on `w h` and `w l` under the `w` prefix of the pane toggles. Each stops at the edge and never wraps. The fixed jumps stay on `g f`, `g e` and `g m`.
+// The relative pair `pane.left` and `pane.right` sit on `H` and `L`, `<A-h>` and `<A-l>`, and on `e h` and `e l` under the `e` prefix of the pane keys. Each stops at the edge and never wraps. The fixed jumps are `g f`, `g e`, `e e` and `e m`.
 const PANE_CHORDS = {
     H: { id: "pane.left", label: "Pane left" },
     "<A-h>": { id: "pane.left", label: "Pane left" },
     L: { id: "pane.right", label: "Pane right" },
     "<A-l>": { id: "pane.right", label: "Pane right" },
 };
-
-// The one place the fetch key is set: `e` in every tree that offers `app.get_mail`.
-const FETCH_KEY = "e";
 
 // Undo and the conversation view act on the displayed message as well as on the list, so the message tree binds them too.
 const MESSAGE_ACTIONS = {
@@ -50,7 +47,7 @@ export const app: CommandGroup = {
             runs_in: "background",
             name: "fetch",
             label: "Fetch new mail",
-            intent: "Fetch new mail for this account, or all with --all.",
+            intent: "Fetch new mail for the selected account, or all with --all. The selected account is the one of the selected folder, of the displayed message in a message window, or the default account, as Thunderbird's own fetch command picks it.",
             needs: ["main", "app.appCommand"],
             params: [{ name: "all", type: "bool", short: "a", description: "Fetch every account." }],
             run: scoped<AppHandlerApi>(get_mail),
@@ -103,16 +100,17 @@ export const app: CommandGroup = {
             bridge: false,
             runs_in: "background",
             label: "Resize the focused pane",
-            intent: "Move the border of the focused pane by 24 CSS pixels. A count multiplies the step. A pane that sits between two borders moves the one after it. The size is stored as a drag stores it, so it stays after a restart. `reset` puts both splitters back to their default sizes. It refuses a pane that is hidden, or a layout with no border on that axis, and it never collapses a pane. The resize mode of `w r` types these as `h`, `l`, `j`, `k` and `=`.",
+            intent: "Move the border of the focused pane by 24 CSS pixels. A count multiplies the step. A pane that sits between two borders moves the one after it. The size is stored as a drag stores it, so it stays after a restart. `reset` puts both splitters back to their default sizes. It refuses a pane that is hidden, or a layout with no border on that axis, and it never collapses a pane. The resize mode of `e r` types these as `h`, `l`, `j`, `k` and `=`.",
             count: "repeat",
-            needs: ["pane", "app.paneResize"],
+            needs: ["list", "app.paneResize"],
             params: [{ name: "direction", type: "enum", values: ["left", "right", "up", "down", "reset"], description: { left: "Move the border to the left.", right: "Move the border to the right.", up: "Move the border up.", down: "Move the border down.", reset: "Put both splitters back to their default sizes." } }],
             run: scoped<AppHandlerApi>(resize_pane),
         },
     }),
     normal_keys: {
         ...MESSAGE_ACTIONS,
-        [FETCH_KEY]: { id: "app.get_mail", label: "Fetch mail" },
+        gm: { id: "app.get_mail", label: "Fetch mail" },
+        gM: { id: "app.get_mail", args: { all: true }, label: "Fetch all mail" },
         gpa: { id: "app.open_page", args: { page: "addons" }, label: "Add-ons" },
         gpt: { id: "app.open_page", args: { page: "themes" }, label: "Themes" },
         gpc: { id: "app.open_page", args: { page: "config" }, label: "Config" },
@@ -128,10 +126,16 @@ export const app: CommandGroup = {
         gpi: { id: "app.open_page", args: { page: "support" }, label: "Troubleshooting" },
         gf: { id: "pane.focus", args: { pane: "folders" }, label: "Folder pane" },
         ge: { id: "pane.focus", args: { pane: "threads" }, label: "Thread list" },
-        gm: { id: "pane.focus", args: { pane: "message" }, label: "Message pane" },
+        ee: { id: "pane.focus", args: { pane: "folders" }, label: "Folder pane" },
+        em: { id: "pane.focus", args: { pane: "message" }, label: "Message pane" },
         gh: { id: "app.go_start_page", label: "Start page" },
-        wh: { id: "pane.left", label: "Pane left" },
-        wl: { id: "pane.right", label: "Pane right" },
+        eh: { id: "pane.left", label: "Pane left" },
+        el: { id: "pane.right", label: "Pane right" },
+        "e<": { id: "pane.resize", args: { direction: "left" }, label: "Border left" },
+        "e>": { id: "pane.resize", args: { direction: "right" }, label: "Border right" },
+        "e-": { id: "pane.resize", args: { direction: "up" }, label: "Border up" },
+        "e+": { id: "pane.resize", args: { direction: "down" }, label: "Border down" },
+        "e=": { id: "pane.resize", args: { direction: "reset" }, label: "Reset sizes" },
         ...PANE_CHORDS,
     },
 };

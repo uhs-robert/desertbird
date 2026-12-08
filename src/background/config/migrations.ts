@@ -22,9 +22,33 @@ const bound_settings: Migration = (stored) => {
     return { ...stored, [SETTINGS_KEY]: next };
 };
 
+const USER_KEYMAP_STORAGE_KEY = "desertbird_user_keymap";
+
+/** The default pane keys that moved from `w` to `e`, and `gm` (focus the message pane), which gave way to the fetch keys. */
+const MOVED_PANE_KEYS: readonly (readonly [from: string, to: string])[] = [["wh", "eh"], ["wl", "el"], ["wm", "eM"], ["wf", "eF"], ["wr", "er"], ["gm", "em"]];
+
+const token_form = (sequence: string): string => parse_sequence(sequence).tokens?.join(" ") ?? sequence;
+
+/** Version 3 follows the pane keys to `e`. A stored `null` on a default that moved (`wh wl wm wf wr`, and `gm` for the message pane focus) would unbind nothing now, so the `null` moves to the key the command has. A row that is not `null` stays: `w` is free, and a row on `gm` is the user's own choice. The new key keeps a row the user already has, and a row on bare `e` stays too, because the compiler drops the pane keys under it and warns. The rows are matched by their parsed keys, so any spelling moves. */
+const move_pane_keys: Migration = (stored) => {
+    const keymap = stored[USER_KEYMAP_STORAGE_KEY];
+    if (typeof keymap !== "object" || keymap === null || Array.isArray(keymap)) return stored;
+    const normal = (keymap as { normal?: unknown }).normal;
+    if (typeof normal !== "object" || normal === null || Array.isArray(normal)) return stored;
+    const next: Record<string, unknown> = { ...normal };
+    const has_row = (key: string): boolean => Object.keys(next).some((spelled) => token_form(spelled) === token_form(key));
+    for (const [from, to] of MOVED_PANE_KEYS) {
+        const old_row = Object.keys(next).find((spelled) => token_form(spelled) === token_form(from) && next[spelled] === null);
+        if (old_row === undefined) continue;
+        delete next[old_row];
+        if (!has_row(to)) next[to] = null;
+    }
+    return { ...stored, [USER_KEYMAP_STORAGE_KEY]: { ...keymap, normal: next } };
+};
+
 /** `MIGRATIONS[n]` turns data at version `n + 1` into version `n + 2`. Version 1 is the first shape, so the list starts empty. */
 export type Migration = (stored: StoredConfig) => StoredConfig;
-export const MIGRATIONS: readonly Migration[] = [bound_settings];
+export const MIGRATIONS: readonly Migration[] = [bound_settings, move_pane_keys];
 
 export const CONFIG_VERSION = MIGRATIONS.length + 1;
 

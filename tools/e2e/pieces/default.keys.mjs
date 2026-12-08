@@ -45,7 +45,7 @@ async function run_keys(instance, ctx, start) {
   // s, x and 1 must change nothing: same selection, folders and flags. The m key leads the message state keys now, so a lone m followed by a break key stands in for it: the stray m is dropped. x is unbound in every default tree (a archives, so it cannot stand here).
   const before = await instance.ask("state");
   for (const key of ["s", "m", "x", "1"]) await instance.press([key]);
-  // The barrier's Escape ends the count 1, so its w m runs once.
+  // The barrier's Escape ends the count 1, so its e M runs once.
   await expect_absent(instance, "s, m x and 1 do nothing", (after) => (same(before.selected, after.selected) && same(before.folders, after.folders) && same(before.flags, after.flags) && same(before.windows, after.windows) ? null : "the selection, folders, flags or windows changed"), { margin_ms: 1200, in_list: true });
 
   // With the thread list's context menu open (Shift+F10), keys belong to the menu: j and k move its selection and the list stays where it is. (k was the access key of Mark once, and now moves the menu up.)
