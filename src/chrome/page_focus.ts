@@ -3,7 +3,7 @@
 
 import { load_platform, tabmail_of } from "./platform.ts";
 import type { MainWindow } from "./platform.ts";
-import { innermost_focus } from "./focus.ts";
+import { in_text_field, innermost_focus } from "./focus.ts";
 import type { FocusNode } from "./focus.ts";
 import { MAIL_TAB_MODE } from "./view.ts";
 
@@ -65,10 +65,13 @@ function focus_folder_pane_at_startup(window: MainWindow): () => void {
     };
 }
 
-/** Moves the focus into the front tab's browser when that browser is remote, the tab is a content tab and the focus is on nothing, the tab strip or an add-on's popup. */
+// The panels of the tabs. A focus inside them belongs to the tab that held it (a field the user clicked, a pane of the mail tab). A focus outside them, such as a toolbar button, is a leftover of the window and not a choice about the page.
+const TAB_PANELS_SELECTOR = "#tabpanelcontainer";
+
+/** Moves the focus into the front tab's browser when that browser is remote and the tab is a content tab (the Settings and help tabs, an add-on page, a web page). It moves from any focus outside the tab panels, such as the window body, the tab strip, a toolbar button or an add-on's popup, and leaves a text field alone, the global search box included. */
 export function focus_remote_tab(window: MainWindow): void {
-    const active = window.document.activeElement;
-    if (!yields_focus(active)) return;
+    const active = window.document.activeElement as (FocusNode & { closest?(selector: string): unknown }) | null;
+    if (active?.closest?.(TAB_PANELS_SELECTOR) || in_text_field(window.document)) return;
     const tab = tabmail_of(window)?.currentTabInfo;
     if (tab?.mode.name === "contentTab" && tab.browser?.isRemoteBrowser) tab.browser.focus();
 }
