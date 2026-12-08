@@ -39,3 +39,15 @@
 .desertfox-newtab .command-hint:hover, .desertfox-newtab .command-hint:focus-visible { border-color: var(--terminal-line-active); }
 .builtin-links a:hover, .builtin-links a:focus-visible { border-bottom-color: var(--terminal-line-active); }
 .settings-gear:hover, .settings-gear:focus-visible { outline: 1px solid var(--terminal-line-active); }
+
+/* The new tab page intro: a boot print-out. Lines print in down the page in steps, and a block caret blinks three times after the date and stops. The page script marks what plays (lock_on.ts) and sets --lock-on-delay in turn. Each keyframe name is the look's own, so a switch of look restarts the intro. */
+@keyframes terminal-intro-print { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes terminal-intro-caret { 0% { opacity: 1; } 50%, 100% { opacity: 0; } }
+@keyframes terminal-intro-hint { from { opacity: 0; } }
+/* The caret takes no room: its width is taken back by the negative margin, so the centered date does not shift. It is hidden at rest and shows only while it blinks. */
+.desertfox-newtab .date[data-lock-on]::after { content: ""; display: inline-block; width: 0.55em; height: 1em; margin: 0 -0.7em 0 0.15em; vertical-align: text-bottom; background: currentColor; opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .desertfox-newtab :is(.clock, .digital-clock, .date, .lists h4, .tile)[data-lock-on] { animation: terminal-intro-print 240ms steps(12, end) var(--lock-on-delay, 0ms) backwards; }
+  .desertfox-newtab .date[data-lock-on]::after { animation: terminal-intro-caret 200ms step-end calc(var(--lock-on-delay, 0ms) + 240ms) 3; }
+  .desertfox-newtab .command-hint[data-lock-on] { animation: terminal-intro-hint 200ms steps(4, end) 600ms backwards; }
+}

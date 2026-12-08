@@ -77,3 +77,15 @@
 .settings-gear:hover, .settings-gear:focus-visible { outline: 1px solid var(--desertfox-border); }
 .builtin-links { font-family: var(--desertfox-font-family, inherit); }
 .builtin-links a:hover, .builtin-links a:focus-visible { border-bottom-color: var(--desertfox-border); }
+
+/* The new tab page intro: the clock and date rise, headings type in, rows slide in down the page and the hint comes last. The page script marks what plays (lock_on.ts) and sets --lock-on-delay in turn. Each keyframe name is the look's own, so a switch of look restarts the intro. */
+@keyframes neovim-intro-rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes neovim-intro-type { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes neovim-intro-row { from { opacity: 0; transform: translateX(-12px); } }
+@keyframes neovim-intro-hint { from { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .desertfox-newtab :is(.clock, .digital-clock, .date)[data-lock-on] { animation: neovim-intro-rise 220ms ease-out var(--lock-on-delay, 0ms) backwards; }
+  .desertfox-newtab .lists h4[data-lock-on] { animation: neovim-intro-type 200ms steps(8, end) var(--lock-on-delay, 0ms) backwards; }
+  .desertfox-newtab .tile[data-lock-on] { animation: neovim-intro-row 240ms ease-out var(--lock-on-delay, 0ms) backwards; }
+  .desertfox-newtab .command-hint[data-lock-on] { animation: neovim-intro-hint 240ms ease-out 520ms backwards; }
+}
