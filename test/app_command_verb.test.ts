@@ -183,3 +183,55 @@ test("an inherited property name is no command and no page", async () => {
     assert.deepEqual(log, []);
     platform.restore();
 });
+
+const PROMPT = { location: { href: "chrome://global/content/commonDialog.xhtml" } };
+
+/** One main window with a close guard: `on_close` gets the window and the list of open prompts, and decides when the window closes and which prompts show. The verb's timer is the real one. */
+function closing_window(on_close: (window: { closed: boolean }, prompts: unknown[]) => void, extra_types: Record<string, unknown[]> = {}) {
+    const log: string[] = [];
+    const prompts: unknown[] = [];
+    const window = { closed: false, focus: () => void log.push("focus"), requestWindowClose: () => (log.push("requestWindowClose"), on_close(window, prompts)) };
+    const platform = with_windows({ "mail:3pane": [window], ...extra_types });
+    const globals = globalThis as unknown as { Services: { wm: { getEnumerator(type: string | null): unknown[] } }; ChromeUtils: { importESModule(url: string): unknown } };
+    const by_type = globals.Services.wm.getEnumerator;
+    globals.Services.wm.getEnumerator = (type) => (type === null ? prompts : by_type(type));
+    const import_module = globals.ChromeUtils.importESModule;
+    globals.ChromeUtils.importESModule = (url) => (url === "resource://gre/modules/Timer.sys.mjs" ? { setTimeout } : import_module(url));
+    return { log, platform };
+}
+
+test("appCloseWindow runs the window's own close after giving it the focus, and answers true once it closed", async () => {
+    const { log, platform } = closing_window((window) => setTimeout(() => (window.closed = true), 50));
+    assert.equal(await verbs().appCloseWindow({ windowId: 1 }), true);
+    assert.deepEqual(log, ["focus", "requestWindowClose"]);
+    platform.restore();
+});
+
+test("appCloseWindow waits as long as a save prompt shows, past the settle time, and answers true when the answer closes the window", async () => {
+    const { platform } = closing_window((window, prompts) => {
+        prompts.push(PROMPT);
+        setTimeout(() => ((prompts.length = 0), (window.closed = true)), 2200);
+    });
+    assert.equal(await verbs().appCloseWindow({ windowId: 1 }), true);
+    platform.restore();
+});
+
+test("appCloseWindow answers false when Cancel ends the prompt and the window stays open", async () => {
+    const { platform } = closing_window((_window, prompts) => {
+        prompts.push(PROMPT);
+        setTimeout(() => (prompts.length = 0), 300);
+    });
+    const started = Date.now();
+    assert.equal(await verbs().appCloseWindow({ windowId: 1 }), false);
+    assert.ok(Date.now() - started >= 1600, "it waits the settle time after the prompt was last seen");
+    platform.restore();
+});
+
+test("appCloseWindow reaches no compose window and no unknown id", async () => {
+    const compose = { closed: false, focus() {}, requestWindowClose: () => assert.fail("a compose window closed") };
+    const { platform } = closing_window(() => assert.fail("the main window closed"), { msgcompose: [compose] });
+    const verbs_for = (id: number) => app_verbs({ extension: { windowManager: { getWrapper: (window: unknown) => ({ id: window === compose ? 7 : 1 }) }, messageManager: { convert: () => null } } } as never);
+    await assert.rejects(verbs_for(7).appCloseWindow({ windowId: 7 }), /no such window/);
+    await assert.rejects(verbs_for(9).appCloseWindow({ windowId: 9 }), /no such window/);
+    platform.restore();
+});

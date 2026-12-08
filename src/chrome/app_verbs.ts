@@ -3,13 +3,13 @@
 import { focused_pane, is_start_page } from "./focus.ts";
 import type { FocusNode } from "./focus.ts";
 import type { MainWindow, ExtensionContext } from "./platform.ts";
-import { guard, open_main_windows, open_windows, tabmail_of } from "./platform.ts";
+import { guard, open_label_windows, open_main_windows, open_windows, tabmail_of } from "./platform.ts";
 import { move_border, reset_sizes } from "./pane_resize.ts";
 import type { ResizePane } from "./pane_resize.ts";
 import { mail_pane_of } from "./view.ts";
 import type { FolderTreeLike, ThreadVerbPane } from "./view.ts";
 import { BODY_SCRIPT_LIVE_ATTRIBUTE } from "../shared/protocol.ts";
-import type { AppCommandArgs, AppCommandName, AppOpenPageArgs, AppPaneFocusArgs, AppPaneResizeArgs } from "../shared/protocol.ts";
+import type { AppCloseWindowArgs, AppCommandArgs, AppCommandName, AppOpenPageArgs, AppPaneFocusArgs, AppPaneResizeArgs } from "../shared/protocol.ts";
 
 interface Controller {
     isCommandEnabled(name: string): boolean;
@@ -29,7 +29,15 @@ interface PagesTabmail {
     switchToTab(info: unknown): void;
 }
 
-declare const Services: { prefs: { getBoolPref(name: string): boolean } };
+declare const Services: { prefs: { getBoolPref(name: string): boolean }; wm: { getEnumerator(type: null): Iterable<{ location: { href: string } }> } };
+declare const ChromeUtils: { importESModule(url: string): { setTimeout(run: () => void, ms: number): unknown } };
+
+/** `requestWindowClose` comes from `mailCore.js`, which both the main window and the message window load. */
+interface ClosingWindow extends MainWindow {
+    closed: boolean;
+    focus(): void;
+    requestWindowClose(): void;
+}
 
 interface MessageBodyBrowser {
     focus(): void;
@@ -112,6 +120,25 @@ const PANES = [
 
 const PANE_NAMES = ["folders", "threads", "message"];
 
+// A save prompt is a window of its own, since Thunderbird's chrome code asks with no parent tab.
+const PROMPT_URLS = ["chrome://global/content/commonDialog.xhtml", "chrome://global/content/selectDialog.xhtml"];
+const prompt_open = () => Array.from(Services.wm.getEnumerator(null)).some((window) => PROMPT_URLS.includes(window.location.href));
+const CLOSE_POLL_MS = 100;
+// A close guard hands the question from tab to tab by message before the first prompt shows, and a window with nothing to save closes within that time too.
+const CLOSE_SETTLE_MS = 1500;
+
+// The window closes, or its close ends with it open: a prompt answered Cancel, or Betterbird's close to tray. No signal says which, so the window counts as open once no prompt has shown for the settle time. The timer comes from `Timer.sys.mjs`, because a timer of the closing window dies with it.
+async function closed_after_prompts(window: ClosingWindow): Promise<boolean> {
+    const { setTimeout } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
+    let quiet_since = Date.now();
+    while (!window.closed) {
+        await new Promise<void>((resolve) => setTimeout(resolve, CLOSE_POLL_MS));
+        if (prompt_open()) quiet_since = Date.now();
+        else if (Date.now() - quiet_since > CLOSE_SETTLE_MS) return false;
+    }
+    return true;
+}
+
 export function app_verbs(context: ExtensionContext) {
     const pane_of = (window_id: number) => mail_pane_of(context, window_id) as AppPane;
     return {
@@ -148,6 +175,14 @@ export function app_verbs(context: ExtensionContext) {
             const window = open_main_windows().find((candidate) => context.extension.windowManager.getWrapper(candidate)?.id === windowId) as AppWindow | undefined;
             if (!window) throw new Error("no such window");
             return Object.hasOwn(PAGES, page) && (PAGES[page](window), true);
+        }),
+        // The close of the window's own close button, so the close guards of its tabs ask about unsaved changes, such as an edited event in a tab. A compose window is not in the lookup, so no call closes one here. The window takes the focus first, as a click on its button gives it, so the prompt shows over the window it asks about.
+        appCloseWindow: guard("app.appCloseWindow", async ({ windowId }: AppCloseWindowArgs): Promise<boolean> => {
+            const window = open_label_windows().find((candidate) => context.extension.windowManager.getWrapper(candidate)?.id === windowId) as ClosingWindow | undefined;
+            if (!window) throw new Error("no such window");
+            window.focus();
+            window.requestWindowClose();
+            return closed_after_prompts(window);
         }),
     };
 }

@@ -62,6 +62,16 @@ const BASE_PREFS = {
 // The text caret blinks, so a region with the command line open draws two different hashes in turn. A blink time of 0 keeps the caret drawn, and a pixel poll sees only real changes.
 const E2E_ONLY_PREFS = { "ui.caretBlinkTime": 0, "toolkit.legacyUserProfileCustomizations.stylesheets": true };
 
+// Kind "default" edits events in a tab and has a local calendar to save them in, so the windows piece can leave an unsaved event edit for the close keys to meet.
+const EVENT_TAB_PREFS = {
+  "calendar.item.editInTab": true,
+  "calendar.registry.e2ecal.type": "storage",
+  "calendar.registry.e2ecal.uri": "moz-storage-calendar://",
+  "calendar.registry.e2ecal.name": "Home",
+  "calendar.registry.e2ecal.calendar-main-in-composite": true,
+  "calendar.list.sortOrder": "e2ecal",
+};
+
 // The red current-time line of the calendar week view moves about 1 px on each minute tick, so a region compare across a minute boundary fails. This sheet hides it (userChrome.css, loaded by the pref above).
 const E2E_ONLY_USER_CHROME = ".timeIndicator, .multiday-timebar-now-indicator { display: none !important; }\n";
 
@@ -248,7 +258,8 @@ export function build_profile(profile_dir, { kind = "default" } = {}) {
   // Kind "message_header" shows the dark scheme, the only one where the message header shows its day/night switch.
   const header_prefs = kind === "message_header" ? THEME_PREFS.default_os_dark : {};
   const shots_prefs = kind === "shots" ? SHOTS_PREFS : {};
-  const prefs = { ...BASE_PREFS, ...(kind === "owner" ? {} : E2E_ONLY_PREFS), ...identity_prefs, ...owner_prefs, ...start_page_prefs, ...mail_prefs, ...remote_prefs, ...header_prefs, ...shots_prefs, ...THEME_PREFS[process.env.E2E_THEME ?? ""], ...(process.env.E2E_CONSOLE ? CONSOLE_PREFS : {}), "mail.server.server1.directory": folder_dir };
+  const event_tab_prefs = kind === "default" ? EVENT_TAB_PREFS : {};
+  const prefs = { ...BASE_PREFS, ...(kind === "owner" ? {} : E2E_ONLY_PREFS), ...event_tab_prefs, ...identity_prefs, ...owner_prefs, ...start_page_prefs, ...mail_prefs, ...remote_prefs, ...header_prefs, ...shots_prefs, ...THEME_PREFS[process.env.E2E_THEME ?? ""], ...(process.env.E2E_CONSOLE ? CONSOLE_PREFS : {}), "mail.server.server1.directory": folder_dir };
   writeFileSync(join(profile_dir, "user.js"), Object.entries(prefs).map(([name, value]) => `user_pref(${JSON.stringify(name)}, ${JSON.stringify(value)});`).join("\n") + "\n");
   // nativeMessaging is an optional permission that the Settings page asks for with a prompt, and a headless run has no one to allow it. The app keeps granted optional permissions in the profile's extension-preferences.json. The editor kinds need the grant for the native host.
   if (kind.startsWith("compose_editor")) writeFileSync(join(profile_dir, "extension-preferences.json"), JSON.stringify({ "desertbird@uhs-robert": { permissions: ["nativeMessaging"], origins: [] } }));
