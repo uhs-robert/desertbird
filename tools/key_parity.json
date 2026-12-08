@@ -37,7 +37,6 @@
     {"keys": ["pr"], "kind": "owner", "reason": "Print needs an Experiment and is deferred."},
     {"keys": ["gL", "tL"], "kind": "owner", "reason": "Window wide alternate tab is deferred: it needs window support."},
     {"keys": ["ej", "ek"], "kind": "owner", "reason": "Vertical layout pane focus is deferred: pane.left and pane.right need a vertical layout rule."},
-    {"keys": ["Wn", "Wc", "Wo"], "kind": "owner", "reason": "The window group Wn, Wc and Wo waits for the costly additions PR."},
     {"keys": ["Wa", "WD", "Wh"], "kind": "owner", "reason": "Attach, detach and hint window of the DesertFox window group were skipped."},
     {"keys": ["xx", "D", "dL", "dH", "gx0", "gx$"], "kind": "owner", "reason": "Close tab keys: DesertFox xx, D and the close before and after keys against DesertBird q and the d delete group. Left open for the owner."},
     {"keys": ["<S-Escape>", "<C-v>"], "kind": "owner", "reason": "DesertFox pass through keys: a pass through key suits any keymap that can clash with Thunderbird shortcuts. Needs a design check."},
