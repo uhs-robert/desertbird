@@ -22,12 +22,12 @@ export function sentence(keymaps: ScopedKeymaps, template: string): Inline[] {
 type Entry = { heading: string } | { paragraph: string };
 
 const GUIDE: Entry[] = [
-    { paragraph: "DesertBird puts Thunderbird on the keyboard. The keys on this page are the keys you have now, so a key you changed shows as you set it. A key with no binding reads (not bound)." },
+    { paragraph: "The keys on this page are the keys you have now, so a key you changed shows as you set it. A key with no binding reads (not bound)." },
     { heading: "Move in the thread list" },
     { paragraph: "Press {down} to select the next message and {up} to select the one before. {top} jumps to the first message and {bottom} to the last." },
-    { paragraph: "Press {archive} to archive the selected message. {undo} undoes it." },
+    { paragraph: "Press {archive} to archive the selected message. {undo} undoes the last delete, archive, move or mark." },
     { heading: "Open and read a message" },
-    { paragraph: "Press {open} to open the selected message in a tab. In a message, {read_down} scrolls down a line, {read_up} scrolls up a line and {read_half_page} scrolls down half a page." },
+    { paragraph: "Press {open} to open the selected message in a tab. In a message, {read_down} scrolls down a line and {read_up} scrolls up a line. {read_half_page} scrolls down half a page." },
     { paragraph: "Press {reply} to reply to the sender and {new_message} to write a new message." },
     { heading: "Click with hints" },
     { paragraph: "Press {hint} to label what is on screen. Type the letters of a label to act on it. Press Escape to cancel." },
@@ -35,18 +35,17 @@ const GUIDE: Entry[] = [
     { paragraph: "Press {cmdline} to open the command line, a box where you type a command and press Enter. Press {open_folder} to start it with the open command, then type a folder name." },
     { paragraph: "The Commands page lists every command and its keys." },
     { heading: "Write a message" },
-    { paragraph: "In a compose window, Escape leaves the field and returns to the keys. {compose_to}, {compose_subject} and {compose_body} move to the To field, the Subject field and the body. {compose_edit} edits the body in your own editor and {compose_save} saves a draft." },
+    { paragraph: "A compose window starts in typing mode. Press Escape to switch to keys, and press [i] to type again. In keys mode, {compose_to}, {compose_subject} and {compose_body} move to the To field, the Subject field and the body. {compose_edit} edits the body in your own editor and {compose_save} saves a draft." },
     { paragraph: "{compose_send} sends the message. It works only while the [compose_send] setting is on." },
     { heading: "Help and Settings" },
-    { paragraph: "Press {help} to open this help. Press {whichkey} to list the keys that work where you are. Press {settings} to open Settings, where you change keys and options." },
+    { paragraph: "Press {help} to open this help. Press {whichkey} to show the first key of each sequence. Press {settings} to open Settings, where you change keys and options." },
 ];
 
-const guide_headings = (): string[] => GUIDE.flatMap((entry) => ("heading" in entry ? [entry.heading] : []));
-
 /** The sidebar titles of the page, in order. */
-export const quick_start_titles = guide_headings;
+export const quick_start_titles = (): string[] => GUIDE.flatMap((entry) => ("heading" in entry ? [entry.heading] : []));
 
-/** Every `{name}` the text uses, for the test that each one names a binding of a real command. */
+
+/** Every `{name}` the text uses. Exported for the test that each one names a binding of a real command. */
 export const quick_start_names = (): string[] =>
     GUIDE.flatMap((entry) => ("paragraph" in entry ? [...entry.paragraph.matchAll(/\{([a-z_]+)\}/g)].map((match) => match[1]!) : []));
 

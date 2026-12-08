@@ -2,14 +2,18 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { JSDOM } from "jsdom";
 import { registry } from "../src/background/commands/index.ts";
-import { keymap_of } from "../src/background/commands/tab_keymaps.ts";
-import { effective_keymap } from "../src/background/config/keymap.ts";
+import { compile_tab_keymap } from "../src/background/commands/tab_keymaps.ts";
+import { compile_effective_keymap } from "../src/background/config/keymap.ts";
 import type { UserKeymap } from "../src/background/config/keymap.ts";
 import { BINDINGS, NOT_BOUND, bound_keys } from "../src/help/bound_keys.ts";
 import type { BindingName, ScopedKeymaps } from "../src/help/bound_keys.ts";
+import type { TreeBranch } from "../vendor/desertfox/prefix_tree.ts";
 import { quick_start_blocks, quick_start_names, sentence } from "../src/help/quick_start.ts";
 
-const keymaps_of = (user: UserKeymap = {}): ScopedKeymaps => ({ mail: effective_keymap(user), message: keymap_of("message", user.normal), compose: keymap_of("compose", user.normal) });
+const keymaps_of = (user: UserKeymap = {}): ScopedKeymaps => {
+    const mail = compile_effective_keymap(user).compiled.modes.normal as TreeBranch | undefined;
+    return { mail, message: compile_tab_keymap("message", user.normal, mail).compiled.modes.normal as TreeBranch | undefined, compose: compile_tab_keymap("compose", user.normal, mail).compiled.modes.normal as TreeBranch | undefined };
+};
 
 const GLOBAL_NAMES = ["window", "document"] as const;
 const original_globals = new Map(GLOBAL_NAMES.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
@@ -34,7 +38,7 @@ test("every binding of the table has a default key", () => {
 
 test("the default keys come from the default keymap", () => {
     const keymaps = keymaps_of();
-    const key = (name: BindingName) => bound_keys(keymaps, BINDINGS[name])[0];
+    const key = (name: BindingName) => bound_keys(keymaps, BINDINGS[name])[0]?.join("");
     assert.equal(key("down"), "j");
     assert.equal(key("top"), "gg");
     assert.equal(key("reply"), "r");
@@ -48,7 +52,7 @@ test("the default keys come from the default keymap", () => {
 test("a rebound key replaces the default on the page, and the shortest key wins", () => {
     const keymaps = keymaps_of({ normal: { j: null, x: { id: "motion.down" } } });
     assert.deepEqual(sentence(keymaps, "Press {down}."), [{ kind: "text", text: "Press " }, { kind: "keys", text: "x" }, { kind: "text", text: "." }]);
-    assert.equal(bound_keys(keymaps_of({ normal: { zz: { id: "motion.down" } } }), BINDINGS.down)[0], "j");
+    assert.equal(bound_keys(keymaps_of({ normal: { zz: { id: "motion.down" } } }), BINDINGS.down)[0]?.join(""), "j");
 });
 
 test("a command with no key reads as not bound", () => {
@@ -60,7 +64,7 @@ test("a command with no key reads as not bound", () => {
 test("a key with other args or a second step is not the command", () => {
     const keymaps = keymaps_of({ normal: { r: { id: "msg.reply", args: { to: "all" } }, a: [{ id: "msg.archive" }, { id: "msg.new" }] } });
     assert.deepEqual(bound_keys(keymaps, BINDINGS.reply), []);
-    assert.equal(bound_keys(keymaps, BINDINGS.archive).includes("a"), false);
+    assert.equal(bound_keys(keymaps, BINDINGS.archive).some((path) => path.join("") === "a"), false);
 });
 
 test("[text] is a literal and the text has no unresolved mark", () => {
@@ -80,4 +84,24 @@ test("the page draws a keycap per key and a heading with an id per section", asy
     assert.ok(dom.window.document.querySelector("kbd.desertfox-keycap"));
     assert.match(dom.window.document.body.textContent ?? "", /\(not bound\)/);
     assert.equal(dom.window.document.querySelectorAll("kbd:empty").length, 0);
+});
+
+test("a user key that extends a default key drops the default from the page", () => {
+    const keymaps = keymaps_of({ normal: { jx: { id: "motion.down" } } });
+    assert.deepEqual(bound_keys(keymaps, BINDINGS.down), [["j", "x"]]);
+    const message = keymaps_of({ normal: { jx: { id: "message.scroll_down" } } });
+    assert.deepEqual(bound_keys(message, BINDINGS.read_down), [["j", "x"]]);
+    assert.deepEqual(sentence(keymaps, "{down}"), [{ kind: "keys", text: "jx" }]);
+});
+
+test("a binding that leaves out a default arg matches the name that spells it", () => {
+    const keymaps = keymaps_of({ normal: { r: null, x: { id: "msg.reply" } } });
+    assert.deepEqual(bound_keys(keymaps, BINDINGS.reply), [["x"]]);
+});
+
+test("the key with the fewest presses wins, not the shortest text", () => {
+    const keymaps = keymaps_of({ normal: { ",,": { id: "help.whichkey" } } });
+    assert.deepEqual(bound_keys(keymaps, BINDINGS.whichkey)[0], ["<A-?>"]);
+    const two_presses = keymaps_of({ normal: { "<A-?>": null, ",?": null, ",,": { id: "help.whichkey" } } });
+    assert.deepEqual(bound_keys(two_presses, BINDINGS.whichkey)[0], [",", ","]);
 });

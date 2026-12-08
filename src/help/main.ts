@@ -1,6 +1,6 @@
 // The help site: reads the route from the hash and draws it again on every hash change. A storage change redraws the page only when it moves what the page shows, and the Settings page follows its own changes in place.
 
-import { effective_keymap } from "../background/config/keymap.ts";
+import { compile_effective_keymap, effective_keymap } from "../background/config/keymap.ts";
 import { USER_KEYMAP_KEY, create_config_store } from "../background/config/store.ts";
 import type { Config, ConfigStorage } from "../background/config/store.ts";
 import type { PermissionsApi } from "../background/native_permission.ts";
@@ -8,7 +8,8 @@ import { create_quick_reply_store } from "../background/quick_reply_store.ts";
 import type { RecordStorageApi } from "../background/record_store.ts";
 import type { OptionsWriteRequest } from "../shared/protocol.ts";
 import { registry } from "../background/commands/index.ts";
-import { default_keymap_of, default_typing_keymap, effective_menu_keymap, keymap_of } from "../background/commands/tab_keymaps.ts";
+import { default_keymap_of, default_typing_keymap, effective_menu_keymap, compile_tab_keymap } from "../background/commands/tab_keymaps.ts";
+import type { TreeBranch } from "../../vendor/desertfox/prefix_tree.ts";
 import { follow_theme } from "../shared/follow_theme.ts";
 import { follow_ui_style_pages } from "../shared/follow_ui_style_pages.ts";
 import type { ScopedKeymaps } from "./bound_keys.ts";
@@ -38,10 +39,13 @@ window.addEventListener("blur", close_drawer_on_window_blur);
 
 // The command rows and the Quick Start keys, read from the registry and the live keymap. Empty until the first read ends.
 let groups: HelpGroup[] = [];
-let quick_start_keymaps: ScopedKeymaps = { mail: {}, message: {}, compose: {} };
+let quick_start_keymaps: ScopedKeymaps = { mail: undefined, message: undefined, compose: undefined };
 
 function take_groups(config: Config): void {
-    quick_start_keymaps = { mail: effective_keymap(config.user_keymap), message: keymap_of("message", config.user_keymap.normal), compose: keymap_of("compose", config.user_keymap.normal) };
+    // The trees are compiled as the runtime compiles them, so a key the compiler dropped (a default that a longer user key extends) is not shown.
+    const mail = compile_effective_keymap(config.user_keymap).compiled.modes.normal as TreeBranch | undefined;
+    const tree_of = (kind: "message" | "compose") => compile_tab_keymap(kind, config.user_keymap.normal, mail).compiled.modes.normal as TreeBranch | undefined;
+    quick_start_keymaps = { mail, message: tree_of("message"), compose: tree_of("compose") };
     groups = help_groups(registry, effective_keymap(config.user_keymap), default_keymap_of("message"), default_typing_keymap(), effective_menu_keymap(config.user_keymap.menu));
 }
 
@@ -68,14 +72,19 @@ function show_route(landing: boolean): void {
 // The command rows and the Quick Start keys go stale when the keymap changes. Only the Commands and Quick Start routes show them, so they are read when one of those routes is shown or while it is on screen.
 let groups_stale = false;
 
+// Each read takes a number. Reads can end in any order, so only the newest one may replace the maps.
+let latest_read = 0;
+
 async function refresh_groups(): Promise<void> {
     if (!groups_stale) return;
     groups_stale = false;
+    const this_read = ++latest_read;
     try {
-        take_groups(await store.read());
+        const config = await store.read();
+        if (this_read === latest_read) take_groups(config);
     } catch (error) {
-        // A failed read leaves the rows old, so the next visit to Commands reads again.
-        groups_stale = true;
+        // A failed read leaves the rows old, so the next visit to Commands reads again. An older read that fails leaves the flag to the newer one.
+        if (this_read === latest_read) groups_stale = true;
         throw error;
     }
 }
@@ -95,8 +104,9 @@ messenger.storage.onChanged.addListener((changes, area) => {
 });
 
 async function start(): Promise<void> {
+    const this_read = ++latest_read;
     const config = await store.read();
-    take_groups(config);
+    if (this_read === latest_read) take_groups(config);
     await settings_view.load(config);
 }
 void start().catch((error: unknown) => (console.error(error), settings_view.fail(error))).then(() => show_route(true));
