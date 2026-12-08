@@ -147,3 +147,43 @@ test("a report with no hold from the tab ends the record: Escape in the old docu
     await other_tab.report(false, { tab: { id: 4, windowId: WINDOW } });
     assert.deepEqual(await other_tab.resume(), ["]"], "another tab's report leaves it");
 });
+
+test("an Escape report that comes while the step's invoke still waits on the window ends the record", async () => {
+    let window_read: (window: { type: string }) => void = () => {};
+    const loaded: number[] = [];
+    const handle = create_body_requests({
+        registry: {} as Registry,
+        api: { messageDisplay: { getDisplayedMessages: async () => [{ id: 1 }] }, windows: { get: () => new Promise((resolve) => (window_read = resolve)) } } as unknown as BodyRequestApi,
+        allowed: async () => new Set(["step.message"]),
+        which_key: { on_body_pending: async () => {}, message_loaded: (window_id) => void loaded.push(window_id) },
+        run: async () => true,
+    });
+    const invoked = handle({ type: "body.invoke", command: "step.message", args: {}, count: 1, held: ["]"] }, in_window);
+    await handle({ type: "body.pending", keys: [] }, in_window);
+    window_read({ type: MESSAGE_WINDOW_TYPE });
+    await invoked;
+    const answer = handle({ type: "body.tree" }, in_window);
+    window_read({ type: MESSAGE_WINDOW_TYPE });
+    assert.deepEqual(await answer, { tree: "window_tree" });
+});
+
+test("a step that never runs (a gone window, a command not bound) takes its share back", async () => {
+    for (const api_window of [Promise.reject(new Error("gone")), Promise.resolve({ type: "messageCompose" })]) {
+        const handle = create_body_requests({
+            registry: {} as Registry,
+            api: { messageDisplay: { getDisplayedMessages: async () => [] }, windows: { get: () => api_window } } as unknown as BodyRequestApi,
+            allowed: async () => new Set(["step.message"]),
+            run: async () => true,
+        });
+        await handle({ type: "body.invoke", command: "step.message", args: {}, count: 1, held: ["]"] }, in_window);
+        assert.equal(((await handle({ type: "body.tree" }, in_window)) as { held?: string[] }).held, undefined);
+    }
+    const handle = create_body_requests({
+        registry: {} as Registry,
+        api: { messageDisplay: { getDisplayedMessages: async () => [] }, windows: { get: async () => ({ type: MESSAGE_WINDOW_TYPE }) } } as unknown as BodyRequestApi,
+        allowed: async () => new Set(),
+        run: async () => true,
+    });
+    await handle({ type: "body.invoke", command: "step.message", args: {}, count: 1, held: ["]"] }, in_window);
+    assert.deepEqual(await handle({ type: "body.tree" }, in_window), { tree: "window_tree" });
+});

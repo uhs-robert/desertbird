@@ -8,7 +8,9 @@ declare const browser: { storage: { local: Pick<BodyStorage, "get">; onChanged: 
 
 // Only the background can tell a message window, which runs the message mode keys, from a tab, and only it holds the `]` or `[` hold a step handed over. The keys go live with its first answer. A background that is still starting cannot answer, so the document starts on the message keys and the question repeats each second for 30 s.
 const ask_tree = () => ignore_refusal(browser.runtime.sendMessage({ type: "body.tree" }));
-const first_tree = ask_tree();
+// A background that takes the question and never answers must not leave the document with no keys, so the wait ends after FIRST_TREE_WAIT_MS as if it could not answer.
+const FIRST_TREE_WAIT_MS = 500;
+const first_tree = Promise.race([ask_tree(), new Promise<undefined>((resolve) => setTimeout(resolve, FIRST_TREE_WAIT_MS))]);
 start_body_script(window as unknown as BodyWindow, { get: (key) => browser.storage.local.get(key), onChanged: browser.storage.onChanged }, browser.runtime, undefined, undefined, (action) => browser.runtime.sendMessage({ type: "body.hints", action }) as Promise<number>, first_tree)
     .then(async (use_tree) => {
         for (let tries = 29, answer = await first_tree; !answer && tries--; ) {
