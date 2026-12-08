@@ -2,12 +2,12 @@
 
 import { SETTINGS_KEY, create_config_store } from "../background/config/store.ts";
 import type { ConfigStorage } from "../background/config/store.ts";
+import { mark_lock_on_once, remark_after_redraw, remark_lock_on } from "../../vendor/desertfox/page/lock_on.ts";
 import { follow_theme } from "../shared/follow_theme.ts";
 import { follow_ui_style_pages } from "../shared/follow_ui_style_pages.ts";
 import { command_key_reader } from "./command_key.ts";
 import { messenger_page_readers } from "./lists.ts";
 import type { ReadFolder } from "./lists.ts";
-import { mark_lock_on_once } from "./lock_on.ts";
 import { render_start_page } from "./render.ts";
 import type { RowActions } from "./render.ts";
 
@@ -20,8 +20,8 @@ declare const messenger: ConfigStorage & {
     windows: { update(window_id: number, properties: { focused: true }): Promise<unknown> };
 };
 
-// The boxes that the Reticle sheet draws brackets on.
-const LOCK_ON_BOXES = ".desertfox-card, .digital-clock";
+// What the look sheets animate in the intro: the Reticle brackets sit on the cards and the digital clock, and the other looks also move the clock, date, headings and hint. Document order is the order they play in. Same list as the DesertFox New Tab page, minus its weather box.
+const LOCK_ON_BOXES = ".desertfox-card, .digital-clock, .desertfox-newtab .clock, .desertfox-newtab .date, .desertfox-newtab .lists h4, .desertfox-newtab .command-hint";
 
 const actions: RowActions = {
     show_folder: async (folder) => {
@@ -44,9 +44,11 @@ const read_command_key = command_key_reader(messenger);
 let first_draw = true;
 
 async function draw(): Promise<void> {
+    const started_at = Date.now();
     const { settings } = await store.read();
     await render_start_page(document.body, settings, messenger_page_readers, read_command_key, actions);
     if (first_draw) mark_lock_on_once(document.body, LOCK_ON_BOXES);
+    else remark_after_redraw(document.body, LOCK_ON_BOXES, started_at);
     first_draw = false;
 }
 
@@ -54,7 +56,7 @@ async function draw(): Promise<void> {
 let queue: Promise<void> = Promise.resolve();
 const redraw = () => (queue = queue.then(draw).catch(console.error));
 
-follow_ui_style_pages(follow_theme());
+follow_ui_style_pages(follow_theme(), () => remark_lock_on(document.body, LOCK_ON_BOXES));
 messenger.storage.onChanged.addListener((changes, area) => {
     if (area === "local" && SETTINGS_KEY in changes) void redraw();
 });
