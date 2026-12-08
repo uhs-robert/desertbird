@@ -71,5 +71,6 @@ export const folders: CommandGroup = {
         "[j": { id: "jump.back" },
         M: { id: "mark.set", label: "Set mark" },
         "'": { id: "mark.jump", label: "Jump to mark" },
+        "`": { id: "mark.jump", label: "Jump to mark" },
     },
 };
