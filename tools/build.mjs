@@ -255,11 +255,8 @@ mkdirSync(join(out_dir, "icons"), { recursive: true });
 copyFileSync(join(root, "src", "icons", "desertbird.svg"), join(out_dir, "icons", "desertbird.svg"));
 copyFileSync(join(root, "src", "icons", "desertbird-128.png"), join(out_dir, "icons", "desertbird-128.png"));
 
-// The help page is generated at run time from the command registry, so it bundles the registry as the options page does.
+// The help site draws the Commands page at run time from the command registry, so it bundles the registry as the options page does.
 mkdirSync(join(out_dir, "help"), { recursive: true });
-await build({ ...shared_options, entryPoints: ["src/help/help.ts"], outfile: join(out_dir, "help", "help.js") });
-for (const file of ["help.html"]) copyFileSync(join(root, "src", "help", file), join(out_dir, "help", file));
-// The help site (`home.html`) replaces `help.html` as the pages move onto it.
 await build({ ...shared_options, entryPoints: ["src/help/main.ts"], outfile: join(out_dir, "help", "home.js") });
 copyFileSync(join(root, "src", "help", "home.html"), join(out_dir, "help", "home.html"));
 // The two own pages link the page base sheet and the shared layout sheet from their folders. The look sheet comes from `overlay/ui_style/<look>/pages.css` (`follow_ui_style_pages`).

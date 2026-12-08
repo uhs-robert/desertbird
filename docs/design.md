@@ -368,7 +368,7 @@ Space after a group prefix keeps the group open, as in DesertFox: each leaf of t
 
 The content copy, `content/key_matcher.js`, is the same `src/shared/key_matcher.ts` built as a script that sets the global `desertbird_key_matcher`. The same plugin points the imports of `message_display.js` and `page_keys.js` at `src/content/shared_key_matcher.ts`, which reads that global.
 
-- The manifest lists it first in `message_display_scripts`, so it runs before `message_display.js` in the one sandbox of each message document. Thunderbird runs the listed files in order and waits for each before the next. `options.html` and `help.html` load it with a script tag before `page_keys.js`, in the page's window. `test/build.test.ts` checks both orders.
+- The manifest lists it first in `message_display_scripts`, so it runs before `message_display.js` in the one sandbox of each message document. Thunderbird runs the listed files in order and waits for each before the next. `options.html` and `help/home.html` load it with a script tag before `page_keys.js`, in the page's window. `test/build.test.ts` checks both orders.
 - Without the global the script stops at load, before it takes a key, and the stand-in logs a console error that names the missing file. The log is the only trace in a message document: Thunderbird runs those scripts one by one through `executeScript` and drops a throw unreported (measured on Betterbird). `test/build.test.ts` runs both scripts with no global and checks the stop and the log.
 - Its first build was 8149 bytes. The guard is 8704 and the ceiling 12288 (1.5 times 8192). The next 512 step up, 8192, would have left 43 bytes.
 

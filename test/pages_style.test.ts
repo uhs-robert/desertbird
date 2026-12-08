@@ -21,8 +21,10 @@ afterEach(() => {
 
 /** Runs the real script of an own page against its real html (links and scripts dropped) with a storage that holds the stored look. `hold_first_read` keeps the first theme reads open until `release_first_read` runs. */
 async function open_own_page(page: "options" | "help", style: string | undefined, hold_first_read = false) {
-    const html = readFileSync(join(root, "src", page, `${page}.html`), "utf8").replace(/<link[^>]*>|<script[^>]*><\/script>/g, "");
-    const dom = new JSDOM(html, { url: `moz-extension://x/${page}/${page}.html` });
+    // The help site is `home.html` and `main.ts`.
+    const [html_name, script_name] = page === "help" ? ["home.html", "main.ts"] : ["options.html", "options.ts"];
+    const html = readFileSync(join(root, "src", page, html_name), "utf8").replace(/<link[^>]*>|<script[^>]*><\/script>/g, "");
+    const dom = new JSDOM(html, { url: `moz-extension://x/${page}/${html_name}${page === "help" ? "#/commands" : ""}` });
     const listeners: Listener[] = [];
     let stored: unknown = style === undefined ? undefined : { dark: {}, light: {}, ui_style: style };
     let release_first_read = () => {};
@@ -48,7 +50,7 @@ async function open_own_page(page: "options" | "help", style: string | undefined
         runtime: { onMessage: { addListener: () => {} } },
     };
     Object.assign(globalThis, { window: dom.window, document: dom.window.document, location: dom.window.location, messenger });
-    await import(`../src/${page}/${page}.ts?run=${Math.random()}`);
+    await import(`../src/${page}/${script_name}?run=${Math.random()}`);
     await settle();
     const document = dom.window.document;
     return {

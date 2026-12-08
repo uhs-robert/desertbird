@@ -397,7 +397,7 @@ async function run_message_scripts(instance, ctx) {
     await instance.ask("focus_window", 20000, { windowId: message_window_id });
     await sleep(800);
   };
-  await window_app_keys("message window body", [[["g", "?"], "help", is_own_page("help/help.html")], [[",", "s"], "options", is_own_page("options")], [["g", "p", "c"], "config", (address) => address === "about:config"]], focus_message_window);
+  await window_app_keys("message window body", [[["g", "?"], "help", is_own_page("help/home.html")], [[",", "s"], "options", is_own_page("options")], [["g", "p", "c"], "config", (address) => address === "about:config"]], focus_message_window);
 
   // The header of the window runs the same message mode keys, from the pages bundle. F6 takes the focus out of the body. Only a report sent after F6 counts.
   const header_focus = async (where, window_id) => {
@@ -426,7 +426,7 @@ async function run_message_scripts(instance, ctx) {
     await focus_message_window();
     if (body_state(await fresh_body(message_window_id, "a report of the message window after it took the focus back")).has_focus !== false) await header_focus("message window again", message_window_id);
   };
-  await window_app_keys("message window header", [[[",", "h"], "help", is_own_page("help/help.html")], [[",", "?"], "help", is_own_page("help/help.html")], [["g", "p", "a"], "add-ons", (address) => address === "about:addons"], [["g", "p", "t"], "themes", (address) => address === "about:addons"]], focus_header);
+  await window_app_keys("message window header", [[[",", "h"], "help", is_own_page("help/home.html")], [[",", "?"], "help", is_own_page("help/home.html")], [["g", "p", "a"], "add-ons", (address) => address === "about:addons"], [["g", "p", "t"], "themes", (address) => address === "about:addons"]], focus_header);
 
   // A second message window. Both hook the same pages bundle, which keeps one half-typed sequence: g in one window and g in the other must not make g g.
   const first_window_id = state.windows.find((window) => window.type === "messageDisplay")?.id;

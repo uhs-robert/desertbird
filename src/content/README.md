@@ -5,7 +5,7 @@ The script that runs in each message document: the reading pane, a message tab a
 | File | Role |
 | --- | --- |
 | `message_display.ts` | The entry: hands the document window and `browser.storage` to `start_body_script`, with the `body.hints` request that asks the parent to label the header and the body, then asks the background with `body.tree` which tree the document runs and switches to `window_tree` in a message window. It asks again each second for 30 s while the background cannot answer |
-| `page_keys.ts` | The entry of DesertBird's own pages: the same `start_body_script`, bundled to `content/page_keys.js` and loaded by `options.html` and `help.html` |
+| `page_keys.ts` | The entry of DesertBird's own pages: the same `start_body_script`, bundled to `content/page_keys.js` and loaded by `options.html` and `help/home.html` |
 | `shared_key_matcher.ts` | What `message_display.js` and `page_keys.js` get in place of `keymap_tree.ts` and `keys/token.ts` (the build swaps the imports). Reads the global of `content/key_matcher.js`, which loads first. Without it the bundle stops at load and logs which file is missing. See [`../../docs/design.md`](../../docs/design.md), Shared key module |
 | `body_keys.ts` | Key handling and the fixed table of actions. Takes its window, storage and runtime as arguments, so node tests drive it with stubs |
 | `body_find.ts` | Find in the message with `window.find`, and `n` and `N` with a wrap done by the script |

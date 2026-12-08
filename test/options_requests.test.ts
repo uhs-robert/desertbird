@@ -37,7 +37,7 @@ test("a setting from the options page is planned as :set plans it, and a refusal
 
 test("another page writes nothing, and a message of another type is left to other handlers", async () => {
     const { handle, overrides, replies } = setup();
-    assert.equal((await handle({ type: "options.set_setting", name: "toast_ms", text: "700" }, { url: "moz-extension://abc/help/help.html" }))?.ok, false);
+    assert.equal((await handle({ type: "options.set_setting", name: "toast_ms", text: "700" }, { url: "moz-extension://abc/help/home.html" }))?.ok, false);
     assert.equal((await handle({ type: "options.set_quick_reply", slot: 1, text: "x" }, {}))?.ok, false);
     assert.deepEqual(overrides(), {});
     assert.deepEqual(replies, []);

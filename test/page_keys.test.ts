@@ -44,11 +44,11 @@ test("q typed in an option input, a text area or a select is left to the page", 
 });
 
 test("both own pages load the page key script before their own script", () => {
-    for (const html of ["src/options/options.html", "src/help/help.html"]) {
+    for (const html of ["src/options/options.html", "src/help/home.html"]) {
         const text = readFileSync(html, "utf8");
         const shared = text.indexOf("../content/page_keys.js");
         assert.ok(shared >= 0, html);
-        assert.ok(shared < text.indexOf(html.includes("options") ? 'src="options.js"' : 'src="help.js"'), `${html} loads page_keys.js before its own script`);
+        assert.ok(shared < text.indexOf(html.includes("options") ? 'src="options.js"' : 'src="home.js"'), `${html} loads page_keys.js before its own script`);
     }
 });
 

@@ -49,7 +49,7 @@ async function run_help_site(instance, ctx) {
     await sleep(1500);
     const url = await tab_url();
     check(app, kind, `the label ${COMMANDS_LABEL} opens the Commands route`, url.endsWith("#/commands"), `url ${url}`);
-    await shot("help_site_commands", "help site after picking the Commands link: the Commands title and its placeholder");
+    await shot("help_site_commands", "help site after picking the Commands link: the Commands page with its cards");
   }
 
   const closed = await key_and_state(instance, ["q"], tab_count_is(before));
