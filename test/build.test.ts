@@ -63,18 +63,18 @@ let out_dir = "";
 const PARENT_NAMES = ["keys", "overlay", "hints", "pages", "folderpane", "app", "zoom", "startpage", "composewin", "filter", "menukeys", "context"];
 const sources: Record<string, string> = {};
 const inputs: Record<string, string[]> = {};
-// Minified bytes of each guarded bundle, read from the build's log line. The files in `out_dir` stay readable, and the regex tests below run on them.
-const minified_sizes: Record<string, number> = {};
+// Minified bytes of each guarded bundle by path, written by the build. The files in `out_dir` stay readable, and the regex tests below run on them.
+let minified_sizes: Record<string, number> = {};
 const minified_size = (file: string) => {
-    const size = minified_sizes[file] ?? minified_sizes[file.replace(/^(content|experiment)\//, "")];
-    assert.ok(size !== undefined, `the build log has no size for ${file}`);
+    const size = minified_sizes[file];
+    assert.ok(size !== undefined, `meta/sizes.json has no size for ${file}`);
     return size;
 };
 
 before(() => {
     out_dir = mkdtempSync(join(tmpdir(), "desertbird-build-"));
-    const build_log = execFileSync("node", ["tools/build.mjs", "--out", out_dir], { cwd: root, stdio: "pipe", encoding: "utf8" });
-    for (const [, file, bytes] of build_log.matchAll(/([\w/]+\.(?:js|sys\.mjs)) (\d+) bytes/g)) minified_sizes[file!] = Number(bytes);
+    execFileSync("node", ["tools/build.mjs", "--out", out_dir], { cwd: root, stdio: "pipe" });
+    minified_sizes = JSON.parse(readFileSync(join(out_dir, "meta/sizes.json"), "utf8")) as Record<string, number>;
     for (const name of PARENT_NAMES) {
         sources[name] = readFileSync(join(out_dir, `experiment/${name}.js`), "utf8");
         inputs[name] = Object.keys((JSON.parse(readFileSync(join(out_dir, `meta/parent_${name}.json`), "utf8")) as { inputs: object }).inputs);
