@@ -502,7 +502,7 @@ test("a tree of another version fails the install and hooks nothing", async () =
     const a = compose_window(1);
     const platform = stub_platform([a.window]);
     try {
-        const api = get_composewin_api({ extension: { windowManager: { getWrapper: () => null }, messageManager: { convert: () => null } } } as never).composewin;
+        const api = get_composewin_api({ extension: { windowManager: { getWrapper: () => null }, messageManager: { convert: () => null }, baseURI: { resolve: (path: string) => path } } } as never).composewin;
         await assert.rejects(api.install({ composeTree: { version: 1, root: { kind: "branch", children: {} } } as never, allowSend: false, ...LABEL }), /composewin.install: keymap version 1/);
         assert.equal(a.listener_count(), 0);
     } finally {

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { BADGE_SIZE, HINT_SIZE, LABEL_LOOKS, hint_shape, mode_look } from "../src/background/theme/label_looks.ts";
 import { LABEL_FONT_FAMILY, LABEL_FONT_PATH } from "../src/shared/label_font.ts";
+import { hint_label_colors, hint_label_style, resolve_theme } from "../src/background/theme/palette.ts";
 import { UI_STYLE_NAMES } from "../src/shared/ui_style_names.ts";
 
 const vendored = (look: string): string => readFileSync(new URL(`../vendor/desertfox/ui_styles/${look}/panels.css`, import.meta.url), "utf8");
@@ -60,4 +61,31 @@ test("the mode look is a badge font and shape, a classic font, and brackets for 
     assert.match(mode_look("reticle").classic, /font-family: "Share Tech Mono"/);
     assert.ok(!mode_look("reticle").classic.includes("border") && !mode_look("neovim").classic.includes("radius"), "classic text takes the font only");
     assert.match(mode_look("neovim").badge, /border-radius: 6px; padding: 0 8px; margin-inline: 6px;$/);
+});
+
+// Every string the generator sends must pass the pattern of the schema that carries it, and a function that can fetch must not.
+const schema_patterns = (file: string): string[] => {
+    const found: string[] = [];
+    const walk = (node: unknown): void => {
+        if (node === null || typeof node !== "object") return;
+        const record = node as Record<string, unknown>;
+        if (typeof record["pattern"] === "string" && record["pattern"].includes("color-mix")) found.push(record["pattern"]);
+        Object.values(record).forEach(walk);
+    };
+    walk(JSON.parse(readFileSync(new URL(`../src/experiment/${file}.schema.json`, import.meta.url), "utf8")));
+    return found;
+};
+
+test("the schema patterns pass every generated look string and refuse a fetching function", () => {
+    const patterns = [...schema_patterns("overlay"), ...schema_patterns("composewin"), ...schema_patterns("hints")].map((pattern) => new RegExp(pattern));
+    assert.equal(patterns.length, 2 + 2 + 2, "the badge and classic of two schemas, the shape of both hint schemes");
+    const theme = resolve_theme("oasis_sol");
+    for (const look of UI_STYLE_NAMES) {
+        const colors = hint_label_colors(theme, look);
+        const strings = [mode_look(look).badge, mode_look(look).classic, colors.dark.shape, colors.light.shape];
+        for (const string of strings) for (const pattern of patterns) assert.ok(pattern.test(string), `${look}: ${string}`);
+        // The body style is a CSS declaration list with its own colors, which no schema carries: it must hold only the allowed functions.
+        assert.ok(!/(?<!color-mix|rgb|light-dark)\(/.test(hint_label_style(colors, look)), `${look} body style`);
+    }
+    for (const bad of ["background: URL(https://x/y)", "background: uRl(x)", "background: image-set(\"x\" 1x)", "background: src(x)", "border: 1px solid rgb(0 0 0) ; background: url(x)"]) for (const pattern of patterns) assert.ok(!pattern.test(bad), bad);
 });

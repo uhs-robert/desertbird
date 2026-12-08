@@ -12,8 +12,11 @@ export interface FontWindow {
 const loaded = new WeakSet<object>();
 
 /** Adds the face once per document, and the document fetches the file when a label first uses it. A file that fails to load leaves the stack to fall to the installed face and then a system one. */
-export function load_label_font({ document, FontFace }: FontWindow, url: string): void {
+export function load_label_font(url: string, { document, FontFace }: FontWindow): void {
     if (loaded.has(document)) return;
     loaded.add(document);
     document.fonts.add(new FontFace(LABEL_FONT_FAMILY, `url("${url}")`));
 }
+
+/** The one way the parents get the loader: the address resolves once, from a fixed path in the add-on. */
+export const label_font_loader = (base: { resolve(path: string): string }): ((window: object) => void) => load_label_font.bind(null, base.resolve(LABEL_FONT_PATH)) as (window: object) => void;

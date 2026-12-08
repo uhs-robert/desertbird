@@ -64,7 +64,7 @@ export const end_pick = (): void => end_current?.();
 
 function draw(target_window: HintWindow, elements: HintElement[], labels: string[], scheme: LabelPaint): { container: HintLabelNode; nodes: HintLabelNode[] } {
     const document: HintDocument = target_window.document;
-    if (scheme.fontUrl) load_label_font(target_window as unknown as FontWindow, scheme.fontUrl);
+    if (scheme.fontUrl) load_label_font(scheme.fontUrl, target_window as unknown as FontWindow);
     const container = document.createElement("div");
     container.style.cssText = CONTAINER_STYLE;
     const shadow = container.attachShadow({ mode: "closed" });
