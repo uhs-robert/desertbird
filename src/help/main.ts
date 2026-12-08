@@ -11,18 +11,24 @@ follow_ui_style_pages(follow_theme());
 
 const root = document.getElementById("root") as HTMLElement;
 
-// Escape closes an open drawer before the page keys see it.
+// Escape closes an open drawer.
 document.addEventListener("keydown", close_drawer_on_escape, true);
 window.addEventListener("blur", close_drawer_on_window_blur);
 
-function show_route(): void {
+function show_route(landing: boolean): void {
     const route = parse_route(location.hash);
     render_help(root, route);
-    if (route.section === undefined) return;
-    const heading = document.getElementById(section_anchor(route.page, route.section));
-    heading?.scrollIntoView();
-    heading?.focus({ preventScroll: true });
+    if (route.section !== undefined) {
+        const heading = document.getElementById(section_anchor(route.page, route.section));
+        heading?.scrollIntoView();
+        heading?.focus({ preventScroll: true });
+        return;
+    }
+    // A move to another page starts at its top with the title focused. The first load keeps the browser's own focus and scroll.
+    if (landing) return;
+    window.scrollTo(0, 0);
+    document.querySelector<HTMLElement>(".desertfox-help-page h1")?.focus({ preventScroll: true });
 }
 
-window.addEventListener("hashchange", show_route);
-show_route();
+window.addEventListener("hashchange", () => show_route(false));
+show_route(true);

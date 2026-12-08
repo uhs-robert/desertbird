@@ -219,7 +219,7 @@ export function close_drawer_on_window_blur(): void {
     if (help) set_drawer_open(help, false);
 }
 
-// main.ts listens in the capture phase before the content script loads, so Escape closes the drawer instead of reaching the key flow.
+// main.ts listens in the capture phase on the document. Escape closes an open drawer and goes no further.
 export function close_drawer_on_escape(event: KeyboardEvent): void {
     if (event.key !== "Escape") return;
     const help = document.querySelector<HTMLElement>(`.${DRAWER_OPEN_CLASS}`);
