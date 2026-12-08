@@ -158,7 +158,9 @@ test("Escape closes an open drawer and goes no further, but a hidden menu button
 async function run_main(hash: string) {
     const html = readFileSync(join(root, "src", "help", "home.html"), "utf8").replace(/<link[^>]*>|<script[^>]*><\/script>/g, "");
     const dom = new JSDOM(html, { url: `moz-extension://x/help/home.html${hash}` });
-    const messenger = { storage: { local: { get: async () => ({}), set: async () => {} }, onChanged: { addListener: () => {} } } };
+    const stored: Record<string, unknown> = {};
+    const change_listeners: ((changes: object, area: string) => void)[] = [];
+    const messenger = { storage: { local: { get: async () => ({ ...stored }), set: async () => {} }, onChanged: { addListener: (listener: (changes: object, area: string) => void) => void change_listeners.push(listener) } } };
     const scrolled: unknown[][] = [];
     dom.window.scrollTo = ((...args: unknown[]) => void scrolled.push(args)) as typeof dom.window.scrollTo;
     Object.assign(globalThis, { window: dom.window, document: dom.window.document, location: dom.window.location, messenger });
@@ -172,7 +174,11 @@ async function run_main(hash: string) {
     }
     // The first draw waits for the config read.
     await new Promise((resolve) => setTimeout(resolve, 20));
-    return { window: dom.window, document: dom.window.document, scrolled };
+    const store_keymap = (user_keymap: object) => {
+        stored.desertbird_user_keymap = user_keymap;
+        for (const listener of change_listeners) listener({ desertbird_user_keymap: { newValue: user_keymap } }, "local");
+    };
+    return { window: dom.window, document: dom.window.document, scrolled, store_keymap };
 }
 
 test("the first load keeps the browser's focus and scroll, and a move to another page lands on its title", async () => {
@@ -225,6 +231,21 @@ test("the Commands page has a heading per group and a card per command, with the
     assert.deepEqual(sidebar_links, commands_sections(GROUPS).map((section) => section_hash("commands", section.slug)));
 });
 
+/** Waits until `condition` holds, so a test does not depend on a fixed delay. */
+async function until(condition: () => boolean): Promise<void> {
+    for (let tries = 0; tries < 200 && !condition(); tries += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.ok(condition(), "the condition never held");
+}
+
+test("a saved binding redraws the Commands page with its key", async () => {
+    const { document, store_keymap } = await run_main("#/commands");
+    const keys_of = () => [...document.querySelectorAll("#command-msg\\.archive .desertfox-help-keys .desertfox-keycap")].map((cap) => cap.textContent);
+    await until(() => keys_of().includes("a"));
+    assert.ok(!keys_of().includes("Z"));
+    store_keymap({ normal: { Z: { id: "msg.archive" } } });
+    await until(() => keys_of().includes("Z"));
+});
+
 test("a command route scrolls to and focuses that command's card", async () => {
     const { document } = await run_main("#/");
     const card_of = () => document.getElementById("command-msg.archive")!;
@@ -237,7 +258,7 @@ test("a command route scrolls to and focuses that command's card", async () => {
         if (card) card.scrollIntoView = () => void (scrolled_to = card);
     };
     document.defaultView!.location.hash = "#command=msg.archive";
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await until(() => scrolled_to !== undefined);
     assert.equal(scrolled_to, card_of());
     assert.equal(document.activeElement, card_of());
 });
