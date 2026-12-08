@@ -383,9 +383,11 @@ test("a save from another tab does not clobber an unsaved draft, and it moves th
     typed_keys.value = "Z";
     typed_keys.dispatchEvent(new page.document.defaultView!.Event("input", { bubbles: true }));
     const other_tab = storage.api();
-    const { edit_overrides } = await background_store_module();
+    const { edit_overrides, create_config_store } = await background_store_module();
     await edit_overrides(other_tab, (overrides) => plan_set(plan_set(overrides, "toast_ms", "900").overrides!, "toast_error_ms", "4000"));
     await create_quick_reply_store(other_tab).write_slot(1, "from another tab");
+    // A keymap saved elsewhere must wait while a binding row is unsaved.
+    await create_config_store(other_tab).write_user_keymap({ normal: { Y: { id: "msg.reply" } } });
     await settle();
     assert.equal(page.field("toast_ms").value, "12", "the typed setting stays");
     assert.equal(page.field("toast_error_ms").value, "4000", "a field with no draft follows");
@@ -471,5 +473,136 @@ test("a binding saved elsewhere redraws the Commands page, and on the Settings p
     await settle();
     assert.equal(drawn_page(page), settings, "the Settings page was not drawn again");
     assert.ok([...page.document.querySelectorAll("#bindings_table input")].some((input) => (input as HTMLInputElement).value === "Y"), "the table shows the new binding");
+    await page.close();
+});
+
+/** Holds the next read of storage that asks for `key` after `arm()`: it takes its value at once and hands it back only at `release()`. A read that began before a write but returns after it is the race. */
+function gated_reads(api: ReturnType<Awaited<ReturnType<typeof shared_storage>>["api"]>, key: string) {
+    const original = api.storage.local.get;
+    let armed = false;
+    let release = () => {};
+    let gate = Promise.resolve();
+    api.storage.local.get = async (keys?: string | string[]) => {
+        const result = await original(keys);
+        const asked = typeof keys === "string" ? [keys] : (keys ?? []);
+        if (armed && asked.includes(key)) {
+            armed = false;
+            await gate;
+        }
+        return result;
+    };
+    return {
+        arm() {
+            armed = true;
+            gate = new Promise<void>((resolve) => void (release = resolve));
+        },
+        release: () => release(),
+    };
+}
+
+test("a slow keymap read that began before a binding save does not bring the older keymap back", async () => {
+    const storage = await shared_storage();
+    const api = storage.api();
+    const gate = gated_reads(api, USER_KEYMAP_KEY);
+    const page = await open_options(api);
+    const { create_config_store } = await background_store_module();
+    gate.arm();
+    await create_config_store(storage.api()).write_user_keymap({ normal: { Y: { id: "msg.reply" } } });
+    await settle();
+    page.document.getElementById("add_binding")!.click();
+    const rows = [...page.document.querySelectorAll("#bindings_table tr")];
+    const [keys, command] = rows.at(-1)!.querySelectorAll("input");
+    page.type_into(keys!, "Z");
+    page.change(command!, "msg.reply");
+    await settle();
+    (page.document.activeElement as HTMLElement).blur();
+    assert.deepEqual((storage.backing[USER_KEYMAP_KEY] as { normal: unknown }).normal, { Z: { id: "msg.reply" } }, "the save landed");
+    gate.release();
+    await settle();
+    const shown = [...page.document.querySelectorAll("#bindings_table input")].map((input) => (input as HTMLInputElement).value);
+    assert.ok(shown.includes("Z"), "the saved row stays");
+    assert.ok(!shown.includes("Y"), "the older keymap does not come back");
+    await page.close();
+});
+
+test("a keymap change off the Commands and Settings routes makes no read, and Commands reads it when it is shown", async () => {
+    const storage = await shared_storage();
+    const api = storage.api();
+    const reads = counting(api);
+    const page = await open_options(api);
+    const win = page.document.defaultView!;
+    win.location.hash = "#/";
+    await settle();
+    reads.reset();
+    const { create_config_store } = await background_store_module();
+    await create_config_store(storage.api()).write_user_keymap({ normal: { Z: { id: "msg.reply" } } });
+    await settle();
+    assert.equal(reads.reads(), 0, "no read on Home");
+    win.location.hash = "#/commands";
+    await settle();
+    assert.ok([...page.document.querySelectorAll(".desertfox-keycap")].some((cap) => cap.textContent === "Z"));
+    await page.close();
+});
+
+test("a keymap change on the Settings route costs one read", async () => {
+    const storage = await shared_storage();
+    const api = storage.api();
+    const reads = counting(api);
+    const page = await open_options(api);
+    reads.reset();
+    const { create_config_store } = await background_store_module();
+    await create_config_store(storage.api()).write_user_keymap({ normal: { Z: { id: "msg.reply" } } });
+    await settle();
+    assert.equal(reads.reads(), 1);
+    await page.close();
+});
+
+test("a Commands redraw that waited on a read does not draw over a route the person moved to", async () => {
+    const storage = await shared_storage();
+    const api = storage.api();
+    const gate = gated_reads(api, USER_KEYMAP_KEY);
+    const page = await open_options(api);
+    const win = page.document.defaultView!;
+    win.location.hash = "#/commands";
+    await settle();
+    gate.arm();
+    const { create_config_store } = await background_store_module();
+    await create_config_store(storage.api()).write_user_keymap({ normal: { Z: { id: "msg.reply" } } });
+    await settle();
+    win.location.hash = "#/settings";
+    await settle();
+    const settings = drawn_page(page);
+    page.field("toast_ms").focus();
+    gate.release();
+    await settle();
+    assert.equal(drawn_page(page), settings, "the Settings page was not drawn over");
+    assert.equal(page.document.activeElement, page.field("toast_ms"));
+    await page.close();
+});
+
+test("a settings change that arrives while the page is still loading is applied after the load", async () => {
+    const storage = await shared_storage();
+    const api = storage.api();
+    const gate = gated_reads(api, QUICK_REPLY_STORAGE_KEY);
+    gate.arm();
+    const page = await open_options(api);
+    await storage.edit((overrides) => plan_set(overrides, "toast_ms", "777"));
+    await settle();
+    gate.release();
+    await settle();
+    assert.equal(page.field("toast_ms").value, "777");
+    await page.close();
+});
+
+test("a failed first read shows why instead of a blank page", async () => {
+    const storage = await shared_storage();
+    const api = storage.api();
+    const original = api.storage.local.get;
+    api.storage.local.get = async (keys?: string | string[]) => {
+        if (Array.isArray(keys) && keys.includes(SETTINGS_KEY)) throw new Error("disk gone");
+        return original(keys);
+    };
+    const page = await open_options(api);
+    assert.match(page.status()!, /Could not load: disk gone/);
     await page.close();
 });
