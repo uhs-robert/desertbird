@@ -1,4 +1,4 @@
-// Builds dist/: background.js, the vendored library files, experiment/{keys,overlay,app}.{schema.json,js}, overlay/ (the command line and hud pages), help/, popup/ and icons/ (the toolbar button), manifest.json and an unsigned desertbird.xpi.
+// Builds dist/: background.js, the vendored library files, experiment/{keys,overlay,app}.{schema.json,js}, overlay/ (the command line and hud pages), help/, start/ (the start page), popup/ and icons/ (the toolbar button), manifest.json and an unsigned desertbird.xpi.
 //   node tools/build.mjs [--out <dir>]
 // The esbuild metafiles go to <out>/meta/ and stay out of the xpi. test/build.test.ts reads them.
 
@@ -262,6 +262,14 @@ copyFileSync(join(root, "src", "help", "home.html"), join(out_dir, "help", "home
 // The two own pages link the page base sheet and the shared layout sheet from their folders. The look sheet comes from `overlay/ui_style/<look>/pages.css` (`follow_ui_style_pages`).
 for (const dir of ["options", "help"]) for (const [from, name] of [[join(root, "vendor", "desertfox", "page_base.css"), "page_base.css"], [join(root, "src", "shared", "page_layout.css"), "page_layout.css"]]) copyFileSync(from, join(out_dir, dir, name));
 
+// The start page is an extension page that Thunderbird shows in the message pane (`START_PAGE_PATH`). Like the own pages it links the page base sheet from its folder and the look sheet from `../overlay/ui_style/<look>/pages.css`.
+mkdirSync(join(out_dir, "start"), { recursive: true });
+await build({ ...shared_options, entryPoints: ["src/start/main.ts"], outfile: join(out_dir, "start", "start.js") });
+copyFileSync(join(root, "src", "start", "start.html"), join(out_dir, "start", "start.html"));
+copyFileSync(join(root, "vendor", "desertfox", "page_base.css"), join(out_dir, "start", "page_base.css"));
+// The font ships as it is with its license, beside the page as in DesertFox: the license reserves the name "DSEG", so a converted font could not keep it.
+for (const file of ["DSEG7Classic-Regular.ttf", "OFL-DSEG.txt"]) copyFileSync(join(root, "vendor", "desertfox", "newtab", "fonts", file), join(out_dir, "start", file));
+
 // The vendored libraries ship as their exact release files, beside the bundle and never in it, so the store can match them against the release. The manifest loads them before `background.js`.
 for (const file of VENDORED_LIBRARY_FILES) {
     mkdirSync(dirname(join(out_dir, file)), { recursive: true });
@@ -305,5 +313,5 @@ if (compose_keys_bytes > COMPOSE_MAX_BYTES) {
     process.exit(1);
 }
 
-execFileSync("zip", ["-q", "-X", "-D", "-r", "desertbird.xpi", "manifest.json", "background.js", "experiment", "content", "options", "overlay", "help", "popup", "grant", "icons", "vendor"], { cwd: out_dir });
+execFileSync("zip", ["-q", "-X", "-D", "-r", "desertbird.xpi", "manifest.json", "background.js", "experiment", "content", "options", "overlay", "help", "popup", "grant", "start", "icons", "vendor"], { cwd: out_dir });
 console.log(`build: ${out_dir} (${[...parent_sizes.map(([name, bytes]) => `${name}.js ${bytes} bytes`), ...actor_sizes.map(([actor, bytes]) => `${actor.name}.sys.mjs ${bytes} bytes`), `content/key_matcher.js ${content_key_matcher_bytes} bytes`, `message_display.js ${message_display_bytes} bytes`, `page_keys.js ${page_keys_bytes} bytes`, `compose_keys.js ${compose_keys_bytes} bytes`].join(", ")})`);

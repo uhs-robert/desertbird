@@ -11,6 +11,9 @@ import { STYLE } from "../vendor/desertfox/whichkey_style.ts";
 import { choose_columns, fit_title } from "../vendor/desertfox/whichkey_layout.ts";
 import { CMDLINE_STYLE } from "../vendor/desertfox/cmdline_style.ts";
 import { compile_keymap } from "../vendor/desertfox/keys/compiler.ts";
+import { clock_angles } from "../vendor/desertfox/newtab/clock.ts";
+import { digital_parts } from "../vendor/desertfox/newtab/digital_clock.ts";
+import { draw_tile } from "../vendor/desertfox/newtab/tile.ts";
 
 const vendor_dir = join(import.meta.dirname, "..", "vendor", "desertfox");
 const vendor_notes = readFileSync(join(vendor_dir, "VENDOR.md"), "utf8");
@@ -93,4 +96,13 @@ test("the style modules are pure text and layout", () => {
     assert.equal(choose_columns(8, 800), 1);
     assert.equal(choose_columns(45, 800), 3);
     assert.equal(fit_title(["+Go"], () => false).text, "+Go");
+});
+
+// The card needs a DOM, so only its import is checked here: it puts `tile.ts` and its edited import under `tsc`.
+test("the start page widgets read the time and the card resolves its row type", () => {
+    const afternoon = new Date(2026, 0, 1, 13, 5, 0);
+    assert.deepEqual(digital_parts(afternoon, 24), { digits: "13:05", meridiem: "" });
+    assert.deepEqual(digital_parts(afternoon, 12), { digits: "01:05", meridiem: "PM" });
+    assert.equal(clock_angles(afternoon).minute, 30);
+    assert.equal(typeof draw_tile, "function");
 });

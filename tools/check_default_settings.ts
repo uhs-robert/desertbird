@@ -15,6 +15,7 @@ export type DefaultsByName = Readonly<Record<string, unknown>>;
 export const DESERTBIRD_ONLY: readonly string[] = [
     "message_scroll_step_px", "mode_indicator_style", "notify_new_mail", "notice_show_subject", "external_editor", "compose_send",
     "bridge_share_headers", "bridge_share_bodies", "bridge_share_attachments", "bridge_share_folders", "bridge_share_contacts", "bridge_allow_drafts", "bridge_allow_actions",
+    "start_page", "newtab_favorite_folders", "newtab_favorite_folders_max", "newtab_recent_folders", "newtab_recent_folders_max",
 ];
 
 /** Shared names whose DesertBird default differs from DesertFox on purpose, with the DesertBird value. */
@@ -34,11 +35,9 @@ export const WEB_ONLY_REASONS: Readonly<Record<string, readonly string[]>> = {
     ],
     "DesertBird sets no command line placement": ["cmdline_position"],
     "Firefox workspaces and the page find key": ["workspace_unload_minutes", "ctrl_find", "browser_focus_edge"],
-    "the Firefox new tab page": [
-        "new_tab_page", "newtab_clock", "newtab_date", "newtab_clock_format", "newtab_bookmarks", "newtab_bookmarks_max", "newtab_recent_tabs", "newtab_recent_tabs_max",
-        "newtab_closed_tabs", "newtab_closed_tabs_max", "newtab_top_sites", "newtab_top_sites_max", "newtab_command_hint", "newtab_weather", "newtab_weather_units",
-        "newtab_ip_info", "newtab_links",
-    ],
+    "Thunderbird has no new tab to replace": ["new_tab_page"],
+    "Thunderbird has no bookmarks, history or recently closed tabs for the start page": ["newtab_bookmarks", "newtab_bookmarks_max", "newtab_closed_tabs", "newtab_closed_tabs_max", "newtab_top_sites", "newtab_top_sites_max"],
+    "the start page has no weather, IP info or link cards yet": ["newtab_weather", "newtab_weather_units", "newtab_ip_info", "newtab_links"],
 };
 
 const WEB_ONLY = new Set(Object.values(WEB_ONLY_REASONS).flat());

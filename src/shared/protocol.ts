@@ -43,6 +43,9 @@ export const APPLIED_FILTERS_STORAGE_KEY = "desertbird_applied_filters";
 /** The `/` register: the last committed search, `{ text, direction }`. `n` and `N` read it, and it survives a restart of the add-on. */
 export const SEARCH_REGISTER_STORAGE_KEY = "desertbird_search_register";
 
+/** The start page, from the add-on's base URL. The `start_page` setting makes it Thunderbird's message pane start page (`mailnews.start_page.url`), and the mail tab treats that page as a reading pane. */
+export const START_PAGE_PATH = "start/start.html";
+
 /** The default of the `message_scroll_step_px` setting: one `j` or `k` in a message. */
 export const MESSAGE_SCROLL_STEP_PX = 40;
 

@@ -6,7 +6,7 @@ This folder holds a pinned copy of part of DesertFox, the keyboard-first Firefox
 - Commit: `7e6b5d7ff64eb01602ded513e634a34245f03e4c`, a commit on DesertFox `main` after `v1.0.0` (use the commit, since a tag can move)
 - License: MPL-2.0, the same as DesertBird (see `LICENSE` at the repository root). The copied files keep their text unchanged apart from the edits listed below.
 
-The folder mirrors `src/shared/` (the theme files are `themes.ts`, `theme_names.ts` and `theme/{roles,tokens,contrast,derive,theme_file,load,older_tables}.ts`, all copies at the same pin), except `dom.ts` and `blocks.ts` (the DOM toolkit of the help site, from `src/help/`), `history_cursor.ts`, which comes from `src/cmdline/`, and `find_match.ts`, which comes from `src/content/caret/`. The three style modules keep their sheets as pure text and have distinct names here, since two upstream files are called `style.ts`: `whichkey_style.ts` and `whichkey_layout.ts` come from `src/shared/whichkey/` (`style.ts`, `layout.ts`), and `cmdline_style.ts` comes from `src/cmdline/style.ts`. Those sheets hold structure only. The look comes from three CSS files of each ui style, `ui_styles/<name>/cmdline.css`, `ui_styles/<name>/panels.css` and `ui_styles/<name>/pages.css`, copied from `src/ui_styles/<name>/`, for `reticle`, `neovim`, `terminal` and `modern`. The Reticle folder also holds `fonts/` (Share Tech Mono and Jura with their OFL texts) and the Modern folder holds `fonts/` (Geist with its OFL text), copied as bytes. The `ui_style` setting picks the look, and DesertBird's overlay pages link it after the structure sheets. The `terminal` style has no fonts. Each ui style folder also carries a `pages.css`, and `page_base.css` (the shared base they build on) is copied from `src/shared/`. They are vendored for the options and help pages. The build ships each `pages.css` beside the `cmdline.css` and `panels.css` of its look, and `page_base.css` into `options/` and `help/`, which also link DesertBird's own `src/shared/page_layout.css` (the layout DesertFox keeps in an inline style of `help/home.html`). The pages link the look sheet as `../overlay/ui_style/<name>/pages.css`. `modern` loads Geist from `cmdline.css` only, so DesertBird lists no panel fonts for it. `ui_style_borders.ts` (the corner shape of each look and the rule behind `which_key_border: style`) is copied, and its stand-in `ui_style_names.ts` re-exports the type from `src/shared/ui_style_names.ts`. The `cmdline.html` body sets `data-placement="bottom"`, which the Modern sheet reads to put the list rule on the side that faces the line. A file marked `copy` below is byte-identical to the pin. A file marked `edited` differs only by the edits under Local edits. A file marked `stub` is not a DesertFox file: it carries a `STUB` header and stands in for a DesertFox file that is not copied.
+The folder mirrors `src/shared/` (the theme files are `themes.ts`, `theme_names.ts` and `theme/{roles,tokens,contrast,derive,theme_file,load,older_tables}.ts`, all copies at the same pin), except `dom.ts` and `blocks.ts` (the DOM toolkit of the help site, from `src/help/`), `history_cursor.ts`, which comes from `src/cmdline/`, and `find_match.ts`, which comes from `src/content/caret/`. The three style modules keep their sheets as pure text and have distinct names here, since two upstream files are called `style.ts`: `whichkey_style.ts` and `whichkey_layout.ts` come from `src/shared/whichkey/` (`style.ts`, `layout.ts`), and `cmdline_style.ts` comes from `src/cmdline/style.ts`. Those sheets hold structure only. The look comes from three CSS files of each ui style, `ui_styles/<name>/cmdline.css`, `ui_styles/<name>/panels.css` and `ui_styles/<name>/pages.css`, copied from `src/ui_styles/<name>/`, for `reticle`, `neovim`, `terminal` and `modern`. The Reticle folder also holds `fonts/` (Share Tech Mono and Jura with their OFL texts) and the Modern folder holds `fonts/` (Geist with its OFL text), copied as bytes. The `ui_style` setting picks the look, and DesertBird's overlay pages link it after the structure sheets. The `terminal` style has no fonts. Each ui style folder also carries a `pages.css`, and `page_base.css` (the shared base they build on) is copied from `src/shared/`. They are vendored for the options and help pages. The build ships each `pages.css` beside the `cmdline.css` and `panels.css` of its look, and `page_base.css` into `options/` and `help/`, which also link DesertBird's own `src/shared/page_layout.css` (the layout DesertFox keeps in an inline style of `help/home.html`). The pages link the look sheet as `../overlay/ui_style/<name>/pages.css`. `modern` loads Geist from `cmdline.css` only, so DesertBird lists no panel fonts for it. `ui_style_borders.ts` (the corner shape of each look and the rule behind `which_key_border: style`) is copied, and its stand-in `ui_style_names.ts` re-exports the type from `src/shared/ui_style_names.ts`. The `cmdline.html` body sets `data-placement="bottom"`, which the Modern sheet reads to put the list rule on the side that faces the line. `newtab/` holds the pure widgets of the DesertFox New Tab page, copied from `src/newtab/`: `clock.ts` (the analog clock), `digital_clock.ts` (the seven-segment clock) and `tile.ts` (one card per list row), with `fonts/` (the DSEG7 Classic font and its OFL text, copied as bytes). DesertBird's start page (`src/start/`) draws with them. The weather, IP info and list reader files stay out. A file marked `copy` below is byte-identical to the pin. A file marked `edited` differs only by the edits under Local edits. A file marked `stub` is not a DesertFox file: it carries a `STUB` header and stands in for a DesertFox file that is not copied.
 
 ## Commands
 
@@ -17,7 +17,7 @@ The folder mirrors `src/shared/` (the theme files are `themes.ts`, `theme_names.
 
 ## Local edits
 
-All edits live in `local_edits.patch`. They widen the Firefox-only values of `command.ts` and `registry/define.ts` for the chrome, message and compose sides of Thunderbird.
+All edits live in `local_edits.patch`. They widen the Firefox-only values of `command.ts` and `registry/define.ts` for the chrome, message and compose sides of Thunderbird, cut `find_match.ts` to its pure part and point one import of `newtab/tile.ts` at DesertBird.
 
 ### `command.ts`
 
@@ -29,6 +29,10 @@ All edits live in `local_edits.patch`. They widen the Firefox-only values of `co
 
 - The unknown-source check (line 265) accepts `"tags"`, matching the `DynamicValues` edit.
 - `check_count_and_modes` accepts the four `RunsIn` values. The rule that a bundle belongs to a command outside the background now reads `(input.runs_in as string) === "background"` instead of `!== "content"`. The cast is there because the type already rules the case out. The rule that a content command has no `run` now applies to every side except `background`, since chrome, message and compose code does not live in the registry. This is the validator half of the `RunsIn` edit.
+
+### `newtab/tile.ts`
+
+- The `ListRow` type import points at `src/start/lists.ts`, since the DesertFox `lists.ts` beside it reads Firefox tabs, bookmarks and history and is not copied. The start page's row type has the fields the card reads.
 
 ### `find_match.ts`
 
@@ -74,7 +78,7 @@ DesertBird never imports `COMPILED_KEYMAP_STORAGE_KEY`. It stores its compiled k
 | `completion/tokenize.ts` | copy | `7aecb1d4d90234e56f830cb669288fb2495fee5d26ffb4f6aa56d0d5b59731db` | `7aecb1d4d90234e56f830cb669288fb2495fee5d26ffb4f6aa56d0d5b59731db` |
 | `config.ts` | stub | `-` | `782044001ffb548804beac17fbae8f01eafa4c800181b555729418a27cb7f41e` |
 | `copy/copy_text.ts` | stub | `-` | `2c85199da21ab238e03844c9d0914d4650c6744d042651b2bcb8fd8204554432` |
-| `default_settings.ts` | stub | `-` | `795af74b150527670b02116242fc07bc494e1bb2b1e371f2148bdacdd4d24023` |
+| `default_settings.ts` | stub | `-` | `a8abb48fcfcec797ca661d3f210d296f42bb48015d1900c370a6e982c7a4f4ca` |
 | `dom.ts` | edited | `6ccc4bb92fea33159cff0a96d3beca5852c9f8aa4ed5228983927d936d3ea2e8` | `4bb6628f8f05d0c7326ae96660b694b868c5887225584fb81389c0a096e07685` |
 | `find_match.ts` | edited | `5498b1552b757414166e60ddf4144121922e73f0ae8df55f74e41899fb85c09e` | `f320289d274b638326562913c43ad2c9a83087df77de5952b4ab486fd2c8e31a` |
 | `history_cursor.ts` | copy | `281922828ff8ce21aa527ce550f439f990102ba9ff3b4667ab6c2aff481d3f84` | `281922828ff8ce21aa527ce550f439f990102ba9ff3b4667ab6c2aff481d3f84` |
@@ -87,6 +91,11 @@ DesertBird never imports `COMPILED_KEYMAP_STORAGE_KEY`. It stores its compiled k
 | `keys/token.ts` | copy | `51e51b0a508e26fa80d3ec3d44eb34ff87c756f1032c6d981546c18bb48f34c3` | `51e51b0a508e26fa80d3ec3d44eb34ff87c756f1032c6d981546c18bb48f34c3` |
 | `match_pattern.ts` | stub | `-` | `62e020d8ea6dfd92b2bb992163c361dfcfbbf5ea4b808f5ff1c2fb831066f3be` |
 | `messages/content.ts` | stub | `-` | `240adea837d6a8c6f4d6fdb1e366bd813044856263d9ed37ba63f61618ce9350` |
+| `newtab/clock.ts` | copy | `a56278440c613f2d7eefc1f94a4ce6343cd87c1462844c66b916c7cae988f592` | `a56278440c613f2d7eefc1f94a4ce6343cd87c1462844c66b916c7cae988f592` |
+| `newtab/digital_clock.ts` | copy | `5fad34aa19de8a3eeb5a5e7010673715f816a00ebe51e12cc5a16eff7d35a03e` | `5fad34aa19de8a3eeb5a5e7010673715f816a00ebe51e12cc5a16eff7d35a03e` |
+| `newtab/fonts/DSEG7Classic-Regular.ttf` | copy | `e3270928ced68082f32d3b62877a6741426116335ac0832919326341a8b5cfaf` | `e3270928ced68082f32d3b62877a6741426116335ac0832919326341a8b5cfaf` |
+| `newtab/fonts/OFL-DSEG.txt` | copy | `1d661fc5a6babab3883f297a4706cbaa4ea645530ac151c80234a56d4e3fb0ee` | `1d661fc5a6babab3883f297a4706cbaa4ea645530ac151c80234a56d4e3fb0ee` |
+| `newtab/tile.ts` | edited | `e15bc729bdf965debc5ea6a63ddef116be467280daae4c7fc5ec7f6f8f68cb12` | `d51584aad96e0c6fe3deb123d0badcbb2224a68098218ade9965428be7c28471` |
 | `page_base.css` | copy | `e69e265fc54b77ae8de0dbdfe5c9724a0a87744d5e348b87aa573969d0ae4a99` | `e69e265fc54b77ae8de0dbdfe5c9724a0a87744d5e348b87aa573969d0ae4a99` |
 | `page/help_route.ts` | stub | `-` | `8bd24e3a992a63b6a63e8e6e99d9fdf43038c5d3c44860230d4b5e26135f11c4` |
 | `prefix_tree.ts` | copy | `65d7102deffa40473fea18190a9c5fa92b94ab63c817c15b726ef0c472be17da` | `65d7102deffa40473fea18190a9c5fa92b94ab63c817c15b726ef0c472be17da` |
@@ -102,7 +111,7 @@ DesertBird never imports `COMPILED_KEYMAP_STORAGE_KEY`. It stores its compiled k
 | `registry/usage.ts` | copy | `76ee0dab6e7ae055caa44bbd2a80f148ece2fc270ea59cbe8f1e273ec44156c5` | `76ee0dab6e7ae055caa44bbd2a80f148ece2fc270ea59cbe8f1e273ec44156c5` |
 | `score.ts` | copy | `30841c73642a307befde7b4019b2df70d322d7b357155c4ffe092515c3afa1ef` | `30841c73642a307befde7b4019b2df70d322d7b357155c4ffe092515c3afa1ef` |
 | `settings_schema.ts` | stub | `-` | `2887d8db67612f60d7219c8e17d9549b26700e3f27aff43371ef9d2cd77fca4a` |
-| `settings_table.ts` | stub | `-` | `40c33f4ca3da3a9759725871af0407005ab974bf56606188122ac7f03fabaa9a` |
+| `settings_table.ts` | stub | `-` | `775131f0a892b5c1ed8bdee2b51a54004456a40a2e69f4de5c5ccd1e5d094ef3` |
 | `table_constants.ts` | stub | `-` | `8e953d6ed720a6477e3c3ff9b76fe8627b177dad5c978ac7336046d2c197ffc2` |
 | `theme/contrast.ts` | copy | `1456a9a3746efac46dc9f19e47c13c06896b4d52cc1349fbd0aab679e99838ce` | `1456a9a3746efac46dc9f19e47c13c06896b4d52cc1349fbd0aab679e99838ce` |
 | `theme/derive.ts` | copy | `ed0d14d078f15ecd87fe5fe4a7a86cbade00cc263c65a139cad5163e05df03fe` | `ed0d14d078f15ecd87fe5fe4a7a86cbade00cc263c65a139cad5163e05df03fe` |

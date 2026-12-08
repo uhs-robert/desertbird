@@ -1,5 +1,5 @@
 // STUB: DesertBird stand-in, not a DesertFox file. Stands in for src/shared/settings_table.ts.
-// Types only, cut to the fields `compiler.ts` and `prefix_tree.ts` name. The real table holds every DesertFox setting.
+// Types only, cut to the fields `compiler.ts` and `prefix_tree.ts` name and the New Tab settings the start page shares. The real table holds every DesertFox setting.
 
 export type BindingTable = Readonly<Record<string, unknown>>;
 
@@ -42,4 +42,10 @@ export type Settings = PerSiteSettings & {
   bridge: boolean;
   bridge_share_tabs: boolean;
   item_navigator: boolean | "shipped";
+  newtab_clock: boolean | "analog" | "digital";
+  newtab_date: boolean;
+  newtab_clock_format: 12 | 24;
+  newtab_recent_tabs: boolean;
+  newtab_recent_tabs_max: number;
+  newtab_command_hint: boolean;
 };

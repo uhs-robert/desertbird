@@ -13,7 +13,7 @@ export function setting_values(name: string): SettingValue[] {
     const default_text = setting_to_text(name, SETTING_DEFAULTS[name]);
     const described = (value: string): SettingValue => ({ value, description: value === default_text ? "default" : "" });
     if (spec.kind === "boolean") return ["true", "false"].map(described);
-    if (spec.kind === "choice") return spec.choices.map(described);
+    if (spec.kind === "choice") return spec.choices.map((choice) => described(String(choice)));
     if (spec.kind === "choice_list") return spec.choices.map((choice) => ({ value: choice, description: "" }));
     return [];
 }

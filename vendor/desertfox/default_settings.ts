@@ -31,4 +31,10 @@ export const DEFAULT_SETTINGS: Settings = {
   bridge: false,
   bridge_share_tabs: false,
   item_navigator: "shipped",
+  newtab_clock: true,
+  newtab_date: true,
+  newtab_clock_format: 12,
+  newtab_recent_tabs: false,
+  newtab_recent_tabs_max: 8,
+  newtab_command_hint: true,
 };
