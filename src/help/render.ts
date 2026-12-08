@@ -11,23 +11,23 @@ import { NO_SECTIONS } from "./sections.ts";
 import type { SectionSource } from "./sections.ts";
 import { SIDEBAR_ID, brand, follow_current_section, sidebar, wire_drawer } from "./sidebar.ts";
 
-/** Quick Start shows this until its own piece lands. */
+/** What a page shows when its body is not given. */
 const placeholder_page = (): HTMLElement[] => [el("p", "desertfox-help-muted", "This page is coming soon.")];
 
-function page_body(route: Route, groups: HelpGroup[], settings_body: () => HTMLElement[]): HTMLElement[] {
+function page_body(route: Route, groups: HelpGroup[], settings_body: () => HTMLElement[], quick_start_body: () => HTMLElement[]): HTMLElement[] {
     switch (route.page) {
         case "home": return home_page();
         case "commands": return commands_page(groups);
         case "settings": return settings_body();
-        case "quick-start": return placeholder_page();
+        case "quick-start": return quick_start_body();
     }
 }
 
-export function render_help(root: HTMLElement, route: Route, sections_of: SectionSource = NO_SECTIONS, groups: HelpGroup[] = [], settings_body: () => HTMLElement[] = placeholder_page): void {
+export function render_help(root: HTMLElement, route: Route, sections_of: SectionSource = NO_SECTIONS, groups: HelpGroup[] = [], settings_body: () => HTMLElement[] = placeholder_page, quick_start_body: () => HTMLElement[] = placeholder_page): void {
     const title = PAGES.find((page) => page.id === route.page)?.title ?? "Home";
     const heading = el("h1", undefined, title);
     heading.tabIndex = -1;
-    const page = el("main", "desertfox-help-page", heading, ...page_body(route, groups, settings_body));
+    const page = el("main", "desertfox-help-page", heading, ...page_body(route, groups, settings_body, quick_start_body));
     // The sidebar scrolls on its own, so a fresh one starts at the top. Scroll is set after it is in the tree because a detached element ignores it.
     const old_scroll_top = root.querySelector(".desertfox-help-sidebar")?.scrollTop ?? 0;
     const sidebar_node = sidebar(route.page, sections_of);

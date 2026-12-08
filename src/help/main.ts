@@ -8,9 +8,10 @@ import { create_quick_reply_store } from "../background/quick_reply_store.ts";
 import type { RecordStorageApi } from "../background/record_store.ts";
 import type { OptionsWriteRequest } from "../shared/protocol.ts";
 import { registry } from "../background/commands/index.ts";
-import { default_keymap_of, default_typing_keymap, effective_menu_keymap } from "../background/commands/tab_keymaps.ts";
+import { default_keymap_of, default_typing_keymap, effective_menu_keymap, keymap_of } from "../background/commands/tab_keymaps.ts";
 import { follow_theme } from "../shared/follow_theme.ts";
 import { follow_ui_style_pages } from "../shared/follow_ui_style_pages.ts";
+import type { ScopedKeymaps } from "./bound_keys.ts";
 import { command_anchor, commands_sections } from "./commands_view.ts";
 import { parse_route } from "./help_route.ts";
 import type { PageId } from "./help_route.ts";
@@ -19,6 +20,7 @@ import type { HelpGroup } from "./model.ts";
 import { section_anchor } from "./sections.ts";
 import { render_help } from "./render.ts";
 import { close_drawer_on_escape, close_drawer_on_window_blur } from "./sidebar.ts";
+import { quick_start_page, quick_start_sections } from "./quick_start_view.ts";
 import { create_settings_view, settings_sections } from "./settings_view.ts";
 
 // Both stores read `storage.local`. Their `get` types differ only in the argument shape, so the page holds the intersection. The page only reads storage: every write goes to the background.
@@ -34,16 +36,18 @@ const settings_view = create_settings_view({ store, quick_reply_store: create_qu
 document.addEventListener("keydown", close_drawer_on_escape, true);
 window.addEventListener("blur", close_drawer_on_window_blur);
 
-// The command rows, read from the registry and the live keymap. Empty until the first read ends.
+// The command rows and the Quick Start keys, read from the registry and the live keymap. Empty until the first read ends.
 let groups: HelpGroup[] = [];
+let quick_start_keymaps: ScopedKeymaps = { mail: {}, message: {}, compose: {} };
 
 function take_groups(config: Config): void {
+    quick_start_keymaps = { mail: effective_keymap(config.user_keymap), message: keymap_of("message", config.user_keymap.normal), compose: keymap_of("compose", config.user_keymap.normal) };
     groups = help_groups(registry, effective_keymap(config.user_keymap), default_keymap_of("message"), default_typing_keymap(), effective_menu_keymap(config.user_keymap.menu));
 }
 
-const sections_of = (page: PageId) => (page === "commands" ? commands_sections(groups) : page === "settings" ? settings_sections() : []);
+const sections_of = (page: PageId) => (page === "commands" ? commands_sections(groups) : page === "settings" ? settings_sections() : page === "quick-start" ? quick_start_sections() : []);
 
-const draw = (route = parse_route(location.hash)): void => render_help(root, route, sections_of, groups, settings_view.page);
+const draw = (route = parse_route(location.hash)): void => render_help(root, route, sections_of, groups, settings_view.page, () => quick_start_page(quick_start_keymaps));
 
 function show_route(landing: boolean): void {
     const route = parse_route(location.hash);
@@ -61,7 +65,7 @@ function show_route(landing: boolean): void {
     document.querySelector<HTMLElement>(".desertfox-help-page h1")?.focus({ preventScroll: true });
 }
 
-// The command rows go stale when the keymap changes. Only the Commands route shows them, so they are read when that route is shown or while it is on screen.
+// The command rows and the Quick Start keys go stale when the keymap changes. Only the Commands and Quick Start routes show them, so they are read when one of those routes is shown or while it is on screen.
 let groups_stale = false;
 
 async function refresh_groups(): Promise<void> {
@@ -76,8 +80,8 @@ async function refresh_groups(): Promise<void> {
     }
 }
 
-const shows_commands = (): boolean => parse_route(location.hash).page === "commands";
-const when_groups_ready = (): Promise<void> => (shows_commands() ? refresh_groups().catch(console.error) : Promise.resolve());
+const shows_keys = (): boolean => ["commands", "quick-start"].includes(parse_route(location.hash).page);
+const when_groups_ready = (): Promise<void> => (shows_keys() ? refresh_groups().catch(console.error) : Promise.resolve());
 
 window.addEventListener("hashchange", () => void when_groups_ready().then(() => show_route(false)));
 // A storage change that is not a binding or the data of the route on screen needs no read and no redraw. The Settings page moves its own fields in place and reads the keymap itself. The route is checked again after the read, because the person may have moved on.
@@ -85,7 +89,7 @@ messenger.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
     if (USER_KEYMAP_KEY in changes) {
         groups_stale = true;
-        if (shows_commands()) void refresh_groups().then(() => shows_commands() && draw()).catch(console.error);
+        if (shows_keys()) void refresh_groups().then(() => shows_keys() && draw()).catch(console.error);
     }
     settings_view.follow(changes, parse_route(location.hash).page === "settings");
 });
