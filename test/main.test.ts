@@ -7,13 +7,14 @@ import { COMPILED_KEYMAP_VERSION } from "../src/shared/protocol.ts";
 import { fake_native_messaging } from "./chrome_stubs.ts";
 
 interface StorageChange {
+    oldValue?: unknown;
     newValue?: unknown;
 }
 
 const real_digest = crypto.subtle.digest.bind(crypto.subtle);
 
 /** A stand-in for the `messenger` global the background entry reads: storage that fires `onChanged` on each write, and a recording `keys.install` and `pages.install`. */
-function stub_messenger(stored: Record<string, unknown> = {}, read_delays_ms: number[] = [], session: Record<string, unknown> = {}, options: { menukeys_fails?: boolean; no_menukeys?: boolean; permission_granted?: boolean } = {}) {
+function stub_messenger(stored: Record<string, unknown> = {}, read_delays_ms: number[] = [], session: Record<string, unknown> = {}, options: { menukeys_fails?: boolean; no_menukeys?: boolean; permission_granted?: boolean; start_page_calls?: string[] } = {}) {
     const native_messages: { application: string; message: object }[] = [];
     const compose_scripts: unknown[] = [];
     const after_send_listeners: ((tab: { id?: number }, send_info: { error?: string }) => void)[] = [];
@@ -104,11 +105,16 @@ function stub_messenger(stored: Record<string, unknown> = {}, read_delays_ms: nu
         alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
         messageDisplay: { getDisplayedMessages: async (tab_id: number) => (displayed_asks.push(tab_id), []) },
         mailTabs: { query: async () => [], onDisplayedFolderChanged: { addListener: () => {} } },
+        // Only the start page calls of the two Experiments, recorded in order.
+        ...(options.start_page_calls && {
+            overlay: { releaseStartPage: async () => void options.start_page_calls!.push("release"), onClosed: { addListener: () => {} } },
+            startpage: { holdStartPage: async () => void options.start_page_calls!.push("hold"), goStartPage: async () => true },
+        }),
     };
     (globalThis as Record<string, unknown>)["messenger"] = messenger;
     const external_write = (items: Record<string, unknown>) => {
+        const changes = Object.fromEntries(Object.entries(items).map(([key, value]) => [key, { oldValue: stored[key], newValue: value }]));
         Object.assign(stored, items);
-        const changes = Object.fromEntries(Object.entries(items).map(([key, value]) => [key, { newValue: value }]));
         change_listeners.forEach((listener) => listener(changes, "local"));
     };
     const when_installed = (count: number) => wait_for(`${count} keys.install and pages.install call(s); saw ${installs.length} and ${page_installs.length}`, () => installs.length >= count && page_installs.length >= count);
@@ -452,4 +458,30 @@ test("body.invoke runs a bound command and refuses a servable command that no ke
     await when_installed(3);
     await when_idle();
     assert.equal(await invoke("notify.toggle"), false, "the key is gone");
+});
+
+test("the start page follows the setting: hold or release at every start, and again only when start_page itself changes", async () => {
+    const calls: string[] = [];
+    const { external_write, when_installed, when_idle } = stub_messenger({ desertbird_settings: { start_page: true } }, [], {}, { start_page_calls: calls });
+    await start_background();
+    await when_installed(1);
+    await wait_for("the hold at start", () => calls.length === 1);
+    assert.deepEqual(calls, ["hold"]);
+    external_write({ desertbird_settings: { start_page: true, theme: "oasis_dawn" } });
+    external_write({ desertbird_settings: { start_page: false, theme: "oasis_dawn" } });
+    await wait_for("the release on turning it off", () => calls.length === 2);
+    external_write({ desertbird_settings: { start_page: true, theme: "oasis_dawn" } });
+    await wait_for("the hold on turning it on", () => calls.length === 3);
+    await when_idle();
+    assert.deepEqual(calls, ["hold", "release", "hold"]);
+});
+
+test("with start_page at its default, the start gives back any start page a crashed session left held", async () => {
+    const calls: string[] = [];
+    const { when_installed, when_idle } = stub_messenger({}, [], {}, { start_page_calls: calls });
+    await start_background();
+    await when_installed(1);
+    await wait_for("the release at start", () => calls.length === 1);
+    await when_idle();
+    assert.deepEqual(calls, ["release"]);
 });

@@ -50,7 +50,7 @@ export function stub_platform(main_windows: unknown[] = []): PlatformStub {
     const sheet_service = { USER_SHEET: 1, loadAndRegisterSheet: (uri: { spec: string }) => void stub.sheets.push(uri.spec), unregisterSheet: (uri: { spec: string }) => void (stub.sheets.includes(uri.spec) && stub.sheets.splice(stub.sheets.indexOf(uri.spec), 1)) };
     globals["Cc"] = { "@mozilla.org/content/style-sheet-service;1": { getService: () => sheet_service } };
     globals["ChromeUtils"] = { importESModule: (url: string) => modules[url] ?? (url.startsWith("resource://desertbird-actor-") ? page_actor : url.startsWith("resource://desertbird-keys-") ? key_matcher : undefined) };
-    globals["Services"] = { wm: { getEnumerator: () => main_windows }, io: { newURI: (spec: string) => ({ spec }), getProtocolHandler: () => ({ QueryInterface: () => ({ setSubstitution() {} }) }) } };
+    globals["Services"] = { prefs: fake_prefs(), startup: { shuttingDown: false }, wm: { getEnumerator: () => main_windows }, io: { newURI: (spec: string) => ({ spec }), getProtocolHandler: () => ({ QueryInterface: () => ({ setSubstitution() {} }) }) } };
     globals["Ci"] = { nsIResProtocolHandler: {}, nsMsgNavigationType: { nextMessage: 2, previousMessage: 3, nextUnreadMessage: 7, previousUnreadMessage: 8 } };
     stub.restore = () => {
         globals["ChromeUtils"] = before.ChromeUtils;
@@ -59,6 +59,26 @@ export function stub_platform(main_windows: unknown[] = []): PlatformStub {
         globals["Cc"] = before.Cc;
     };
     return stub;
+}
+
+/** A pref store with a default branch and a user branch, as `Services.prefs` has. A user value shadows the default, and `clearUserPref` falls back to it. */
+export function fake_prefs(defaults: Record<string, string | boolean> = {}) {
+    const user = new Map<string, string | boolean>();
+    const read = (name: string, fallback?: string | boolean) => {
+        const value = user.has(name) ? user.get(name) : defaults[name];
+        if (value !== undefined) return value;
+        if (fallback === undefined) throw new Error(`no pref ${name}`);
+        return fallback;
+    };
+    return {
+        user,
+        getStringPref: (name: string, fallback?: string) => read(name, fallback) as string,
+        getBoolPref: (name: string, fallback?: boolean) => read(name, fallback) as boolean,
+        setStringPref: (name: string, value: string) => void user.set(name, value),
+        setBoolPref: (name: string, value: boolean) => void user.set(name, value),
+        prefHasUserValue: (name: string) => user.has(name),
+        clearUserPref: (name: string) => void user.delete(name),
+    };
 }
 
 /** One port of a fake `runtime.connectNative`: it records what the add-on posts and lets a test speak as the host. */

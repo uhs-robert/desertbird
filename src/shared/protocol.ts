@@ -215,7 +215,7 @@ export interface OverlayClosed {
 /** The Experiment namespaces and their verbs. A new verb needs a reason in the commit message. */
 export const EXPERIMENT_VERBS = {
     keys: { functions: ["install"], events: ["onInvocation"] },
-    overlay: { functions: ["mount", "unmount", "setModeLabel", "resize"], events: ["onClosed"] },
+    overlay: { functions: ["mount", "unmount", "setModeLabel", "resize", "releaseStartPage"], events: ["onClosed"] },
     hints: { functions: ["sendEnter", "pick"], events: ["onDone"] },
     pages: { functions: ["install"], events: ["onInvocation"] },
     // Loaded on first use, so the folder pane verbs stay out of the key script, which loads at startup.
@@ -226,6 +226,8 @@ export const EXPERIMENT_VERBS = {
     context: { functions: ["open"], events: [] },
     // Loaded on first use, like `folderpane`.
     zoom: { functions: ["get", "set"], events: [] },
+    // Loaded on first use. The background calls it at each start while the `start_page` setting is on.
+    startpage: { functions: ["holdStartPage", "goStartPage"], events: [] },
     // Loaded at startup by the first install, since it takes the keys of the compose windows.
     composewin: { functions: ["install"], events: ["onInvocation"] },
     // Loaded on first use, like `folderpane`.
@@ -417,6 +419,20 @@ export interface ContextApi {
 export interface ZoomApi {
     get(args: ZoomGetArgs): Promise<number | null>;
     set(args: ZoomSetArgs): Promise<boolean>;
+}
+
+/** The start page restore of `browser.overlay`, kept apart from `OverlayApi` because only the background's start page code calls it. It lives in the overlay because that API loads at every start, so its shutdown restores in every session. */
+export interface OverlayStartPageApi {
+    /** Gives back the start page `StartPageApi.holdStartPage` backed up and drops the backup, unless the user set another start page since. Does nothing without a backup. The parent does the same at a disable, an uninstall and an update, never at a quit. */
+    releaseStartPage(): Promise<void>;
+}
+
+/** The `browser.startpage` API. Its script loads when the first call is made. */
+export interface StartPageApi {
+    /** Makes the page at `START_PAGE_PATH` Thunderbird's message pane start page and turns the start page on, after backing up the old values in the add-on pref `extensions.desertbird.start_page_backup`. */
+    holdStartPage(): Promise<void>;
+    /** Shows the start page in the mail tab of the most recent main window. False when another tab is in front or Thunderbird has the command disabled. */
+    goStartPage(): Promise<boolean>;
 }
 
 /** The list filters `mailTabs.setQuickFilter` cannot carry. `listId` is a List-Id with its angle brackets (`<dev.example.org>`). `dateUs` is a message date in microseconds, and the filter shows the messages of its local calendar day. */

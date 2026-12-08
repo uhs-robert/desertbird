@@ -69,6 +69,7 @@ If code and the design disagree, stop and ask the maintainer. Do not change the 
   - `content/key_matcher.js`: guard 8704, ceiling 12288 (`CONTENT_KEY_MATCHER_MAX_BYTES`).
   - `experiment/folderpane.js`: guard 7436, ceiling 10240 (`FOLDERPANE_MAX_BYTES`).
   - `experiment/zoom.js`: guard 3544, ceiling 6144 (`ZOOM_MAX_BYTES`).
+  - `experiment/startpage.js`: guard 4096, ceiling 6144 (`STARTPAGE_MAX_BYTES`).
   - `content/compose_keys.js`: guard 4012, ceiling 8192 (`COMPOSE_MAX_BYTES`).
   - `experiment/composewin.js`: guard 11776, ceiling 15360 (`COMPOSEWIN_MAX_BYTES`).
   - `experiment/filter.js`: guard 5632, ceiling 8192 (`FILTER_MAX_BYTES`).
