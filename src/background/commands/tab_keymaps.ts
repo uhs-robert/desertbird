@@ -100,8 +100,6 @@ function close_shared_prefixes(root: TreeBranch): void {
  */
 export function compile_tab_keymap(kind: TabKind, user: KeymapConfig["normal"] = {}, mail_root = compile_default_keymap().compiled.modes.normal as TreeBranch): CompileResult {
     const result = compile_bindings(keymap_of(kind, user), {}, default_keymap_of(kind));
-    // In a message view `]` and `[` load the next message in place, and the new document starts with a fresh matcher, so a hold there would end at the first step (#227).
-    if (TAB_KINDS[kind].includes("message" as never)) for (const prefix of ["]", "["]) delete (result.compiled.modes.normal?.children[prefix] as { hold?: true } | undefined)?.hold;
     if (TAB_KINDS[kind].includes("body" as never)) {
         complete_mail_sequences(result.compiled.modes.normal as TreeBranch, mail_root);
         close_shared_prefixes(result.compiled.modes.normal as TreeBranch);

@@ -45,7 +45,7 @@ export interface CmdlineDeps {
     /** The live search behind a search line. */
     search: Pick<SearchService, "type" | "commit" | "cancel">;
     /** Runs one invocation through the router. It reports its own failures. */
-    run(invocation: KeysInvocation): Promise<void>;
+    run(invocation: KeysInvocation): Promise<unknown>;
 }
 
 export interface CmdlineService extends CmdlineSessions {

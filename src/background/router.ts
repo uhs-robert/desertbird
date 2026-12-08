@@ -68,12 +68,15 @@ export function create_router(registry: Registry, api: RouterApi) {
     return {
         /** Runs the invocation and throws on a refusal or a failure, with no notification. The bridge answers its caller instead. */
         route,
-        async run(invocation: KeysInvocation): Promise<void> {
+        /** Runs the invocation and shows a refusal or a failure as a notification. Answers whether the command ran. */
+        async run(invocation: KeysInvocation): Promise<boolean> {
             try {
                 await route(invocation);
+                return true;
             } catch (error) {
                 const message = error instanceof RuntimeRefusal ? error.message : `${invocation.command} failed: ${error instanceof Error ? error.message : String(error)}`;
                 await notify_refusal(api, message, invocation.windowId);
+                return false;
             }
         },
     };

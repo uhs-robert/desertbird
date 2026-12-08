@@ -1,4 +1,4 @@
-// J, K, ] u and [ u in a message window opened from a list: each steps the window's message, a step at either end or past the last unread message refuses with a toast and never wraps, and `] u` skips a read message. The window comes from `messageDisplay.open`, so its view is the Reading folder in list order (plain, html, remote, sandbox).
+// J, K, ] u and [ u in a message window opened from a list: each steps the window's message, a step at either end or past the last unread message refuses with a toast and never wraps, and `] u` skips a read message. A held `[ Space u u u` keeps stepping across the message loads, and Escape ends it. The window comes from `messageDisplay.open`, so its view is the Reading folder in list order (plain, html, remote, sandbox).
 
 import { sleep } from "../predicates.mjs";
 import { LONG_PIECE_DEADLINE_S } from "../registry.mjs";
@@ -89,6 +89,36 @@ async function run_window_step(instance, ctx) {
   await refused(window_id, ["]", "u"], SUBJECTS.sandbox, "] u at the last unread message, with an earlier unread one to wrap to");
   await step_to(window_id, ["[", "u"], SUBJECTS.plain, "[ u");
   await refused(window_id, ["[", "u"], SUBJECTS.plain, "[ u at the first unread message");
+
+  // A held [ across message loads. Each step loads a new document, which takes the hold over from the background, so [ Space u u u walks back over three unread messages. Plain, html and remote are marked unread on the way to sandbox, and sandbox gets a star, so the u after Escape has a visible undo.
+  const flags_of = (id) => (state) => JSON.stringify(state.flags[`${id}@fixture.invalid`]);
+  const after_keys = async (keys, id, what, until) => {
+    for (const key of keys) await instance.press([key]);
+    return wait_for_state(instance, { what, until: (state) => until(state.flags[`${id}@fixture.invalid`] ?? {}), show: flags_of(id), timeout_ms: 8000, soft: true });
+  };
+  for (const [id, subject] of [["reading-plain", SUBJECTS.html], ["reading-html", SUBJECTS.remote], ["reading-remote", SUBJECTS.sandbox]]) {
+    await after_keys(["m", "u"], id, `m u to mark ${id} unread`, (flags) => flags.read === false);
+    await step_to(window_id, ["J"], subject, `J after marking ${id} unread`);
+  }
+  const starred = await after_keys(["m", "s"], "reading-sandbox", "m s to star the sandbox message", (flags) => flags.flagged === true);
+  check(app, kind, "message window: m s stars the shown message", starred.flags["reading-sandbox@fixture.invalid"]?.flagged === true, flags_of("reading-sandbox")(starred));
+  // The new document asks for the hold right after it reads its keymap, a moment after it reports live, and a key before that runs at the root.
+  const HAND_OVER_MS = 1000;
+  for (const [index, subject] of [SUBJECTS.remote, SUBJECTS.html, SUBJECTS.plain].entries()) {
+    const since = Date.now();
+    for (const key of index === 0 ? [["["], ["-k", "space"], ["u"]] : [["u"]]) await instance.press(key);
+    const state = await wait_for_state(instance, shows(window_id, subject));
+    await wait_for_state(instance, live_again(window_id, since));
+    await sleep(HAND_OVER_MS);
+    check(app, kind, `message window: held [ step ${index + 1} shows ${subject}`, title_of(state, window_id) === subject, `title ${title_of(state, window_id)}`);
+  }
+  await shot("held_step_panel", "the message window after [ Space u u u: the plain message shows, with the held [ panel");
+  await instance.press(["-k", "Escape"]);
+  await sleep(500);
+  const undone = await after_keys(["u"], "reading-sandbox", "u after Escape to undo the star", (flags) => flags.flagged === false);
+  await sleep(1500);
+  const after_undo = await instance.ask("state");
+  check(app, kind, "message window: Escape ends the held [, so u undoes the star and steps no message", undone.flags["reading-sandbox@fixture.invalid"]?.flagged === false && title_of(after_undo, window_id) === SUBJECTS.plain && message_windows(after_undo).length === 1, `${flags_of("reading-sandbox")(undone)}, title ${title_of(after_undo, window_id)}, ${message_windows(after_undo).length} windows`);
   // A threaded Inbox: the window of a reply inside a collapsed thread. The shown row is hidden, so the view check must still find the neighbors. Each body starts "Body of <id>.", which tells the messages of one thread apart.
   const shown_body = (state) => (state.body?.window_id === threaded_id ? (state.body.text_start ?? "") : "");
   const shows_body = (id) => ({ what: `the window to show ${id}`, until: (state) => shown_body(state).startsWith(`Body of ${id}.`), show: (state) => JSON.stringify(shown_body(state).slice(0, 40)), timeout_ms: 8000, soft: true });

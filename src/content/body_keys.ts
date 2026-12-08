@@ -7,7 +7,7 @@ import { is_typing_element } from "../chrome/focus.ts";
 import type { FocusNode } from "../chrome/focus.ts";
 import { NORMAL_MODE, is_plain_printable, matcher_for_tree, report_of } from "../shared/keymap_tree.ts";
 import { BODY_SCRIPT_LIVE_ATTRIBUTE, HINT_STYLE_STORAGE_KEY, KEYMAP_STORAGE_KEY, MESSAGE_SCROLL_STEP_PX, SETTINGS_STORAGE_KEY } from "../shared/protocol.ts";
-import type { BodyFindReply, BodyFindRequest, BodyHintsRequest, BodyInvokeRequest, BodyModeRequest, BodyOpenLinkRequest, BodyPendingRequest, BodyTreeField, BodyTreeRequest, BodyYankRequest, HintAction, JsonValue } from "../shared/protocol.ts";
+import type { BodyFindReply, BodyFindRequest, BodyHintsRequest, BodyInvokeRequest, BodyModeRequest, BodyOpenLinkRequest, BodyPendingRequest, BodyResumeRequest, BodyTreeField, BodyTreeRequest, BodyYankRequest, HintAction, JsonValue } from "../shared/protocol.ts";
 import { leaves_insert } from "../chrome/escape_rule.ts";
 import { create_finder } from "./body_find.ts";
 import type { FindWindow, Finder } from "./body_find.ts";
@@ -49,7 +49,7 @@ export interface BodyStorage {
 
 /** The ways to reach the background page: send a request, and answer the ones it sends. */
 export interface BodyRuntime {
-    sendMessage(message: BodyHintsRequest | BodyInvokeRequest | BodyModeRequest | BodyOpenLinkRequest | BodyPendingRequest | BodyTreeRequest | BodyYankRequest): Promise<unknown>;
+    sendMessage(message: BodyHintsRequest | BodyInvokeRequest | BodyModeRequest | BodyOpenLinkRequest | BodyPendingRequest | BodyResumeRequest | BodyTreeRequest | BodyYankRequest): Promise<unknown>;
     onMessage: { addListener(listener: (message: unknown) => Promise<BodyFindReply> | undefined): void };
 }
 
@@ -109,7 +109,7 @@ function tree_of_record(record: unknown, tree_field: TreeField): { version: numb
 }
 
 /** Starts the keys of one message document. `open_pick` runs on a picked link or button. A yank sends the text to the background, which owns the clipboard. The default asks the background for a trusted Enter. A page of the add-on passes a script click: it has no mail to lie about a link, and the trusted Enter is refused outside the message pane. The tree comes from storage and follows `storage.onChanged`. Until a tree is in, no key is touched and the live marker stays off. Resolves to a switch to another tree field. */
-export async function start_body_script(window: BodyWindow, storage: BodyStorage, runtime: BodyRuntime, open_pick: (element: HintElement) => void = () => void runtime.sendMessage({ type: "body.open_link" }).catch(log_error), tree_field: TreeField = "message_tree", parent_pick: (action: HintAction | undefined) => Promise<number> = async () => -1): Promise<(tree: TreeField) => void> {
+export async function start_body_script(window: BodyWindow, storage: BodyStorage, runtime: BodyRuntime, open_pick: (element: HintElement) => void = () => void runtime.sendMessage({ type: "body.open_link" }).catch(log_error), tree_field: TreeField = "message_tree", parent_pick: (action: HintAction | undefined) => Promise<number> = async () => -1): Promise<(tree: TreeField, held?: unknown) => void> {
     let matcher: ReturnType<typeof matcher_for_tree> | null = null;
     const root_element = window.document.documentElement;
     // Read once per document: each message loads the script anew, so a theme change shows on the next message.
@@ -164,7 +164,7 @@ export async function start_body_script(window: BodyWindow, storage: BodyStorage
         void best_effort(runtime.sendMessage({ type: "body.mode", mode: on ? "insert" : "normal" }));
     }
 
-    function run_leaf(leaf: TreeLeaf, typed_count: number | undefined): void {
+    function run_leaf(leaf: TreeLeaf, typed_count: number | undefined, held: string[] | undefined): void {
         for (const step of leaf.steps) {
             const count = typed_count ?? step.invocation.count ?? 1;
             if (step.invocation.id === INSERT_MODE) (reset_sequence(), cancel(), set_insert(true));
@@ -173,7 +173,7 @@ export async function start_body_script(window: BodyWindow, storage: BodyStorage
             else if (step.runs_in === "background") {
                 // The command line takes the keys, so a hold must not wait behind it.
                 if (step.invocation.id === "cmdline.open") reset_sequence();
-                runtime.sendMessage({ type: "body.invoke", command: step.invocation.id, args: (step.invocation.args ?? {}) as Record<string, JsonValue>, count }).catch(log_error);
+                runtime.sendMessage({ type: "body.invoke", command: step.invocation.id, args: (step.invocation.args ?? {}) as Record<string, JsonValue>, count, ...(held && { held }) }).catch(log_error);
             }
         }
     }
@@ -228,7 +228,7 @@ export async function start_body_script(window: BodyWindow, storage: BodyStorage
         // Thunderbird binds single keys such as `a` and `r`, so a plain key stops here whether or not it matched.
         event.preventDefault();
         event.stopPropagation();
-        if (result.kind_ === "match") run_leaf(result.leaf, result.count);
+        if (result.kind_ === "match") run_leaf(result.leaf, result.count, result.held_);
     }
 
     let last_record: unknown;
@@ -277,6 +277,14 @@ export async function start_body_script(window: BodyWindow, storage: BodyStorage
     const letters = (stored[SETTINGS_STORAGE_KEY] as { hint_letters?: unknown } | undefined)?.hint_letters;
     hint_letters = typeof letters === "string" && letters.length >= 2 ? letters.toLowerCase() : undefined;
     install(stored[KEYMAP_STORAGE_KEY]);
-    // Switches the document to another tree of the same record, for a message window whose background answered late.
-    return (tree) => ((tree_field = tree), install(last_record));
+    // Opens the group a held step of the document before left, as if `] Space` were typed again, with its panel. A key typed here first, insert mode or a keymap where the group no longer holds wins, and the hold ends.
+    function resume(held: unknown): void {
+        if (!matcher || !Array.isArray(held) || reported || insert) return;
+        const result = [...(held as string[]), "<Space>"].map((key) => matcher!.feed(NORMAL_MODE, key)).pop()!;
+        if (result.kind_ === "pending" && result.held_) report(report_of(result));
+        else matcher.reset();
+    }
+
+    // Takes the answers of `body.tree` and `body.resume`: switches the document to another tree of the same record, for a message window whose background answered late, then opens a hold the step before handed over.
+    return (tree, held) => (tree === tree_field || ((tree_field = tree), install(last_record)), resume(held));
 }

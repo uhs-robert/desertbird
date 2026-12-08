@@ -11,7 +11,7 @@ export interface PopupRequestDeps {
     /** The main window the command acts in, or undefined when none is open. */
     target_window(): Promise<number | undefined>;
     /** Runs one invocation through the router and its validator. It reports its own failures. */
-    run(invocation: KeysInvocation): Promise<void>;
+    run(invocation: KeysInvocation): Promise<unknown>;
 }
 
 type Sender = { tab?: { id?: number }; url?: string };

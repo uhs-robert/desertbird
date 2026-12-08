@@ -1050,16 +1050,15 @@ test("Backspace in a held group leaves the hold and keeps the group, and a group
     assert.deepEqual(held_reports(events), ["g", ""]);
 });
 
-test("a message window header takes no hold on `]`: the step loads the next message in place, so ] Space falls through as before", () => {
+test("a message window header holds `]`: the header runtime outlives the load, so ] Space u u steps twice", () => {
     const { windows, invocations, events, runtime } = setup();
     runtime.install(tree());
     const window = windows[0]!;
     window.situation = "message";
     window.message_window = true;
-    for (const key of ["]", " ", "u"]) press(window, key);
-    assert.deepEqual(held_reports(events).slice(0, 2), ["]", ""]);
-    assert.ok(!held_reports(events).some((report) => report.endsWith("held")));
-    assert.ok(!invocations().some((event) => event.command === "step.message"), "u after the dropped prefix is no step");
+    for (const key of ["]", " ", "u", "u"]) press(window, key);
+    assert.deepEqual(held_reports(events), ["]", "] held", "] held", "] held"]);
+    assert.deepEqual(invocations().filter((event) => event.command === "step.message").length, 2);
 });
 
 test("a tab switch and a window blur end a hold in a page tab", () => {

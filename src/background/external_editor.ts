@@ -267,7 +267,7 @@ export function create_external_editor(deps: ExternalEditorDeps) {
 export type ExternalEditor = ReturnType<typeof create_external_editor>;
 
 /** Answers the `compose.edit` request of the compose script, or returns undefined for any other message. The window comes from the sender, which the compose body cannot write. */
-export function create_compose_requests(run: (window_id: number) => Promise<void>): (message: unknown, sender: { tab?: { windowId?: number } }) => Promise<unknown> | undefined {
+export function create_compose_requests(run: (window_id: number) => Promise<unknown>): (message: unknown, sender: { tab?: { windowId?: number } }) => Promise<unknown> | undefined {
     return (message, sender) => {
         if ((message as Partial<ComposeEditRequest> | null)?.type !== "compose.edit") return undefined;
         const window_id = sender.tab?.windowId;

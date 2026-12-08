@@ -167,19 +167,20 @@ test("hint_key_sequences lists the keys bound to a pick in the mail tab tree, an
     assert.deepEqual(hint_key_sequences(root).map((sequence) => sequence.join(" ")).sort(), ["; c", "; f", "; y", "f"]);
 });
 
-test("] and [ hold in the mail list and not in a message view, where each step loads a message in place", async () => {
+test("] and [ hold in the mail list and in every message view, where the next document takes the hold over", async () => {
     const { compile_tab_keymap } = await import("../src/background/commands/tab_keymaps.ts");
     const hold_of = (root: unknown, prefix: string) => (root as { children: Record<string, { hold?: true }> }).children[prefix]?.hold;
     assert.deepEqual(["]", "["].map((prefix) => hold_of(compiled.modes.normal, prefix)), [true, true]);
     for (const kind of ["message", "window"] as const) {
         const root = compile_tab_keymap(kind).compiled.modes.normal;
-        assert.deepEqual(["]", "["].map((prefix) => hold_of(root, prefix)), [undefined, undefined], kind);
-        assert.equal(hold_of(root, ";"), true, `${kind}: the hint group still holds`);
+        assert.deepEqual(["]", "[", ";"].map((prefix) => hold_of(root, prefix)), [true, true, true], kind);
     }
     const window_matcher = matcher_for_tree({ version: COMPILED_KEYMAP_VERSION, root: compile_tab_keymap("window").compiled.modes.normal });
     window_matcher.feed("normal", "]");
     const after_space = window_matcher.feed("normal", "<Space>");
-    assert.ok(after_space.kind_ !== "pending" || !after_space.held_, "] Space in a message window opens no hold");
+    assert.ok(after_space.kind_ === "pending" && after_space.held_, "] Space in a message window opens a hold");
+    const step = window_matcher.feed("normal", "u");
+    assert.ok(step.kind_ === "match" && step.leaf.steps[0]?.invocation.id === "step.message" && step.held_, "u in the hold steps and stays held");
 });
 
 test("HOLD_GROUPS flags its groups in the compiled mail tree and no other group", () => {

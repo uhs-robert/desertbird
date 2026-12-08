@@ -58,6 +58,13 @@ export interface BodyInvokeRequest {
     command: string;
     args: Record<string, JsonValue>;
     count: number;
+    /** The group a hold kept open when the leaf ran (`["]"]`). A held step that loads the next message in a message window hands it to the new document (see `BodyResumeRequest`). */
+    held?: string[] | undefined;
+}
+
+/** A new message document asks once, after `body.tree`, whether a held step of the document before it loaded it. The answer is the group to hold again (`["]"]`), or `null`. The background takes the tab, window and tree from the sender and hands each group out once. */
+export interface BodyResumeRequest {
+    type: "body.resume";
 }
 
 /** The keys typed so far in a half-typed sequence in a message document, counts left out. No keys means no sequence is pending. The background takes the window from the sender. `tree` names the keys the panel lists: a message document leaves it out and gets the message keys, an own page sends `own` and gets the page keys, and a message window sends `window`. */
