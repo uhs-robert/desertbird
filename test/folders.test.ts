@@ -35,6 +35,17 @@ test("M and ' bind one capture row each, and the key press fills the slot", () =
     assert.equal(create_matcher(compiled).feed("normal", "M").kind_, "pending");
 });
 
+test("the backtick is an alias of ' and takes the slot key the same way", () => {
+    const { compiled } = compile_default_keymap();
+    const normal = compiled.modes.normal as { children: Record<string, { kind: string; children: Record<string, { steps: { capture?: string }[] }> }> };
+    assert.equal(normal.children["`"]?.kind, "branch");
+    assert.deepEqual(Object.keys(normal.children["`"]?.children ?? {}), [ANY_KEY]);
+    const matcher = create_matcher(compiled);
+    assert.equal(matcher.feed("normal", "`").kind_, "pending");
+    const result = matcher.feed("normal", "q");
+    assert.deepEqual((result as { leaf: { steps: { invocation: unknown }[] } }).leaf.steps[0]?.invocation, { id: "mark.jump", args: { slot: "q" } });
+});
+
 test("a saved binding of one slot runs, and the default capture row still takes every other key", () => {
     const { compiled, warnings } = compile_bindings({ ...DEFAULT_KEYMAP, normal: { ...DEFAULT_KEYMAP.normal, Ma: { id: "mark.set", args: { slot: "a" } }, "'z": { id: "mark.jump", args: { slot: "q" } } } }, {}, DEFAULT_KEYMAP);
     assert.deepEqual(warnings, []);
