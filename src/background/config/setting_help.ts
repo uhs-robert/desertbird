@@ -23,7 +23,7 @@ export const SETTING_HELP: Record<SettingName, SettingHelp> = {
     cmdline_prompt: { label: "Mark before the command line", summary: "The mark shown before the text you type on the command line. Change it to the style you know from your editor or shell." },
     statusbar_widgets: { label: "Status items on the command line", summary: "The items on the right of the command line, such as the current folder. Remove the ones you do not need." },
     hint_letters: { label: "Letters for hint labels", summary: "The letters that label links, buttons and other targets when you press the hint key. Change them to letters that are easy to reach on your keyboard." },
-    bridge: { label: "Bridge to outside programs", summary: "Programs outside Thunderbird, such as a desktop bar or the desertfox command line tool, can run some commands and see the current mode. Turn it on if you use such a program." },
+    bridge: { label: "Bridge to outside programs", summary: "Programs outside Thunderbird, such as a desktop bar or a command line tool, can run some commands and see the current mode. Turn it on if you use such a program." },
     bridge_share_headers: { label: "Share message headers over the bridge", summary: "Programs on the bridge can read the sender, subject and date of your messages. Turn it on to list mail from outside Thunderbird." },
     bridge_share_bodies: { label: "Share message text over the bridge", summary: "Programs on the bridge can read the text of a message. Turn it on to read mail from outside Thunderbird." },
     bridge_share_attachments: { label: "Share attachment names over the bridge", summary: "Programs on the bridge can list the names, sizes and types of the attachments of a message, but never their contents." },

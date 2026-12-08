@@ -191,6 +191,15 @@ test("the command line script holds no setting text", () => {
     for (const text of texts) assert.equal(script.includes(text), false, text);
 });
 
+// The background holds the expectation phrases for completion, so only the options page text is checked there. A short phrase such as "true or false" can sit in any bundle for another reason.
+test("the background and help scripts hold no setting text of the options page", () => {
+    const texts = [...Object.values(SETTING_HELP).flatMap((help) => [help.label, help.summary]), ...Object.values(SETTING_DOCS)];
+    for (const file of ["background.js", "help/help.js"]) {
+        const script = readFileSync(join(out_dir, file), "utf8");
+        for (const text of texts) assert.equal(script.includes(text), false, `${file}: ${text}`);
+    }
+});
+
 test("the xpi holds the manifest and every file it names", () => {
     const listing = execFileSync("unzip", ["-Z1", join(out_dir, "desertbird.xpi")], { encoding: "utf8" }).split("\n");
     for (const file of ["manifest.json", "background.js", "experiment/keys.schema.json", "experiment/keys.js", "experiment/overlay.schema.json", "experiment/overlay.js", "experiment/folderpane.schema.json", "experiment/folderpane.js", "experiment/app.schema.json", "experiment/app.js", "experiment/hints.schema.json", "experiment/hints.js", "experiment/pages.schema.json", "experiment/pages.js", "experiment/zoom.schema.json", "experiment/zoom.js", "experiment/composewin.schema.json", "experiment/composewin.js", "experiment/filter.schema.json", "experiment/filter.js", "experiment/menukeys.schema.json", "experiment/menukeys.js", "experiment/context.schema.json", "experiment/context.js", "experiment/context_actor_child.sys.mjs", "overlay/cmdline.html", "overlay/cmdline.js", "overlay/cmdline.css", "overlay/hud.html", "overlay/hud.js", "overlay/hud.css", "overlay/ui_style/reticle/cmdline.css", "overlay/ui_style/reticle/panels.css", "overlay/ui_style/reticle/fonts/ShareTechMono-Regular.ttf", "overlay/ui_style/reticle/fonts/Jura-Variable.woff2", "overlay/ui_style/reticle/fonts/OFL-ShareTechMono.txt", "overlay/ui_style/reticle/fonts/OFL-Jura.txt", "overlay/ui_style/neovim/cmdline.css", "overlay/ui_style/neovim/panels.css", "overlay/ui_style/terminal/cmdline.css", "overlay/ui_style/terminal/panels.css", "overlay/ui_style/modern/cmdline.css", "overlay/ui_style/modern/panels.css", "overlay/ui_style/modern/fonts/Geist-Variable.woff2", "overlay/ui_style/modern/fonts/OFL-Geist.txt", "help/help.html", "help/help.js", "help/page_base.css", "help/page_layout.css", "options/page_base.css", "options/page_layout.css", "popup/popup.html", "popup/popup.js", "popup/popup.css", "grant/grant.html", "grant/grant.js", "grant/grant.css", "icons/desertbird.svg"]) assert.ok(listing.includes(file), file);
