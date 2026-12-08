@@ -22,7 +22,7 @@ if (relative(out_dir, root).split(sep)[0] !== "..") {
     process.exit(1);
 }
 
-// Size guards, in bytes of the bundle as written (the build measures a minified copy in memory and writes the readable bundle, so dist stays reviewable). The build fails above a guard. A guard never rises past its ceiling, and every guard needs a ceiling. The raise history and the rules are in docs/design.md, "Bundle size guards", and AGENTS.md. test/build.test.ts reads each `NAME_MAX_BYTES = number;` line.
+// Size guards, in bytes of the minified bundle (the build measures a minified copy in memory and writes the readable bundle, so dist stays reviewable). The build fails above a guard. A guard never rises past its ceiling, and every guard needs a ceiling. The raise history and the rules are in docs/design.md, "Bundle size guards", and AGENTS.md. test/build.test.ts reads each `NAME_MAX_BYTES = number;` line.
 // `experiment/overlay.js`, the parent bundle. It keeps this default guard, and the `??` fallback below still covers any parent without its own.
 const PARENT_MAX_BYTES = 14336;
 const PARENT_CEILING_BYTES = 21504;
@@ -289,6 +289,16 @@ for (const file of VENDORED_LIBRARY_FILES) {
 }
 
 copyFileSync(join(root, "src", "manifest.json"), join(out_dir, "manifest.json"));
+
+// The minified sizes by bundle path, for test/build.test.ts. meta/ stays out of the xpi.
+writeFileSync(join(out_dir, "meta", "sizes.json"), JSON.stringify(Object.fromEntries([
+    ...parent_sizes.map(([name, bytes]) => [`experiment/${name}.js`, bytes]),
+    ...actor_sizes.map(([actor, bytes]) => [`experiment/${actor.name}.sys.mjs`, bytes]),
+    ["content/key_matcher.js", content_key_matcher_bytes],
+    ["content/message_display.js", message_display_bytes],
+    ["content/page_keys.js", page_keys_bytes],
+    ["content/compose_keys.js", compose_keys_bytes],
+])));
 
 for (const [name, bytes] of parent_sizes) {
     const max_bytes = PARENTS.find((parent) => parent.name === name)?.max_bytes ?? PARENT_MAX_BYTES;
