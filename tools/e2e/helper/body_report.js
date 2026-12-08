@@ -1,6 +1,12 @@
 // Test-only content script, injected into each message document beside DesertBird's own. It tells the helper add-on where the document is scrolled and whether DesertBird marked it as live.
 // The marker name is written out here, not imported, so a rename in src/ fails the e2e run.
 const LIVE_ATTRIBUTE = "data-desertbird-keys";
+// Milliseconds from the document start to this script and to the live marker, which measure the gap after a message load where no body script takes the keys yet.
+const script_ms = Math.round(performance.now());
+let live_ms = document.documentElement.hasAttribute(LIVE_ATTRIBUTE) ? script_ms : null;
+new MutationObserver(() => {
+  if (live_ms === null && document.documentElement.hasAttribute(LIVE_ATTRIBUTE)) live_ms = Math.round(performance.now());
+}).observe(document.documentElement, { attributes: true, attributeFilter: [LIVE_ATTRIBUTE] });
 
 function report() {
   const root = document.documentElement;
@@ -12,6 +18,8 @@ function report() {
       doc_start: Math.round(performance.timeOrigin),
       is_top: window === window.top,
       live: root.hasAttribute(LIVE_ATTRIBUTE),
+      script_ms,
+      live_ms,
       scroll_y: Math.round(window.scrollY),
       scroll_x: Math.round(window.scrollX),
       scroll_height: root.scrollHeight,

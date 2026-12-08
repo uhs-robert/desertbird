@@ -16,7 +16,7 @@ const message_windows = (state) => state.windows.filter((window) => window.type 
 const title_of = (state, window_id) => state.windows.find((window) => window.id === window_id)?.tabs[0]?.title ?? null;
 
 async function run_window_step(instance, ctx) {
-  const { app, kind, report, check, open_inbox, wait_for_state, wait_pixels, hud_pixels } = ctx;
+  const { app, kind, report, check, note, open_inbox, wait_for_state, wait_pixels, hud_pixels } = ctx;
   const shot = async (name, line) => {
     const path = await instance.shot(`${app}_${kind}_${name}`);
     report.shots.push({ app, kind, path, name, line });
@@ -117,6 +117,45 @@ async function run_window_step(instance, ctx) {
   await sleep(1500);
   const after_undo = await instance.ask("state");
   check(app, kind, "message window: Escape ends the held [, so u undoes the star and steps no message", undone.flags["reading-sandbox@fixture.invalid"]?.flagged === false && title_of(after_undo, window_id) === SUBJECTS.plain && message_windows(after_undo).length === 1, `${flags_of("reading-sandbox")(undone)}, title ${title_of(after_undo, window_id)}, ${message_windows(after_undo).length} windows`);
+
+  // Keys typed while the window loads the next message, with no wait for the new document. GAP_MS after a step key lands in the span from the new document's start to its keys going live (measured in the note), where no body script took the keys before.
+  const GAP_MS = 50;
+  const measure_since = Date.now();
+  await instance.press(["J"]);
+  const { body: measured } = await wait_for_state(instance, live_again(window_id, measure_since));
+  note(app, kind, "message window: the load gap after J", `document start ${measured?.doc_start - measure_since} ms after the press began, helper script at ${measured?.script_ms} ms, live at ${measured?.live_ms} ms`);
+  // An Escape in the gap ends the hold and must not close the window. The u after it then undoes the star on plain and steps nothing.
+  await after_keys(["m", "u"], "reading-html", "m u to mark the html message unread", (flags) => flags.read === false);
+  await step_to(window_id, ["K"], SUBJECTS.plain, "K before the gap Escape");
+  await after_keys(["m", "s"], "reading-plain", "m s to star the plain message", (flags) => flags.flagged === true);
+  const escape_since = Date.now();
+  for (const key of [["]"], ["-k", "space"], ["u"], ["-k", "Escape"]]) (await instance.press(key), await sleep(GAP_MS));
+  await wait_for_state(instance, live_again(window_id, escape_since));
+  await sleep(1500);
+  const after_escape = await instance.ask("state");
+  const escape_kept_window = message_windows(after_escape).length === 1;
+  check(app, kind, "message window: an Escape typed while the next message loads leaves the window open", escape_kept_window && title_of(after_escape, window_id) === SUBJECTS.html, `${message_windows(after_escape).length} windows, title ${title_of(after_escape, window_id)}`);
+  let gap_window_id = window_id;
+  if (escape_kept_window) {
+    const gap_undone = await after_keys(["u"], "reading-plain", "u after the gap Escape to undo the star", (flags) => flags.flagged === false);
+    await sleep(1500);
+    const after_gap_undo = await instance.ask("state");
+    check(app, kind, "message window: the gap Escape ends the held ], so u undoes the star and steps no message", gap_undone.flags["reading-plain@fixture.invalid"]?.flagged === false && title_of(after_gap_undo, window_id) === SUBJECTS.html, `${flags_of("reading-plain")(gap_undone)}, title ${title_of(after_gap_undo, window_id)}`);
+  } else gap_window_id = await open_window_of("reading-html");
+  // Three unread messages ahead of plain, and plain gets a star, so a gap u that ran undo shows as a lost star.
+  await walk(gap_window_id, [["J"], ["J"]], [SUBJECTS.remote, SUBJECTS.sandbox], "J, J before the gap keys");
+  for (const [id, subject] of [["reading-sandbox", SUBJECTS.remote], ["reading-remote", SUBJECTS.html], ["reading-html", SUBJECTS.plain]]) {
+    await after_keys(["m", "u"], id, `m u to mark ${id} unread`, (flags) => flags.read === false);
+    await step_to(gap_window_id, ["K"], subject, `K after marking ${id} unread`);
+  }
+  if ((await instance.ask("state")).flags["reading-plain@fixture.invalid"]?.flagged !== true) await after_keys(["m", "s"], "reading-plain", "m s to star the plain message", (flags) => flags.flagged === true);
+  const gap_since = Date.now();
+  for (const key of [["]"], ["-k", "space"], ["u"], ["u"], ["u"]]) (await instance.press(key), await sleep(GAP_MS));
+  const gap_walk = await wait_for_state(instance, shows(gap_window_id, SUBJECTS.sandbox));
+  await wait_for_state(instance, live_again(gap_window_id, gap_since));
+  await sleep(1500);
+  const after_gap = await instance.ask("state");
+  check(app, kind, `message window: ] Space u u u ${GAP_MS} ms apart steps to sandbox and runs no undo`, title_of(gap_walk, gap_window_id) === SUBJECTS.sandbox && after_gap.flags["reading-plain@fixture.invalid"]?.flagged === true && message_windows(after_gap).length === 1, `title ${title_of(after_gap, gap_window_id)}, plain ${flags_of("reading-plain")(after_gap)}, ${message_windows(after_gap).length} windows`);
   // A threaded Inbox: the window of a reply inside a collapsed thread. The shown row is hidden, so the view check must still find the neighbors. Each body starts "Body of <id>.", which tells the messages of one thread apart.
   const shown_body = (state) => (state.body?.window_id === threaded_id ? (state.body.text_start ?? "") : "");
   const shows_body = (id) => ({ what: `the window to show ${id}`, until: (state) => shown_body(state).startsWith(`Body of ${id}.`), show: (state) => JSON.stringify(shown_body(state).slice(0, 40)), timeout_ms: 8000, soft: true });
