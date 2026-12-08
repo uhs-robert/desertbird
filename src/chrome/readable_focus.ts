@@ -14,9 +14,9 @@ export const MESSAGE_TAB_MODE = "mailMessageTab";
  * - `remote`: a page of another process. Only chords are safe.
  * - `page`: a chrome or parent-process document.
  * - `message`: a message tab whose focus is outside the body, in the header or the tab strip, or in a body with no body script.
- * - `loading`: a message body in a message tab or window in its first second, before its body script's first line. No key but a chord may run or reach Thunderbird.
+ * - `starting` and `loading`: a message body in a message tab or window in its first second, while its body script starts and before that script's first line. The plain keys and `BODY_SCRIPT_STARTING_NAMED_KEYS` are the body's, or dropped before it runs. Every other key is a `message` key.
  */
-export type Situation = "pass" | "typing" | "field" | "remote" | "page" | "message" | "loading";
+export type Situation = "pass" | "typing" | "field" | "remote" | "page" | "message" | "starting" | "loading";
 
 export interface FrontTab {
     mode: string;

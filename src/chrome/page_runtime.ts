@@ -1,5 +1,6 @@
 // Key handling in the tabs of the main window that are not the mail tab, and in the header of a message window. It holds no Thunderbird global: the parent hands in a `PageDeps`, so node tests drive every path with fakes.
 
+import { BODY_SCRIPT_STARTING_NAMED_KEYS } from "../shared/protocol.ts";
 import type { JsonValue, KeysEvent } from "../shared/protocol.ts";
 import { event_to_token } from "../../vendor/desertfox/keys/token.ts";
 import { NORMAL_MODE, is_plain_printable, matcher_for_tree, report_of } from "../shared/keymap_tree.ts";
@@ -120,10 +121,12 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
         // The child sends the keys it takes after the chrome saw them, so the chrome leaves them alone: a reset here would break the sequence the child is typing.
         if (from_child ? situation === "pass" : situation === "remote" && deps.child()?.takes_keys(window)) return;
         situation = from_child ?? situation;
-        // A new message body before its body script runs: the script queues keys from its first line, so a key here would run at the root ahead of them (u undoes), and an Escape would close a message window. Chords take the message path as before.
-        if (situation === "loading") {
-            if (!(event.ctrlKey || event.altKey || event.metaKey)) return void (event.preventDefault(), event.stopPropagation());
-            situation = "message";
+        // A new message body: its script queues these keys from its first line, so a key that ran here would run at the root ahead of them (u undoes), and an Escape would close a message window. Before that first line they are dropped. Chords and the other named keys take the message path as before.
+        if (situation === "starting" || situation === "loading") {
+            const body_key = is_plain_printable(token) || BODY_SCRIPT_STARTING_NAMED_KEYS.includes(token);
+            // The focus moved into the body, and no focus move within the window resets a sequence, so a header `d` must not wait across the drop.
+            if (body_key && situation === "loading") return void (end_key_list(window), reset_matchers(), event.preventDefault(), event.stopPropagation());
+            situation = body_key ? "typing" : "message";
         }
         const in_text_field = situation === "field";
         // The focus moved to a document with its own keys, so this flag ends.

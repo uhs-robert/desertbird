@@ -394,18 +394,58 @@ test("in a message tab a plain key with no binding is cancelled, so Thunderbird'
     assert.equal(invocations().length, 0);
 });
 
-test("a loading message body in a message window drops every key but a chord and runs nothing, so u undoes nothing and Escape keeps the window", () => {
+test("a loading message body in a message window drops plain keys, Space, Backspace and Escape and runs nothing, so u undoes nothing and Escape keeps the window", () => {
     const { windows, runtime, invocations, pending, scrolls } = setup();
     runtime.install(tree());
     const window = windows[0]!;
     window.message_window = true;
     window.situation = "loading";
     for (const key of ["u", "a", "Escape", " ", "Backspace", "j"]) assert.deepEqual(press(window, key), { cancelled: true, stopped: true }, key);
-    assert.equal(press(window, "c", { ctrlKey: true }).cancelled, false, "an unbound chord still reaches Thunderbird");
     assert.deepEqual([invocations(), pending(), scrolls], [[], [], []]);
     window.situation = "message";
     press(window, "u");
     assert.deepEqual(invocations().map((event) => event.command), ["msg.undo"], "no half-typed key waits from the load");
+});
+
+test("in a starting or loading body the other named keys reach Thunderbird and a chord runs on the window tree, as in a body with no script", () => {
+    for (const situation of ["starting", "loading"] as const) {
+        const { windows, runtime, invocations, scrolls } = setup();
+        runtime.install(tree());
+        const window = windows[0]!;
+        window.message_window = true;
+        window.situation = situation;
+        for (const key of ["Delete", "ArrowDown", "PageDown", "Home", "End", "Tab", "Enter"]) assert.deepEqual(press(window, key), { cancelled: false, stopped: false }, `${situation} ${key}`);
+        assert.equal(press(window, "c", { ctrlKey: true }).cancelled, false, "an unbound chord still reaches Thunderbird");
+        assert.equal(press(window, "d", { ctrlKey: true }).cancelled, true, `${situation}: a bound chord runs and never reaches Thunderbird`);
+        assert.deepEqual(scrolls.map(([id]) => id), ["message.half_page_down"], situation);
+        assert.deepEqual(invocations(), []);
+    }
+});
+
+test("a starting body takes its plain keys, Space, Backspace and Escape: pages.js leaves them uncancelled and runs nothing", () => {
+    const { windows, runtime, invocations, scrolls } = setup();
+    runtime.install(tree());
+    const window = windows[0]!;
+    window.message_window = true;
+    window.situation = "starting";
+    for (const key of ["u", " ", "Backspace", "Escape"]) assert.deepEqual(press(window, key), { cancelled: false, stopped: false }, key);
+    assert.deepEqual([invocations(), scrolls], [[], []]);
+});
+
+test("a header d does not wait across a key dropped in a loading body: header d, body Escape, header d deletes nothing", () => {
+    const { windows, runtime, invocations, pending } = setup();
+    runtime.install(tree());
+    const window = windows[0]!;
+    window.message_window = true;
+    window.situation = "message";
+    press(window, "d");
+    assert.deepEqual(pending().at(-1), { command: "pending", keys: ["d"], windowId: 7, source: "window" });
+    window.situation = "loading";
+    press(window, "Escape");
+    assert.deepEqual(pending().at(-1), { command: "pending", keys: [], windowId: 7 }, "the panel of the d closes");
+    window.situation = "message";
+    press(window, "d");
+    assert.deepEqual(invocations(), [], "no d d");
 });
 
 test("in a message tab the find key opens no line, and f sends hint.window with the tab's message and holds the plain keys", () => {

@@ -6,7 +6,7 @@ import type { KeyEventLike } from "../../vendor/desertfox/keys/token.ts";
 import { is_typing_element } from "../chrome/focus.ts";
 import type { FocusNode } from "../chrome/focus.ts";
 import { NORMAL_MODE, is_plain_printable, matcher_for_tree, report_of } from "../shared/keymap_tree.ts";
-import { BODY_SCRIPT_LIVE_ATTRIBUTE, BODY_SCRIPT_STARTING_ATTRIBUTE, BODY_SCRIPT_STARTING_MS, HINT_STYLE_STORAGE_KEY, KEYMAP_STORAGE_KEY, MESSAGE_SCROLL_STEP_PX, SETTINGS_STORAGE_KEY } from "../shared/protocol.ts";
+import { BODY_SCRIPT_LIVE_ATTRIBUTE, BODY_SCRIPT_STARTING_ATTRIBUTE, BODY_SCRIPT_STARTING_MS, BODY_SCRIPT_STARTING_NAMED_KEYS, HINT_STYLE_STORAGE_KEY, KEYMAP_STORAGE_KEY, MESSAGE_SCROLL_STEP_PX, SETTINGS_STORAGE_KEY } from "../shared/protocol.ts";
 import type { BodyFindReply, BodyFindRequest, BodyFindWordRequest, BodyHintsRequest, BodyInvokeRequest, BodyModeRequest, BodyOpenLinkRequest, BodyPendingRequest, BodyTreeField, BodyTreeReply, BodyTreeRequest, BodyYankRequest, HintAction, JsonValue } from "../shared/protocol.ts";
 import { leaves_insert } from "../chrome/escape_rule.ts";
 import { create_finder } from "./body_find.ts";
@@ -121,8 +121,8 @@ export async function start_body_script(window: BodyWindow, storage: BodyStorage
     const started_at = Date.now();
     let queued: BodyKeyEvent[] | undefined = [];
     root_element.setAttribute(BODY_SCRIPT_STARTING_ATTRIBUTE, String(started_at));
-    // Whether a key reached the live keys. A late hand-over then finds the document in another state, so it opens no hold.
-    let typed_since_live = false;
+    // False once a key reached the live keys or the document lost the focus. A late hand-over then finds the document in another state, so it opens no hold.
+    let hold_resumable = true;
     // Read once per document: each message loads the script anew, so a theme change shows on the next message.
     let hint_colors = "background: #ffd33d !important;";
     let hint_letters: string | undefined;
@@ -217,12 +217,12 @@ export async function start_body_script(window: BodyWindow, storage: BodyStorage
         if (!event.isTrusted) return;
         const token = event_to_token(event);
         if (queued) {
-            // A chord passes as it would with no tree. Past the bound the window root takes the keys again.
-            if (token === null || event.ctrlKey || event.altKey || event.metaKey || is_typing_element(event.target as FocusNode | null) || Date.now() - started_at >= BODY_SCRIPT_STARTING_MS) return;
+            // A chord and the other named keys pass as they would with no tree, since a replay cannot give a cancelled key back to Thunderbird. Past the bound the window root takes the keys again.
+            if (token === null || !(is_plain_printable(token) || BODY_SCRIPT_STARTING_NAMED_KEYS.includes(token)) || is_typing_element(event.target as FocusNode | null) || Date.now() - started_at >= BODY_SCRIPT_STARTING_MS) return;
             if (queued.length < MAX_QUEUED_KEYS) queued.push(event);
             return void (event.preventDefault(), event.stopPropagation());
         }
-        typed_since_live = true;
+        hold_resumable = false;
         if (context.hints.active()) return on_hint_key(event);
         if (!matcher || token === null) return;
         if (insert) return void (token === "<Escape>" || token === "<C-[>" ? escaped = event : undefined);
@@ -276,7 +276,8 @@ export async function start_body_script(window: BodyWindow, storage: BodyStorage
         if (tree_field === "window_tree" && event.key === "Escape") event.preventDefault();
     }, false);
     // A half-typed `d` must not wait across a tab switch, or `d`, `J`, `K`, `d` trashes a message. It runs before the labels end below, so their end sends no held report after the hud closed the panel for the switch.
-    window.addEventListener("blur", () => (reset_sequence(), set_insert(false)), true);
+    // A blur while starting drops the queued keys and the hold to come, as it ends both in a live document.
+    window.addEventListener("blur", () => (reset_sequence(), set_insert(false), (queued &&= []), (hold_resumable = false)), true);
     // The labels sit at fixed places. They end when the page moves under them, the window loses the focus or a click lands elsewhere.
     for (const type of ["scroll", "blur", "pointerdown"] as const) window.addEventListener(type, cancel, true);
     runtime.onMessage.addListener((message) => {
@@ -299,10 +300,10 @@ export async function start_body_script(window: BodyWindow, storage: BodyStorage
     // Opens the group a held step of the document before left, as if `] Space` were typed again, with its panel.
     function take_hold(held: unknown): void {
         if (!Array.isArray(held)) return;
-        const installed = typed_since_live ? null : matcher;
+        const installed = hold_resumable ? matcher : null;
         const result = installed && [...held as string[], "<Space>"].map((key) => installed.feed(NORMAL_MODE, key)).pop();
         if (result?.kind_ === "pending" && result.held_) report(report_of(result));
-        // With no tree, a keymap where the group no longer holds, or a key already typed, the panel the load kept up must still close. A plain report would send nothing, since nothing pends.
+        // With no tree, a keymap where the group no longer holds, a key already typed or a blur, the panel the load kept up must still close. A plain report would send nothing, since nothing pends.
         else ((reported = "declined"), reset_sequence());
     }
 

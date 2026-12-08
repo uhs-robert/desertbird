@@ -1369,15 +1369,28 @@ test("keys typed before the first tree answer are cancelled and queued, and run 
     assert.deepEqual(commands(), ["step.message", "step.message", "step.message"], "a key after the replay follows it, and the queue ran only once");
 });
 
-test("a queued count, Backspace and sequence run as typed, and a chord, a key in a text field and a key page script sent are not queued", async () => {
+test("a queued count, Backspace and sequence run as typed, and a chord, another named key, a key in a text field and a key page script sent are not queued", async () => {
     const { window, commands, answer } = starting_window();
     for (const key of ["3", "j", "g", "Backspace", "g", "g"]) window.press(key);
     assert.deepEqual(window.press("d", { ctrlKey: true }), { cancelled: false, stopped: false }, "a chord passes as with no tree");
     assert.deepEqual(window.press("j", { target: { localName: "input" } }), { cancelled: false, stopped: false });
     assert.deepEqual(window.press("G", { isTrusted: false }), { cancelled: false, stopped: false });
+    // A replay cannot give a cancelled key back to Thunderbird, so the named keys no sequence needs pass at once.
+    for (const key of ["Delete", "ArrowDown", "PageDown", "Home", "End", "Tab", "Enter"]) assert.deepEqual(window.press(key), { cancelled: false, stopped: false }, key);
     await answer({ tree: "window_tree" });
     assert.deepEqual(window.scrolls, [`by ${3 * MESSAGE_SCROLL_STEP_PX}`, "to 0"], "3 j, then g g after the Backspace took back a g; no G and no Ctrl+d");
     assert.deepEqual(commands(), []);
+});
+
+test("a blur while starting drops the queued keys and the hold to come, so d, a blur and d deletes nothing", async () => {
+    const { window, held_reports, commands, answer } = starting_window();
+    window.press("d");
+    window.fire("blur");
+    await answer({ tree: "window_tree", held: ["]"] });
+    assert.deepEqual(held_reports, [""], "the panel the load kept up closes");
+    window.press("d");
+    window.press("u");
+    assert.deepEqual(commands(), ["msg.undo"], "no d d, and u is no held step");
 });
 
 test("the queue holds 16 keys and drops the rest, still cancelled", async () => {

@@ -79,11 +79,11 @@ export const in_reading_pane = (document: FocusDocument): boolean => focused_pan
 /** Whether the document that holds the focus is a message body that runs the body script, or the start page, which runs the page script. Only the innermost document counts: the script runs in the top frame only, so a key from a frame in the mail never reaches it. Focus in the message header or the thread list is in another document. */
 export const body_script_is_live = (document: FocusDocument): boolean => focus_chain(document).some(is_start_page) || focus_chain(document).findLast((node) => node.contentDocument)?.contentDocument?.documentElement?.hasAttribute(BODY_SCRIPT_LIVE_ATTRIBUTE) === true;
 
-/** Where the message body under the focus stands in its first second, for a body that is not live: `typing` while its body script starts and queues the keys, `loading` before that script's first line, undefined after. Only the `messagepane` browser counts, so the header and the about:message document around it never do. */
-export function starting_body_situation(document: FocusDocument): "typing" | "loading" | undefined {
+/** Where the message body under the focus stands in its first second, for a body that is not live: `starting` while its body script starts and queues the keys, `loading` before that script's first line, undefined after. Only the `messagepane` browser counts, so the header and the about:message document around it never do. */
+export function starting_body_situation(document: FocusDocument): "starting" | "loading" | undefined {
     const body = focus_chain(document).find((node) => node.id === "messagepane")?.contentDocument;
     if (!body) return undefined;
-    if (Date.now() - Number(body.documentElement?.getAttribute?.(BODY_SCRIPT_STARTING_ATTRIBUTE)) < BODY_SCRIPT_STARTING_MS) return "typing";
+    if (Date.now() - Number(body.documentElement?.getAttribute?.(BODY_SCRIPT_STARTING_ATTRIBUTE)) < BODY_SCRIPT_STARTING_MS) return "starting";
     return (body.defaultView?.performance.now() ?? BODY_SCRIPT_STARTING_MS) < BODY_SCRIPT_STARTING_MS ? "loading" : undefined;
 }
 
