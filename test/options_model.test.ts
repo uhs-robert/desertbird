@@ -1,14 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SETTING_DEFAULTS as DEFAULT_SETTINGS } from "../src/background/config/settings.ts";
-import { build_user_keymap, field_rows, default_menu_rows, default_rows, edits_from_user_keymap, menu_edits_from_user_keymap, overrides_from_texts, parse_setting_text, setting_to_text } from "../src/options/model.ts";
+import { check_bindings, field_rows, default_menu_rows, default_rows, edits_from_user_keymap, menu_edits_from_user_keymap, parse_setting_text, setting_to_text } from "../src/options/model.ts";
 import { DEFAULT_KEYMAP } from "../src/background/commands/index.ts";
 import { SETTING_NAMES } from "../src/background/config/settings.ts";
 import { SETTING_HELP } from "../src/background/config/setting_help.ts";
 import { SETTING_DOCS } from "../src/background/config/setting_docs.ts";
 import type { SettingName } from "../src/background/config/settings.ts";
-
-const default_texts = () => Object.fromEntries(SETTING_NAMES.map((name) => [name, setting_to_text(name, DEFAULT_SETTINGS[name])])) as Record<SettingName, string>;
 
 test("form text parses by kind", () => {
     assert.deepEqual(parse_setting_text("toast_ms", " 2500 "), { value: 2500 });
@@ -25,12 +22,6 @@ test("bad form text is an error", () => {
     }
 });
 
-test("a form equal to the defaults has no overrides, and a changed field is one", () => {
-    assert.deepEqual(overrides_from_texts(default_texts(), DEFAULT_SETTINGS), { overrides: {}, errors: {} });
-    const result = overrides_from_texts({ ...default_texts(), toast_ms: "600", which_key_skip: "gg" }, DEFAULT_SETTINGS);
-    assert.deepEqual(result.overrides, { toast_ms: 600, which_key_skip: ["gg"] });
-});
-
 test("the default rows list every default key with its command", () => {
     const rows = default_rows();
     assert.equal(rows.length, Object.keys(DEFAULT_KEYMAP.normal ?? {}).length);
@@ -39,29 +30,48 @@ test("the default rows list every default key with its command", () => {
 
 test("edits round-trip through the user keymap", () => {
     const edits = { removed: ["x"], rows: [{ keys: "Z", command: "msg.reply", args: '{"to":"sender"}' }] };
-    const built = build_user_keymap(edits);
-    assert.ok("user_keymap" in built && !built.blocked);
-    if ("user_keymap" in built) assert.deepEqual(edits_from_user_keymap(built.user_keymap), edits);
+    const checked = check_bindings(edits);
+    assert.equal(checked.row_errors.size, 0);
+    assert.deepEqual(edits_from_user_keymap(checked.user_keymap), edits);
 });
 
-test("a row with missing keys or bad args is an error", () => {
-    assert.ok("error" in build_user_keymap({ removed: [], rows: [{ keys: "", command: "msg.reply", args: "" }] }));
-    assert.ok("error" in build_user_keymap({ removed: [], rows: [{ keys: "Z", command: "msg.reply", args: "{" }] }));
-    assert.ok("error" in build_user_keymap({ removed: [], rows: [{ keys: "Z", command: "msg.reply", args: "[1]" }] }));
-});
-
-test("a binding the compiler skips blocks the save", () => {
-    const built = build_user_keymap({ removed: [], rows: [{ keys: "Z", command: "no.such", args: "" }] });
-    assert.ok("blocked" in built && built.blocked);
-});
-
-test("a user key that makes a default key skip does not block the save, and the message stays", () => {
-    const built = build_user_keymap({ removed: [], rows: [{ keys: "g", command: "msg.archive", args: "" }] });
-    assert.ok("blocked" in built);
-    if ("blocked" in built) {
-        assert.equal(built.blocked, false);
-        assert.ok(built.messages.some((message) => message.includes("skipped")));
+test("a row with missing keys or bad args has its own message and stays out of the keymap", () => {
+    for (const row of [{ keys: "", command: "msg.reply", args: "" }, { keys: "Z", command: "msg.reply", args: "{" }, { keys: "Z", command: "msg.reply", args: "[1]" }]) {
+        const checked = check_bindings({ removed: [], rows: [row] });
+        assert.ok(checked.row_errors.get(row), JSON.stringify(row));
+        assert.deepEqual(checked.user_keymap.normal, {});
     }
+});
+
+test("a binding the compiler skips is invalid, shows its message and is not saved", () => {
+    const row = { keys: "Z", command: "no.such", args: "" };
+    const checked = check_bindings({ removed: [], rows: [row] });
+    assert.ok(checked.row_errors.has(row));
+    assert.deepEqual(checked.user_keymap.normal, {});
+});
+
+test("an invalid binding row does not block a valid one", () => {
+    const good = { keys: "Z", command: "msg.reply", args: "" };
+    const skipped = { keys: "Q", command: "no.such", args: "" };
+    const half_typed = { keys: "W", command: "", args: "" };
+    const checked = check_bindings({ removed: ["x"], rows: [skipped, good, half_typed] });
+    assert.deepEqual([...checked.row_errors.keys()], [half_typed, skipped]);
+    assert.deepEqual(checked.user_keymap.normal, { x: null, Z: { id: "msg.reply" } });
+});
+
+test("a blank row the person just added is not saved and has no message", () => {
+    const blank = { keys: "", command: "", args: "" };
+    const checked = check_bindings({ removed: [], rows: [blank] });
+    assert.equal(checked.row_errors.size, 0);
+    assert.deepEqual(checked.user_keymap.normal, {});
+});
+
+test("a user key that makes a default key skip is saved, and the message stays", () => {
+    const row = { keys: "g", command: "msg.archive", args: "" };
+    const checked = check_bindings({ removed: [], rows: [row] });
+    assert.equal(checked.row_errors.size, 0);
+    assert.deepEqual(checked.user_keymap.normal, { g: { id: "msg.archive" } });
+    assert.ok(checked.messages.some((message) => message.includes("skipped")));
 });
 
 test("a custom prompt keeps its leading and trailing spaces, and a list setting is still trimmed", () => {
@@ -83,29 +93,28 @@ test("the default menu rows list j, k, h and l apart from the thread list rows",
 
 test("menu edits round-trip through the menu section and leave the list keys alone", () => {
     const menu_edits = { removed: ["j"], rows: [{ keys: "n", command: "menu.down", args: "" }] };
-    const built = build_user_keymap(no_edits, {}, menu_edits);
-    assert.ok("user_keymap" in built && !built.blocked);
-    if ("user_keymap" in built) {
-        assert.deepEqual(menu_edits_from_user_keymap(built.user_keymap), menu_edits);
-        assert.deepEqual(built.user_keymap.normal, {});
-    }
+    const checked = check_bindings(no_edits, {}, menu_edits);
+    assert.equal(checked.row_errors.size, 0);
+    assert.deepEqual(menu_edits_from_user_keymap(checked.user_keymap), menu_edits);
+    assert.deepEqual(checked.user_keymap.normal, {});
 });
 
 test("menu.left and menu.right rows are rebindable and save into the menu section", () => {
     const menu_edits = { removed: ["h", "l"], rows: [{ keys: "a", command: "menu.left", args: "" }, { keys: "d", command: "menu.right", args: "" }] };
-    const built = build_user_keymap(no_edits, {}, menu_edits);
-    assert.ok("user_keymap" in built && !built.blocked);
-    if ("user_keymap" in built) {
-        assert.deepEqual(built.user_keymap.menu, { h: null, l: null, a: { id: "menu.left" }, d: { id: "menu.right" } });
-        assert.deepEqual(menu_edits_from_user_keymap(built.user_keymap), menu_edits);
-    }
+    const checked = check_bindings(no_edits, {}, menu_edits);
+    assert.equal(checked.row_errors.size, 0);
+    assert.deepEqual(checked.user_keymap.menu, { h: null, l: null, a: { id: "menu.left" }, d: { id: "menu.right" } });
+    assert.deepEqual(menu_edits_from_user_keymap(checked.user_keymap), menu_edits);
 });
 
 test("a menu key that is not one typed character, or not a menu command, is an error, and a menu command in the key bindings is too", () => {
     for (const row of [{ keys: "gn", command: "menu.down", args: "" }, { keys: "<C-n>", command: "menu.down", args: "" }, { keys: "\u{1F600}", command: "menu.down", args: "" }, { keys: "n", command: "msg.archive", args: "" }, { keys: "", command: "menu.up", args: "" }]) {
-        assert.ok("error" in build_user_keymap(no_edits, {}, { removed: [], rows: [row] }), JSON.stringify(row));
+        const checked = check_bindings(no_edits, {}, { removed: [], rows: [row] });
+        assert.ok(checked.row_errors.has(row), JSON.stringify(row));
+        assert.equal(checked.user_keymap.menu, undefined);
     }
-    assert.ok("error" in build_user_keymap({ removed: [], rows: [{ keys: "n", command: "menu.down", args: "" }] }));
+    const in_list = { keys: "n", command: "menu.down", args: "" };
+    assert.ok(check_bindings({ removed: [], rows: [in_list] }).row_errors.has(in_list));
 });
 
 test("toast times are whole numbers from 500 to 30000, which_key_skip holds key sequences and hint_letters holds distinct letters", () => {

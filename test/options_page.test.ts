@@ -1,0 +1,239 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, test } from "node:test";
+import { JSDOM } from "jsdom";
+import { plan_set } from "../src/background/config/settings_plan.ts";
+import { SETTING_DEFAULTS } from "../src/background/config/settings.ts";
+import { SETTINGS_KEY, USER_KEYMAP_KEY } from "../src/background/config/store.ts";
+import { QUICK_REPLY_STORAGE_KEY } from "../src/background/quick_reply_store.ts";
+
+const root = join(import.meta.dirname, "..");
+const settle = async () => {
+    for (let turn = 0; turn < 5; turn++) await new Promise((resolve) => setTimeout(resolve, 0));
+};
+
+type Listener = (changes: Record<string, { newValue?: unknown }>, area: string) => void;
+
+const GLOBAL_NAMES = ["window", "document", "location", "messenger"] as const;
+const original_globals = new Map(GLOBAL_NAMES.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
+afterEach(() => {
+    for (const [name, descriptor] of original_globals) {
+        if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+        else delete (globalThis as Record<string, unknown>)[name];
+    }
+});
+
+/** One `storage.local` that two contexts share, as the options page and the background page do. Each context gets its own api object, and every set reaches the listeners of both after the set resolves, as `storage.onChanged` does. */
+function shared_storage(initial: Record<string, unknown> = {}) {
+    const backing: Record<string, unknown> = structuredClone(initial);
+    const listeners: Listener[] = [];
+    const permission_requests: string[][] = [];
+    const api = (grant = true) => ({
+        storage: {
+            local: {
+                get: async (keys?: string | string[]) => {
+                    const wanted = keys === undefined ? Object.keys(backing) : typeof keys === "string" ? [keys] : keys;
+                    return structuredClone(Object.fromEntries(wanted.filter((key) => key in backing).map((key) => [key, backing[key]])));
+                },
+                set: async (items: Record<string, unknown>) => {
+                    const changes = Object.fromEntries(Object.entries(items).map(([key, value]) => [key, { newValue: structuredClone(value) }]));
+                    Object.assign(backing, structuredClone(items));
+                    setTimeout(() => {
+                        for (const listener of listeners) listener(changes, "local");
+                    }, 0);
+                },
+            },
+            onChanged: { addListener: (listener: Listener) => void listeners.push(listener) },
+        },
+        permissions: {
+            contains: async () => grant,
+            // Records the call before its first await, so a test can tell it ran inside the change event.
+            request: (query: { permissions: string[] }) => (permission_requests.push(query.permissions), Promise.resolve(grant)),
+        },
+        runtime: { onMessage: { addListener: () => {} } },
+    });
+    return { backing, api, permission_requests };
+}
+
+/** The `:set` path of the background, in a module copy of its own, so its edit queue is not the page's. */
+async function background_edit() {
+    const context = "background";
+    const module = (await import(`../src/background/config/store.ts?context=${context}`)) as typeof import("../src/background/config/store.ts");
+    return module.edit_overrides;
+}
+
+/** Runs the real options script against its real html with the given storage api. */
+async function open_options(api: object) {
+    const html = readFileSync(join(root, "src", "options", "options.html"), "utf8").replace(/<link[^>]*>|<script[^>]*><\/script>/g, "");
+    const dom = new JSDOM(html, { url: "moz-extension://x/options/options.html" });
+    Object.assign(globalThis, { window: dom.window, document: dom.window.document, location: dom.window.location, messenger: api });
+    await import(`../src/options/options.ts?run=${Math.random()}`);
+    await settle();
+    const document = dom.window.document;
+    const field = (name: string) => document.getElementById(`setting_${name}`) as HTMLInputElement | HTMLSelectElement;
+    const fire = (target: Element, type: string) => target.dispatchEvent(new dom.window.Event(type, { bubbles: true }));
+    /** Types into a field: the value, then the input event. */
+    const type_into = (input: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement, text: string) => {
+        input.focus();
+        input.value = text;
+        fire(input, "input");
+    };
+    /** Sets a field and leaves it, without waiting: the change event, then a Save click where the page has a Save button. */
+    const change = (input: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement, text: string) => {
+        type_into(input, text);
+        fire(input, "change");
+        (document.getElementById("save") as HTMLButtonElement | null)?.click();
+    };
+    return {
+        document,
+        field,
+        type_into,
+        change,
+        message: (name: string) => document.getElementById(`setting_${name}_message`)!.textContent,
+        status: () => document.getElementById("status")!.textContent,
+        async commit(name: string, text: string) {
+            change(field(name), text);
+            await settle();
+        },
+        /** Frees the look sheet links and the queued storage events, so nothing runs after the test. */
+        async close() {
+            await settle();
+            for (const link of document.querySelectorAll("link")) link.onload?.(new dom.window.Event("load"));
+            await settle();
+        },
+    };
+}
+
+const opposite = (name: "layout_fallback" | "notify_new_mail") => String(!SETTING_DEFAULTS[name]);
+
+// Fails on the page with a Save button: it wrote back its whole form, which still held the value from before the `:set`.
+test("a :set made after the page loads survives a later page commit of another setting", async () => {
+    const storage = shared_storage();
+    const page = await open_options(storage.api());
+    const edit = await background_edit();
+    await edit(storage.api() as never, (overrides) => plan_set(overrides, "toast_ms", "600"));
+    await settle();
+    await page.commit("layout_fallback", opposite("layout_fallback"));
+    assert.deepEqual(storage.backing[SETTINGS_KEY], { toast_ms: 600, layout_fallback: !SETTING_DEFAULTS.layout_fallback });
+    await page.close();
+});
+
+test("a :set right after a page commit is kept, and the page shows it", async () => {
+    const storage = shared_storage();
+    const page = await open_options(storage.api());
+    const edit = await background_edit();
+    page.change(page.field("layout_fallback"), opposite("layout_fallback"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await edit(storage.api() as never, (overrides) => plan_set(overrides, "toast_ms", "600"));
+    await settle();
+    assert.deepEqual(storage.backing[SETTINGS_KEY], { toast_ms: 600, layout_fallback: !SETTING_DEFAULTS.layout_fallback });
+    assert.equal(page.field("toast_ms").value, "600");
+    await page.close();
+});
+
+test("a storage change while a field is being edited keeps the typed text, and other rows refresh", async () => {
+    const storage = shared_storage();
+    const page = await open_options(storage.api());
+    const edit = await background_edit();
+    page.type_into(page.field("toast_ms"), "12");
+    await edit(storage.api() as never, (overrides) => plan_set(plan_set(overrides, "toast_ms", "900").overrides!, "toast_error_ms", "4000"));
+    await settle();
+    assert.equal(page.field("toast_ms").value, "12");
+    assert.equal(page.message("toast_ms") !== "", true, "the half-typed value shows its check");
+    assert.equal(page.field("toast_error_ms").value, "4000");
+    await page.close();
+});
+
+test("a bad value shows under its field with aria-invalid, keeps the typed text and writes nothing", async () => {
+    const storage = shared_storage({ [SETTINGS_KEY]: { toast_ms: 800 } });
+    const page = await open_options(storage.api());
+    await page.commit("toast_ms", "soon");
+    const input = page.field("toast_ms");
+    assert.equal(input.value, "soon");
+    assert.equal(input.getAttribute("aria-invalid"), "true");
+    assert.match(page.message("toast_ms")!, /whole number/);
+    assert.deepEqual(storage.backing[SETTINGS_KEY], { toast_ms: 800 });
+    await page.commit("toast_ms", "900");
+    assert.equal(input.getAttribute("aria-invalid"), "false");
+    assert.equal(page.message("toast_ms"), "");
+    assert.deepEqual(storage.backing[SETTINGS_KEY], { toast_ms: 900 });
+    assert.equal(page.status(), "Saved toast_ms.");
+    await page.close();
+});
+
+test("fast toggling ends on the last choice", async () => {
+    const storage = shared_storage();
+    const page = await open_options(storage.api());
+    const select = page.field("layout_fallback");
+    for (const value of ["true", "false", "true", "false", "true"]) page.change(select, value);
+    await settle();
+    assert.equal((storage.backing[SETTINGS_KEY] as Record<string, unknown>).layout_fallback ?? SETTING_DEFAULTS.layout_fallback, true);
+    assert.equal(select.value, "true");
+    for (const value of ["false", "true", "false"]) page.change(select, value);
+    await settle();
+    assert.equal((storage.backing[SETTINGS_KEY] as Record<string, unknown>).layout_fallback ?? SETTING_DEFAULTS.layout_fallback, false);
+    await page.close();
+});
+
+test("the permission request runs inside the change event, and a denial reverts the field and writes nothing", async () => {
+    const storage = shared_storage();
+    const page = await open_options(storage.api(false));
+    const select = page.field("external_editor");
+    page.change(select, "true");
+    assert.deepEqual(storage.permission_requests, [["nativeMessaging"]], "asked before the event returned, so before any other await");
+    await settle();
+    assert.equal(select.value, "false");
+    assert.match(page.message("external_editor")!, /nativeMessaging permission, and it was not granted/);
+    assert.equal(storage.backing[SETTINGS_KEY], undefined);
+    await page.close();
+});
+
+test("a granted permission saves the gated setting", async () => {
+    const storage = shared_storage();
+    const page = await open_options(storage.api(true));
+    page.change(page.field("bridge_share_contacts"), "true");
+    assert.deepEqual(storage.permission_requests, [["addressBooks"]]);
+    await settle();
+    assert.deepEqual(storage.backing[SETTINGS_KEY], { bridge_share_contacts: true });
+    await page.close();
+});
+
+test("two quick reply edits in a row both land, each in its own slot", async () => {
+    const storage = shared_storage();
+    const page = await open_options(storage.api());
+    const [first, second] = page.document.querySelectorAll<HTMLTextAreaElement>("#quick_replies_form textarea");
+    page.change(first!, "Thanks!");
+    page.change(second!, "Later.");
+    page.change(first!, "Thanks a lot!");
+    await settle();
+    assert.deepEqual((storage.backing[QUICK_REPLY_STORAGE_KEY] as { slots: string[] }).slots.slice(0, 3), ["Thanks a lot!", "Later.", ""]);
+    await page.close();
+});
+
+test("an invalid binding row shows its message and does not block a valid row", async () => {
+    const storage = shared_storage();
+    const page = await open_options(storage.api());
+    const add = page.document.getElementById("add_binding") as HTMLButtonElement;
+    add.click();
+    add.click();
+    const rows = [...page.document.querySelectorAll("#bindings_table tr")].slice(-2);
+    const [bad_keys, bad_command] = rows[0]!.querySelectorAll("input");
+    const [good_keys, good_command] = rows[1]!.querySelectorAll("input");
+    page.type_into(bad_keys!, "Q");
+    page.change(bad_command!, "no.such");
+    page.type_into(good_keys!, "Z");
+    page.change(good_command!, "msg.reply");
+    await settle();
+    assert.deepEqual((storage.backing[USER_KEYMAP_KEY] as { normal: unknown }).normal, { Z: { id: "msg.reply" } });
+    assert.equal(bad_command!.getAttribute("aria-invalid"), "true");
+    assert.notEqual(rows[0]!.querySelector(".desertfox-settings-error")!.textContent, "");
+    assert.equal(good_command!.getAttribute("aria-invalid"), "false");
+    await page.close();
+});
+
+test("the page has no Save button", async () => {
+    const page = await open_options(shared_storage().api());
+    assert.equal(page.document.querySelectorAll("#save, #save_quick_replies").length, 0);
+    await page.close();
+});
