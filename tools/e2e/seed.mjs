@@ -50,3 +50,6 @@ export function install_editor_host(work_dir, kind) {
   // The scratch path holds no space, so `$1` goes unquoted and the TOML string needs no escape.
   writeFileSync(join(config, "editor.toml"), `argv = ["sh", "-c", "echo ${EDITED_TEXT} > $1", "sh", "{file}"]\n`);
 }
+
+// The help site kind opens `help/home.html` at the hash the helper add-on sends.
+export const OPEN_HELP_SITE_SCRIPT = `messenger.runtime.onMessageExternal.addListener((hash) => messenger.tabs.create({ url: messenger.runtime.getURL("help/home.html" + hash) }).then(() => true));\n`;

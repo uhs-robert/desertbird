@@ -148,3 +148,21 @@ index 5ff5ac6..62bc67e 100644
    if (input.runs_in === "background" && !input.run) fail("run", "is missing");
    if (typeof input.count === "object" && !find_param(input, input.count.param)) {
      fail("count", `names "${input.count.param}", which is not a param`);
+diff --git a/vendor/desertfox/dom.ts b/vendor/desertfox/dom.ts
+--- a/vendor/desertfox/dom.ts
++++ b/vendor/desertfox/dom.ts
+@@ -1,10 +1,10 @@
+ // The DOM toolkit the help pages share. It imports no page, so the Settings pages can import it without a cycle through the page files.
+ 
+-import { copy_text } from "../shared/copy/copy_text.ts";
++import { copy_text } from "./copy/copy_text.ts";
+ import type { Block, Inline } from "./blocks.ts";
+-import { key_caps } from "../shared/key_caps.ts";
+-import { PAGES } from "../shared/page/help_route.ts";
+-import type { PageId } from "../shared/page/help_route.ts";
++import { key_caps } from "./key_caps.ts";
++import { PAGES } from "./page/help_route.ts";
++import type { PageId } from "./page/help_route.ts";
+ 
+ export type Child = Node | string;
+ 

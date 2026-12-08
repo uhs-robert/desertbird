@@ -1,4 +1,4 @@
-/* The layout of DesertFox's help page, which DesertFox keeps in an inline style of help/home.html. The look sheets (`pages.css`) set only colors, borders, radii and fonts, so the own pages link this sheet after `page_base.css`. Extension pages allow no inline style. The sidebar, the section nav and the drawer rules are left out: the own pages have none. */
+/* The layout of DesertFox's help page, which DesertFox keeps in an inline style of help/home.html. The look sheets (`pages.css`) set only colors, borders, radii and fonts, so the own pages link this sheet after `page_base.css`. Extension pages allow no inline style. */
 
 /* The layout is measured in 16px rems, so the root stays 16px until the screen is very wide. `page_base.css` sets 15px for the new tab page. */
 html { background: var(--desertfox-bg-core); font-size: 16px; }
@@ -49,3 +49,51 @@ body { margin: 0; }
 :where(.desertfox-help-page button) { padding: .2rem .75rem; border-style: solid; border-width: 1px; color: var(--desertfox-fg-core); font: inherit; cursor: pointer; }
 :where(.desertfox-help-page button:disabled) { opacity: .4; cursor: default; }
 .desertfox-help-page .desertfox-settings-input[aria-invalid="true"] { border-color: var(--desertfox-error); }
+
+/* The help site: sidebar, topbar and the narrow-window drawer, from DesertFox's help/home.html. */
+.desertfox-help-sidebar {
+  position: sticky; top: 0; align-self: flex-start;
+  box-sizing: border-box; flex: none; width: 12rem; height: 100vh; padding: 1rem; overflow-y: auto;
+  display: flex; flex-direction: column; gap: .25rem; overscroll-behavior: contain;
+  background: var(--desertfox-bg-core); border-right: 1px solid transparent;
+}
+.desertfox-help-sidebar > * { flex-shrink: 0; }
+.desertfox-help-brand { display: flex; flex-wrap: wrap; overflow-wrap: anywhere; align-items: center; gap: .5rem; margin-bottom: .75rem; color: var(--desertfox-primary); font-weight: bold; }
+.desertfox-help-logo { width: 1.75rem; height: 1.75rem; }
+/* The menu bar and the backdrop exist only for the narrow drawer. */
+.desertfox-help-topbar, .desertfox-help-backdrop { display: none; }
+.desertfox-help-menu-toggle { padding: .4rem; border: 1px solid transparent; border-radius: 0; background: none; color: var(--desertfox-fg-core); cursor: pointer; }
+.desertfox-help-menu-toggle svg { display: block; width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+.desertfox-help-sidebar a { display: block; box-sizing: border-box; min-height: 1.9rem; padding: .3rem .5rem; position: relative; border: 1px solid transparent; border-radius: 0; color: var(--desertfox-fg-core); line-height: 1.3; text-decoration: none; }
+.desertfox-help-nav-row { display: flex; align-items: center; gap: .25rem; }
+.desertfox-help-nav-row a { flex: 1; }
+.desertfox-help-sections-toggle { padding: .25rem .5rem; border: 1px solid transparent; border-radius: 0; background: none; color: var(--desertfox-fg-core); font: inherit; cursor: pointer; }
+.desertfox-help-sections-toggle svg { display: block; width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; transition: transform 120ms; }
+.desertfox-help-sections-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .desertfox-help-sections-toggle svg { transition: none; } }
+.desertfox-help-sections { display: flex; flex-direction: column; margin-left: 1rem; font-size: .9em; }
+/* Section links read like body links. The one for the section on screen takes secondary (sidebar.ts sets aria-current="location" as the page scrolls). */
+.desertfox-help-sections a { min-height: 0; color: var(--desertfox-primary); }
+.desertfox-help-sections a[aria-current="location"] { color: var(--desertfox-secondary); }
+.desertfox-help-sections[hidden] { display: none; }
+/* Narrow screens: the sidebar becomes a drawer that slides over the page from the left, opened by the menu button in a bar that stays on top. */
+@media (max-width: 40rem) {
+  html { scroll-padding-top: 3.5rem; }
+  html:has(.desertfox-help-drawer-open) { overflow: hidden; }
+  .desertfox-help { flex-direction: column; }
+  .desertfox-help-topbar {
+    position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: .5rem; padding: .4rem 1rem;
+    background: var(--desertfox-bg-core); border-bottom: 1px solid transparent;
+  }
+  .desertfox-help-topbar .desertfox-help-brand { margin: 0; }
+  /* Hidden by visibility, not display, so the slide can run. Hidden content stays out of the tab order and away from hints.
+     Visibility waits out the slide only on close. On open it turns at once, because the open click focuses a link inside. */
+  .desertfox-help-sidebar {
+    position: fixed; top: 0; bottom: 0; left: 0; z-index: 3; align-self: stretch; width: min(16rem, 85vw); height: auto;
+    visibility: hidden; transform: translateX(-100%); transition: transform 150ms ease-out, visibility 0s 150ms;
+  }
+  .desertfox-help-drawer-open .desertfox-help-sidebar { visibility: visible; transform: none; transition: transform 150ms ease-out; }
+  .desertfox-help-drawer-open .desertfox-help-backdrop { position: fixed; inset: 0; z-index: 2; display: block; background: color-mix(in srgb, var(--desertfox-bg-core) 60%, transparent); }
+  .desertfox-help-page { padding: 1rem; }
+}
+@media (max-width: 40rem) and (prefers-reduced-motion: reduce) { .desertfox-help-sidebar, .desertfox-help-drawer-open .desertfox-help-sidebar { transition: none; } }

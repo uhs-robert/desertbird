@@ -12,6 +12,7 @@ PIN_SHA=7e6b5d7ff64eb01602ded513e634a34245f03e4c
 UPSTREAM_DIR=src/shared
 # The three style files keep their upstream basenames out of the flat folder: `whichkey_style.ts` and `whichkey_layout.ts` come from `src/shared/whichkey/`, `cmdline_style.ts` from `src/cmdline/style.ts`.
 # `ui_styles/<name>/{cmdline,panels,pages}.css` are the look sheets of the command line, the which-key panel and the pages, from `src/ui_styles/`. `pages.css` and `page_base.css` (from `src/shared/`) are vendored for the options and help pages. The Reticle and Modern looks also carry a `fonts/` folder (the font files and their licenses), copied as bytes.
+# `dom.ts` and `blocks.ts` come from `src/help/`, `key_caps.ts` from `src/shared/`.
 # `history_cursor.ts` comes from `src/cmdline/`. `find_match.ts` comes from `src/content/caret/`. Every other file mirrors `src/shared/`.
 COPIED_FILES=(
   keys/token.ts keys/notation.ts keys/matcher.ts keys/compiler.ts
@@ -20,6 +21,7 @@ COPIED_FILES=(
   registry/command_line.ts registry/usage.ts registry/print_command.ts registry/single_quote.ts
   completion/tokenize.ts completion/keys.ts history_cursor.ts find_match.ts
   whichkey_style.ts whichkey_layout.ts cmdline_style.ts ui_style_borders.ts page_base.css
+  dom.ts blocks.ts key_caps.ts
   themes.ts theme_names.ts theme/roles.ts theme/tokens.ts theme/contrast.ts theme/derive.ts theme/theme_file.ts theme/load.ts theme/older_tables.ts
   ui_styles/neovim/cmdline.css ui_styles/neovim/panels.css ui_styles/neovim/pages.css
   ui_styles/reticle/cmdline.css ui_styles/reticle/panels.css ui_styles/reticle/pages.css
@@ -30,7 +32,7 @@ COPIED_FILES=(
 
 upstream_path_of() {
   local file=$1
-  if [[ $file == history_cursor.ts ]]; then echo "src/cmdline/$file"; elif [[ $file == find_match.ts ]]; then echo "src/content/caret/$file"; elif [[ $file == whichkey_style.ts ]]; then echo src/shared/whichkey/style.ts; elif [[ $file == whichkey_layout.ts ]]; then echo src/shared/whichkey/layout.ts; elif [[ $file == ui_styles/* ]]; then echo "src/$file"; elif [[ $file == cmdline_style.ts ]]; then echo src/cmdline/style.ts; else echo "$UPSTREAM_DIR/$file"; fi
+  if [[ $file == dom.ts || $file == blocks.ts ]]; then echo "src/help/$file"; elif [[ $file == history_cursor.ts ]]; then echo "src/cmdline/$file"; elif [[ $file == find_match.ts ]]; then echo "src/content/caret/$file"; elif [[ $file == whichkey_style.ts ]]; then echo src/shared/whichkey/style.ts; elif [[ $file == whichkey_layout.ts ]]; then echo src/shared/whichkey/layout.ts; elif [[ $file == ui_styles/* ]]; then echo "src/$file"; elif [[ $file == cmdline_style.ts ]]; then echo src/cmdline/style.ts; else echo "$UPSTREAM_DIR/$file"; fi
 }
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
