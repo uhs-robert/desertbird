@@ -140,13 +140,14 @@ async function run_window_step(instance, ctx) {
   if (escape_kept_window) (await instance.press(["k"]), await sleep(500));
   else gap_window_id = await open_window_of("reading-html");
   // Three unread messages ahead of plain, and plain gets a star, so a gap u that ran undo shows as a lost star. A u dropped before the body script's first line steps nothing, so the walk may stop short of sandbox with no fault: the check asks only that it moved and ran no undo, and the note says where it stopped.
-  await walk(gap_window_id, [["J"], ["J"]], [SUBJECTS.remote, SUBJECTS.sandbox], "J, J before the gap keys");
+  // The undo log must read: the star clear, m u three times, the star. Then the first undo a gap u runs takes the star off, and so do a second and a third, which undo the m u marks. Plain keeps its star from the Escape section, so it is cleared here, before the marks.
+  await step_to(gap_window_id, ["K"], SUBJECTS.plain, "K to plain to clear its star");
+  if ((await instance.ask("state")).flags["reading-plain@fixture.invalid"]?.flagged === true) await after_keys(["m", "s"], "reading-plain", "m s to clear the star of the plain message", (flags) => flags.flagged === false);
+  await walk(gap_window_id, [["J"], ["J"], ["J"]], [SUBJECTS.html, SUBJECTS.remote, SUBJECTS.sandbox], "J, J, J before the gap keys");
   for (const [id, subject] of [["reading-sandbox", SUBJECTS.remote], ["reading-remote", SUBJECTS.html], ["reading-html", SUBJECTS.plain]]) {
     await after_keys(["m", "u"], id, `m u to mark ${id} unread`, (flags) => flags.read === false);
     await step_to(gap_window_id, ["K"], subject, `K after marking ${id} unread`);
   }
-  // The star must be the last mark before the gap keys, so the first undo a gap u runs takes it off. Plain keeps its star from the Escape section, so m s clears it first: else the last mark is the m u on html, and an undo would leave the star.
-  if ((await instance.ask("state")).flags["reading-plain@fixture.invalid"]?.flagged === true) await after_keys(["m", "s"], "reading-plain", "m s to clear the star of the plain message", (flags) => flags.flagged === false);
   await after_keys(["m", "s"], "reading-plain", "m s to star the plain message as the last mark", (flags) => flags.flagged === true);
   const gap_since = Date.now();
   for (const key of [["]"], ["-k", "space"], ["u"], ["u"], ["u"]]) (await instance.press(key), await sleep(GAP_MS));
