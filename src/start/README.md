@@ -4,6 +4,14 @@ An extension page that Thunderbird shows as the start page of the message pane, 
 
 ## Files
 
-- `start.html`: the page. It links `page_base.css`, which the build copies beside it with the DSEG7 font and its license.
-- `main.ts`: the page script. It follows the `theme` and `ui_style` settings.
-- `lists.ts`: the rows of the lists under the clock. The vendored `tile.ts` imports its `ListRow` type.
+- `start.html`: the page and its layout rules (the DesertFox ones, without the weather, IP info and footer). It links `page_base.css`, which the build copies beside it with the DSEG7 font and its license. It loads no key script yet.
+- `main.ts`: the page script. It reads the settings, draws the page, redraws on a settings change (one draw at a time) and wires the card clicks to `messenger`. It follows the `theme` and `ui_style` settings.
+- `render.ts`: draws the clock, the date, the lists and the command hint. A redraw builds the new page off screen and swaps it in.
+- `lists.ts`: the row types and the readers. Favorite folders (`folders.query` with `isFavorite`), recent folders (`folders.query` sorted by `lastUsed`) and open tabs (`tabs.query`, in tab strip order). A reader that fails leaves only its list out. The vendored `tile.ts` imports `ListRow` from here.
+- `command_key.ts`: reads the key bound to `cmdline.open` for the hint, from the stored user keymap over the defaults.
+- `lock_on.ts`: the one-time reveal of the Reticle look.
+
+## Rules
+
+- A folder card keeps the whole folder, because `mailTabs.update` takes a folder. A click shows it in the first mail tab of the window. A tab card switches to the tab and focuses its window.
+- The hint is text, not a button, until a background request exists that opens the command line from a page.

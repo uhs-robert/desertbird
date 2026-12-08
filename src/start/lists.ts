@@ -1,4 +1,95 @@
 // The rows of the lists under the clock. The vendored card (`vendor/desertfox/newtab/tile.ts`) imports the row type from here.
 
+import type { Settings, StartPageSettingName } from "../background/config/settings.ts";
+import { refused_as } from "../shared/swallow.ts";
+
+/** What a click on a row does. A plain link row has none. `folder` shows the folder in the mail tab. `tab` switches to the tab. */
+export type RowTarget = { kind: "folder"; folder: ReadFolder } | { kind: "tab"; tab_id: number; window_id: number };
+
 /** One card: `label` is its title and `host` its second line. The start page has no favicon cache, so a row leaves `icon_url` unset and the card draws a letter tile. */
-export type ListRow = { label: string; url: string; host: string; icon_url?: string };
+export type ListRow = { label: string; url: string; host: string; icon_url?: string; target?: RowTarget };
+
+export type ListSection = { title: string; rows: ListRow[] };
+
+/** The fields of a `MailFolder` that the lists read. A folder row hands the whole value back when it shows the folder, since the mail tab update takes a folder. */
+export type ReadFolder = { id: string; accountId: string; path: string; name?: string; isRoot?: boolean; isVirtual?: boolean };
+
+export type ReadTab = { id?: number; windowId?: number; index: number; title?: string; url?: string; type?: string };
+
+export type ListSettings = Pick<Settings, Exclude<StartPageSettingName, "start_page" | "newtab_clock" | "newtab_clock_format" | "newtab_date" | "newtab_command_hint">>;
+
+export type PageReaders = {
+    favorite_folders: () => Promise<ReadFolder[]>;
+    /** Newest use first. */
+    recent_folders: (limit: number) => Promise<ReadFolder[]>;
+    tabs: () => Promise<ReadTab[]>;
+    account_names: () => Promise<ReadonlyMap<string, string>>;
+};
+
+// A list is off unless its flag is true. A max of 0 shows no rows.
+const row_cap = (shown: boolean, max: number) => (shown ? max : 0);
+
+/** The second line of a folder card: the account the folder belongs to, so two accounts with an Inbox read apart. */
+const folder_row = (folder: ReadFolder, account_names: ReadonlyMap<string, string>): ListRow => ({
+    label: folder.name ?? folder.path,
+    url: folder.path,
+    host: account_names.get(folder.accountId) ?? folder.accountId,
+    target: { kind: "folder", folder },
+});
+
+// Accounts and the unified-folder root hold no messages themselves, and a search folder is not a place to show.
+const is_listable_folder = (folder: ReadFolder) => folder.isRoot !== true && folder.isVirtual !== true;
+
+export function folder_rows(folders: readonly ReadFolder[], max: number, account_names: ReadonlyMap<string, string> = new Map()): ListRow[] {
+    if (max <= 0) return [];
+    return folders.filter(is_listable_folder).slice(0, max).map((folder) => folder_row(folder, account_names));
+}
+
+const TAB_KIND_NAMES: Readonly<Record<string, string>> = { mail: "Mail", messageDisplay: "Message", content: "Page", addressBook: "Address book", calendar: "Calendar", tasks: "Tasks", chat: "Chat", special: "Page" };
+
+/** Open tabs in window and tab order. Thunderbird records no time of last use for a tab, so the order is the tab strip's. */
+export function open_tab_rows(tabs: readonly ReadTab[], max: number): ListRow[] {
+    if (max <= 0) return [];
+    return tabs
+        .filter((tab): tab is ReadTab & { id: number; windowId: number } => tab.id !== undefined && tab.windowId !== undefined)
+        .sort((a, b) => a.windowId - b.windowId || a.index - b.index)
+        .slice(0, max)
+        .map((tab) => ({
+            label: tab.title ?? "",
+            url: tab.url ?? "",
+            host: TAB_KIND_NAMES[tab.type ?? ""] ?? tab.type ?? "Tab",
+            target: { kind: "tab", tab_id: tab.id, window_id: tab.windowId },
+        }));
+}
+
+/** The lists in the order favorite folders, recent folders, open tabs. A reader that fails leaves its list out, so the clock still draws. */
+export async function read_sections(settings: ListSettings, readers: PageReaders): Promise<ListSection[]> {
+    const favorite_cap = row_cap(settings.newtab_favorite_folders, settings.newtab_favorite_folders_max);
+    const recent_cap = row_cap(settings.newtab_recent_folders, settings.newtab_recent_folders_max);
+    const tab_cap = row_cap(settings.newtab_recent_tabs, settings.newtab_recent_tabs_max);
+    const names = favorite_cap > 0 || recent_cap > 0 ? await refused_as(readers.account_names(), new Map<string, string>()) : new Map<string, string>();
+    const [favorites, recents, tabs] = await Promise.all([
+        favorite_cap > 0 ? refused_as(readers.favorite_folders().then((found) => folder_rows(found, favorite_cap, names)), []) : [],
+        // Asks for more than the cap, because the roots and search folders it may return drop out of the list.
+        recent_cap > 0 ? refused_as(readers.recent_folders(recent_cap * 2).then((found) => folder_rows(found, recent_cap, names)), []) : [],
+        tab_cap > 0 ? refused_as(readers.tabs().then((found) => open_tab_rows(found, tab_cap)), []) : [],
+    ]);
+    const sections: ListSection[] = [];
+    if (favorites.length > 0) sections.push({ title: "Favorite folders", rows: favorites });
+    if (recents.length > 0) sections.push({ title: "Recent folders", rows: recents });
+    if (tabs.length > 0) sections.push({ title: "Open tabs", rows: tabs });
+    return sections;
+}
+
+declare const messenger: {
+    folders: { query(query: { isFavorite?: boolean; sort?: "lastUsed"; limit?: number }): Promise<ReadFolder[]> };
+    tabs: { query(query: object): Promise<ReadTab[]> };
+    accounts: { list(): Promise<{ id: string; name: string }[]> };
+};
+
+export const messenger_page_readers: PageReaders = {
+    favorite_folders: () => messenger.folders.query({ isFavorite: true }),
+    recent_folders: (limit) => messenger.folders.query({ sort: "lastUsed", limit }),
+    tabs: () => messenger.tabs.query({}),
+    account_names: async () => new Map((await messenger.accounts.list()).map((account) => [account.id, account.name])),
+};
