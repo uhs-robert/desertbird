@@ -187,7 +187,7 @@ test("HOLD_GROUPS flags its groups in the compiled mail tree and no other group"
     assert.deepEqual(flagged.sort(), [...HOLD_GROUPS].sort());
 });
 
-// The real mail tree: `z`, `]`, `[`, `b` and `;` hold, `d` and `g` do not.
+// The real mail tree: `z`, `]`, `[`, `b`, `;` and `e` hold, `d` and `g` do not.
 const mail_matcher = () => {
     const matcher = matcher_for_tree({ version: COMPILED_KEYMAP_VERSION, root: compiled.modes.normal });
     const feed = (token: string, repeat?: boolean) => matcher.feed("normal", token, repeat);
@@ -206,9 +206,16 @@ test("matcher_for_tree: Space after a prefix with no hold flag falls to the root
     assert.equal(outcome("d"), "pending d");
 });
 
+test("matcher_for_tree: Space holds the e pane group, so several pane keys run in a row, and a second Space ends it", () => {
+    const { outcome } = mail_matcher();
+    assert.deepEqual([outcome("e"), outcome("<Space>"), outcome("h"), outcome("l"), outcome("M"), outcome("r")], ["pending e", "pending e held", "pane.left held", "pane.right held", "pane.toggle held", "pane.resize_mode held"]);
+    assert.equal(outcome("<Space>"), "no_match ended");
+    assert.equal(outcome("h"), "motion.left", "the hold is gone, so h is a root key again");
+});
+
 test("matcher_for_tree: Space in a hold group holds it, each leaf returns a held match, and a second Space ends the hold", () => {
     const { feed, outcome } = mail_matcher();
-    for (const group of ["z", "]", "[", "b", ";"]) {
+    for (const group of ["z", "]", "[", "b", ";", "e"]) {
         outcome(group);
         assert.equal(outcome("<Space>"), `pending ${group} held`, group);
         assert.equal(outcome("<Space>"), "no_match ended", group);

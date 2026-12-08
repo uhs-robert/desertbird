@@ -137,7 +137,7 @@ export function create_runtime<Window extends KeyTarget>(deps: RuntimeDeps<Windo
     function run_leaf(leaf: TreeLeaf, port: ListPort, window: Window, count?: number): void | null {
         const id = leaf.steps[0]?.invocation.id;
         if (id === "repeat.last") return last && run_leaf(last.leaf, port, window, count ?? last.count);
-        if (id === "pane.resize_mode") return void ((resize_window = window), (resize_count = 0), (visual_anchor = -1));
+        if (id === "pane.resize_mode") return void ((resize_window = window), (resize_count = 0), (visual_anchor = -1), matcher?.reset(), pend(window));
         if (id === "mode.insert") return void ((insert_window = window), (resize_window = null), (visual_anchor = -1), (picking = false));
         // Space in visual mode leaves it as `v` does, since Space is a toggle of normal mode. It is still unrepeatable, so it clears `.`.
         if (id === "select.toggle" && visual_anchor >= 0) last = null;

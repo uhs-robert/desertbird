@@ -2220,6 +2220,7 @@ const hold_tree = () => {
     const base = tree();
     Object.assign(base.root.children, {
         z: { kind: "branch", hold: true, children: { i: leaf("zoom.by", "background"), o: leaf("zoom.set", "background") } },
+        e: { kind: "branch", hold: true, children: { h: leaf("pane.left", "background"), l: leaf("pane.right", "background"), r: leaf("pane.resize_mode", "chrome") } },
         ";": { kind: "branch", hold: true, children: { c: leaf("hint.window", "background"), ";": leaf("cmdline.open", "background") } },
     });
     return base;
@@ -2241,6 +2242,44 @@ test("Space in a hold group keeps it open: each leaf runs, the group stays, and 
     press(window, "j");
     assert.deepEqual(reports_of(pending).at(-1), "", "a key outside the group ends the hold and runs as a first key");
     assert.equal(window.selected, 1);
+});
+
+test("Space holds the e pane group: several pane keys run in a row, and a second Space ends the hold", () => {
+    const { windows, emitted, pending, runtime } = setup();
+    runtime.install(hold_tree());
+    const window = windows[0]!;
+    for (const key of ["e", " ", "h", "h", "l"]) press(window, key);
+    assert.deepEqual(commands_of(emitted), ["pane.left", "pane.left", "pane.right"]);
+    assert.deepEqual(reports_of(pending).slice(-1), ["e held"]);
+    assert.equal(press(window, " ").cancelled, true);
+    assert.equal(reports_of(pending).at(-1), "");
+    press(window, "h");
+    assert.deepEqual(commands_of(emitted), ["pane.left", "pane.left", "pane.right"], "the hold is gone, so h is no pane key");
+});
+
+test("Escape ends a held e group and passes on", () => {
+    const { windows, emitted, pending, runtime } = setup();
+    runtime.install(hold_tree());
+    const window = windows[0]!;
+    for (const key of ["e", " "]) press(window, key);
+    assert.equal(press(window, "Escape").cancelled, false);
+    assert.equal(reports_of(pending).at(-1), "");
+    press(window, "h");
+    assert.deepEqual(emitted, []);
+});
+
+test("e r in a held e group ends the hold and starts resize mode, whose keys then resize and do not step panes", () => {
+    const { windows, emitted, modes, pending, runtime } = setup();
+    runtime.install(hold_tree());
+    const window = windows[0]!;
+    for (const key of ["e", " ", "h", "r"]) press(window, key);
+    assert.deepEqual(modes, ["resize"]);
+    assert.equal(reports_of(pending).at(-1), "", "the hold panel is gone");
+    for (const key of ["h", "l"]) press(window, key);
+    assert.deepEqual(commands_of(emitted), ["pane.left", "pane.resize", "pane.resize"]);
+    press(window, "Escape");
+    press(window, "h");
+    assert.deepEqual(commands_of(emitted).slice(3), [], "after the mode the group is not held either");
 });
 
 test("a distinct Space ends a hold and is spent, and the auto-repeat of either Space changes nothing", () => {
