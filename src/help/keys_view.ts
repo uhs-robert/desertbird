@@ -140,11 +140,16 @@ export function create_keys_view(deps: KeysViewDeps) {
         return in_tables || unsaved_row;
     }
 
+    /** Reads the keymap and takes it. A read that began while a save was in flight, or that a save or a take overtook, may hold an older keymap, so it is dropped and the read starts again. The result always comes from a read that began after the last write landed, so a keymap saved elsewhere in the meantime is not lost. */
     async function refresh_bindings(): Promise<void> {
-        const epoch = keymap_epoch;
-        const { user_keymap } = await deps.store.read();
-        if (epoch !== keymap_epoch || JSON.stringify(user_keymap) === known_keymap_json || bindings_busy()) return;
-        take_keymap(user_keymap);
+        for (;;) {
+            await queue_keymap_save(async () => {});
+            const epoch = keymap_epoch;
+            const { user_keymap } = await deps.store.read();
+            if (epoch !== keymap_epoch) continue;
+            if (JSON.stringify(user_keymap) !== known_keymap_json && !bindings_busy()) take_keymap(user_keymap);
+            return;
+        }
     }
 
     function quick_reply_row(text: string, index: number): HTMLElement {

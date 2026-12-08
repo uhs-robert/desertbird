@@ -67,7 +67,13 @@ let groups_stale = false;
 async function refresh_groups(): Promise<void> {
     if (!groups_stale) return;
     groups_stale = false;
-    take_groups(await store.read());
+    try {
+        take_groups(await store.read());
+    } catch (error) {
+        // A failed read leaves the rows old, so the next visit to Commands reads again.
+        groups_stale = true;
+        throw error;
+    }
 }
 
 const shows_commands = (): boolean => parse_route(location.hash).page === "commands";
