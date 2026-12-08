@@ -12,7 +12,7 @@ import { permissions_needed, request_permissions } from "../background/native_pe
 import type { PermissionsApi } from "../background/native_permission.ts";
 import { follow_theme } from "../shared/follow_theme.ts";
 import { follow_ui_style_pages } from "../shared/follow_ui_style_pages.ts";
-import { build_user_keymap, default_menu_rows, default_rows, edits_from_user_keymap, menu_edits_from_user_keymap, overrides_from_texts, setting_to_text } from "./model.ts";
+import { build_user_keymap, default_menu_rows, default_rows, edits_from_user_keymap, field_rows, menu_edits_from_user_keymap, overrides_from_texts, setting_to_text } from "./model.ts";
 import type { BindingRow } from "./model.ts";
 
 // Both stores read `storage.local`. Their `get` types differ only in the argument shape, so the page holds the intersection.
@@ -51,7 +51,7 @@ function render_settings(overrides: Record<string, unknown>): void {
     const form = element("settings_form");
     form.replaceChildren();
     setting_inputs.clear();
-    for (const name of Object.keys(SETTING_KINDS) as SettingName[]) {
+    for (const { name, label, summary, long_text } of field_rows()) {
         const spec = SETTING_KINDS[name];
         const value = setting_to_text(name, name in overrides ? overrides[name] : SETTING_DEFAULTS[name]);
         let input: HTMLInputElement | HTMLSelectElement;
@@ -62,8 +62,13 @@ function render_settings(overrides: Record<string, unknown>): void {
         } else {
             input = make("input", { className: INPUT_CLASS, type: "text", value });
         }
+        input.id = `setting_${name}`;
         setting_inputs.set(name, input);
-        form.append(make("label", { className: "desertfox-settings-row" }, make("span", { className: "desertfox-settings-head", textContent: name }), input));
+        const head = make("label", { className: "desertfox-settings-head", htmlFor: input.id, textContent: label });
+        const more = make("details", { className: "desertfox-settings-more" }, make("summary", { textContent: "More" }), make("p", { className: "desertfox-help-muted", textContent: long_text }));
+        form.append(
+            make("div", { className: "desertfox-settings-row" }, head, make("small", { className: "desertfox-help-muted" }, make("code", { textContent: name })), make("p", { className: "desertfox-help-muted desertfox-settings-doc", textContent: summary }), more, input),
+        );
     }
 }
 

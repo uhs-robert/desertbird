@@ -16,6 +16,7 @@ import { offered_in } from "../commands/tab_keymaps.ts";
 import type { TabKind } from "../commands/tab_keymaps.ts";
 import type { TabChoice } from "../handlers/tabs.ts";
 import type { FolderChoice, FolderQuery } from "./folder_rows.ts";
+import { expectation_of, is_setting_name } from "../config/settings.ts";
 import { setting_values } from "./setting_values.ts";
 
 /** One line of the list. `insert` replaces the word under the caret. `positions` are the letters of `name` the query matched. `args` is the flags and subject of a command, shown in the third column, and empty for other rows. */
@@ -138,6 +139,10 @@ function value_rows(param: ParamDef, folders: FolderChoice[], tags: string[], ta
     return values.map((value) => row_of(value, `${quote_word(value)} `, described(value)));
 }
 
+// The registry validator holds a param description to the one-sentence summary rules, which a phrase for the kind of value breaks. So the name rows of the setting commands take that phrase here. The `all` row of `:unset` is no setting and keeps its blank.
+const SETTING_COMMAND_IDS: ReadonlySet<string> = new Set(["settings.set", "settings.toggle", "settings.unset"]);
+const with_expectation = (row: Row): Row => (is_setting_name(row.name) ? { ...row, description: expectation_of(row.name) } : row);
+
 // The first word of a subject takes its list from the positional param, else the subject, else a bare-word param.
 const first_word_param = (command: Command): ParamDef | undefined => {
     const positional = positional_params(command)[0];
@@ -212,6 +217,8 @@ export function create_completer(registry: Registry, sources: ValueSources): (te
         const [folders, tags, tabs] = lists_values ? await Promise.all([from === "tabs" ? [] : lists.folders(folder_query), lists.tags(), from === "tabs" ? sources.tabs(session.window_id) : []]) : [[], [], []];
         const named = context.kind === "subject" && typeof context.typed["account"] === "string" ? context.typed["account"] : undefined;
         const offered = named === undefined ? folders : folders.filter((choice) => choice.account_name.toLowerCase() === named.toLowerCase() || choice.account_id === named);
-        return finish(context, param ? value_rows(param, offered, tags, tabs, named !== undefined) : [], context.command, is_dynamic_values(param?.values), from === "tabs");
+        const rows = param ? value_rows(param, offered, tags, tabs, named !== undefined) : [];
+        const is_name_word = context.kind === "subject" && context.position === 0 && SETTING_COMMAND_IDS.has(context.command.id);
+        return finish(context, is_name_word ? rows.map(with_expectation) : rows, context.command, is_dynamic_values(param?.values), from === "tabs");
     };
 }

@@ -5,5 +5,8 @@
 .desertfox-help-params.bindings .desertfox-settings-input { width: 100%; }
 .desertfox-settings-row textarea { width: 32em; }
 .desertfox-settings-row > .desertfox-settings-head { font-weight: bold; }
+/* The look sheets have no rule for the fold, so it gets the pointer and an indented body. */
+.desertfox-settings-more > summary { cursor: pointer; }
+.desertfox-settings-more > p { margin: .25rem 0 0 1rem; }
 #status { min-height: 1.5em; }
 #status.error { color: var(--desertfox-error); }
