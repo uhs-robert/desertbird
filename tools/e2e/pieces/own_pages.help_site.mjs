@@ -1,7 +1,7 @@
 // The help site (`help/home.html`): it opens, the page keys run on it, and the page hints reach the sidebar links.
 export const areas = ["own_pages", "hints"];
 
-import { sleep, main_window_tabs, PAINT_MARGIN_MS, tab_count_is, last_tab_loaded } from "../predicates.mjs";
+import { sleep, main_window_tabs, PAINT_MARGIN_MS, holds_twice, tab_count_is, last_tab_loaded } from "../predicates.mjs";
 import { OPEN_HELP_SITE_SCRIPT } from "../seed.mjs";
 import { LONG_PIECE_DEADLINE_S } from "../registry.mjs";
 
@@ -13,10 +13,10 @@ const SIDEBAR_REGION = "50,170 180x150";
 // The label of the Commands link, the second link in the sidebar (read from the shot of the labels).
 const COMMANDS_LABEL = "as";
 // The page beside the sidebar, which j scrolls.
-const PAGE_REGION = "250,150 1000x480";
+const HELP_PAGE_REGION = "250,150 1000x480";
 
 async function run_help_site(instance, ctx) {
-  const { report, check, open_inbox, wait_for_state, wait_window_focus, key_and_state, hud_pixels } = ctx;
+  const { report, check, open_inbox, wait_for_state, wait_window_focus, key_and_state, hud_pixels, wait_pixels } = ctx;
   const app = instance.app;
   const kind = "own_pages";
   await open_inbox(instance);
@@ -33,6 +33,7 @@ async function run_help_site(instance, ctx) {
   // The tab switch of #244: the keys of an add-on page died right after it. The help site is the last tab, so the mail tab and back is one switch away and one switch back.
   const switch_away_and_back = async () => {
     await instance.ask("select_tab", 20000, { index: 0 });
+    // No state tells that the mail tab has settled, so this stays a fixed pause.
     await sleep(800);
     await instance.ask("select_tab", 20000, { index: before });
     await sleep(PAINT_MARGIN_MS);
@@ -59,10 +60,10 @@ async function run_help_site(instance, ctx) {
 
   // The Home page fits the window, so j scrolls the long Commands page, after a second switch.
   await switch_away_and_back();
-  const page_before = await hud_pixels(instance, `${app}_help_site_page_before`, PAGE_REGION);
+  const page_before = await wait_pixels(instance, "the help page to hold still before j", `${app}_help_site_page_before`, HELP_PAGE_REGION, holds_twice(), { timeout_ms: 3000 });
   for (let count = 0; count < 5; count++) await instance.press(["j"]);
   await sleep(500);
-  check(app, kind, "j scrolls the help site right after a tab switch", (await hud_pixels(instance, `${app}_help_site_page_after`, PAGE_REGION)) !== page_before);
+  check(app, kind, "j scrolls the help site right after a tab switch", (await hud_pixels(instance, `${app}_help_site_page_after`, HELP_PAGE_REGION)) !== page_before);
 
   // Quick Start opens in a tab of its own, which `q` closes before the check of the help site tab.
   await instance.ask("open_own_page", 20000, { page: "#/quick-start" });
