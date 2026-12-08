@@ -1,11 +1,11 @@
 import { SETTING_KINDS, is_setting_name } from "../../src/background/config/settings.ts";
-import { parse_setting_text } from "../../src/options/model.ts";
+import { parse_setting_text } from "../../src/help/settings_model.ts";
 
 export type HintCheck = { ok: true; name: string; value: string } | { ok: false; error: string };
 
-// A hint is one setting the maintainer must change on the options page for the check, written `name value`. Checking it here fails a typo at open time, not in front of the maintainer. The names and value rules are the ones the options page uses (`SETTING_KINDS` and `parse_setting_text`).
+// A hint is one setting the maintainer must change on the Settings page for the check, written `name value`. Checking it here fails a typo at open time, not in front of the maintainer. The names and value rules are the ones the Settings page uses (`SETTING_KINDS` and `parse_setting_text`).
 export function check_hint(hint: string): HintCheck {
-  // The value keeps its spaces: a `line` setting such as a prompt counts them, and the options page counts them too.
+  // The value keeps its spaces: a `line` setting such as a prompt counts them, and the Settings page counts them too.
   const match = /^\s*(\S+)(?: ([\s\S]*))?$/.exec(hint);
   if (!match) return { ok: false, error: `hint "${hint}" must look like "name value"` };
   const [, name = "", value = ""] = match;

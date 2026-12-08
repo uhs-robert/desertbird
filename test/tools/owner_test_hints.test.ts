@@ -24,12 +24,12 @@ test("the old DesertFox form with :set is a typo here, because there is no :set 
   assert.equal(check_hint(":set toast_ms 3000").ok, false);
 });
 
-test("the value keeps its spaces, so a line setting is counted as the options page counts it", () => {
+test("the value keeps its spaces, so a line setting is counted as the Settings page counts it", () => {
   assert.equal(check_hint("cmdline_prompt 12345678 ").ok, false, "nine characters with the trailing space");
   assert.equal(check_hint("cmdline_prompt 12345678").ok, true);
   assert.equal(check_hint("cmdline_prompt $ ").ok, true);
   assert.equal(check_hint("  toast_ms 3000").ok, true, "leading spaces before the name are dropped");
   assert.equal(check_hint("toast_ms   ").ok, false, "a blank number is no number");
-  assert.equal(check_hint("cmdline_prompt   ").ok, true, "a prompt of spaces is valid for the options page");
-  assert.equal(check_hint("which_key_skip ").ok, true, "an empty list is valid for the options page");
+  assert.equal(check_hint("cmdline_prompt   ").ok, true, "a prompt of spaces is valid for the Settings page");
+  assert.equal(check_hint("which_key_skip ").ok, true, "an empty list is valid for the Settings page");
 });

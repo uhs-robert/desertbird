@@ -47,7 +47,7 @@ export function insert_into_html(html: string, text: string): string {
 export async function reply_with(scope: HandlerScope<QuickReplyApi>, args: CheckedArgs): Promise<void> {
     const slot = Number(args["slot"]);
     const text = (await scope.api.quick_replies.read_slot(slot)).replace(/\r\n?/g, "\n");
-    if (text.trim() === "") throw new RuntimeRefusal(`Quick reply ${slot} is empty. Write it on the options page.`);
+    if (text.trim() === "") throw new RuntimeRefusal(`Quick reply ${slot} is empty. Write it on the Settings page.`);
     const { message, identity_id } = await newest_with_identity(scope);
     const tab = await scope.api.compose.beginReply(message.id, "replyToSender", { identityId: identity_id });
     const tab_id = tab?.id;

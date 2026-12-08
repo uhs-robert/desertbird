@@ -67,7 +67,7 @@ function launch(state: WindowState, paths: WindowPaths, deps: LifecycleDeps): vo
 }
 
 function report(state: WindowState, heading: string, deps: LifecycleDeps, hints: string[] = []): void {
-  if (hints.length > 0) deps.say(`Change on the options page before the check:\n${hints.map((hint) => `  ${hint}`).join("\n")}`);
+  if (hints.length > 0) deps.say(`Change on the Settings page before the check:\n${hints.map((hint) => `  ${hint}`).join("\n")}`);
   for (const line of [heading, `build: ${state.stamp}`, `app: ${state.app}`, `profile: ${state.profile}`, `log: ${state.log}`, `Reload after a rebuild: just owner-test-reload ${state.worktree}`, `Status: just owner-test-status ${state.worktree}`, `Close with: just owner-test-close ${state.worktree}`]) deps.say(line);
 }
 

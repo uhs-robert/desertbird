@@ -1,4 +1,4 @@
-// The `nativeMessaging` and `addressBooks` permissions are optional. The options page asks for them when the user saves a setting that needs them, `:permissions.grant` opens a page that asks, and every native call and every contacts search checks its permission first. `addressBooks` is one grant for reading and changing contacts, which Thunderbird does not split. `test/no_address_book_write.test.ts` limits which files may name an address-book API.
+// The `nativeMessaging` and `addressBooks` permissions are optional. The Settings page asks for them when the user saves a setting that needs them, `:permissions.grant` opens a page that asks, and every native call and every contacts search checks its permission first. `addressBooks` is one grant for reading and changing contacts, which Thunderbird does not split. `test/no_address_book_write.test.ts` limits which files may name an address-book API.
 
 export const NATIVE_PERMISSION = "nativeMessaging";
 export const ADDRESS_BOOKS_PERMISSION = "addressBooks";

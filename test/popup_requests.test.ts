@@ -23,7 +23,7 @@ test("any other command, a sender with a tab and another page run nothing", asyn
     const { runs, handle } = setup(4);
     assert.deepEqual(await handle({ type: "popup.run", command: "msg.delete" }, { url: POPUP_URL }), {});
     assert.deepEqual(await handle({ type: "popup.run", command: "help.open" }, { url: POPUP_URL, tab: { id: 1 } }), {});
-    assert.deepEqual(await handle({ type: "popup.run", command: "help.open" }, { url: "moz-extension://abc/options/options.html" }), {});
+    assert.deepEqual(await handle({ type: "popup.run", command: "help.open" }, { url: "moz-extension://abc/help/home.html#/settings" }), {});
     assert.deepEqual(runs, []);
 });
 

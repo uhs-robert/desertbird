@@ -20,11 +20,10 @@ afterEach(() => {
 });
 
 /** Runs the real script of an own page against its real html (links and scripts dropped) with a storage that holds the stored look. `hold_first_read` keeps the first theme reads open until `release_first_read` runs. */
-async function open_own_page(page: "options" | "help", style: string | undefined, hold_first_read = false) {
-    // The help site is `home.html` and `main.ts`.
-    const [html_name, script_name] = page === "help" ? ["home.html", "main.ts"] : ["options.html", "options.ts"];
-    const html = readFileSync(join(root, "src", page, html_name), "utf8").replace(/<link[^>]*>|<script[^>]*><\/script>/g, "");
-    const dom = new JSDOM(html, { url: `moz-extension://x/${page}/${html_name}${page === "help" ? "#/commands" : ""}` });
+async function open_own_page(page: "settings" | "help", style: string | undefined, hold_first_read = false) {
+    // Both pages are routes of the help site: `home.html` and `main.ts`.
+    const html = readFileSync(join(root, "src", "help", "home.html"), "utf8").replace(/<link[^>]*>|<script[^>]*><\/script>/g, "");
+    const dom = new JSDOM(html, { url: `moz-extension://x/help/home.html#/${page === "help" ? "commands" : "settings"}` });
     const listeners: Listener[] = [];
     let stored: unknown = style === undefined ? undefined : { dark: {}, light: {}, ui_style: style };
     let release_first_read = () => {};
@@ -47,10 +46,10 @@ async function open_own_page(page: "options" | "help", style: string | undefined
             onChanged: { addListener: (listener: Listener) => void listeners.push(listener) },
         },
         permissions: { contains: async () => true, request: async () => true },
-        runtime: { onMessage: { addListener: () => {} } },
+        runtime: { onMessage: { addListener: () => {} }, sendMessage: async () => ({ ok: true }) },
     };
     Object.assign(globalThis, { window: dom.window, document: dom.window.document, location: dom.window.location, messenger });
-    await import(`../src/${page}/${script_name}?run=${Math.random()}`);
+    await import(`../src/help/main.ts?run=${Math.random()}`);
     await settle();
     const document = dom.window.document;
     return {
@@ -69,7 +68,7 @@ async function open_own_page(page: "options" | "help", style: string | undefined
     };
 }
 
-for (const page of ["options", "help"] as const) {
+for (const page of ["settings", "help"] as const) {
     test(`the ${page} page links the pages.css of the stored look, beside the theme sheet`, async () => {
         const opened = await open_own_page(page, "neovim");
         assert.deepEqual(opened.looks(), ["../overlay/ui_style/neovim/pages.css"]);
@@ -140,11 +139,11 @@ test("the own pages are built on the classes the look sheets select", async () =
     assert.match(help.document.querySelector(".desertfox-help-page h2")!.textContent!, /^[A-Z]/, "group headings are capitalized, as the deleted help.css did");
     assert.ok(card.querySelector(".desertfox-help-command-head kbd.desertfox-keycap, .desertfox-help-command-head .desertfox-help-muted"));
     assert.ok(help.document.querySelector(".desertfox-help-usage"));
-    const options = await open_own_page("options", "reticle");
+    const options = await open_own_page("settings", "reticle");
     await settle();
     assert.ok(options.document.querySelector(".desertfox-help > .desertfox-help-page"));
     assert.ok(options.document.querySelector("#settings_form .desertfox-settings-row .desertfox-settings-input"));
-    const row = options.document.querySelector("#settings_form > .desertfox-settings-row")!;
+    const row = options.document.querySelector("#settings_form > section > .desertfox-settings-row")!;
     assert.equal(row.tagName, "DIV", "a row is a div, so the fold is valid markup");
     const head = row.querySelector("label.desertfox-settings-head") as HTMLLabelElement;
     assert.equal(head.htmlFor, (row.querySelector(".desertfox-settings-input") as HTMLElement).id, "the label head points at the input");

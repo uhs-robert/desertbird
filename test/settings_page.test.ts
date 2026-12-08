@@ -9,6 +9,8 @@ import type { Settings } from "../src/background/config/settings.ts";
 import { SETTINGS_KEY, USER_KEYMAP_KEY } from "../src/background/config/store.ts";
 import { QUICK_REPLY_STORAGE_KEY, create_quick_reply_store } from "../src/background/quick_reply_store.ts";
 import { create_options_requests } from "../src/background/options_requests.ts";
+import { GROUPS } from "../src/help/settings_model.ts";
+import { SETTING_NAMES } from "../src/background/config/settings.ts";
 
 const root = join(import.meta.dirname, "..");
 const settle = async () => {
@@ -26,7 +28,7 @@ afterEach(() => {
     }
 });
 
-const OPTIONS_URL = "moz-extension://x/options/options.html";
+const OPTIONS_URL = "moz-extension://x/help/home.html";
 
 /** The config store of the background, in a module copy of its own, so its edit queue is not the page's, as in two extension pages. */
 async function background_store_module() {
@@ -34,7 +36,7 @@ async function background_store_module() {
     return (await import(`../src/background/config/store.ts?context=${context}`)) as typeof import("../src/background/config/store.ts");
 }
 
-/** One `storage.local` that the options page and the background page share, and the background's side: its `:set` edit and its handler of the page's writes, wired as `main.ts` wires them. Each set reaches every listener after it resolves, as `storage.onChanged` does. */
+/** One `storage.local` that the Settings page and the background page share, and the background's side: its `:set` edit and its handler of the page's writes, wired as `main.ts` wires them. Each set reaches every listener after it resolves, as `storage.onChanged` does. */
 async function shared_storage(initial: Record<string, unknown> = {}) {
     const backing: Record<string, unknown> = structuredClone(initial);
     const listeners: Listener[] = [];
@@ -72,7 +74,7 @@ async function shared_storage(initial: Record<string, unknown> = {}) {
     const config_store = create_config_store(background_api);
     const quick_replies = create_quick_reply_store(background_api);
     const handle = create_options_requests({
-        from_options_page: (sender) => sender.url?.split(/[?#]/)[0] === OPTIONS_URL,
+        from_settings_page: (sender) => sender.url?.split(/[?#]/)[0] === OPTIONS_URL,
         set_setting: (name, text) => edit_overrides(background_api, (overrides) => plan_set(overrides, name, text)),
         set_keymap: (user_keymap) => config_store.write_user_keymap(user_keymap),
         set_quick_reply: (slot, text) => quick_replies.write_slot(slot, text),
@@ -82,12 +84,12 @@ async function shared_storage(initial: Record<string, unknown> = {}) {
     return { backing, api, permission_requests, edit };
 }
 
-/** Runs the real options script against its real html with the given storage api. */
+/** Runs the real help site script against its real html on the Settings route, with the given storage api. */
 async function open_options(api: object) {
-    const html = readFileSync(join(root, "src", "options", "options.html"), "utf8").replace(/<link[^>]*>|<script[^>]*><\/script>/g, "");
-    const dom = new JSDOM(html, { url: OPTIONS_URL });
+    const html = readFileSync(join(root, "src", "help", "home.html"), "utf8").replace(/<link[^>]*>|<script[^>]*><\/script>/g, "");
+    const dom = new JSDOM(html, { url: `${OPTIONS_URL}#/settings` });
     Object.assign(globalThis, { window: dom.window, document: dom.window.document, location: dom.window.location, messenger: api });
-    await import(`../src/options/options.ts?run=${Math.random()}`);
+    await import(`../src/help/main.ts?run=${Math.random()}`);
     await settle();
     const document = dom.window.document;
     const field = (name: string) => document.getElementById(`setting_${name}`) as HTMLInputElement | HTMLSelectElement;
@@ -315,5 +317,159 @@ test("a permission request that throws reverts the select and says why", async (
     assert.match(page.message("external_editor")!, /user input handler/);
     assert.match(page.status()!, /Not saved/);
     assert.equal(storage.backing[SETTINGS_KEY], undefined);
+    await page.close();
+});
+
+/** Counts the reads of `storage.local` that the page makes, so a test can tell a skipped read from a made one. */
+function counting(api: ReturnType<Awaited<ReturnType<typeof shared_storage>>["api"]>) {
+    let reads = 0;
+    const get = api.storage.local.get;
+    api.storage.local.get = async (keys?: string | string[]) => (reads++, get(keys));
+    return { reads: () => reads, reset: () => void (reads = 0) };
+}
+
+const drawn_page = (page: Awaited<ReturnType<typeof open_options>>) => page.document.querySelector(".desertfox-help-page")!;
+
+test("the page shows the seven groups with an intro each, then Keys, Menu keys and Quick replies, and every setting once", async () => {
+    const page = await open_options((await shared_storage()).api());
+    const headings = [...page.document.querySelectorAll(".desertfox-help-page h2")].map((heading) => heading.textContent);
+    assert.deepEqual(headings, [...GROUPS.map((group) => group.title), "Keys", "Menu keys", "Quick replies"]);
+    for (const group of GROUPS) assert.ok([...page.document.querySelectorAll(".desertfox-help-page p")].some((paragraph) => paragraph.textContent === group.intro), group.title);
+    const sidebar_titles = [...page.document.querySelectorAll("#desertfox-help-sections-settings a")].map((link) => link.textContent);
+    assert.deepEqual(sidebar_titles, headings);
+    for (const name of SETTING_NAMES) assert.equal(page.document.querySelectorAll(`#setting_${name}`).length, 1, name);
+    assert.equal(page.document.querySelector(".desertfox-only-changed-toggle"), null);
+    await page.close();
+});
+
+test("a save does not redraw the page: the page nodes stay and the field keeps the focus and what is typed in it", async () => {
+    const storage = await shared_storage();
+    const page = await open_options(storage.api());
+    const before = drawn_page(page);
+    const other = page.field("toast_error_ms");
+    await page.commit("toast_ms", "900");
+    page.type_into(other, "123");
+    await storage.edit((overrides) => plan_set(overrides, "toast_ms", "950"));
+    await settle();
+    assert.equal(drawn_page(page), before, "the page was not drawn again");
+    assert.equal(page.field("toast_ms").value, "950");
+    assert.equal(other.value, "123", "the text typed in another field survives a save");
+    assert.equal(page.document.activeElement, other);
+    await page.close();
+});
+
+test("a field keeps its focus through its own save", async () => {
+    const storage = await shared_storage();
+    const page = await open_options(storage.api());
+    const field = page.field("toast_ms");
+    page.type_into(field, "900");
+    field.dispatchEvent(new page.document.defaultView!.Event("change", { bubbles: true }));
+    await settle();
+    assert.equal(storage.backing[SETTINGS_KEY] !== undefined, true);
+    assert.equal(page.document.activeElement, field);
+    await page.close();
+});
+
+test("a save from another tab does not clobber an unsaved draft, and it moves the fields that hold none", async () => {
+    const storage = await shared_storage();
+    const page = await open_options(storage.api());
+    page.type_into(page.field("toast_ms"), "12");
+    const [slot] = page.document.querySelectorAll<HTMLTextAreaElement>("#quick_replies_form textarea");
+    slot!.value = "unsaved reply";
+    slot!.dispatchEvent(new page.document.defaultView!.Event("input", { bubbles: true }));
+    page.document.getElementById("add_binding")!.click();
+    const row = [...page.document.querySelectorAll("#bindings_table tr")].at(-1)!;
+    const typed_keys = row.querySelector("input")!;
+    typed_keys.value = "Z";
+    typed_keys.dispatchEvent(new page.document.defaultView!.Event("input", { bubbles: true }));
+    const other_tab = storage.api();
+    const { edit_overrides } = await background_store_module();
+    await edit_overrides(other_tab, (overrides) => plan_set(plan_set(overrides, "toast_ms", "900").overrides!, "toast_error_ms", "4000"));
+    await create_quick_reply_store(other_tab).write_slot(1, "from another tab");
+    await settle();
+    assert.equal(page.field("toast_ms").value, "12", "the typed setting stays");
+    assert.equal(page.field("toast_error_ms").value, "4000", "a field with no draft follows");
+    assert.equal(slot!.value, "unsaved reply", "the typed quick reply stays");
+    const rows_after = [...page.document.querySelectorAll("#bindings_table tr")].at(-1)!;
+    assert.equal(rows_after, row, "the unsaved binding row is the same node");
+    assert.equal(rows_after.querySelector("input")!.value, "Z");
+    await page.close();
+});
+
+test("a draft survives the page being drawn again by a move to another route and back", async () => {
+    const storage = await shared_storage();
+    const page = await open_options(storage.api());
+    page.type_into(page.field("toast_ms"), "12");
+    const [slot] = page.document.querySelectorAll<HTMLTextAreaElement>("#quick_replies_form textarea");
+    slot!.value = "unsaved reply";
+    slot!.dispatchEvent(new page.document.defaultView!.Event("input", { bubbles: true }));
+    const win = page.document.defaultView!;
+    win.location.hash = "#/commands";
+    await settle();
+    assert.equal(page.document.querySelector("#settings_form"), null);
+    win.location.hash = "#/settings";
+    await settle();
+    assert.equal(page.field("toast_ms").value, "12");
+    assert.equal(page.document.querySelector<HTMLTextAreaElement>("#quick_replies_form textarea")!.value, "unsaved reply");
+    await page.close();
+});
+
+test("a settings change that arrives while another route shows is applied when Settings is drawn again", async () => {
+    const storage = await shared_storage();
+    const page = await open_options(storage.api());
+    const win = page.document.defaultView!;
+    win.location.hash = "#/commands";
+    await settle();
+    await storage.edit((overrides) => plan_set(overrides, "toast_ms", "777"));
+    await settle();
+    win.location.hash = "#/settings";
+    await settle();
+    assert.equal(page.field("toast_ms").value, "777");
+    await page.close();
+});
+
+test("a storage change that touches neither the bindings nor the shown route's data makes no read and no redraw", async () => {
+    const storage = await shared_storage();
+    const api = storage.api();
+    const reads = counting(api);
+    const page = await open_options(api);
+    const win = page.document.defaultView!;
+    win.location.hash = "#/";
+    await settle();
+    const home = drawn_page(page);
+    reads.reset();
+    // Settings and quick replies are not on Home, and the bindings are untouched: nothing to show.
+    await storage.edit((overrides) => plan_set(overrides, "toast_ms", "800"));
+    await create_quick_reply_store(storage.api()).write_slot(2, "x");
+    await settle();
+    assert.equal(drawn_page(page), home, "Home was not drawn again");
+    assert.equal(reads.reads(), 0, "no read of storage");
+    await page.close();
+});
+
+test("a binding saved elsewhere redraws the Commands page, and on the Settings page it moves the tables and not the page", async () => {
+    const storage = await shared_storage();
+    const api = storage.api();
+    const reads = counting(api);
+    const page = await open_options(api);
+    const win = page.document.defaultView!;
+    const { create_config_store } = await background_store_module();
+    const background_store = create_config_store(storage.api());
+    win.location.hash = "#/commands";
+    await settle();
+    const commands = drawn_page(page);
+    reads.reset();
+    await background_store.write_user_keymap({ normal: { Z: { id: "msg.reply" } } });
+    await settle();
+    assert.notEqual(drawn_page(page), commands, "the Commands page was drawn again");
+    assert.ok(reads.reads() > 0);
+    assert.ok([...page.document.querySelectorAll(".desertfox-keycap")].some((cap) => cap.textContent === "Z"));
+    win.location.hash = "#/settings";
+    await settle();
+    const settings = drawn_page(page);
+    await background_store.write_user_keymap({ normal: { Y: { id: "msg.reply" } } });
+    await settle();
+    assert.equal(drawn_page(page), settings, "the Settings page was not drawn again");
+    assert.ok([...page.document.querySelectorAll("#bindings_table input")].some((input) => (input as HTMLInputElement).value === "Y"), "the table shows the new binding");
     await page.close();
 });

@@ -41,7 +41,7 @@ test("an empty slot refuses with a message and opens nothing", async () => {
     const { api, calls } = fake_api({ messages: MESSAGES, quick_replies: ["", "  \n"] });
     await create_router(registry, api).run(invocation(2));
     await create_router(registry, api).run(invocation(5));
-    assert.deepEqual(calls.filter((call) => call.startsWith("notify")), ["notify Quick reply 2 is empty. Write it on the options page.", "notify Quick reply 5 is empty. Write it on the options page."]);
+    assert.deepEqual(calls.filter((call) => call.startsWith("notify")), ["notify Quick reply 2 is empty. Write it on the Settings page.", "notify Quick reply 5 is empty. Write it on the Settings page."]);
     assert.equal(calls.some((call) => call.startsWith("compose.")), false);
 });
 

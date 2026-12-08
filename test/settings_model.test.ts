@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { check_bindings, field_rows, default_menu_rows, default_rows, edits_from_user_keymap, menu_edits_from_user_keymap, parse_setting_text, setting_to_text } from "../src/options/model.ts";
+import { GROUPS, check_bindings, field_rows, group_of, default_menu_rows, default_rows, edits_from_user_keymap, menu_edits_from_user_keymap, parse_setting_text, setting_to_text } from "../src/help/settings_model.ts";
 import { DEFAULT_KEYMAP } from "../src/background/commands/index.ts";
 import { SETTING_NAMES } from "../src/background/config/settings.ts";
 import { SETTING_HELP } from "../src/background/config/setting_help.ts";
@@ -145,4 +145,12 @@ test("field_rows gives every setting in form order with its label, summary and l
         assert.equal(row.long_text, SETTING_DOCS[row.name]);
         assert.ok(row.label !== "" && row.summary !== "" && row.long_text !== "", row.name);
     }
+});
+
+// A new setting fails here until a group prefix names it: there is no catch-all group.
+test("every setting has a group, and each group holds at least one setting", () => {
+    assert.deepEqual(SETTING_NAMES.filter((name) => group_of(name) === undefined), []);
+    for (const group of GROUPS) assert.ok(SETTING_NAMES.some((name) => group_of(name) === group), `${group.title} holds no setting`);
+    assert.equal(new Set(GROUPS.map((group) => group.title)).size, GROUPS.length);
+    assert.ok(GROUPS.every((group) => group.intro.endsWith(".")));
 });

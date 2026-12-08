@@ -7,7 +7,7 @@ import type { BodyKeyEvent, BodyWindow } from "../src/content/body_keys.ts";
 import { default_keymap_of, compile_tab_keymap } from "../src/background/commands/tab_keymaps.ts";
 import { KEYMAP_STORAGE_KEY } from "../src/shared/protocol.ts";
 
-// The own pages run the message key script as it is, so these tests drive it the way an options or help tab does.
+// The own pages run the message key script as it is, so these tests drive it the way a help site tab does.
 
 async function page_started() {
     const listeners: ((event: BodyKeyEvent) => void)[] = [];
@@ -43,12 +43,12 @@ test("q typed in an option input, a text area or a select is left to the page", 
     assert.deepEqual(sent, []);
 });
 
-test("both own pages load the page key script before their own script", () => {
-    for (const html of ["src/options/options.html", "src/help/home.html"]) {
+test("the help site loads the page key script before its own script", () => {
+    for (const html of ["src/help/home.html"]) {
         const text = readFileSync(html, "utf8");
         const shared = text.indexOf("../content/page_keys.js");
         assert.ok(shared >= 0, html);
-        assert.ok(shared < text.indexOf(html.includes("options") ? 'src="options.js"' : 'src="home.js"'), `${html} loads page_keys.js before its own script`);
+        assert.ok(shared < text.indexOf('src="home.js"'), `${html} loads page_keys.js before its own script`);
     }
 });
 

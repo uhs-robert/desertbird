@@ -30,7 +30,7 @@ export interface HudService {
     handle(message: unknown): Promise<HudState> | undefined;
     /** Feeds the `pending` and `mode` events of the key runtime. Other events, and the events of a window the hud does not track, are ignored. */
     on_keys_event(event: KeysEvent): Promise<void>;
-    /** Feeds the typed prefix of a message document in the window. The panel lists the message keys, or the page keys when `source` is `own` (an options or help page). A window the hud does not track is ignored. The newest report of either source wins. `held` is set while a hold keeps the group open. */
+    /** Feeds the typed prefix of a message document in the window. The panel lists the message keys, or the page keys when `source` is `own` (an Settings or help page). A window the hud does not track is ignored. The newest report of either source wins. `held` is set while a hold keeps the group open. */
     on_body_pending(window_id: number, keys: string[], source: "message" | "window" | "own", held?: boolean): Promise<void>;
     /** Shows a toast in the window. Resolves to false when no toast can show (no window id, no Experiment, a zero time, or the page could not mount), so the caller falls back to a system notification. */
     toast(window_id: number, text: string, is_error: boolean): Promise<boolean>;

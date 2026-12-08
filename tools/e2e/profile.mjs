@@ -194,7 +194,7 @@ const mail_account_inbox = () =>
 // Kind "shots" is for the screenshots of the README and the listing: its own Inbox of realistic mail (shots_fixture.mjs), the newest message first, an identity with a real-looking name, and none of the checks' fixture folders.
 const SHOTS_PREFS = {
   "mailnews.default_sort_order": 2,
-  // G on the options page jumps to the bottom with no scrolling frames in the film.
+  // G on the Settings page jumps to the bottom with no scrolling frames in the film.
   "general.smoothScroll": false,
   // The table view, which has the room for the sender and the date, in place of the cards.
   "mail.threadpane.listview": 1,
@@ -250,7 +250,7 @@ export function build_profile(profile_dir, { kind = "default" } = {}) {
   const shots_prefs = kind === "shots" ? SHOTS_PREFS : {};
   const prefs = { ...BASE_PREFS, ...(kind === "owner" ? {} : E2E_ONLY_PREFS), ...identity_prefs, ...owner_prefs, ...start_page_prefs, ...mail_prefs, ...remote_prefs, ...header_prefs, ...shots_prefs, ...THEME_PREFS[process.env.E2E_THEME ?? ""], ...(process.env.E2E_CONSOLE ? CONSOLE_PREFS : {}), "mail.server.server1.directory": folder_dir };
   writeFileSync(join(profile_dir, "user.js"), Object.entries(prefs).map(([name, value]) => `user_pref(${JSON.stringify(name)}, ${JSON.stringify(value)});`).join("\n") + "\n");
-  // nativeMessaging is an optional permission that the options page asks for with a prompt, and a headless run has no one to allow it. The app keeps granted optional permissions in the profile's extension-preferences.json. The editor kinds need the grant for the native host.
+  // nativeMessaging is an optional permission that the Settings page asks for with a prompt, and a headless run has no one to allow it. The app keeps granted optional permissions in the profile's extension-preferences.json. The editor kinds need the grant for the native host.
   if (kind.startsWith("compose_editor")) writeFileSync(join(profile_dir, "extension-preferences.json"), JSON.stringify({ "desertbird@uhs-robert": { permissions: ["nativeMessaging"], origins: [] } }));
   if (kind !== "owner") {
     mkdirSync(join(profile_dir, "chrome"), { recursive: true });

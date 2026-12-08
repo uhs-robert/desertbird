@@ -31,7 +31,7 @@ import type { CompileResult } from "../../vendor/desertfox/keys/compiler.ts";
 import { start_jump_history } from "./handlers/jump_history.ts";
 import { create_body_requests } from "./body_requests.ts";
 import { create_popup_requests, POPUP_PAGE } from "./popup_requests.ts";
-import { create_options_requests, OPTIONS_PAGE } from "./options_requests.ts";
+import { create_options_requests, SETTINGS_PAGE } from "./options_requests.ts";
 import type { BodyRequestApi } from "./body_requests.ts";
 import { notify_refusal, notify_result } from "./notify.ts";
 import { create_new_mail_notifier } from "./new_mail_notify.ts";
@@ -87,7 +87,7 @@ interface KeymapRecord {
     window_tree: KeymapTree;
     /** The keys of the tabs that are not the mail tab. The `pages` Experiment installs it. */
     page_tree: KeymapTree;
-    /** The keys of DesertBird's own pages (options, help): the page keys with find and hints. Their body script reads it from storage. */
+    /** The keys of DesertBird's own pages (the help site): the page keys with find and hints. Their body script reads it from storage. */
     own_tree: KeymapTree;
     /** The keys of a compose window in normal mode. The `composewin` Experiment installs it. */
     compose_tree: KeymapTree;
@@ -387,14 +387,14 @@ const body_requests = create_body_requests({ registry, api: messenger, allowed: 
 
 const popup_requests = create_popup_requests({ popup_url: () => messenger.runtime.getURL(POPUP_PAGE), target_window: last_focused_main_window, run: (invocation) => router.run(invocation) });
 const options_requests = create_options_requests({
-    from_options_page: (sender) => from_own_page(sender, OPTIONS_PAGE),
+    from_settings_page: (sender) => from_own_page(sender, SETTINGS_PAGE),
     set_setting: (name, text) => edit_overrides(messenger, (overrides) => plan_set(overrides, name, text)),
     set_keymap: (user_keymap) => config_store.write_user_keymap(user_keymap),
     set_quick_reply: (slot, text) => quick_replies.write_slot(slot, text),
 });
 
 // The prompt answers first: it takes `cmdline.hello` from its own page while it shows.
-// The command line, hud and options requests come from their own pages only. The sender address tells them apart: a content script carries the address of its mail, and another extension page carries its own. The tab is not checked, because the overlay page of a message window has one.
+// The command line, hud and settings requests come from their own pages only. The sender address tells them apart: a content script carries the address of its mail, and another extension page carries its own. The tab is not checked, because the overlay page of a message window has one.
 const from_own_page = (sender: { url?: string }, page: string): boolean => sender.url?.split(/[?#]/)[0] === messenger.runtime.getURL(page);
 
 messenger.runtime.onMessage.addListener((message, sender) => confirm.handle(message, sender) ?? (from_own_page(sender, "overlay/cmdline.html") ? cmdline.handle(message) : undefined) ?? (from_own_page(sender, "overlay/hud.html") ? hud.handle(message) : undefined) ?? popup_requests(message, sender) ?? options_requests(message, sender) ?? compose_requests(message, sender) ?? body_requests(message, sender));

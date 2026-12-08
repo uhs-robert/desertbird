@@ -11,7 +11,7 @@ node --no-warnings tools/owner_test/cli.ts close  [worktree]
 
 `open` builds the worktree, stamps a copy of the xpi, builds a fresh profile and starts the app. `reload` rebuilds, closes the app and starts it again on the same profile. `status` reports what is open and whether the loaded build matches. `close` stops the app and deletes the window folder.
 
-A hint is `name value`, one setting the maintainer must change on the options page for the check. Open checks each against `SETTING_KINDS` and the options page value rules, so a typo fails at once, and prints the valid ones. The agent workflow is in `.claude/skills/owner-test/SKILL.md`.
+A hint is `name value`, one setting the maintainer must change on the Settings page for the check. Open checks each against `SETTING_KINDS` and the Settings page value rules, so a typo fails at once, and prints the valid ones. The agent workflow is in `.claude/skills/owner-test/SKILL.md`.
 
 ## Safety
 
@@ -57,5 +57,5 @@ DesertFox `tools/owner_test/` is the base. These differ, each for the reason giv
 - The files are `.ts` run by `node --no-warnings`, as in DesertFox. The `tools/**/*.ts` lint glob matched no file before and now covers these.
 - Reload starts a new app when the old one is gone, where DesertFox refuses. The 2 GB free-space check is dropped: the profile holds a few small fixture folders.
 - The unit has a 4 GB memory cap and a 15 second stop timeout, where DesertFox has the cap only. Betterbird closes slowly, and without the timeout a stuck stop waits 90 seconds. Unlike DesertFox, close always stops the unit derived from the key and confirms it only when the state records a unit.
-- Hints are `name value` and name settings of the options page. DesertBird has no `:set` command, so the DesertFox `:set name value` form would send the maintainer to a command that does not exist. The check reads `SETTING_KINDS` and `parse_setting_text` where DesertFox reads its settings table, and the DesertFox `settable` flag has no counterpart.
+- Hints are `name value` and name settings of the Settings page. DesertBird has no `:set` command, so the DesertFox `:set name value` form would send the maintainer to a command that does not exist. The check reads `SETTING_KINDS` and `parse_setting_text` where DesertFox reads its settings table, and the DesertFox `settable` flag has no counterpart.
 - Status takes no lock, so it never waits behind an open. It reads the state, the process, the unit and the loaded add-on record. DesertFox probes the debugger.

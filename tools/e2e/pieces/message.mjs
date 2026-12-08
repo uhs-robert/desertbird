@@ -397,7 +397,7 @@ async function run_message_scripts(instance, ctx) {
     await instance.ask("focus_window", 20000, { windowId: message_window_id });
     await sleep(800);
   };
-  await window_app_keys("message window body", [[["g", "?"], "help", is_own_page("help/home.html")], [[",", "s"], "options", is_own_page("options")], [["g", "p", "c"], "config", (address) => address === "about:config"]], focus_message_window);
+  await window_app_keys("message window body", [[["g", "?"], "help", is_own_page("help/home.html")], [[",", "s"], "settings", is_own_page("help/home.html#/settings")], [["g", "p", "c"], "config", (address) => address === "about:config"]], focus_message_window);
 
   // The header of the window runs the same message mode keys, from the pages bundle. F6 takes the focus out of the body. Only a report sent after F6 counts.
   const header_focus = async (where, window_id) => {

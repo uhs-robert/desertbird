@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { create_settings_session } from "../src/options/model.ts";
-import type { SettingsSessionDeps } from "../src/options/model.ts";
+import { create_settings_session } from "../src/help/settings_model.ts";
+import type { SettingsSessionDeps } from "../src/help/settings_model.ts";
 import type { SettingName, Settings } from "../src/background/config/settings.ts";
 
 /** A write the test releases by hand, so it can act while the write is in flight. */

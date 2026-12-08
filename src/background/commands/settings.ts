@@ -13,7 +13,7 @@ export const setting_commands: CommandGroup = {
             runs_in: "background",
             name: "set",
             label: "Set a setting",
-            intent: "Set a setting of the options page. Without a value, show it. A list takes items split by spaces or commas, and [] is the empty list.",
+            intent: "Set a setting of the Settings page. Without a value, show it. A list takes items split by spaces or commas, and [] is the empty list.",
             repeatable: false,
             params: [
                 { name: "name", type: "string", strict: true, values: SETTING_NAMES, description: "Name the setting." },

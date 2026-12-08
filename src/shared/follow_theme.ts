@@ -1,4 +1,4 @@
-// Keeps the theme tokens of an extension page current. The hud, the command line, the options page and the help page call it first.
+// Keeps the theme tokens of an extension page current. The hud, the command line, the Settings page and the help page call it first.
 
 import { THEME_STORAGE_KEY, theme_css } from "./theme_css.ts";
 import type { StoredTheme } from "./theme_css.ts";

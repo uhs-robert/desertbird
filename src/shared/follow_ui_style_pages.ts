@@ -1,8 +1,8 @@
-// The look of an own page (options, help): the `pages.css` of the stored `ui_style`, live. A later own page calls it after `follow_theme`, as `options.ts` and the help site `main.ts` do.
+// The look of an own page (the help site): the `pages.css` of the stored `ui_style`, live. A later own page calls it after `follow_theme`, as the help site `main.ts` does.
 
 import { follow_ui_style_file } from "./follow_ui_style.ts";
 
-/** The pages sit in `options/` and `help/`, and the looks ship once, under `overlay/`. */
+/** The pages sit in `help/`, and the looks ship once, under `overlay/`. */
 const OVERLAY_FROM_PAGE = "../overlay/";
 
 /** Live: a style change while the page is open restyles it at once. */

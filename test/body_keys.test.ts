@@ -1067,7 +1067,7 @@ async function started_own_page() {
     return window;
 }
 
-/** A select of the stub document: the options page has these, and a key in one reaches the page script. */
+/** A select of the stub document: the Settings page has these, and a key in one reaches the page script. */
 function stub_select(selected_index: number, option_count = 3) {
     const events: string[] = [];
     return {

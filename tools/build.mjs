@@ -71,7 +71,7 @@ const MENUKEYS_CEILING_BYTES = 8192;
 const PAGES_MAX_BYTES = 25088;
 const PAGES_CEILING_BYTES = 34816;
 
-// `content/page_keys.js`, the message key script that runs on the own pages (options, help).
+// `content/page_keys.js`, the message key script that runs on the own pages (the help site).
 const PAGE_KEYS_MAX_BYTES = 15872;
 const PAGE_KEYS_CEILING_BYTES = 32768;
 
@@ -214,7 +214,7 @@ const message_display = await build({ ...shared_options, entryPoints: ["src/cont
 writeFileSync(join(out_dir, "meta", "message_display.json"), JSON.stringify(message_display.metafile));
 const message_display_bytes = statSync(message_display_file).size;
 
-// The own pages (options, help) run the message key script from one shared bundle, since a content tab gets no script from the manifest.
+// The own pages (the help site) run the message key script from one shared bundle, since a content tab gets no script from the manifest.
 const page_keys_file = join(out_dir, "content", "page_keys.js");
 const page_keys = await build({ ...shared_options, entryPoints: ["src/content/page_keys.ts"], outfile: page_keys_file, plugins: [CONTENT_MATCHER_SWAP] });
 writeFileSync(join(out_dir, "meta", "page_keys.json"), JSON.stringify(page_keys.metafile));
@@ -225,11 +225,6 @@ const compose_keys_file = join(out_dir, "content", "compose_keys.js");
 const compose_keys = await build({ ...shared_options, entryPoints: ["src/content/compose_keys.ts"], outfile: compose_keys_file });
 writeFileSync(join(out_dir, "meta", "compose_keys.json"), JSON.stringify(compose_keys.metafile));
 const compose_keys_bytes = statSync(compose_keys_file).size;
-
-// The options page is an extension page: it bundles the settings code and the command table, and stays out of the parent bundle.
-mkdirSync(join(out_dir, "options"), { recursive: true });
-await build({ ...shared_options, entryPoints: ["src/options/options.ts"], outfile: join(out_dir, "options", "options.js") });
-for (const name of ["options.html", "options.css"]) copyFileSync(join(root, "src", "options", name), join(out_dir, "options", name));
 
 // The command line page is an ordinary extension page. The overlay parent loads it into the window.
 await build({ ...shared_options, entryPoints: ["src/overlay/cmdline.ts"], outfile: join(out_dir, "overlay", "cmdline.js") });
@@ -260,12 +255,12 @@ mkdirSync(join(out_dir, "icons"), { recursive: true });
 copyFileSync(join(root, "src", "icons", "desertbird.svg"), join(out_dir, "icons", "desertbird.svg"));
 copyFileSync(join(root, "src", "icons", "desertbird-128.png"), join(out_dir, "icons", "desertbird-128.png"));
 
-// The help site draws the Commands page at run time from the command registry, so it bundles the registry as the options page does.
+// The help site draws the Commands page at run time from the command registry and the Settings page from the setting table, so it bundles both.
 mkdirSync(join(out_dir, "help"), { recursive: true });
 await build({ ...shared_options, entryPoints: ["src/help/main.ts"], outfile: join(out_dir, "help", "home.js") });
 copyFileSync(join(root, "src", "help", "home.html"), join(out_dir, "help", "home.html"));
 // The two own pages link the page base sheet and the shared layout sheet from their folders. The look sheet comes from `overlay/ui_style/<look>/pages.css` (`follow_ui_style_pages`).
-for (const dir of ["options", "help"]) for (const [from, name] of [[join(root, "vendor", "desertfox", "page_base.css"), "page_base.css"], [join(root, "src", "shared", "page_layout.css"), "page_layout.css"]]) copyFileSync(from, join(out_dir, dir, name));
+for (const dir of ["help"]) for (const [from, name] of [[join(root, "vendor", "desertfox", "page_base.css"), "page_base.css"], [join(root, "src", "shared", "page_layout.css"), "page_layout.css"]]) copyFileSync(from, join(out_dir, dir, name));
 
 // The start page is an extension page that Thunderbird shows in the message pane (`START_PAGE_PATH`). Like the own pages it links the page base sheet from its folder and the look sheet from `../overlay/ui_style/<look>/pages.css`.
 mkdirSync(join(out_dir, "start"), { recursive: true });
@@ -318,5 +313,5 @@ if (compose_keys_bytes > COMPOSE_MAX_BYTES) {
     process.exit(1);
 }
 
-execFileSync("zip", ["-q", "-X", "-D", "-r", "desertbird.xpi", "manifest.json", "background.js", "experiment", "content", "options", "overlay", "help", "popup", "grant", "start", "icons", "vendor"], { cwd: out_dir });
+execFileSync("zip", ["-q", "-X", "-D", "-r", "desertbird.xpi", "manifest.json", "background.js", "experiment", "content", "overlay", "help", "popup", "grant", "start", "icons", "vendor"], { cwd: out_dir });
 console.log(`build: ${out_dir} (${[...parent_sizes.map(([name, bytes]) => `${name}.js ${bytes} bytes`), ...actor_sizes.map(([actor, bytes]) => `${actor.name}.sys.mjs ${bytes} bytes`), `content/key_matcher.js ${content_key_matcher_bytes} bytes`, `message_display.js ${message_display_bytes} bytes`, `page_keys.js ${page_keys_bytes} bytes`, `compose_keys.js ${compose_keys_bytes} bytes`].join(", ")})`);

@@ -189,7 +189,7 @@ export function setting_to_text(name: SettingName, value: unknown): string {
 
 export type SettingParse = { value: Settings[SettingName] } | { error: string };
 
-/** Reads the text of a setting value, from the options page or the command line. A list takes commas or, without a comma, spaces between items, and `[]` or nothing is the empty list. */
+/** Reads the text of a setting value, from the Settings page or the command line. A list takes commas or, without a comma, spaces between items, and `[]` or nothing is the empty list. */
 export function parse_setting_text(name: SettingName, text: string): SettingParse {
     const spec = SETTING_KINDS[name];
     const trimmed = text.trim();

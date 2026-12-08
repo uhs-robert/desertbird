@@ -246,8 +246,8 @@ async function run_panes_focus(instance, ctx) {
   // The e2e profile turns chat off, so g p h opens nothing.
   state = await keys(["g", "p", "h"], 2000);
   check(app, kind, "g p h opens no chat tab while chat is turned off", !tab_list(state).some(is_type("chat")) && tab_list(state).length === 1, `tabs ${describe_tabs(state)}`);
-  // The leader: , h opens the help page and , s the options page, each in a tab of the window.
-  for (const [key, page, fragment] of [["h", "help", "help/home.html"], ["s", "options", "options"]]) {
+  // The leader: , h opens the help page and , s the Settings page, each in a tab of the window.
+  for (const [key, page, fragment] of [["h", "help", "help/home.html#/commands"], ["s", "settings", "help/home.html#/settings"]]) {
     const is_page = (tab) => tab.startsWith("moz-extension:") && tab.includes(fragment);
     state = await keys([",", key], opens_tab(`the ${page} page`, is_page));
     check(app, kind, `, ${key} opens the ${page} page in a tab`, tabs_of(state).some(is_page), `tabs ${tabs_of(state).join(" ")}`);

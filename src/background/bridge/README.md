@@ -13,7 +13,7 @@ The add-on's end of the native bridge host. A program outside Thunderbird, such 
 
 ## Setup
 
-The bridge needs the DesertFox host and its `desertbird_bridge.json` manifest. A new host install writes it. An existing DesertFox user gets it only by running `host/install.sh` again or by running `:native.update` in Firefox. The automatic host update does not add it. Then turn `bridge` on in the options page. The `desertfox` CLI talks to Thunderbird only with `--app thunderbird`, for example `desertfox --app thunderbird run step.unread`.
+The bridge needs the DesertFox host and its `desertbird_bridge.json` manifest. A new host install writes it. An existing DesertFox user gets it only by running `host/install.sh` again or by running `:native.update` in Firefox. The automatic host update does not add it. Then turn `bridge` on in the Settings page. The `desertfox` CLI talks to Thunderbird only with `--app thunderbird`, for example `desertfox --app thunderbird run step.unread`.
 
 ## Rules
 

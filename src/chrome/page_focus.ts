@@ -10,7 +10,7 @@ import { MAIL_TAB_MODE } from "./view.ts";
 const MAIN_WINDOW_URL = "chrome://messenger/content/messenger.xhtml";
 const WINDOW_LISTENER_ID = "desertbird@uhs-robert/pagefocus";
 
-// Nothing focused, the tab strip, or an add-on's toolbar popup (DesertBird's opens the options and help tabs while it still holds the focus, and closes right after). Any other element is the user's own choice (an input they clicked before switching back) and stays.
+// Nothing focused, the tab strip, or an add-on's toolbar popup (DesertBird's opens the Settings and help tabs while it still holds the focus, and closes right after). Any other element is the user's own choice (an input they clicked before switching back) and stays.
 const YIELDS_FOCUS = new Set(["body", "tab", "tabs"]);
 const yields_focus = (active: (FocusNode & { getAttribute?(name: string): string | null }) | null): boolean => !active || YIELDS_FOCUS.has(active.localName ?? "") || active.getAttribute?.("webextension-view-type") === "popup";
 

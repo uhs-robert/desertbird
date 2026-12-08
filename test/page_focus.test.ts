@@ -26,7 +26,7 @@ test("a remote tab gets the focus when nothing or the tab strip has it", () => {
     }
 });
 
-// The popup opens the options or help tab while its own browser still holds the focus.
+// The popup opens the Settings or help tab while its own browser still holds the focus.
 test("a remote tab gets the focus from an add-on's toolbar popup, and not from another browser", () => {
     const popup_browser = { localName: "browser", getAttribute: (name: string) => (name === "webextension-view-type" ? "popup" : null) };
     const from_popup = window_with(popup_browser, { isRemoteBrowser: true });
