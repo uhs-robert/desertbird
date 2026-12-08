@@ -177,3 +177,22 @@ test("app.get_mail has one default key, e, and refuses with a message when Thund
     await fake.run("app.get_mail");
     assert.deepEqual(fake.calls, ["appCommand cmd_getNewMessages", "notify Thunderbird cannot fetch mail now. There may be no mail account."]);
 });
+
+test("app.go_start_page calls the overlay verb with no arguments, and refuses when the window shows no start page", async () => {
+    for (const shown of [true, false]) {
+        const calls: unknown[][] = [];
+        const overlay = { goStartPage: async (...args: unknown[]) => (calls.push(args), shown) };
+        const run = () => create_router(registry, { overlay } as unknown as RouterApi).run({ command: "app.go_start_page", args: {}, count: 1, windowId: 3, messageIds: [] });
+        if (shown) await run();
+        else await assert.rejects(run);
+        assert.deepEqual(calls, [[]]);
+    }
+});
+
+test("gh shows the start page in the mail tab only", () => {
+    assert.deepEqual((DEFAULT_KEYMAP.normal ?? {})["gh"], { id: "app.go_start_page", label: "Start page" });
+    assert.equal(registry.get("app.go_start_page")?.bridge, false);
+    assert.ok(registry.get("app.go_start_page")?.needs?.includes("list"));
+    assert.equal(default_keymap_of("message").normal?.["gh"], undefined);
+    assert.equal(default_keymap_of("page").normal?.["gh"], undefined);
+});
