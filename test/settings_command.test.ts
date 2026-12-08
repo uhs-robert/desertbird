@@ -5,7 +5,7 @@ import { create_router } from "../src/background/router.ts";
 import type { RouterApi } from "../src/background/router.ts";
 import { toggle_new_mail_notify } from "../src/background/new_mail_notify.ts";
 import { registry } from "../src/background/commands/index.ts";
-import { SETTING_DEFAULTS, SETTING_KINDS, SETTING_NAMES, parse_setting_text, setting_to_text } from "../src/background/config/settings.ts";
+import { SETTING_DEFAULTS, SETTING_KINDS, SETTING_NAMES, expectation_of, parse_setting_text, setting_to_text } from "../src/background/config/settings.ts";
 import { plan_set, plan_toggle, plan_unset } from "../src/background/config/settings_plan.ts";
 import { SETTINGS_KEY } from "../src/background/config/store.ts";
 import { set_setting, toggle_setting, unset_setting } from "../src/background/handlers/settings.ts";
@@ -133,6 +133,20 @@ test("completion offers the setting names, then the values of a boolean, a choic
     assert.deepEqual(await names("set toast_ms "), []);
     assert.ok(!(await names("toggle ")).includes("toast_ms"));
     assert.ok((await names("unset ")).includes("all"));
+});
+
+test("the name rows of set, toggle and unset carry each expectation, and the all row and the value rows carry none", async () => {
+    const sources = { key_trees: async () => ({}) as never, folders: async () => [], tags: async () => [], tabs: async () => [] };
+    const complete = create_completer(registry, sources);
+    const session = { window_id: 3, message_ids: [] };
+    const rows_of = async (text: string) => (await complete(text, text.length, session)).rows;
+    const boolean_names = SETTING_NAMES.filter((name) => SETTING_KINDS[name].kind === "boolean");
+    for (const [command, names] of [["set", SETTING_NAMES], ["toggle", boolean_names], ["unset", SETTING_NAMES]] as const) {
+        const rows = await rows_of(`${command} `);
+        for (const name of names) assert.equal(rows.find((row) => row.name === name)?.description, expectation_of(name), `${command} ${name}`);
+    }
+    assert.equal((await rows_of("unset ")).find((row) => row.name === "all")?.description, "");
+    assert.deepEqual((await rows_of("set notify_new_mail ")).map((row) => row.description).sort(), ["", "default"]);
 });
 
 test("a value of only spaces is set, not shown", async () => {
