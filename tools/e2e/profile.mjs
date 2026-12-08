@@ -257,8 +257,8 @@ export function build_profile(profile_dir, { kind = "default" } = {}) {
   const start_page_prefs = kind === "start_page" ? OLD_START_PAGE_PREFS : {};
   // Kind "message_header" shows the dark scheme, the only one where the message header shows its day/night switch.
   const header_prefs = kind === "message_header" ? THEME_PREFS.default_os_dark : {};
-  // The layout the panes_classic and panes_vertical kinds pin: 0 is classic and 2 is vertical.
-  const layout_prefs = kind === "panes_classic" ? { "mail.pane_config.dynamic": 0 } : kind === "panes_vertical" ? { "mail.pane_config.dynamic": 2 } : {};
+  // The panes_vertical kind pins the vertical layout (2). Every other kind keeps the app's own default.
+  const layout_prefs = kind === "panes_vertical" ? { "mail.pane_config.dynamic": 2 } : {};
   const shots_prefs = kind === "shots" ? SHOTS_PREFS : {};
   const event_tab_prefs = kind === "windows" ? EVENT_TAB_PREFS : {};
   const prefs = { ...BASE_PREFS, ...(kind === "owner" ? {} : E2E_ONLY_PREFS), ...event_tab_prefs, ...identity_prefs, ...owner_prefs, ...start_page_prefs, ...mail_prefs, ...remote_prefs, ...header_prefs, ...shots_prefs, ...layout_prefs, ...THEME_PREFS[process.env.E2E_THEME ?? ""], ...(process.env.E2E_CONSOLE ? CONSOLE_PREFS : {}), "mail.server.server1.directory": folder_dir };

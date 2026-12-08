@@ -858,7 +858,7 @@ Read from the 153.8.0 `mail3PaneWindowCommands.js`, `messageWindow.js` and `mail
 
 ## Pane up and down (`e j`, `e k`)
 
-Measured with the end-to-end pieces `panes_classic/main` and `panes_vertical/main` on Betterbird 153 in a headless session (`mail.pane_config.dynamic` 0 and 2). Thunderbird ESR was not run, and neither were Betterbird's four other layouts (wide, widethread, stacked, horizontal).
+Measured with the end-to-end pieces `default/panes_chrome` (the default profile, which is the classic layout in Betterbird) and `panes_vertical/main` (`mail.pane_config.dynamic` 2) on Betterbird 153 in a headless session. Thunderbird ESR was not run, and neither were Betterbird's four other layouts (wide, widethread, stacked, horizontal).
 
 - Classic: `e j` from the thread list focuses the message pane below it, and stays there. `e k` from the message pane focuses the thread list, and stays there. The folder pane is beside both panes, so neither key reaches it.
 - Vertical: `e j` and `e k` stay put from the thread list and from the message pane, since the three panes sit side by side.

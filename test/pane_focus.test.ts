@@ -131,7 +131,6 @@ test("a start page that Thunderbird has hidden is not pane 2: the live body take
 // The six layouts of Betterbird, as boxes in a 1000 by 800 window with 4 px splitters. Each row gives the pane that `down` and `up` reach from each pane, or null where the focus stays.
 const LAYOUTS: Record<string, { boxes: Record<string, [number, number, number, number]>; down: Record<Pane, Pane | null>; up: Record<Pane, Pane | null> }> = {
     classic: { boxes: { folderPane: [0, 0, 200, 800], threadPane: [204, 0, 1000, 400], messagePane: [204, 404, 1000, 800] }, down: { folders: null, threads: "message", message: null }, up: { folders: null, threads: null, message: "threads" } },
-    wide: { boxes: { folderPane: [0, 0, 200, 800], threadPane: [204, 0, 1000, 400], messagePane: [204, 404, 1000, 800] }, down: { folders: null, threads: "message", message: null }, up: { folders: null, threads: null, message: "threads" } },
     vertical: { boxes: { folderPane: [0, 0, 200, 800], threadPane: [204, 0, 600, 800], messagePane: [604, 0, 1000, 800] }, down: { folders: null, threads: null, message: null }, up: { folders: null, threads: null, message: null } },
     widethread: { boxes: { folderPane: [0, 404, 200, 800], threadPane: [0, 0, 1000, 400], messagePane: [204, 404, 1000, 800] }, down: { folders: null, threads: "message", message: null }, up: { folders: "threads", threads: null, message: "threads" } },
     stacked: { boxes: { folderPane: [0, 0, 300, 400], threadPane: [0, 404, 1000, 600], messagePane: [0, 604, 1000, 800] }, down: { folders: "threads", threads: "message", message: null }, up: { folders: null, threads: "folders", message: "threads" } },
@@ -177,4 +176,25 @@ test("when two panes lie below, the nearer wins, and the longer overlap wins a t
     await verb.focus("down");
     assert.equal(mail.focused(), "message");
     verb.restore();
+});
+
+test("a pane that starts inside the splitter slack of the focused pane's edge counts as below, and one past it does not", async () => {
+    // The thread list ends at y 400. The message pane starts at y 396 (4 px inside), 394 (6 px inside) and 393 (7 px inside).
+    for (const [top, below] of [[396, true], [394, true], [393, false]] as const) {
+        const mail = mail_window({ boxes: { folderPane: [0, 0, 200, 800], threadPane: [204, 0, 1000, 400], messagePane: [204, top, 1000, 800] } });
+        const { focus, restore } = verbs(mail.window);
+        assert.equal(await focus("down"), below, `message pane top ${top}`);
+        restore();
+    }
+});
+
+test("two panes below tie within the slack, and the nearer one wins past it", async () => {
+    // The message pane is the nearer, with the shorter overlap (400 px against 600 px). Its top is 5 px above the folder pane's: a tie, so the folder pane wins on overlap. At 6 px the message pane wins on distance.
+    for (const [folder_top, expected] of [[309, "folders"], [310, "message"]] as const) {
+        const mail = mail_window({ boxes: { threadPane: [0, 0, 1000, 300], messagePane: [600, 304, 1000, 800], folderPane: [0, folder_top, 600, 800] } });
+        const { focus, restore } = verbs(mail.window);
+        await focus("down");
+        assert.equal(mail.focused(), expected, `folder pane top ${folder_top}`);
+        restore();
+    }
 });
