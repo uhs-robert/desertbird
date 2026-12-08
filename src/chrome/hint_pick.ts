@@ -2,8 +2,15 @@
 
 import { hint_labels, labels_matching } from "../shared/hint_labels.ts";
 import type { HintDocument, HintElement, HintLabelNode, HintWindow } from "../shared/hint_view.ts";
+import { load_label_font } from "../shared/label_font.ts";
+import type { FontWindow } from "../shared/label_font.ts";
 import type { HintLabelScheme } from "../shared/protocol.ts";
 import { is_typed_character } from "../shared/hint_hold.ts";
+
+/** The colors and shape of the labels, and the address of the look's font when it has one. The parent resolves the address from the look, so no caller names one. */
+export interface LabelPaint extends HintLabelScheme {
+    fontUrl?: string;
+}
 
 /** One thing a label can point at. `window` is the document it sits in, which draws the label in its own coordinates. */
 export interface PickTarget {
@@ -42,8 +49,8 @@ export interface PickHost {
 // The host of the labels. Its own rules are inline and `!important`, so no style sheet of the document can hide, move or fade it.
 const CONTAINER_STYLE = "all: initial !important; position: fixed !important; inset: 0 !important; pointer-events: none !important; z-index: 2147483647 !important; display: block !important; opacity: 1 !important; transform: none !important;";
 
-const label_style = (top: number, left: number, { fill, text }: HintLabelScheme): string =>
-    `all: initial !important; position: fixed !important; top: ${top}px !important; left: ${left}px !important; z-index: 2147483647 !important; background: ${fill} !important; color: ${text} !important; font: bold 12px monospace !important; padding: 1px 3px !important; border: 1px solid ${fill} !important;`;
+const label_style = (top: number, left: number, { fill, text, shape }: LabelPaint): string =>
+    `all: initial !important; position: fixed !important; top: ${top}px !important; left: ${left}px !important; z-index: 2147483647 !important; background: ${fill} !important; color: ${text} !important; ${shape} padding: 1px 3px !important;`;
 
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta"]);
 
@@ -55,8 +62,9 @@ let end_current: (() => void) | null = null;
 /** Ends the labels with no pick. */
 export const end_pick = (): void => end_current?.();
 
-function draw(target_window: HintWindow, elements: HintElement[], labels: string[], scheme: HintLabelScheme): { container: HintLabelNode; nodes: HintLabelNode[] } {
+function draw(target_window: HintWindow, elements: HintElement[], labels: string[], scheme: LabelPaint): { container: HintLabelNode; nodes: HintLabelNode[] } {
     const document: HintDocument = target_window.document;
+    if (scheme.fontUrl) load_label_font(target_window as unknown as FontWindow, scheme.fontUrl);
     const container = document.createElement("div");
     container.style.cssText = CONTAINER_STYLE;
     const shadow = container.attachShadow({ mode: "closed" });
@@ -73,7 +81,7 @@ function draw(target_window: HintWindow, elements: HintElement[], labels: string
 }
 
 /** Labels the targets and takes the keys until a pick or an end. Returns how many it labelled. With none it starts nothing. A second call ends the first. A yank labels only the targets with text. `hint_keys` are the key sequences that start a pick, which pass the hold after a typo. `hint_letters` is the alphabet of the labels, `hint_labels` takes the default when it is absent. */
-export function start_pick(host: PickHost, targets: readonly PickTarget[], scheme: HintLabelScheme, action: PickAction = "activate", hint_keys: readonly (readonly string[])[] = [], hint_letters?: string): number {
+export function start_pick(host: PickHost, targets: readonly PickTarget[], scheme: LabelPaint, action: PickAction = "activate", hint_keys: readonly (readonly string[])[] = [], hint_letters?: string): number {
     end_pick();
     const hold_ends_at = host.now() + HOLD_MS;
     const picks = action === "yank" ? targets.filter((target) => target.text !== "") : targets;

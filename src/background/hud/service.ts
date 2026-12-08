@@ -4,7 +4,9 @@ import type { Settings } from "../config/settings.ts";
 import type { TreeBranch } from "../../../vendor/desertfox/prefix_tree.ts";
 import { CMDLINE_INITIAL_HEIGHT_PX, LIFT_GAP_PX, MAX_LIFT_PX } from "../../shared/protocol.ts";
 import type { HudRequest, HudState, KeysEvent, KeysMode, OverlayApi } from "../../shared/protocol.ts";
+import { mode_look } from "../theme/label_looks.ts";
 import { mode_label_colors, resolve_theme } from "../theme/palette.ts";
+import { ui_style_folder } from "../../shared/ui_style_names.ts";
 import { create_toasts } from "./toasts.ts";
 import type { Timers, Toasts } from "./toasts.ts";
 import { may_open_by_itself, which_key_panel, with_stored_marks } from "./which_key.ts";
@@ -111,7 +113,7 @@ export function create_hud_service(deps: HudDeps): HudService {
         const overlay = deps.overlay;
         hud.queue = hud.queue.then(async () => {
             const settings = await deps.read_settings();
-            await overlay.setModeLabel({ windowId: window_id, mode: hud.mode, indicator: settings.mode_indicator, style: settings.mode_indicator_style, colors: mode_label_colors(resolve_theme(settings.theme)) }).catch((error: unknown) => console.error("desertbird:", error));
+            await overlay.setModeLabel({ windowId: window_id, mode: hud.mode, indicator: settings.mode_indicator, style: settings.mode_indicator_style, colors: mode_label_colors(resolve_theme(settings.theme)), look: mode_look(ui_style_folder(settings.ui_style)) }).catch((error: unknown) => console.error("desertbird:", error));
         });
         return hud.queue;
     }

@@ -10,9 +10,9 @@ export type { HintDocument, HintElement, HintLabelNode, HintWindow } from "../sh
 // The host of the labels. Its own rules are inline and `!important`, so a style sheet of the mail cannot hide, move or fade it.
 const CONTAINER_STYLE = "all: initial !important; position: fixed !important; inset: 0 !important; pointer-events: none !important; z-index: 2147483647 !important; display: block !important; opacity: 1 !important; transform: none !important;";
 
-// `!important` on each property, because the mail's own style sheet shares the document. `colors` are literal declarations from the background: a custom property would pass through `all: initial` and a mail could recolor or hide the label.
+// `!important` on each property, because the mail's own style sheet shares the document. `colors` are literal declarations from the background, the colors and the shape of the look (font, case, border, corners): a custom property would pass through `all: initial` and a mail could recolor or hide the label.
 const LABEL_STYLE = (top: number, left: number, colors: string): string =>
-    `all: initial !important; position: fixed !important; top: ${top}px !important; left: ${left}px !important; z-index: 2147483647 !important; ${colors} font: bold 12px monospace !important; padding: 1px 3px !important; border: 1px solid !important;`;
+    `all: initial !important; position: fixed !important; top: ${top}px !important; left: ${left}px !important; z-index: 2147483647 !important; ${colors} padding: 1px 3px !important;`;
 
 export type HintKey = { kind: "typed"; letter: string } | { kind: "cancel" };
 

@@ -20,6 +20,8 @@ import { create_search_register } from "./search/register.ts";
 import { create_search_service } from "./search/service.ts";
 import { mode_label_colors, resolve_theme } from "./theme/palette.ts";
 import { publish_theme } from "./theme/publish.ts";
+import { mode_look } from "./theme/label_looks.ts";
+import { ui_style_folder } from "../shared/ui_style_names.ts";
 import { themed_hints } from "./theme/themed_hints.ts";
 import { write_to_clipboard } from "./handlers/clipboard.ts";
 import { compile_effective_keymap, effective_keymap, mark_steps } from "./config/keymap.ts";
@@ -208,7 +210,8 @@ async function install_keymap(): Promise<void> {
     const { compose_send: allow_send, mode_indicator_style: label_style, theme } = config.settings;
     const menu_keys = menu_key_table(config.user_keymap.menu);
     const label_colors = mode_label_colors(resolve_theme(theme));
-    const tree_json = JSON.stringify([tree, page_tree, message_tree, window_tree, typing_tree, compose_tree, allow_send, label_style, label_colors, menu_keys]);
+    const label_look = mode_look(ui_style_folder(config.settings.ui_style));
+    const tree_json = JSON.stringify([tree, page_tree, message_tree, window_tree, typing_tree, compose_tree, allow_send, label_style, label_colors, label_look, menu_keys]);
     if (tree_json === installed_tree_json) return;
     // First, so the menu keys listener is the first on each window root and takes a key before the runtimes of the keys below.
     // The menu keys are optional: a missing or failing Experiment must not stop the other runtimes. keys.js then swallows j, k, h and l under an open menu.
@@ -219,7 +222,7 @@ async function install_keymap(): Promise<void> {
     }
     await keys.install({ tree, settings: {}, holdCommands: HOLD_COMMANDS });
     await messenger.pages?.install({ pageTree: page_tree, messageTree: page_message_tree(message_tree), windowTree: page_message_tree(window_tree), typingTree: typing_tree, holdCommands: HOLD_COMMANDS });
-    await messenger.composewin?.install({ composeTree: compose_tree, allowSend: allow_send, labelStyle: label_style, labelColors: label_colors });
+    await messenger.composewin?.install({ composeTree: compose_tree, allowSend: allow_send, labelStyle: label_style, labelColors: label_colors, labelLook: label_look });
     installed_tree_json = tree_json;
     // A new matcher forgets the half-typed sequence without a report, so a panel that shows would list keys that no longer follow.
     hud.close_which_key();
@@ -346,7 +349,7 @@ const external_editor = create_external_editor({
 
 // The keys and the bridge `act` frame share this API, so a bridge move lands in the same undo log as a key move.
 const quick_replies = create_quick_reply_store(messenger);
-const handler_api = { ...messenger, hints: themed_hints(messenger.hints, async () => (await config_store.read()).settings.theme, read_hint_keys, async () => (await config_store.read()).settings.hint_letters, hud), keys: messenger.keys, app: messenger.app, overlay: command_line_overlay, cmdline, search, toasts: hud, which_key: hud, quick_replies, snooze: { items: snoozes, now: () => new Date(), create_timeout_ms: CREATE_FOLDER_TIMEOUT_MS }, followup: { items: followups, now: () => new Date() }, undo: { log: create_undo_log(messenger), retry_delays_ms: UNDO_RETRY_DELAYS_MS }, external_editor };
+const handler_api = { ...messenger, hints: themed_hints(messenger.hints, async () => (await config_store.read()).settings.theme, read_hint_keys, async () => (await config_store.read()).settings.hint_letters, hud, async () => ui_style_folder((await config_store.read()).settings.ui_style)), keys: messenger.keys, app: messenger.app, overlay: command_line_overlay, cmdline, search, toasts: hud, which_key: hud, quick_replies, snooze: { items: snoozes, now: () => new Date(), create_timeout_ms: CREATE_FOLDER_TIMEOUT_MS }, followup: { items: followups, now: () => new Date() }, undo: { log: create_undo_log(messenger), retry_delays_ms: UNDO_RETRY_DELAYS_MS }, external_editor };
 const router = create_router(registry, handler_api);
 
 // The bridge to the native host. It connects only while the `bridge` setting is on, and runs a command only through the bridge rules and the router.

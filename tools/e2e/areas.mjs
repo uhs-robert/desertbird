@@ -14,7 +14,7 @@ const shared_files = [
   "src/background/{main,router,notify}.ts",
   "src/background/commands/{define,index,tab_keymaps}.ts",
   "src/background/config/**",
-  "src/shared/{protocol,swallow,keymap_tree,key_matcher}.ts",
+  "src/shared/{protocol,swallow,keymap_tree,key_matcher,label_font}.ts",
   "src/chrome/{runtime,parent_keys,platform,focus,view,motions,page_focus,cursor_sheet,mode_label,overlay,overlay_id,parent_overlay,escape_rule,shared_key_matcher,start_page}.ts",
   "src/experiment/{keys,overlay}.schema.json",
 ];

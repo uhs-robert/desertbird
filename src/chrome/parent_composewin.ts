@@ -7,6 +7,8 @@ import { guard, load_platform, open_windows } from "./platform.ts";
 import type { ExtensionContext, MainWindow } from "./platform.ts";
 import type { KeyTarget } from "./runtime.ts";
 import { label_look } from "./mode_label.ts";
+import { LABEL_FONT_PATH, load_label_font } from "../shared/label_font.ts";
+import type { FontWindow } from "../shared/label_font.ts";
 import type { ComposewinInstallArgs, KeysEvent } from "../shared/protocol.ts";
 
 const COMPOSE_WINDOW_URL = "chrome://messenger/content/messengercompose/messengercompose.xhtml";
@@ -48,7 +50,7 @@ interface ComposeWindow extends MainWindow {
 const invocation_listeners = new Set<(invocation: KeysEvent) => void>();
 let runtime: ComposeRuntime | null = null;
 // The label look of the last install, drawn in the colors of the scheme Thunderbird shows.
-let label_args: Pick<ComposewinInstallArgs, "labelStyle" | "labelColors"> | null = null;
+let label_args: (ComposewinInstallArgs & { base: { resolve(path: string): string } }) | null = null;
 
 function target_of(window: ComposeWindow): ComposeTarget {
     const focused = window.document.activeElement;
@@ -66,7 +68,8 @@ function show_mode(window: ComposeWindow, mode: ComposeMode | null): void {
         bar.append(label);
     }
     if (!label || !label_args) return;
-    const look = label_look(mode, label_args.labelStyle, label_args.labelColors[window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"]);
+    const look = label_look(mode, label_args.labelStyle, label_args.labelColors[window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"], label_args.labelLook);
+    load_label_font(window as unknown as FontWindow, label_args.base.resolve(LABEL_FONT_PATH));
     label.textContent = look.text;
     label.style.cssText = look.css + "align-self: center;";
 }
@@ -109,7 +112,7 @@ function ensure_runtime(context: ExtensionContext): ComposeRuntime {
 export function get_composewin_api(context: ExtensionContext) {
     return {
         composewin: {
-            install: guard("composewin.install", ({ composeTree, allowSend, labelStyle, labelColors }: ComposewinInstallArgs): void => ((label_args = { labelStyle, labelColors }), ensure_runtime(context).install(composeTree, allowSend))),
+            install: guard("composewin.install", (args: ComposewinInstallArgs): void => ((label_args = { ...args, base: (context.extension as unknown as { baseURI: { resolve(path: string): string } }).baseURI }), ensure_runtime(context).install(args.composeTree, args.allowSend))),
             onInvocation: new (load_platform().ExtensionCommon.EventManager)({
                 context,
                 name: "composewin.onInvocation",

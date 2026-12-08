@@ -59,7 +59,7 @@ test("hints.sendEnter presses Enter through the text input processor in the name
     globals["Ci"] = { nsITextInputProcessor: {} };
     try {
         const { get_hints_api } = await import("../src/chrome/parent_hints.ts");
-        const context = { extension: { windowManager: { getWrapper: (candidate: unknown) => (candidate === window ? { id: 7 } : null) }, messageManager: { convert: () => null }, tabManager: { getWrapper: () => null } } };
+        const context = { extension: { windowManager: { getWrapper: (candidate: unknown) => (candidate === window ? { id: 7 } : null) }, messageManager: { convert: () => null }, tabManager: { getWrapper: () => null }, baseURI: { resolve: (path: string) => `moz-extension://x/${path}` } } };
         const { sendEnter } = get_hints_api(context).hints;
         await sendEnter({ windowId: 7 });
         assert.deepEqual(events, ["down Enter", "up Enter"]);
@@ -84,16 +84,16 @@ test("hints.pick labels a mail tab, takes the keys on the window root ahead of t
     const label_host: unknown[] = [];
     const shown = { top: 10, left: 10, width: 20, height: 10 };
     const button = { getBoundingClientRect: () => shown, contains: () => true, focus() {}, click() {}, matches: () => false, closest: () => null };
-    const make_document = (matching: unknown[]) => ({ querySelectorAll: (selector: string) => (selector.startsWith("button") ? matching : []), elementFromPoint: () => null, createElement: () => ({ style: {}, remove: () => label_host.push("removed"), append() {}, attachShadow: () => ({ append() {} }) }), documentElement: { append: (child: unknown) => label_host.push(child), getAttribute: () => null, setAttribute() {}, removeAttribute() {} } });
-    const window_like = (matching: unknown[]) => ({ innerHeight: 600, innerWidth: 800, getComputedStyle: () => ({ display: "block", visibility: "visible", opacity: "1" }), document: make_document(matching) });
+    const make_document = (matching: unknown[]) => ({ querySelectorAll: (selector: string) => (selector.startsWith("button") ? matching : []), elementFromPoint: () => null, fonts: { add() {} }, createElement: () => ({ style: {}, remove: () => label_host.push("removed"), append() {}, attachShadow: () => ({ append() {} }) }), documentElement: { append: (child: unknown) => label_host.push(child), getAttribute: () => null, setAttribute() {}, removeAttribute() {} } });
+    const window_like = (matching: unknown[]) => ({ FontFace: class {}, innerHeight: 600, innerWidth: 800, getComputedStyle: () => ({ display: "block", visibility: "visible", opacity: "1" }), document: make_document(matching) });
     const pane = { ...window_like([button]), ...listeners("pane"), messageBrowser: { contentWindow: null } };
     const main = { ...window_like([]), ...listeners("main"), windowRoot: listeners("root"), matchMedia: () => ({ matches: true }), document: { ...make_document([]), hasFocus: () => true, getElementById: () => ({ currentTabInfo: { mode: { name: "mail3PaneTab" }, chromeBrowser: { contentWindow: pane } } }) } };
     (pane as Record<string, unknown>)["browsingContext"] = { topChromeWindow: main };
     const platform = stub_platform([main]);
     try {
         const { get_hints_api, shutdown } = await import("../src/chrome/parent_hints.ts");
-        const context = { extension: { windowManager: { getWrapper: (candidate: unknown) => (candidate === main ? { id: 7 } : null) }, messageManager: { convert: () => null }, tabManager: { getWrapper: () => null } } };
-        const colors = { dark: { fill: "#000001", text: "#000002" }, light: { fill: "#000003", text: "#000004" } };
+        const context = { extension: { windowManager: { getWrapper: (candidate: unknown) => (candidate === main ? { id: 7 } : null) }, messageManager: { convert: () => null }, tabManager: { getWrapper: () => null }, baseURI: { resolve: (path: string) => `moz-extension://x/${path}` } } };
+        const colors = { dark: { fill: "#000001", text: "#000002", shape: "" }, light: { fill: "#000003", text: "#000004", shape: "" } };
         assert.equal(await get_hints_api(context).hints.pick({ windowId: 7, colors }), 1);
         assert.ok(added.includes("root keydown"), "the keys go to the window root");
         assert.ok(!added.includes("main keydown"), "the window's own listeners, the key runtime's among them, never see them");
@@ -113,16 +113,16 @@ test("hints.pick labels a mail tab with the hint letters it is given", async () 
     const label_texts: unknown[] = [];
     const shown = { top: 10, left: 10, width: 20, height: 10 };
     const button = { getBoundingClientRect: () => shown, contains: () => true, focus() {}, click() {}, matches: () => false, closest: () => null };
-    const make_document = (matching: unknown[]) => ({ querySelectorAll: (selector: string) => (selector.startsWith("button") ? matching : []), elementFromPoint: () => null, createElement: () => ({ style: {}, remove: () => label_host.push("removed"), append() {}, attachShadow: () => ({ append: (span: { textContent?: string }) => void label_texts.push(span.textContent) }) }), documentElement: { append: (child: unknown) => label_host.push(child), getAttribute: () => null, setAttribute() {}, removeAttribute() {} } });
-    const window_like = (matching: unknown[]) => ({ innerHeight: 600, innerWidth: 800, getComputedStyle: () => ({ display: "block", visibility: "visible", opacity: "1" }), document: make_document(matching) });
+    const make_document = (matching: unknown[]) => ({ querySelectorAll: (selector: string) => (selector.startsWith("button") ? matching : []), elementFromPoint: () => null, fonts: { add() {} }, createElement: () => ({ style: {}, remove: () => label_host.push("removed"), append() {}, attachShadow: () => ({ append: (span: { textContent?: string }) => void label_texts.push(span.textContent) }) }), documentElement: { append: (child: unknown) => label_host.push(child), getAttribute: () => null, setAttribute() {}, removeAttribute() {} } });
+    const window_like = (matching: unknown[]) => ({ FontFace: class {}, innerHeight: 600, innerWidth: 800, getComputedStyle: () => ({ display: "block", visibility: "visible", opacity: "1" }), document: make_document(matching) });
     const pane = { ...window_like([button]), ...listeners("pane"), messageBrowser: { contentWindow: null } };
     const main = { ...window_like([]), ...listeners("main"), windowRoot: listeners("root"), matchMedia: () => ({ matches: true }), document: { ...make_document([]), hasFocus: () => true, getElementById: () => ({ currentTabInfo: { mode: { name: "mail3PaneTab" }, chromeBrowser: { contentWindow: pane } } }) } };
     (pane as Record<string, unknown>)["browsingContext"] = { topChromeWindow: main };
     const platform = stub_platform([main]);
     try {
         const { get_hints_api, shutdown } = await import("../src/chrome/parent_hints.ts");
-        const context = { extension: { windowManager: { getWrapper: (candidate: unknown) => (candidate === main ? { id: 7 } : null) }, messageManager: { convert: () => null }, tabManager: { getWrapper: () => null } } };
-        const colors = { dark: { fill: "#000001", text: "#000002" }, light: { fill: "#000003", text: "#000004" } };
+        const context = { extension: { windowManager: { getWrapper: (candidate: unknown) => (candidate === main ? { id: 7 } : null) }, messageManager: { convert: () => null }, tabManager: { getWrapper: () => null }, baseURI: { resolve: (path: string) => `moz-extension://x/${path}` } } };
+        const colors = { dark: { fill: "#000001", text: "#000002", shape: "" }, light: { fill: "#000003", text: "#000004", shape: "" } };
         assert.equal(await get_hints_api(context).hints.pick({ windowId: 7, colors, hintLetters: "jk" }), 1);
         assert.deepEqual(label_texts, ["J"], "the label comes from the alphabet of the setting");
         shutdown();
@@ -139,8 +139,8 @@ test("hints.pick in a page tab labels the window and the tab's own page, and mar
     const shown = { top: 10, left: 10, width: 20, height: 10 };
     // The page scan walks every element and keeps the ones that match, so this control matches the page selector and no field one.
     const control = { getBoundingClientRect: () => shown, contains: () => true, focus() {}, click() {}, matches: (selector: string) => selector.startsWith("button"), closest: () => null };
-    const make_document = (name: string, matching: unknown[]) => ({ querySelectorAll: () => matching, elementFromPoint: () => null, createElement: () => ({ style: {}, remove() {}, append() {}, attachShadow: () => ({ append() {} }) }), documentElement: { append: () => void drawn_in.push(name), getAttribute: () => null, setAttribute: (attribute: string) => void marks.add(attribute), removeAttribute: (attribute: string) => void marks.delete(attribute) } });
-    const window_like = (name: string, matching: unknown[]) => ({ innerHeight: 600, innerWidth: 800, getComputedStyle: () => ({ display: "block", visibility: "visible", opacity: "1" }), document: make_document(name, matching), ...listeners(name) });
+    const make_document = (name: string, matching: unknown[]) => ({ querySelectorAll: () => matching, elementFromPoint: () => null, fonts: { add() {} }, createElement: () => ({ style: {}, remove() {}, append() {}, attachShadow: () => ({ append() {} }) }), documentElement: { append: () => void drawn_in.push(name), getAttribute: () => null, setAttribute: (attribute: string) => void marks.add(attribute), removeAttribute: (attribute: string) => void marks.delete(attribute) } });
+    const window_like = (name: string, matching: unknown[]) => ({ FontFace: class {}, innerHeight: 600, innerWidth: 800, getComputedStyle: () => ({ display: "block", visibility: "visible", opacity: "1" }), document: make_document(name, matching), ...listeners(name) });
     const page = window_like("page", [control, control]);
     const tab: Record<string, unknown> = { mode: { name: "preferencesTab" }, browser: { contentDocument: page.document, contentWindow: page } };
     const main = { ...window_like("main", [control]), windowRoot: listeners("root"), matchMedia: () => ({ matches: false }), document: { ...make_document("main", [control]), hasFocus: () => true, getElementById: () => ({ currentTabInfo: tab }) } };
@@ -148,8 +148,8 @@ test("hints.pick in a page tab labels the window and the tab's own page, and mar
     const platform = stub_platform([main, message_window]);
     try {
         const { get_hints_api, shutdown } = await import("../src/chrome/parent_hints.ts");
-        const context = { extension: { windowManager: { getWrapper: (candidate: unknown) => (candidate === main ? { id: 7 } : candidate === message_window ? { id: 9 } : null) }, messageManager: { convert: () => null }, tabManager: { getWrapper: () => null } } };
-        const colors = { dark: { fill: "#000001", text: "#000002" }, light: { fill: "#000003", text: "#000004" } };
+        const context = { extension: { windowManager: { getWrapper: (candidate: unknown) => (candidate === main ? { id: 7 } : candidate === message_window ? { id: 9 } : null) }, messageManager: { convert: () => null }, tabManager: { getWrapper: () => null }, baseURI: { resolve: (path: string) => `moz-extension://x/${path}` } } };
+        const colors = { dark: { fill: "#000001", text: "#000002", shape: "" }, light: { fill: "#000003", text: "#000004", shape: "" } };
         const { pick } = get_hints_api(context).hints;
         assert.equal(await pick({ windowId: 7, colors }), 3);
         assert.deepEqual(drawn_in, ["main", "page"]);
@@ -172,7 +172,7 @@ test("hints.pick in a page tab labels the window and the tab's own page, and mar
         drawn_in.length = 0;
         added.length = 0;
         assert.equal(await pick({ windowId: 7, colors, action: "yank", hintLetters: "jk" }), 4);
-        assert.deepEqual(queries, [["DesertBird:Hints", { scheme: colors.dark, action: "yank", letters: "jk" }]], "only the colors, the action and the alphabet cross");
+        assert.deepEqual(queries, [["DesertBird:Hints", { scheme: { ...colors.dark, fontUrl: "moz-extension://x/overlay/ui_style/reticle/fonts/ShareTechMono-Regular.ttf" }, action: "yank", letters: "jk" }]], "only the colors with the font address, the action and the alphabet cross");
         assert.equal(focused, 1, "the page gets the focus, so its child reads the label keys");
         assert.deepEqual(drawn_in, []);
         assert.deepEqual(added, []);
@@ -216,9 +216,9 @@ function message_setup() {
     const attributes = attributes_of("main");
     const make_document = (document_name: string, matching: unknown[]) => {
         const own = attributes_of(document_name);
-        return { querySelectorAll: () => matching, elementFromPoint: () => null, createElement: () => ({ style: {}, remove: () => void removed.push(document_name), append() {}, attachShadow: () => ({ append() {} }) }), documentElement: { append: () => void drawn_in.push(document_name), hasAttribute: (name: string) => own.has(name), getAttribute: (name: string) => own.get(name) ?? null, setAttribute: (name: string, value: string) => void own.set(name, value), removeAttribute: (name: string) => void own.delete(name) } };
+        return { querySelectorAll: () => matching, elementFromPoint: () => null, fonts: { add() {} }, createElement: () => ({ style: {}, remove: () => void removed.push(document_name), append() {}, attachShadow: () => ({ append() {} }) }), documentElement: { append: () => void drawn_in.push(document_name), hasAttribute: (name: string) => own.has(name), getAttribute: (name: string) => own.get(name) ?? null, setAttribute: (name: string, value: string) => void own.set(name, value), removeAttribute: (name: string) => void own.delete(name) } };
     };
-    const window_like = (name: string, matching: unknown[]) => ({ innerHeight: 600, innerWidth: 800, getComputedStyle: () => ({ display: "block", visibility: "visible", opacity: "1" }), document: make_document(name, matching), ...listeners(name) });
+    const window_like = (name: string, matching: unknown[]) => ({ FontFace: class {}, innerHeight: 600, innerWidth: 800, getComputedStyle: () => ({ display: "block", visibility: "visible", opacity: "1" }), document: make_document(name, matching), ...listeners(name) });
     const reply = element("reply", false);
     const link = element("link", true);
     const messagepane: Record<string, unknown> = { id: "messagepane", contentDocument: { activeElement: link } };
@@ -245,8 +245,8 @@ test("hints.pick at the message labels the header and the body in one set, and t
     globals["Ci"] = { nsITextInputProcessor: {} };
     try {
         const { get_hints_api, shutdown } = await import("../src/chrome/parent_hints.ts");
-        const context = { extension: { windowManager: { getWrapper: (candidate: unknown) => (candidate === setup.main ? { id: 7 } : candidate === setup.message_window ? { id: 9 } : null) }, messageManager: { convert: () => null }, tabManager: { getWrapper: (candidate: unknown) => (candidate === setup.tab ? { id: 5 } : null) } } };
-        const colors = { dark: { fill: "#000001", text: "#000002" }, light: { fill: "#000003", text: "#000004" } };
+        const context = { extension: { windowManager: { getWrapper: (candidate: unknown) => (candidate === setup.main ? { id: 7 } : candidate === setup.message_window ? { id: 9 } : null) }, messageManager: { convert: () => null }, baseURI: { resolve: (path: string) => `moz-extension://x/${path}` }, tabManager: { getWrapper: (candidate: unknown) => (candidate === setup.tab ? { id: 5 } : null) } } };
+        const colors = { dark: { fill: "#000001", text: "#000002", shape: "" }, light: { fill: "#000003", text: "#000004", shape: "" } };
         const { pick } = get_hints_api(context).hints;
         assert.equal(await pick({ windowId: 7, tabId: 5, colors, place: "message" }), 2);
         assert.deepEqual(setup.drawn_in, ["message", "body"], "the header labels sit in about:message and the link label in the mail");
@@ -288,8 +288,8 @@ test("hints.pick at the message removes every listener it added on each way it e
     const platform = stub_platform([setup.main]);
     try {
         const { get_hints_api, shutdown } = await import("../src/chrome/parent_hints.ts");
-        const context = { extension: { windowManager: { getWrapper: (candidate: unknown) => (candidate === setup.main ? { id: 7 } : null) }, messageManager: { convert: () => null }, tabManager: { getWrapper: (candidate: unknown) => (candidate === setup.tab ? { id: 5 } : null) } } };
-        const colors = { dark: { fill: "#000001", text: "#000002" }, light: { fill: "#000003", text: "#000004" } };
+        const context = { extension: { windowManager: { getWrapper: (candidate: unknown) => (candidate === setup.main ? { id: 7 } : null) }, messageManager: { convert: () => null }, baseURI: { resolve: (path: string) => `moz-extension://x/${path}` }, tabManager: { getWrapper: (candidate: unknown) => (candidate === setup.tab ? { id: 5 } : null) } } };
+        const colors = { dark: { fill: "#000001", text: "#000002", shape: "" }, light: { fill: "#000003", text: "#000004", shape: "" } };
         const { pick } = get_hints_api(context).hints;
         // Counts each listener's adds against its removes, so a listener added twice or left behind shows.
         const live = () => {
@@ -361,8 +361,8 @@ test("hints.pick at the message answers 0 when the focus left the body or its ta
     const platform = stub_platform([setup.main, setup.message_window]);
     try {
         const { get_hints_api } = await import("../src/chrome/parent_hints.ts");
-        const context = { extension: { windowManager: { getWrapper: (candidate: unknown) => (candidate === setup.main ? { id: 7 } : candidate === setup.message_window ? { id: 9 } : null) }, messageManager: { convert: () => null }, tabManager: { getWrapper: (candidate: unknown) => (candidate === setup.tab ? { id: 5 } : null) } } };
-        const colors = { dark: { fill: "#000001", text: "#000002" }, light: { fill: "#000003", text: "#000004" } };
+        const context = { extension: { windowManager: { getWrapper: (candidate: unknown) => (candidate === setup.main ? { id: 7 } : candidate === setup.message_window ? { id: 9 } : null) }, messageManager: { convert: () => null }, baseURI: { resolve: (path: string) => `moz-extension://x/${path}` }, tabManager: { getWrapper: (candidate: unknown) => (candidate === setup.tab ? { id: 5 } : null) } } };
+        const colors = { dark: { fill: "#000001", text: "#000002", shape: "" }, light: { fill: "#000003", text: "#000004", shape: "" } };
         const { pick } = get_hints_api(context).hints;
         const focus_before = setup.main.document.activeElement;
         setup.main.document.activeElement = { id: "threadTree" };
@@ -383,8 +383,8 @@ test("hints.pick at the message answers 0 when the focus left the body or its ta
     }
 });
 
-const message_context = (setup: ReturnType<typeof message_setup>) => ({ extension: { ...add_on_load(), windowManager: { getWrapper: (candidate: unknown) => (candidate === setup.main ? { id: 7 } : candidate === setup.message_window ? { id: 9 } : null) }, messageManager: { convert: () => null }, tabManager: { getWrapper: (candidate: unknown) => (candidate === setup.tab ? { id: 5 } : null) } } });
-const message_colors = { dark: { fill: "#000001", text: "#000002" }, light: { fill: "#000003", text: "#000004" } };
+const message_context = (setup: ReturnType<typeof message_setup>) => ({ extension: { ...add_on_load(), windowManager: { getWrapper: (candidate: unknown) => (candidate === setup.main ? { id: 7 } : candidate === setup.message_window ? { id: 9 } : null) }, messageManager: { convert: () => null }, baseURI: { resolve: (path: string) => `moz-extension://x/${path}` }, tabManager: { getWrapper: (candidate: unknown) => (candidate === setup.tab ? { id: 5 } : null) } } });
+const message_colors = { dark: { fill: "#000001", text: "#000002", shape: "" }, light: { fill: "#000003", text: "#000004", shape: "" } };
 
 test("hints.pick with no place in a message tab labels its header and body in one set, and only the header of a body the parent cannot read", async () => {
     const setup = message_setup();
@@ -516,8 +516,8 @@ function done_setup() {
     const shown = { top: 10, left: 10, width: 20, height: 10 };
     const control = { getBoundingClientRect: () => shown, contains: () => true, focus() {}, click() {}, matches: (selector: string) => selector.startsWith("button"), closest: () => null };
     const element = { getAttribute: (name: string) => attributes.get(name) ?? null, setAttribute: (name: string, value: string) => void attributes.set(name, value), removeAttribute: (name: string) => void attributes.delete(name), append() {} };
-    const make_document = (matching: unknown[], document_element: unknown) => ({ querySelectorAll: () => matching, elementFromPoint: () => null, createElement: () => ({ style: {}, remove() {}, append() {}, attachShadow: () => ({ append() {} }) }), documentElement: document_element });
-    const window_like = (matching: unknown[], document_element: unknown) => ({ innerHeight: 600, innerWidth: 800, getComputedStyle: () => ({ display: "block", visibility: "visible", opacity: "1" }), document: make_document(matching, document_element), ...quiet });
+    const make_document = (matching: unknown[], document_element: unknown) => ({ querySelectorAll: () => matching, elementFromPoint: () => null, fonts: { add() {} }, createElement: () => ({ style: {}, remove() {}, append() {}, attachShadow: () => ({ append() {} }) }), documentElement: document_element });
+    const window_like = (matching: unknown[], document_element: unknown) => ({ FontFace: class {}, innerHeight: 600, innerWidth: 800, getComputedStyle: () => ({ display: "block", visibility: "visible", opacity: "1" }), document: make_document(matching, document_element), ...quiet });
     const page = window_like([control], { ...element, getAttribute: () => null, setAttribute() {}, removeAttribute() {} });
     const tab = { mode: { name: "preferencesTab" }, browser: { contentDocument: page.document, contentWindow: page } };
     const main = { ...window_like([], element), windowRoot: root, matchMedia: () => ({ matches: false }), document: { ...make_document([], element), hasFocus: () => true, getElementById: () => ({ currentTabInfo: tab }) } };
@@ -530,8 +530,8 @@ test("hints.onDone tells the window once when the labels end, a turn later, and 
     const platform = stub_platform([main]);
     try {
         const { get_hints_api, shutdown } = await import("../src/chrome/parent_hints.ts");
-        const context = { extension: { windowManager: { getWrapper: (candidate: unknown) => (candidate === main ? { id: 7 } : null) }, messageManager: { convert: () => null }, tabManager: { getWrapper: () => null } } };
-        const colors = { dark: { fill: "#000001", text: "#000002" }, light: { fill: "#000003", text: "#000004" } };
+        const context = { extension: { windowManager: { getWrapper: (candidate: unknown) => (candidate === main ? { id: 7 } : null) }, messageManager: { convert: () => null }, tabManager: { getWrapper: () => null }, baseURI: { resolve: (path: string) => `moz-extension://x/${path}` } } };
+        const colors = { dark: { fill: "#000001", text: "#000002", shape: "" }, light: { fill: "#000003", text: "#000004", shape: "" } };
         const api = get_hints_api(context).hints;
         const done: unknown[] = [];
         const stop = (api.onDone as unknown as { subscribe(listener: (value: unknown) => void): () => void }).subscribe((value) => void done.push(value));

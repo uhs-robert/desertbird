@@ -158,6 +158,13 @@ export interface ModeLabelColors {
     light: ModeLabelScheme;
 }
 
+/** How the active look draws the mode label, as inline CSS declarations the background builds from its per-look table (`background/theme/label_looks.ts`): the bundles hold no table. `badge` is the font and shape of a badge, `classic` the font of classic text, and `bracketed` wraps the badge text in square brackets. */
+export interface ModeLabelLook {
+    badge: string;
+    classic: string;
+    bracketed: boolean;
+}
+
 /** What the status bar label of a window shows. `mode` is the mode the key runtime reports. The parent turns it into insert while a text field has the focus, and applies `indicator` to the result, which is why the setting travels with it. The parent maps mode and style to the text, and takes the colors from `colors`. */
 export interface OverlaySetModeLabelArgs {
     windowId: number;
@@ -165,6 +172,7 @@ export interface OverlaySetModeLabelArgs {
     indicator: ModeIndicator;
     style: ModeLabelStyle;
     colors: ModeLabelColors;
+    look: ModeLabelLook;
 }
 
 /** The pages the overlay can show. The parent maps each name to a page of the extension, so a caller never names a path or an address. `cmdline` takes the keyboard. `hud` (the which-key panel and the toasts) never does and lets clicks through. */
@@ -282,6 +290,7 @@ export interface ComposewinInstallArgs {
     /** The look of the mode label in the status bar: the `mode_indicator_style` setting and the colors of the `theme` setting, as for the label of the main window. */
     labelStyle: ModeLabelStyle;
     labelColors: ModeLabelColors;
+    labelLook: ModeLabelLook;
 }
 
 /** Call and event shapes as the background sees them on `browser.composewin`. Its event carries only invocations: a compose window has no hud, so no pending keys and no mode go out. */
@@ -510,10 +519,11 @@ export interface HintsSendEnterArgs {
 /** The key in `storage.local` that holds the CSS declarations of a message hint label: its colors as literal values for both color schemes. The body script puts them in the inline style of each label, which no style sheet of a mail can override. */
 export const HINT_STYLE_STORAGE_KEY = "desertbird_hint_style";
 
-/** The two colors of a hint label, each as `#rrggbb`: the box and the letters. */
+/** The two colors of a hint label, each as `#rrggbb`: the box and the letters. `shape` is the rest of the look as inline declarations (font, case, border, corners, shadow), built from the same colors. */
 export interface HintLabelScheme {
     fill: string;
     text: string;
+    shape: string;
 }
 
 /** Both schemes cross, and the parent picks the one Thunderbird itself shows, as for the mode label. */
