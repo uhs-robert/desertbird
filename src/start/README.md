@@ -7,7 +7,7 @@ An extension page that Thunderbird shows as the start page of the message pane, 
 - `start.html`: the page and its layout rules (the DesertFox ones, without the weather, IP info and footer). It links `page_base.css`, which the build copies beside it with the DSEG7 font and its license. It loads `../content/key_matcher.js` and `../content/page_keys.js` before `main.ts`, as the help page does, so DesertBird keys work on the page.
 - `main.ts`: the page script. It reads the settings, draws the page, redraws on a settings change (one draw at a time) and wires the card clicks to `messenger`. It follows the `theme` and `ui_style` settings.
 - `render.ts`: draws the clock, the date, the lists and the command hint. A redraw builds the new page off screen and swaps it in.
-- `lists.ts`: the row types and the readers. Favorite folders (`folders.query` with `isFavorite`), recent folders (`folders.query` sorted by `lastUsed`) and open tabs (`tabs.query`, in tab strip order). A reader that fails leaves only its list out. The vendored `tile.ts` imports `ListRow` from here.
+- `lists.ts`: the row types and the readers. Favorite folders (`folders.query` with `isFavorite`), recent folders (`folders.query` sorted by `lastUsed`) and open tabs (`tabs.query`, in tab strip order, without the tab that shows the page. A mail tab is named by its folder). A reader that fails leaves only its list out. The vendored `tile.ts` imports `ListRow` from here.
 - `command_key.ts`: reads the key bound to `cmdline.open` for the hint, from the stored user keymap over the defaults.
 - `lock_on.ts`: the one-time reveal of the Reticle look.
 
@@ -15,3 +15,5 @@ An extension page that Thunderbird shows as the start page of the message pane, 
 
 - A folder card keeps the whole folder, because `mailTabs.update` takes a folder. A click shows it in the first mail tab of the window. A tab card switches to the tab and focuses its window.
 - The hint is text, not a button, until a background request exists that opens the command line from a page.
+- Thunderbird keeps the page up across folder changes, so `main.ts` redraws (after 300 ms, once per burst) on folder, favorite and tab events as well as on a settings change.
+- The background gives a key from this page no message ids (`body_requests.ts`), because a message may stay selected behind the page.

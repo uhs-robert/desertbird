@@ -11,9 +11,12 @@ import { mark_lock_on_once } from "./lock_on.ts";
 import { render_start_page } from "./render.ts";
 import type { RowActions } from "./render.ts";
 
+type Event = { addListener(listener: () => void): void };
+
 declare const messenger: ConfigStorage & {
-    mailTabs: { query(query: object): Promise<{ id?: number }[]>; update(tab_id: number, properties: { displayedFolder: ReadFolder }): Promise<unknown> };
-    tabs: { update(tab_id: number, properties: { active: true }): Promise<unknown> };
+    mailTabs: { query(query: object): Promise<{ id?: number }[]>; update(tab_id: number, properties: { displayedFolder: ReadFolder }): Promise<unknown>; onDisplayedFolderChanged: Event };
+    tabs: { update(tab_id: number, properties: { active: true }): Promise<unknown>; getCurrent(): Promise<{ id?: number } | undefined>; onCreated: Event; onRemoved: Event; onUpdated: Event; onActivated: Event };
+    folders: { onUpdated: Event; onFolderInfoChanged: Event; onCreated: Event; onDeleted: Event; onRenamed: Event };
     windows: { update(window_id: number, properties: { focused: true }): Promise<unknown> };
 };
 
@@ -22,8 +25,10 @@ const LOCK_ON_BOXES = ".desertfox-card, .digital-clock";
 
 const actions: RowActions = {
     show_folder: async (folder) => {
+        // The mail tab that shows this page, which is the first one of the window only when it is the only one.
+        const own_id = (await messenger.tabs.getCurrent())?.id;
         const mail_tabs = await messenger.mailTabs.query({ currentWindow: true });
-        const tab_id = mail_tabs[0]?.id;
+        const tab_id = mail_tabs.find((tab) => tab.id === own_id)?.id ?? mail_tabs[0]?.id;
         if (tab_id === undefined) return;
         await messenger.mailTabs.update(tab_id, { displayedFolder: folder });
         await messenger.tabs.update(tab_id, { active: true });
@@ -53,4 +58,13 @@ follow_ui_style_pages(follow_theme());
 messenger.storage.onChanged.addListener((changes, area) => {
     if (area === "local" && SETTINGS_KEY in changes) void redraw();
 });
+
+// The page stays up across folder changes until a message shows, so the lists redraw on what they list. A burst of events (a folder change brings several) makes one redraw.
+const REDRAW_DELAY_MS = 300;
+let pending: ReturnType<typeof setTimeout> | undefined;
+const redraw_soon = () => {
+    clearTimeout(pending);
+    pending = setTimeout(() => void redraw(), REDRAW_DELAY_MS);
+};
+for (const event of [messenger.mailTabs.onDisplayedFolderChanged, messenger.folders.onUpdated, messenger.folders.onFolderInfoChanged, messenger.folders.onCreated, messenger.folders.onDeleted, messenger.folders.onRenamed, messenger.tabs.onCreated, messenger.tabs.onRemoved, messenger.tabs.onUpdated, messenger.tabs.onActivated]) event.addListener(redraw_soon);
 void redraw();

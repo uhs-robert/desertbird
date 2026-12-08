@@ -1,7 +1,7 @@
 // The rows of the lists under the clock. The vendored card (`vendor/desertfox/newtab/tile.ts`) imports the row type from here.
 
 import type { Settings, StartPageSettingName } from "../background/config/settings.ts";
-import { refused_as } from "../shared/swallow.ts";
+import { refused_as, warn_and_go } from "../shared/swallow.ts";
 
 /** What a click on a row does. A plain link row has none. `folder` shows the folder in the mail tab. `tab` switches to the tab. */
 export type RowTarget = { kind: "folder"; folder: ReadFolder } | { kind: "tab"; tab_id: number; window_id: number };
@@ -69,10 +69,10 @@ export async function read_sections(settings: ListSettings, readers: PageReaders
     const tab_cap = row_cap(settings.newtab_recent_tabs, settings.newtab_recent_tabs_max);
     const names = favorite_cap > 0 || recent_cap > 0 ? await refused_as(readers.account_names(), new Map<string, string>()) : new Map<string, string>();
     const [favorites, recents, tabs] = await Promise.all([
-        favorite_cap > 0 ? refused_as(readers.favorite_folders().then((found) => folder_rows(found, favorite_cap, names)), []) : [],
+        favorite_cap > 0 ? readers.favorite_folders().then((found) => folder_rows(found, favorite_cap, names)).catch(warn_and_go("start page favorite folders read", [])) : [],
         // Asks for more than the cap, because the roots and search folders it may return drop out of the list.
-        recent_cap > 0 ? refused_as(readers.recent_folders(recent_cap * 2).then((found) => folder_rows(found, recent_cap, names)), []) : [],
-        tab_cap > 0 ? refused_as(readers.tabs().then((found) => open_tab_rows(found, tab_cap)), []) : [],
+        recent_cap > 0 ? readers.recent_folders(recent_cap * 2).then((found) => folder_rows(found, recent_cap, names)).catch(warn_and_go("start page recent folders read", [])) : [],
+        tab_cap > 0 ? readers.tabs().then((found) => open_tab_rows(found, tab_cap)).catch(warn_and_go("start page open tabs read", [])) : [],
     ]);
     const sections: ListSection[] = [];
     if (favorites.length > 0) sections.push({ title: "Favorite folders", rows: favorites });
@@ -82,14 +82,25 @@ export async function read_sections(settings: ListSettings, readers: PageReaders
 }
 
 declare const messenger: {
-    folders: { query(query: { isFavorite?: boolean; sort?: "lastUsed"; limit?: number }): Promise<ReadFolder[]> };
-    tabs: { query(query: object): Promise<ReadTab[]> };
+    folders: { query(query: { isFavorite?: boolean; recent?: true; limit?: number }): Promise<ReadFolder[]> };
+    tabs: { query(query: object): Promise<ReadTab[]>; getCurrent(): Promise<{ id?: number } | undefined> };
+    mailTabs: { query(query: object): Promise<{ id?: number; displayedFolder?: ReadFolder }[]> };
     accounts: { list(): Promise<{ id: string; name: string }[]> };
 };
 
+/** The tabs without the one that shows this page, whose title is the page's own. A mail tab takes the name of its folder, because every mail tab would read "Mail" otherwise. */
+async function read_open_tabs(): Promise<ReadTab[]> {
+    const [tabs, mail_tabs, current] = await Promise.all([messenger.tabs.query({}), messenger.mailTabs.query({}), messenger.tabs.getCurrent()]);
+    const folder_of = new Map(mail_tabs.map((tab) => [tab.id, tab.displayedFolder]));
+    return tabs.filter((tab) => tab.id !== current?.id).map((tab) => {
+        const folder = folder_of.get(tab.id);
+        return folder === undefined ? tab : { ...tab, title: folder.name ?? folder.path };
+    });
+}
+
 export const messenger_page_readers: PageReaders = {
     favorite_folders: () => messenger.folders.query({ isFavorite: true }),
-    recent_folders: (limit) => messenger.folders.query({ sort: "lastUsed", limit }),
-    tabs: () => messenger.tabs.query({}),
+    recent_folders: (limit) => messenger.folders.query({ recent: true, limit }),
+    tabs: read_open_tabs,
     account_names: async () => new Map((await messenger.accounts.list()).map((account) => [account.id, account.name])),
 };

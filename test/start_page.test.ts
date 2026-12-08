@@ -184,3 +184,17 @@ test("goStartPage runs cmd_goStartPage in the front mail tab of the most recent 
         platform.restore();
     }
 });
+
+test("a user who unticks Thunderbird's start page switch while DesertBird holds it keeps it off at the next start and at a disable", async () => {
+    const run = await profile({ [ENABLED_PREF]: false });
+    await run.start().holdStartPage();
+    assert.equal(run.user_enabled(), true);
+    run.prefs.setBoolPref(ENABLED_PREF, false);
+    run.stop("quit");
+    await run.start().holdStartPage();
+    assert.equal(run.user_url(), OWN_URL);
+    assert.equal(run.user_enabled(), false);
+    run.stop("disable");
+    assert.equal(run.user_url(), "(app default)");
+    assert.equal(run.user_enabled(), false);
+});

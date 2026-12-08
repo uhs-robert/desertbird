@@ -53,7 +53,10 @@ function read_mode(message: unknown): BodyModeRequest | undefined {
     return request["mode"] === "insert" || request["mode"] === "normal" ? { type: "body.mode", mode: request["mode"] } : undefined;
 }
 
-type Sender = { tab?: { id?: number; windowId?: number } };
+type Sender = { tab?: { id?: number; windowId?: number }; url?: string };
+
+// The start page sits in the message pane over a message that may stay selected, so its keys act on no message. The mail tab reports the selection as displayed.
+const is_start_page_sender = (sender: Sender): boolean => /^moz-extension:\/\/[^/]+\/start\/start\.html$/.test((sender.url ?? "").split(/[?#]/)[0] ?? "");
 
 /** Answers a runtime message of the body script, or returns undefined for a message that is not one. The window and the messages come from the sender, which a mail cannot write. */
 export function create_body_requests(deps: BodyRequestDeps): (message: unknown, sender: Sender) => Promise<unknown> | undefined {
@@ -76,7 +79,7 @@ export function create_body_requests(deps: BodyRequestDeps): (message: unknown, 
         // A window that is gone or cannot be read has no commands: the check never falls back to the larger set.
         if (window_type === undefined || window_type === COMPOSE_WINDOW_TYPE || !(await deps.allowed()).has(request.command)) return {};
         // A page of the add-on is a tab with no message. The call may refuse for a page, and the key then runs with no messages.
-        const message_ids = (await deps.api.messageDisplay.getDisplayedMessages(tab_id).catch((error: unknown) => (console.error("desertbird body request:", error), []))).map((message) => message.id);
+        const message_ids = is_start_page_sender(sender) ? [] : (await deps.api.messageDisplay.getDisplayedMessages(tab_id).catch((error: unknown) => (console.error("desertbird body request:", error), []))).map((message) => message.id);
         await deps.run({ command: request.command, args: request.args, count: request.count, windowId: window_id, messageIds: message_ids });
         return {};
     }

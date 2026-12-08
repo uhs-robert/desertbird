@@ -69,6 +69,15 @@ test("a compose window sends no body.invoke that runs: every command is refused,
     assert.deepEqual(calls, []);
 });
 
+test("a key on the start page runs with no message ids, though the mail tab has a message selected", async () => {
+    const { handle, ran, calls } = compose_requests("normal");
+    const tab = { id: 4, windowId: 9 };
+    await handle({ type: "body.invoke", command: "msg.archive", args: {}, count: 1 }, { tab, url: "moz-extension://abc-123/start/start.html" });
+    await handle({ type: "body.invoke", command: "msg.archive", args: {}, count: 1 }, { tab, url: "mailbox-message://nobody@Local%20Folders/Inbox#1" });
+    assert.deepEqual(ran.map((invocation) => invocation.messageIds), [[], [5]]);
+    assert.deepEqual(calls, ["displayed"]);
+});
+
 test("a message window cannot run the compose commands", async () => {
     const { handle, ran } = compose_requests("messageDisplay");
     await handle({ type: "body.invoke", command: "compose.save", args: {}, count: 1 }, compose_sender);
