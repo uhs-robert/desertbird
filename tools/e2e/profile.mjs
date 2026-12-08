@@ -203,6 +203,7 @@ const SHOTS_PREFS = {
   "mail.identity.id1.fullName": SHOTS_USER.name,
   "mail.identity.id1.useremail": SHOTS_USER.address,
 };
+export const OLD_START_PAGE_PREFS = { "mailnews.start_page.url": "about:blank", "mailnews.start_page.enabled": false };
 const SHOTS_FOLDERS = ["Archives", "Sent", "Drafts"];
 
 // kind "owner" is the default plus the prefs a window a person looks at needs: no first-run policy tab. owner-test uses it.
@@ -242,10 +243,12 @@ export function build_profile(profile_dir, { kind = "default" } = {}) {
   // Kind "message_remote" lets mail load remote content. The others keep the default, which blocks it.
   const remote_prefs = kind === "message_remote" ? { "mailnews.message_display.disable_remote_image": false } : {};
   const owner_prefs = kind === "owner" ? OWNER_PREFS : {};
+  // The old start page that the start_page piece checks DesertBird gives back: user values, so the backup holds them and the restore sets them again.
+  const start_page_prefs = kind === "start_page" ? OLD_START_PAGE_PREFS : {};
   // Kind "message_header" shows the dark scheme, the only one where the message header shows its day/night switch.
   const header_prefs = kind === "message_header" ? THEME_PREFS.default_os_dark : {};
   const shots_prefs = kind === "shots" ? SHOTS_PREFS : {};
-  const prefs = { ...BASE_PREFS, ...(kind === "owner" ? {} : E2E_ONLY_PREFS), ...identity_prefs, ...owner_prefs, ...mail_prefs, ...remote_prefs, ...header_prefs, ...shots_prefs, ...THEME_PREFS[process.env.E2E_THEME ?? ""], ...(process.env.E2E_CONSOLE ? CONSOLE_PREFS : {}), "mail.server.server1.directory": folder_dir };
+  const prefs = { ...BASE_PREFS, ...(kind === "owner" ? {} : E2E_ONLY_PREFS), ...identity_prefs, ...owner_prefs, ...start_page_prefs, ...mail_prefs, ...remote_prefs, ...header_prefs, ...shots_prefs, ...THEME_PREFS[process.env.E2E_THEME ?? ""], ...(process.env.E2E_CONSOLE ? CONSOLE_PREFS : {}), "mail.server.server1.directory": folder_dir };
   writeFileSync(join(profile_dir, "user.js"), Object.entries(prefs).map(([name, value]) => `user_pref(${JSON.stringify(name)}, ${JSON.stringify(value)});`).join("\n") + "\n");
   // nativeMessaging is an optional permission that the options page asks for with a prompt, and a headless run has no one to allow it. The app keeps granted optional permissions in the profile's extension-preferences.json. The editor kinds need the grant for the native host.
   if (kind.startsWith("compose_editor")) writeFileSync(join(profile_dir, "extension-preferences.json"), JSON.stringify({ "desertbird@uhs-robert": { permissions: ["nativeMessaging"], origins: [] } }));

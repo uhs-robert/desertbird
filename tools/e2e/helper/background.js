@@ -185,6 +185,11 @@ async function tab_command(command) {
     const own = (await browser.management.getAll()).find((addon) => addon.name === "DesertBird");
     return { opened: await browser.runtime.sendMessage(own.id, command.args.page) };
   }
+  // The start_page kind installs a copy of DesertBird that uninstalls itself on this message. management.setEnabled is refused for it, and an uninstall runs the same shutdown (`isAppShutdown` false) as a disable.
+  if (command.name === "uninstall_desertbird") {
+    const own = (await browser.management.getAll()).find((addon) => addon.name === "DesertBird");
+    return { sent: await browser.runtime.sendMessage(own.id, "uninstall").catch((error) => String(error)) };
+  }
   if (command.name === "open_popup_window") return { opened: (await browser.windows.create({ type: "popup", url: "about:blank" })).id };
   if (command.name === "open_normal_window") return { opened: (await browser.windows.create({ type: "normal", ...command.args })).id };
   // The remove call can outlast the answer on a main window, so it is not awaited.
@@ -316,7 +321,7 @@ async function poll_forever() {
       } else if (command.name === "clear_clipboard") {
         await clipboard_text("");
         await post({ seq: command.seq, cleared: true });
-      } else if (["open_content_tab", "open_own_page", "open_popup_window", "close_popup_window", "open_normal_window", "close_normal_window", "open_message_tab", "open_mail_tab", "move_first_tab", "select_tab", "remove_tab", "reset_tabs", "open_web_tab", "open_helper_page"].includes(command.name)) {
+      } else if (["open_content_tab", "open_own_page", "open_popup_window", "close_popup_window", "open_normal_window", "close_normal_window", "open_message_tab", "open_mail_tab", "move_first_tab", "select_tab", "remove_tab", "reset_tabs", "open_web_tab", "open_helper_page", "uninstall_desertbird"].includes(command.name)) {
         await post({ seq: command.seq, ...(await tab_command(command)) });
       } else if (command.name === "click_link") {
         const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
@@ -333,6 +338,11 @@ async function poll_forever() {
         const folder = flat_folders((await browser.accounts.list(true)).flatMap((account) => account.folders ?? [])).find((candidate) => candidate.path === command.args.path);
         for (const text of command.args.messages) await browser.messages.import(new File([text], "arrival.eml"), folder, { read: false });
         await post({ seq: command.seq, imported: command.args.messages.length });
+      } else if (command.name === "set_favorite") {
+        // The start page lists favorite folders, and the fixture marks none.
+        const folder = flat_folders((await browser.accounts.list(true)).flatMap((account) => account.folders ?? [])).find((candidate) => candidate.path === command.args.path);
+        await browser.folders.update(folder, { isFavorite: true });
+        await post({ seq: command.seq, favorite: folder.path });
       } else if (command.name === "query_folder") {
         await post({ seq: command.seq, ...(await query_folder(command.args)) });
       }

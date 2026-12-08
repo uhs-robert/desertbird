@@ -1,0 +1,102 @@
+// The start page: DesertBird holds it as the message pane start page, shows the clock and the lists, takes DesertBird keys, and gives the old start page back at an uninstall but not at a quit.
+// The old start page is two user prefs in user.js (`OLD_START_PAGE_PREFS`). The helper add-on cannot read prefs, so the checks read `prefs.js` of the profile, which Thunderbird writes soon after a pref changes and at a quit.
+
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { sleep, KEY_LIST_REGION, drawn_since } from "../predicates.mjs";
+
+export const areas = ["start_page"];
+
+// A copy of the xpi that uninstalls itself on the helper's message. The own pages kind uses the same route to open pages.
+const UNINSTALL_SCRIPT = `messenger.runtime.onMessageExternal.addListener((message) => (message === "uninstall" ? messenger.management.uninstallSelf({ showConfirmDialog: false }).then(() => true) : false));\n`;
+
+// The message pane of the 1280x720 window: the right column, right of the thread list.
+const MESSAGE_PANE_REGION = "620,100 640x560";
+
+// The command hint under the lists: static text at the bottom of the pane, so the same pixels whenever the page is up (the clock and the lists move). The pane is a column in Thunderbird and a band under the list in Betterbird, so the region spans both.
+const COMMAND_HINT_REGION = "560,672 520x20";
+
+const pref_in = (profile_dir, name) => {
+  const line = readFileSync(join(profile_dir, "prefs.js"), "utf8").split("\n").find((text) => text.startsWith(`user_pref(${JSON.stringify(name)},`));
+  return line === undefined ? undefined : JSON.parse(line.slice(line.indexOf(",") + 1, line.lastIndexOf(")")).trim());
+};
+
+async function run_start_page(instance, ctx) {
+  const { report, check, note, show_folder, hud_pixels, wait_pixels, close_command_line, wait_for } = ctx;
+  const { app, profile_dir } = instance;
+  const kind = "start_page";
+  const shot = async (name, line) => { const path = await instance.shot(`${app}_${name}`); report.shots.push({ app, kind, path, name, line }); return path; };
+  const wait_pref = (what, name, until) => wait_for(instance, what, async () => pref_in(profile_dir, name), until, { step_ms: 300, timeout_ms: 15000, soft: true });
+  const START_URL_PREF = "mailnews.start_page.url";
+  const BACKUP_PREF = "extensions.desertbird.start_page_backup";
+
+  // The first start: the old start page is in the profile, and DesertBird writes its own at startup and backs the old one up.
+  const own_url = await wait_pref("DesertBird to write its start page", START_URL_PREF, (value) => typeof value === "string" && value.endsWith("/start/start.html"));
+  check(app, kind, "DesertBird writes its own start page address at startup", typeof own_url === "string" && own_url.startsWith("moz-extension://"), `url ${own_url}`);
+  const backup = pref_in(profile_dir, BACKUP_PREF);
+  check(app, kind, "the old start page is backed up", typeof backup === "string" && JSON.parse(backup)[1] === "about:blank" && JSON.parse(backup)[2] === false, `backup ${backup}`);
+
+  // The old start page is gone from user.js, so after a restart the only source of the values is the backup.
+  const user_js = join(profile_dir, "user.js");
+  writeFileSync(user_js, readFileSync(user_js, "utf8").split("\n").filter((line) => !line.includes("mailnews.start_page.")).join("\n"));
+
+  // The lists: one favorite folder, and the open tabs list shows the mail tab.
+  note(app, kind, "set_favorite", JSON.stringify(await instance.ask("set_favorite", 20000, { path: "/Inbox" })));
+  // The helper shows the Inbox, because the keys that open it do not reach it in Thunderbird here (the default pieces fail the same way). A folder is what makes the message pane show the start page.
+  const shown_state = await show_folder(instance, "/Inbox");
+  check(app, kind, "the Inbox shows", shown_state.mail_tab?.folder === "/Inbox");
+  await sleep(3000);
+  await shot("start_page_on_folder", "message pane after the Inbox shows: the start page with the clock and the lists");
+  const hint_on_folder = await hud_pixels(instance, `${app}_hint_on_folder`, COMMAND_HINT_REGION);
+  // A click on a row, as a user does, puts the focus in the thread list, which the key needs. The point is on a row in both layouts: Betterbird puts the pane under a two-row list. A message replaces the page.
+  await instance.click(500, 152);
+  await sleep(2500);
+  const hint_with_message = await hud_pixels(instance, `${app}_hint_with_message`, COMMAND_HINT_REGION);
+  check(app, kind, "a selected message replaces the start page", hint_with_message !== hint_on_folder);
+  // Two presses, as the other pieces type a prefix: one wtype call with both keys drops the second.
+  await instance.press(["g"]);
+  await instance.press(["h"]);
+  const hint_after_gh = await wait_pixels(instance, "the start page to draw over the message", `${app}_hint_after_gh`, COMMAND_HINT_REGION, (hash) => hash === hint_on_folder, { timeout_ms: 8000 });
+  check(app, kind, "g h shows the start page over the message", hint_after_gh === hint_on_folder);
+  await sleep(1000);
+  await shot("start_page_after_gh", "message pane after g h: the clock, the date, the lists and the command hint show");
+
+  // A DesertBird key on the page: a click puts the focus in the page, and the colon key opens the command line.
+  await instance.click(800, 560);
+  await sleep(500);
+  const cmdline_before = await hud_pixels(instance, `${app}_start_cmdline_before`, KEY_LIST_REGION);
+  await instance.press([":"]);
+  const drawn = await wait_pixels(instance, "the command line to draw over the start page", `${app}_start_cmdline_open`, KEY_LIST_REGION, drawn_since(cmdline_before), { timeout_ms: 4000 });
+  check(app, kind, "the colon key opens the command line from the start page", drawn !== cmdline_before);
+  await shot("start_page_cmdline", "start page after the colon key: the command line shows");
+  await close_command_line(instance);
+
+  // A quit keeps the DesertBird start page: the restore reads Services.startup.shuttingDown, which is true there. A quit that restored would leave the old page in prefs.js.
+  const pid = instance.app_pid();
+  process.kill(-pid, "SIGTERM");
+  await wait_for(instance, "the app to quit", async () => instance.exited() !== null, (gone) => gone, { step_ms: 200, timeout_ms: 20000, soft: true });
+  const after_quit = pref_in(profile_dir, START_URL_PREF);
+  check(app, kind, "a quit leaves the DesertBird start page in the pref (shuttingDown is true in onShutdown)", after_quit === own_url, `url after the quit ${after_quit}`);
+  check(app, kind, "a quit keeps the backup", pref_in(profile_dir, BACKUP_PREF) === backup, `backup ${pref_in(profile_dir, BACKUP_PREF)}`);
+
+  // The next start shows the start page with no key, and keeps the backup the quit left.
+  await instance.restart();
+  await sleep(4000);
+  check(app, kind, "a restart keeps the first backup and does not back up the DesertBird address", pref_in(profile_dir, BACKUP_PREF) === backup, `backup ${pref_in(profile_dir, BACKUP_PREF)}`);
+
+  // An uninstall runs onShutdown with shuttingDown false, as a disable does. management.setEnabled is refused for an add-on in the profile folder.
+  const sent = await instance.ask("uninstall_desertbird", 20000);
+  note(app, kind, "uninstall request", JSON.stringify(sent));
+  const restored = await wait_pref("the old start page to come back", START_URL_PREF, (value) => value === "about:blank");
+  check(app, kind, "the uninstall gives the old start page address back", restored === "about:blank", `url ${restored}`);
+  check(app, kind, "the uninstall gives the old enabled value back", pref_in(profile_dir, "mailnews.start_page.enabled") === false, `enabled ${pref_in(profile_dir, "mailnews.start_page.enabled")}`);
+  check(app, kind, "the uninstall drops the backup", pref_in(profile_dir, BACKUP_PREF) === undefined, `backup ${pref_in(profile_dir, BACKUP_PREF)}`);
+}
+
+export const piece = {
+  kind: "start_page",
+  section: "main",
+  seeds: { desertbird_settings: { start_page: true, newtab_recent_tabs: true, newtab_favorite_folders: true, newtab_recent_folders: true } },
+  extra_script: UNINSTALL_SCRIPT,
+  run: (instance, ctx) => run_start_page(instance, ctx),
+};

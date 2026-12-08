@@ -44,6 +44,7 @@
   "betterbird/quick_reply_html/main": 21,
   "betterbird/quick_reply_plain/main": 23,
   "betterbird/reply_no_identity/main": 30,
+  "betterbird/start_page/main": 35,
   "betterbird/web/context_menu": 25,
   "betterbird/web/main": 132,
   "betterbird/zoom/main": 73,
@@ -92,6 +93,7 @@
   "thunderbird/quick_reply_html/main": 20,
   "thunderbird/quick_reply_plain/main": 20,
   "thunderbird/reply_no_identity/main": 30,
+  "thunderbird/start_page/main": 35,
   "thunderbird/web/context_menu": 25,
   "thunderbird/web/main": 135,
   "thunderbird/zoom/main": 72
