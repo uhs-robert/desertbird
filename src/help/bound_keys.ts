@@ -1,11 +1,13 @@
 // Which key runs a command, read from the keymaps the user runs. The Quick Start text names a key by a short name from `BINDINGS`, so a rebind or an unbind reaches the page.
 
-import type { KeymapConfig } from "../../vendor/desertfox/keymap.ts";
-import type { KeyBinding } from "../../vendor/desertfox/invocation.ts";
+import { ANY_KEY } from "../../vendor/desertfox/prefix_tree.ts";
+import type { TreeBranch, TreeNode } from "../../vendor/desertfox/prefix_tree.ts";
+import { default_of } from "../../vendor/desertfox/registry/params.ts";
+import { registry } from "../background/commands/index.ts";
 
-/** The keymap of each place a key works: the mail tab, a message document and a compose window. */
+/** The compiled tree of each place a key works: the mail tab, a message document and a compose window. These are the trees the runtime matches against, so a key the compiler dropped is not here. */
 export type Scope = "mail" | "message" | "compose";
-export type ScopedKeymaps = Record<Scope, KeymapConfig>;
+export type ScopedKeymaps = Record<Scope, TreeBranch | undefined>;
 
 /** A key fits when it runs exactly this command with exactly these args and no other step. */
 export type Binding = { scope: Scope; id: string; args?: Record<string, unknown> };
@@ -43,22 +45,39 @@ export const BINDINGS = {
 
 export type BindingName = keyof typeof BINDINGS;
 
-const same_args = (found: Record<string, unknown> | undefined, wanted: Record<string, unknown> | undefined): boolean => {
-    const left = Object.entries(found ?? {});
-    const right = wanted ?? {};
-    return left.length === Object.keys(right).length && left.every(([name, value]) => JSON.stringify(right[name]) === JSON.stringify(value));
-};
-
-const fits = (binding: Binding, step: KeyBinding | null | undefined): boolean => {
-    const only = Array.isArray(step) ? (step.length === 1 ? step[0] : undefined) : step;
-    return only !== null && only !== undefined && only.id === binding.id && same_args(only.args, binding.args);
-};
-
-/** Every key that runs the binding, shortest first. A tie keeps the keymap's own order. */
-export function bound_keys(keymaps: ScopedKeymaps, binding: Binding): string[] {
-    const keys = Object.entries(keymaps[binding.scope].normal ?? {}).filter(([, step]) => fits(binding, step)).map(([text]) => text);
-    return keys.sort((left, right) => left.length - right.length);
+/** The args with the command's defaults filled in, so a binding that leaves a default out equals one that spells it. */
+function with_defaults(id: string, args: Record<string, unknown> | undefined): Record<string, unknown> {
+    const command = registry.get(id);
+    const filled: Record<string, unknown> = { ...args };
+    for (const param of command?.params ?? []) {
+        const value = default_of(command!, param, filled);
+        if (filled[param.name] === undefined && value !== undefined && typeof value !== "object") filled[param.name] = value;
+    }
+    return filled;
 }
 
-/** The shortest key of a binding, or `undefined` when none is bound. */
-export const bound_key = (keymaps: ScopedKeymaps, name: BindingName): string | undefined => bound_keys(keymaps, BINDINGS[name])[0];
+function same_args(id: string, found: Record<string, unknown> | undefined, wanted: Record<string, unknown> | undefined): boolean {
+    const left = with_defaults(id, found);
+    const right = with_defaults(id, wanted);
+    const names = new Set([...Object.keys(left), ...Object.keys(right)]);
+    return [...names].every((name) => JSON.stringify(left[name]) === JSON.stringify(right[name]));
+}
+
+/** Every key that runs the binding as its only step, fewest presses first. A tie keeps the tree's own order. */
+export function bound_keys(keymaps: ScopedKeymaps, binding: Binding): string[][] {
+    const found: string[][] = [];
+    const walk = (node: TreeNode, path: string[]): void => {
+        if (node.kind === "branch") {
+            for (const [token, child] of Object.entries(node.children)) if (token !== ANY_KEY) walk(child, [...path, token]);
+            return;
+        }
+        const [step] = node.steps;
+        if (node.steps.length === 1 && step!.invocation.id === binding.id && same_args(binding.id, step!.invocation.args, binding.args)) found.push(path);
+    };
+    const root = keymaps[binding.scope];
+    if (root !== undefined) walk(root, []);
+    return found.sort((left, right) => left.length - right.length);
+}
+
+/** The key with the fewest presses for a binding, or `undefined` when none is bound. */
+export const bound_key = (keymaps: ScopedKeymaps, name: BindingName): string | undefined => bound_keys(keymaps, BINDINGS[name])[0]?.join("");

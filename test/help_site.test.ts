@@ -155,12 +155,12 @@ test("Escape closes an open drawer and goes no further, but a hidden menu button
 });
 
 /** Runs the real `main.ts` against `home.html` and returns the window, so a test can change the hash. */
-async function run_main(hash: string) {
+async function run_main(hash: string, during_read: () => Promise<void> = async () => {}) {
     const html = readFileSync(join(root, "src", "help", "home.html"), "utf8").replace(/<link[^>]*>|<script[^>]*><\/script>/g, "");
     const dom = new JSDOM(html, { url: `moz-extension://x/help/home.html${hash}` });
     const stored: Record<string, unknown> = {};
     const change_listeners: ((changes: object, area: string) => void)[] = [];
-    const messenger = { storage: { local: { get: async () => ({ ...stored }), set: async () => {} }, onChanged: { addListener: (listener: (changes: object, area: string) => void) => void change_listeners.push(listener) } } };
+    const messenger = { storage: { local: { get: async () => { const snapshot = { ...stored }; await during_read(); return snapshot; }, set: async () => {} }, onChanged: { addListener: (listener: (changes: object, area: string) => void) => void change_listeners.push(listener) } } };
     const scrolled: unknown[][] = [];
     dom.window.scrollTo = ((...args: unknown[]) => void scrolled.push(args)) as typeof dom.window.scrollTo;
     Object.assign(globalThis, { window: dom.window, document: dom.window.document, location: dom.window.location, messenger });
@@ -258,6 +258,29 @@ test("a saved binding redraws the Quick Start page, and a binding saved while Ho
     store_keymap({ normal: { gg: null, Z: null, Y: { id: "motion.top" } } });
     document.defaultView!.location.hash = "#/quick-start";
     await until(() => keys_of().includes("Y") && !keys_of().includes("Z"));
+});
+
+test("an older read that ends after a newer one does not replace its keys", async () => {
+    let hold_first: (() => void) | undefined;
+    let holds = 0;
+    const { document, store_keymap } = await run_main("#/quick-start", async () => {
+        if (holds === 0 || hold_first === undefined) return;
+        holds -= 1;
+        await new Promise<void>((resolve) => void (hold_first = resolve));
+    });
+    const keys_of = () => [...document.querySelectorAll(".desertfox-help-page kbd.desertfox-keycap")].map((cap) => cap.textContent);
+    await until(() => keys_of().includes("j"));
+    hold_first = () => {};
+    holds = 1;
+    store_keymap({ normal: { j: null, Y: { id: "motion.down" } } });
+    await until(() => holds === 0);
+    const release_older = hold_first;
+    store_keymap({ normal: { j: null, Z: { id: "motion.down" } } });
+    await until(() => keys_of().includes("Z"));
+    release_older();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.ok(keys_of().includes("Z"));
+    assert.ok(!keys_of().includes("Y"));
 });
 
 test("a command route scrolls to and focuses that command's card", async () => {
