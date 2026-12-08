@@ -101,10 +101,10 @@ function message_document(age_ms: number, starting?: string) {
     return document_with(about_message);
 }
 
-test("a message body whose body script is starting is typing for 1 s from the marker, so its keys reach the script's queue", () => {
+test("a message body whose body script is starting is starting for 1 s from the marker, so its keys reach the script's queue", () => {
     const tab: FrontTab = { mode: "mailMessageTab", browser_is_remote: false };
-    assert.equal(situation_of(message_document(50, String(Date.now())), tab, event()), "typing");
-    assert.equal(situation_of(message_document(50, String(Date.now() - BODY_SCRIPT_STARTING_MS + 100)), tab, event()), "typing");
+    assert.equal(situation_of(message_document(50, String(Date.now())), tab, event()), "starting");
+    assert.equal(situation_of(message_document(50, String(Date.now() - BODY_SCRIPT_STARTING_MS + 100)), tab, event()), "starting");
     assert.equal(situation_of(message_document(5000, String(Date.now() - BODY_SCRIPT_STARTING_MS)), tab, event()), "message", "a script that died while starting holds no key");
 });
 

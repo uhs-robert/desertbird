@@ -23,9 +23,12 @@ export const KEYMAP_STORAGE_KEY = "desertbird_compiled_keymap";
  */
 export const BODY_SCRIPT_LIVE_ATTRIBUTE = "data-desertbird-keys";
 
-/** Set by the body script on its first line, with its `Date.now()` as the value, and removed once its keys go live or fail to. While it is younger than `BODY_SCRIPT_STARTING_MS`, the script queues the keys and the page keys of `pages.js` leave them to it. The age bound keeps a script that died while starting from holding the keys. */
+/** Set by the body script on its first line, with its `Date.now()` as the value, and removed once its keys go live or fail to. While it is younger than `BODY_SCRIPT_STARTING_MS`, the script queues the plain keys and `BODY_SCRIPT_STARTING_NAMED_KEYS`, and the page keys of `pages.js` leave those to it. The age bound keeps a script that died while starting from holding the keys. */
 export const BODY_SCRIPT_STARTING_ATTRIBUTE = "data-desertbird-starting";
 export const BODY_SCRIPT_STARTING_MS = 1000;
+
+/** The named keys a starting body queues and a loading body drops, beside the plain printable keys. They take part in a sequence or a hold (`] Space u`, a Backspace in a sequence, the Escape that ends a hold). Every other named key and every chord passes as it does with no body script, so Delete, the arrows and Enter still reach Thunderbird. */
+export const BODY_SCRIPT_STARTING_NAMED_KEYS: readonly string[] = ["<Space>", "<Backspace>", "<Escape>"];
 
 /** Set on the main window's root element while a hint pick of the `hints` Experiment shows labels. The page keys of `pages.js` listen on the same window root ahead of the pick, and they pass every key while it is set. A marker and not a call, because the two bundles share no state. */
 export const HINTS_LIVE_ATTRIBUTE = "data-desertbird-hints";
