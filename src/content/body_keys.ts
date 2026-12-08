@@ -7,7 +7,7 @@ import { is_typing_element } from "../chrome/focus.ts";
 import type { FocusNode } from "../chrome/focus.ts";
 import { NORMAL_MODE, is_plain_printable, matcher_for_tree, report_of } from "../shared/keymap_tree.ts";
 import { BODY_SCRIPT_LIVE_ATTRIBUTE, HINT_STYLE_STORAGE_KEY, KEYMAP_STORAGE_KEY, MESSAGE_SCROLL_STEP_PX, SETTINGS_STORAGE_KEY } from "../shared/protocol.ts";
-import type { BodyFindReply, BodyFindRequest, BodyHintsRequest, BodyInvokeRequest, BodyModeRequest, BodyOpenLinkRequest, BodyPendingRequest, BodyResumeRequest, BodyTreeField, BodyTreeRequest, BodyYankRequest, HintAction, JsonValue } from "../shared/protocol.ts";
+import type { BodyFindReply, BodyFindRequest, BodyHintsRequest, BodyInvokeRequest, BodyModeRequest, BodyOpenLinkRequest, BodyPendingRequest, BodyTreeField, BodyTreeReply, BodyTreeRequest, BodyYankRequest, HintAction, JsonValue } from "../shared/protocol.ts";
 import { leaves_insert } from "../chrome/escape_rule.ts";
 import { create_finder } from "./body_find.ts";
 import type { FindWindow, Finder } from "./body_find.ts";
@@ -49,7 +49,7 @@ export interface BodyStorage {
 
 /** The ways to reach the background page: send a request, and answer the ones it sends. */
 export interface BodyRuntime {
-    sendMessage(message: BodyHintsRequest | BodyInvokeRequest | BodyModeRequest | BodyOpenLinkRequest | BodyPendingRequest | BodyResumeRequest | BodyTreeRequest | BodyYankRequest): Promise<unknown>;
+    sendMessage(message: BodyHintsRequest | BodyInvokeRequest | BodyModeRequest | BodyOpenLinkRequest | BodyPendingRequest | BodyTreeRequest | BodyYankRequest): Promise<unknown>;
     onMessage: { addListener(listener: (message: unknown) => Promise<BodyFindReply> | undefined): void };
 }
 
@@ -108,8 +108,8 @@ function tree_of_record(record: unknown, tree_field: TreeField): { version: numb
     return typeof tree?.version === "number" ? { version: tree.version, root: tree.root } : null;
 }
 
-/** Starts the keys of one message document. `open_pick` runs on a picked link or button. A yank sends the text to the background, which owns the clipboard. The default asks the background for a trusted Enter. A page of the add-on passes a script click: it has no mail to lie about a link, and the trusted Enter is refused outside the message pane. The tree comes from storage and follows `storage.onChanged`. Until a tree is in, no key is touched and the live marker stays off. Resolves to a switch to another tree field. */
-export async function start_body_script(window: BodyWindow, storage: BodyStorage, runtime: BodyRuntime, open_pick: (element: HintElement) => void = () => void runtime.sendMessage({ type: "body.open_link" }).catch(log_error), tree_field: TreeField = "message_tree", parent_pick: (action: HintAction | undefined) => Promise<number> = async () => -1): Promise<(tree: TreeField, held?: unknown) => void> {
+/** Starts the keys of one message document. `open_pick` runs on a picked link or button. A yank sends the text to the background, which owns the clipboard. The default asks the background for a trusted Enter. A page of the add-on passes a script click: it has no mail to lie about a link, and the trusted Enter is refused outside the message pane. The tree comes from storage and follows `storage.onChanged`. Until a tree is in, no key is touched and the live marker stays off. `first_tree` is the first answer to `body.tree`, waited for before the keys go live, so a hold it hands over is open before the first key. Resolves to a switch for a later answer. */
+export async function start_body_script(window: BodyWindow, storage: BodyStorage, runtime: BodyRuntime, open_pick: (element: HintElement) => void = () => void runtime.sendMessage({ type: "body.open_link" }).catch(log_error), tree_field: TreeField = "message_tree", parent_pick: (action: HintAction | undefined) => Promise<number> = async () => -1, first_tree?: Promise<unknown>): Promise<(answer: unknown) => void> {
     let matcher: ReturnType<typeof matcher_for_tree> | null = null;
     const root_element = window.document.documentElement;
     // Read once per document: each message loads the script anew, so a theme change shows on the next message.
@@ -271,20 +271,26 @@ export async function start_body_script(window: BodyWindow, storage: BodyStorage
         if (changes[SETTINGS_STORAGE_KEY]) context.step_px = scroll_step_of(changes[SETTINGS_STORAGE_KEY].newValue);
         if (changes[KEYMAP_STORAGE_KEY]) install(changes[KEYMAP_STORAGE_KEY].newValue);
     });
-    const stored = await storage.get([KEYMAP_STORAGE_KEY, SETTINGS_STORAGE_KEY, HINT_STYLE_STORAGE_KEY]);
+    const [stored, answer] = await Promise.all([storage.get([KEYMAP_STORAGE_KEY, SETTINGS_STORAGE_KEY, HINT_STYLE_STORAGE_KEY]), first_tree]);
     hint_colors = (stored[HINT_STYLE_STORAGE_KEY] as string | undefined) ?? hint_colors;
     context.step_px = scroll_step_of(stored[SETTINGS_STORAGE_KEY]);
     const letters = (stored[SETTINGS_STORAGE_KEY] as { hint_letters?: unknown } | undefined)?.hint_letters;
     hint_letters = typeof letters === "string" && letters.length >= 2 ? letters.toLowerCase() : undefined;
+    const { tree, held } = (answer ?? {}) as Partial<BodyTreeReply>;
+    if (tree) tree_field = tree;
     install(stored[KEYMAP_STORAGE_KEY]);
-    // Opens the group a held step of the document before left, as if `] Space` were typed again, with its panel. A key typed here first, insert mode or a keymap where the group no longer holds wins, and the hold ends.
-    function resume(held: unknown): void {
-        if (!matcher || !Array.isArray(held) || reported || insert) return;
-        const result = [...(held as string[]), "<Space>"].map((key) => matcher!.feed(NORMAL_MODE, key)).pop()!;
-        if (result.kind_ === "pending" && result.held_) report(report_of(result));
-        else matcher.reset();
+    // Opens the group a held step of the document before left, as if `] Space` were typed again, with its panel. No key can come first: the keys go live with this.
+    if (Array.isArray(held)) {
+        // `install` set the matcher, which the type check cannot see through the closure.
+        const installed = matcher as ReturnType<typeof matcher_for_tree> | null;
+        const result = installed && [...held, "<Space>"].map((key) => installed.feed(NORMAL_MODE, key)).pop();
+        if (result?.kind_ === "pending" && result.held_) report(report_of(result));
+        // With no tree, or a keymap where the group no longer holds, the panel the load kept up must still close. Nothing is typed here, so a plain report would send nothing.
+        else ((reported = "declined"), reset_sequence());
     }
-
-    // Takes the answers of `body.tree` and `body.resume`: switches the document to another tree of the same record, for a message window whose background answered late, then opens a hold the step before handed over.
-    return (tree, held) => (tree === tree_field || ((tree_field = tree), install(last_record)), resume(held));
+    // A later answer, for a message window whose background could not answer at first, only switches the tree. A hold never waits that long.
+    return (later) => {
+        const later_tree = (later as Partial<BodyTreeReply> | undefined)?.tree;
+        if (later_tree && later_tree !== tree_field) ((tree_field = later_tree), install(last_record));
+    };
 }

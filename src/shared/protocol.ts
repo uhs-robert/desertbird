@@ -58,13 +58,8 @@ export interface BodyInvokeRequest {
     command: string;
     args: Record<string, JsonValue>;
     count: number;
-    /** The group a hold kept open when the leaf ran (`["]"]`). A held step that loads the next message in a message window hands it to the new document (see `BodyResumeRequest`). */
+    /** The group a hold kept open when the leaf ran (`["]"]`). A held step that loads the next message in a message window hands it to the new document (see `BodyTreeReply`). */
     held?: string[] | undefined;
-}
-
-/** A new message document asks once, after `body.tree`, whether a held step of the document before it loaded it. The answer is the group to hold again (`["]"]`), or `null`. The background takes the tab, window and tree from the sender and hands each group out once. */
-export interface BodyResumeRequest {
-    type: "body.resume";
 }
 
 /** The keys typed so far in a half-typed sequence in a message document, counts left out. No keys means no sequence is pending. The background takes the window from the sender. `tree` names the keys the panel lists: a message document leaves it out and gets the message keys, an own page sends `own` and gets the page keys, and a message window sends `window`. */
@@ -588,9 +583,15 @@ export interface BodyHintsRequest {
     action?: HintAction | undefined;
 }
 
-/** The body script asks which tree of the keymap record its document runs, before it takes a key. The answer is a field name of the record: `window_tree` in a message window, else `message_tree`. Only the background can tell a message window from a tab. */
+/** The body script asks which tree of the keymap record its document runs, before it takes a key. Only the background can tell a message window from a tab. */
 export interface BodyTreeRequest {
     type: "body.tree";
+}
+
+/** The answer to `body.tree`. `tree` is a field name of the record: `window_tree` in a message window, else `message_tree`. `held` is the group of a hold that the step which loaded this document ran in (`["]"]`), to open again before the first key. The background takes the tab, window and tree from the sender and hands each step's group to one document. */
+export interface BodyTreeReply {
+    tree: BodyTreeField;
+    held?: string[];
 }
 
 export type BodyTreeField = "message_tree" | "window_tree";

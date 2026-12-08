@@ -102,14 +102,12 @@ async function run_window_step(instance, ctx) {
   }
   const starred = await after_keys(["m", "s"], "reading-sandbox", "m s to star the sandbox message", (flags) => flags.flagged === true);
   check(app, kind, "message window: m s stars the shown message", starred.flags["reading-sandbox@fixture.invalid"]?.flagged === true, flags_of("reading-sandbox")(starred));
-  // The new document asks for the hold right after it reads its keymap, a moment after it reports live, and a key before that runs at the root.
-  const HAND_OVER_MS = 1000;
+  // No pause after the new document reports live: its keys go live with the hold already open, so the next u must step at once.
   for (const [index, subject] of [SUBJECTS.remote, SUBJECTS.html, SUBJECTS.plain].entries()) {
     const since = Date.now();
     for (const key of index === 0 ? [["["], ["-k", "space"], ["u"]] : [["u"]]) await instance.press(key);
     const state = await wait_for_state(instance, shows(window_id, subject));
     await wait_for_state(instance, live_again(window_id, since));
-    await sleep(HAND_OVER_MS);
     check(app, kind, `message window: held [ step ${index + 1} shows ${subject}`, title_of(state, window_id) === subject, `title ${title_of(state, window_id)}`);
   }
   await shot("held_step_panel", "the message window after [ Space u u u: the plain message shows, with the held [ panel");
