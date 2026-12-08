@@ -174,7 +174,7 @@ const tree = () => ({
             i: leaf("mode.insert", "chrome"),
             "<C-i>": leaf("mode.insert", "chrome"),
             "<Space>": unrepeatable_chrome("select.toggle"),
-            w: { kind: "branch", children: { r: leaf("pane.resize_mode", "chrome") } },
+            e: { kind: "branch", children: { r: leaf("pane.resize_mode", "chrome") } },
             "<C-b>": { kind: "branch", children: { y: leaf("msg.read", "background") } },
             r: leaf("msg.read", "background"),
             "=": leaf("msg.sort", "background"),
@@ -1674,11 +1674,11 @@ test("Backspace with no sequence goes to Thunderbird", () => {
     assert.deepEqual(pending.map((event) => event.keys).filter((keys) => keys.length > 0), []);
 });
 
-// Resize mode. `w r` starts it, and in it h l j k and = emit `pane.resize` and every other plain key is swallowed.
-const enter_resize = (window: FakeWindow) => (press(window, "w"), press(window, "r"));
+// Resize mode. `e r` starts it, and in it h l j k and = emit `pane.resize` and every other plain key is swallowed.
+const enter_resize = (window: FakeWindow) => (press(window, "e"), press(window, "r"));
 const resizes = (emitted: KeysInvocation[]) => emitted.filter((event) => (event.command as string) === "pane.resize").map((event) => [event.args, event.count]);
 
-test("w r starts resize mode, which is told once, and h l j k = emit pane.resize with the direction", () => {
+test("e r starts resize mode, which is told once, and h l j k = emit pane.resize with the direction", () => {
     const { windows, emitted, modes, runtime } = setup();
     runtime.install(tree());
     const window = windows[0]!;
@@ -1744,7 +1744,7 @@ test("a count typed before Escape does not carry into the next mode", () => {
     assert.deepEqual(resizes(emitted), [[{ direction: "right" }, 1]]);
 });
 
-test("w r while in the mode does nothing more: it is one swallowed w and r, and the mode is told once", () => {
+test("e r while in the mode does nothing more: it is one swallowed e and r, and the mode is told once", () => {
     const { windows, emitted, modes, runtime } = setup();
     runtime.install(tree());
     const window = windows[0]!;
@@ -2118,7 +2118,7 @@ test("focus moving into the reading pane keeps resize mode, and focus moving bac
     const { windows, modes, runtime } = setup();
     runtime.install(tree());
     const window = windows[0]!;
-    press(window, "w");
+    press(window, "e");
     press(window, "r");
     window.move_focus(true);
     assert.deepEqual(modes, ["resize"]);
