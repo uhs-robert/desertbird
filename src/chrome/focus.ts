@@ -1,13 +1,14 @@
 // Finds out where a key is going: a text field, the reading pane or an open menu. The top window sees keys from every document below it, so the event target alone can name the wrapping element and not the field.
 
 import { OVERLAY_BROWSER_ID, OVERLAY_LOADING_ID } from "./overlay_id.ts";
-import { BODY_SCRIPT_LIVE_ATTRIBUTE, HINTS_DONE_ATTRIBUTE } from "../shared/protocol.ts";
+import { BODY_SCRIPT_LIVE_ATTRIBUTE, HINTS_DONE_ATTRIBUTE, START_PAGE_PATH } from "../shared/protocol.ts";
 
 export interface FocusNode {
     localName?: string;
     id?: string;
     isContentEditable?: boolean;
     shadowRoot?: { activeElement: FocusNode | null } | null;
+    currentURI?: { spec: string } | null;
     contentDocument?: FocusDocument | null;
     matches?(selector: string): boolean;
 }
@@ -62,17 +63,20 @@ export const innermost_focus = (document: FocusDocument): FocusNode | null => fo
 // `messageBrowser` holds about:message inside about:3pane, and `messagepane`, the message body, sits inside about:message.
 const READING_PANE_IDS = new Set(["messageBrowser", "messagepane"]);
 
+// The start page loads in the message pane's `#webBrowser`, a remote browser the walk cannot enter, so its URL is the mark. The page runs `page_keys.js`, so it takes its own keys as a message body does.
+const is_start_page = (node: FocusNode): boolean => node.id === "webBrowser" && node.currentURI?.spec.endsWith(START_PAGE_PATH) === true;
+
 /** The pane that holds the focus, as its place on screen: 0 the folder pane, 1 the thread list, 2 the reading pane. Anything else in the mail tab, such as a column header, counts as the thread list. Plain numbers and not named constants, because each name costs bytes in the size-guarded parent bundle. The outermost pane element wins, so an element of the mail itself with the id `folderTree` stays in the reading pane. */
 export function focused_pane(document: FocusDocument): number {
     const id = focus_chain(document).find((node) => node.id === "folderTree" || READING_PANE_IDS.has(node.id ?? ""))?.id;
     return id === "folderTree" ? 0 : id ? 2 : 1;
 }
 
-/** Whether focus sits in the reading pane, whatever the element inside it. */
-export const in_reading_pane = (document: FocusDocument): boolean => focused_pane(document) === 2;
+/** Whether focus sits in the reading pane, whatever the element inside it, or on the start page. `focused_pane` stays without the start page check, so the app bundle, which counts panes with it, does not carry it. */
+export const in_reading_pane = (document: FocusDocument): boolean => focused_pane(document) === 2 || focus_chain(document).some(is_start_page);
 
-/** Whether the document that holds the focus is a message body that runs the body script. Only the innermost document counts: the script runs in the top frame only, so a key from a frame in the mail never reaches it. Focus in the message header or the thread list is in another document. */
-export const body_script_is_live = (document: FocusDocument): boolean => focus_chain(document).findLast((node) => node.contentDocument)?.contentDocument?.documentElement?.hasAttribute(BODY_SCRIPT_LIVE_ATTRIBUTE) === true;
+/** Whether the document that holds the focus is a message body that runs the body script, or the start page, which runs the page script. Only the innermost document counts: the script runs in the top frame only, so a key from a frame in the mail never reaches it. Focus in the message header or the thread list is in another document. */
+export const body_script_is_live = (document: FocusDocument): boolean => focus_chain(document).some(is_start_page) || focus_chain(document).findLast((node) => node.contentDocument)?.contentDocument?.documentElement?.hasAttribute(BODY_SCRIPT_LIVE_ATTRIBUTE) === true;
 
 // A menu or panel shows from the moment it opens until it closes. Its `open` attribute stays unset, so only `state` tells.
 const SHOWN_POPUP_STATES = new Set(["showing", "open"]);
