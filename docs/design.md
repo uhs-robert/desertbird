@@ -289,33 +289,33 @@ DesertFox has one content script per web page. Thunderbird draws its tabs (calen
 
 ## Bundle size guards
 
-The build fails when a bundle passes its guard (`tools/build.mjs`). Each guard has a ceiling that the build and `test/build.test.ts` also enforce. The rules are in `AGENTS.md`. This section keeps the history of each guard. Sizes are minified bytes.
+The build fails when a bundle passes its guard (`tools/build.mjs`). Each guard has a ceiling that the build and `test/build.test.ts` also enforce. The rules are in `AGENTS.md`. The build writes each bundle readable and minifies a copy in memory to measure it (esbuild `minify`, `keepNames` off), so guards and ceilings count minified bytes while `dist/` stays what the store reviewer reads. The history below is in unminified bytes up to the reset in issue 248, which set every guard and ceiling again from the minified sizes. Sizes in the history prose are readable bytes and are not comparable to the table.
 
 | Bundle | Guard | Ceiling |
 | --- | --- | --- |
-| `experiment/keys.js` | 23552 | 40960 |
-| `experiment/overlay.js` | 27212 | 40960 |
-| `experiment/app.js` | 12645 | 12800 |
-| `experiment/folderpane.js` | 6412 | 10240 |
-| `experiment/zoom.js` | 3544 | 6144 |
-| `experiment/startpage.js` | 4096 | 6144 |
-| `experiment/composewin.js` | 11776 | 15360 |
-| `experiment/filter.js` | 5632 | 8192 |
-| `experiment/menukeys.js` | 5632 | 8192 |
-| `experiment/context.js` | 5691 | 9216 |
-| `experiment/context_actor_child.sys.mjs` | 1898 | 3072 |
-| `content/message_display.js` | 15872 | 24576 |
-| `experiment/hints.js` | 20218 | 20480 |
-| `experiment/pages.js` | 25088 | 34816 |
-| `experiment/key_matcher.sys.mjs` | 7168 | 10752 |
-| `experiment/page_actor_child.sys.mjs` | 8704 | 11264 |
-| `experiment/page_actor_parent.sys.mjs` | 5632 | 9216 |
-| `experiment/page_hints_child.sys.mjs` | 9216 | 10240 |
-| `content/page_keys.js` | 15872 | 32768 |
-| `content/key_matcher.js` | 8704 | 12288 |
-| `content/compose_keys.js` | 4012 | 8192 |
+| `experiment/keys.js` | 11264 | 17408 |
+| `experiment/overlay.js` | 14336 | 21504 |
+| `experiment/app.js` | 7168 | 11264 |
+| `experiment/folderpane.js` | 4608 | 7168 |
+| `experiment/zoom.js` | 2048 | 3072 |
+| `experiment/startpage.js` | 2560 | 4096 |
+| `experiment/composewin.js` | 6144 | 9216 |
+| `experiment/filter.js` | 3072 | 5120 |
+| `experiment/menukeys.js` | 3072 | 5120 |
+| `experiment/context.js` | 3072 | 5120 |
+| `experiment/context_actor_child.sys.mjs` | 1024 | 2048 |
+| `content/message_display.js` | 8192 | 12288 |
+| `experiment/hints.js` | 10752 | 16384 |
+| `experiment/pages.js` | 12288 | 18432 |
+| `experiment/key_matcher.sys.mjs` | 3584 | 6144 |
+| `experiment/page_actor_child.sys.mjs` | 5120 | 8192 |
+| `experiment/page_actor_parent.sys.mjs` | 3072 | 5120 |
+| `experiment/page_hints_child.sys.mjs` | 5120 | 8192 |
+| `content/page_keys.js` | 8192 | 12288 |
+| `content/key_matcher.js` | 4096 | 6144 |
+| `content/compose_keys.js` | 512 | 1024 |
 
-The ceilings are provisional, about 1.5 times the guard of the day they were set (2026-11-18). A guard rises in steps of 512 bytes. The guards above predate that step and are not multiples of it, so the step applies to later raises only.
+Each guard is the minified size of the bundle rounded up to 512 bytes. Each ceiling is about 1.5 times the guard, rounded up to 1024, and the guard stays at or under it. A guard rises in steps of 512 bytes. The ceilings are provisional. Raising the ceiling of a page or content script needs the maintainer and a `tools/measure/` run. Raising the ceiling of an Experiment parent bundle needs the maintainer's decision alone. The `folderpane.js` row of the table before the reset (6412) was stale (the build said 7436). The reset replaced it.
 
 ### Chrome runtime (`keys.js`, and `overlay.js` to the point it parted)
 
