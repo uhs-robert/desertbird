@@ -6,14 +6,14 @@ import { SETTING_DEFAULTS } from "../src/background/config/settings.ts";
 import type { Settings } from "../src/background/config/settings.ts";
 import type { UserKeymap } from "../src/background/config/keymap.ts";
 
-const OPTIONS_URL = "moz-extension://abc/options/options.html";
+const OPTIONS_URL = "moz-extension://abc/help/home.html";
 
 function setup() {
     let overrides: Partial<Settings> = {};
     const keymaps: UserKeymap[] = [];
     const replies: [number, string][] = [];
     const handle = create_options_requests({
-        from_options_page: (sender) => sender.url?.split(/[?#]/)[0] === OPTIONS_URL,
+        from_settings_page: (sender) => sender.url?.split(/[?#]/)[0] === OPTIONS_URL,
         set_setting: async (name, text) => {
             const planned = plan_set(overrides, name, text);
             if (planned.overrides) overrides = planned.overrides;
@@ -25,7 +25,7 @@ function setup() {
     return { handle, keymaps, replies, overrides: () => overrides };
 }
 
-test("a setting from the options page is planned as :set plans it, and a refusal comes back as its message", async () => {
+test("a setting from the settings page is planned as :set plans it, and a refusal comes back as its message", async () => {
     const { handle, overrides } = setup();
     assert.deepEqual(await handle({ type: "options.set_setting", name: "toast_ms", text: "700" }, { url: OPTIONS_URL }), { ok: true });
     assert.deepEqual(await handle({ type: "options.set_setting", name: "toast_ms", text: String(SETTING_DEFAULTS.toast_ms) }, { url: `${OPTIONS_URL}#x` }), { ok: true });
@@ -37,7 +37,7 @@ test("a setting from the options page is planned as :set plans it, and a refusal
 
 test("another page writes nothing, and a message of another type is left to other handlers", async () => {
     const { handle, overrides, replies } = setup();
-    assert.equal((await handle({ type: "options.set_setting", name: "toast_ms", text: "700" }, { url: "moz-extension://abc/help/home.html" }))?.ok, false);
+    assert.equal((await handle({ type: "options.set_setting", name: "toast_ms", text: "700" }, { url: "moz-extension://abc/overlay/hud.html" }))?.ok, false);
     assert.equal((await handle({ type: "options.set_quick_reply", slot: 1, text: "x" }, {}))?.ok, false);
     assert.deepEqual(overrides(), {});
     assert.deepEqual(replies, []);
@@ -59,7 +59,7 @@ test("a quick reply slot must be 1 to 9", async () => {
 
 test("a failed write answers with its message", async () => {
     const handle = create_options_requests({
-        from_options_page: (sender) => sender.url?.split(/[?#]/)[0] === OPTIONS_URL,
+        from_settings_page: (sender) => sender.url?.split(/[?#]/)[0] === OPTIONS_URL,
         set_setting: async () => {
             throw new Error("read only");
         },

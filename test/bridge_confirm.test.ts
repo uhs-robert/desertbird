@@ -150,7 +150,7 @@ test("only the prompt page of the prompt's window with the token can answer", as
         ["a message document", answer(setup, token, "yes", { url: "imap://mail/INBOX?number=4" })],
         ["the body script of a message tab", setup.service.handle({ type: "confirm.answer", windowId: WINDOW, token, answer: "yes" }, { tab: { id: 2, windowId: WINDOW } } as never) as Promise<ConfirmAnswerResult>],
         ["the hud page", answer(setup, token, "yes", { url: `moz-extension://uuid/overlay/hud.html?window=${WINDOW}` })],
-        ["the options page", answer(setup, token, "yes", { url: "moz-extension://uuid/options/options.html" })],
+        ["the settings page", answer(setup, token, "yes", { url: "moz-extension://uuid/help/home.html#/settings" })],
         ["the prompt page of another window", answer(setup, token, "yes", page_of(WINDOW + 1))],
         ["another window id", answer(setup, token, "yes", page_of(WINDOW), WINDOW + 1)],
         ["an unparsable address", answer(setup, token, "yes", { url: "not a url" })],

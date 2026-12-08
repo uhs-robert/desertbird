@@ -112,7 +112,7 @@ async function run_shots(instance, ctx) {
   await close_compose(instance);
   await focus_list();
 
-  // The generated help page and the options page, opened by the add-on's own page script.
+  // The generated help page and the Settings page, opened by the add-on's own page script.
   for (const [page, name] of [["help", "help-page"], ["options", "options-page"]]) {
     await instance.ask("open_own_page", 20000, { page });
     await sleep(4000);

@@ -25,7 +25,7 @@
         "allowed_spaces": ["mail", "default"]
     },
     "options_ui": {
-        "page": "options/options.html",
+        "page": "help/home.html#/settings",
         "open_in_tab": true
     },
     "permissions": ["accountsFolders", "accountsRead", "alarms", "clipboardWrite", "compose", "compose.save", "downloads", "messagesDelete", "messagesModify", "messagesMove", "messagesRead", "messagesTags", "messagesTagsList", "messagesUpdate", "notifications", "storage", "tabs"],

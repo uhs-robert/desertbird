@@ -38,9 +38,9 @@ async function run_help_site(instance, ctx) {
   await sleep(1500);
   const labelled = (await hud_pixels(instance, `${app}_help_site_labels`, SIDEBAR_REGION)) !== plain;
   await shot("help_site_hints", "help site after f: a label on each sidebar link (Betterbird)");
-  // Thunderbird labels only its own window on an extension page, the options page included (a shot of it shows the same). So there the run records the gap and picks nothing.
+  // Thunderbird labels only its own window on an extension page, the Settings page included (a shot of it shows the same). So there the run records the gap and picks nothing.
   if (app === "thunderbird") {
-    note(app, kind, "f labels no link of the help site sidebar in Thunderbird, as on the options page", `labels over the sidebar: ${labelled}`);
+    note(app, kind, "f labels no link of the help site sidebar in Thunderbird, as on every extension page", `labels over the sidebar: ${labelled}`);
     await instance.press(["-k", "Escape"]);
     await sleep(PAST_THE_HOLD_MS);
   } else {

@@ -1,4 +1,4 @@
-// The quick reply texts, kept in `storage.local`. Slot 1 to 9 each hold free text. An empty string is an empty slot. The options page and the background page both use this file.
+// The quick reply texts, kept in `storage.local`. Slot 1 to 9 each hold free text. An empty string is an empty slot. The Settings page and the background page both use this file.
 
 import { create_record_store } from "./record_store.ts";
 import type { RecordStorageApi } from "./record_store.ts";

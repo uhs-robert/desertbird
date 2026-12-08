@@ -1,4 +1,4 @@
-// The label and one-line summary of each setting, shown on the options page. A missing entry is a compile error.
+// The label and one-line summary of each setting, shown on the Settings page. A missing entry is a compile error.
 
 import type { SettingName } from "./settings.ts";
 
@@ -17,7 +17,7 @@ export const SETTING_HELP: Record<SettingName, SettingHelp> = {
     notify_new_mail: { label: "Desktop notifications for new mail", summary: "DesertBird shows a desktop notification when new mail reaches an Inbox, and a click opens the message. Thunderbird's own new mail alert stays as it is." },
     notice_show_subject: { label: "Show subjects in reminders", summary: "The notice for a returned snoozed message and the follow-up reminder name the subject of the message. Turn it off if others can see your screen." },
     theme: { label: "Color theme", summary: "The colors of everything DesertBird draws, such as the command line, hints and the mode label. Light or dark follows the theme of Thunderbird." },
-    ui_style: { label: "Look of the panels", summary: "The shapes, lines and fonts of the command line, the which-key panel, messages and the options and help pages. The color theme sets their colors." },
+    ui_style: { label: "Look of the panels", summary: "The shapes, lines and fonts of the command line, the which-key panel, messages and the Settings and help pages. The color theme sets their colors." },
     external_editor: { label: "Edit messages in an external editor", summary: "The external editor key in a compose window opens the message in your own text editor. DesertBird writes the text back when the editor closes." },
     compose_send: { label: "Send from compose normal mode", summary: "The send key sends the message from the normal mode of a compose window. While this setting is off, that key does nothing." },
     cmdline_prompt: { label: "Mark before the command line", summary: "The mark shown before the text you type on the command line. Change it to the style you know from your editor or shell." },

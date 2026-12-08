@@ -135,7 +135,7 @@ async function run_demo(instance, ctx) {
     await key("s f  Sort by sender", ["s", "f"], { what: "the list to sort by sender", until: (state) => state.mail_tab?.sort_type === "author" }, HOLD_MS);
     await key("s d  Sort by date", ["s", "d"], { what: "the list to sort by date", until: (state) => state.mail_tab?.sort_type === "date" }, HOLD_MS);
 
-    // 4. Click anything: f picks the newsletter's unsubscribe link and the toolbar button, whose popup opens the options page.
+    // 4. Click anything: f picks the newsletter's unsubscribe link and the toolbar button, whose popup opens the Settings page.
     await title("Click anything");
     await key("G  Last message", ["G"], to(NEWSLETTER_ID));
     await key("Enter  Open", [["-k", "Return"]], { what: "a message tab to open", until: has_tab((tab) => tab.type === "messageDisplay") }, 1200);
@@ -150,17 +150,17 @@ async function run_demo(instance, ctx) {
     await key("q  Close the tab", ["q"], { what: "the message tab to close", until: (state) => !has_tab((tab) => tab.type === "messageDisplay")(state) }, 300);
     await hint_pick("toolbar", "f  Click any button", 1000);
     await pause(800);
-    await key("o  Options", ["o"], { what: "the options tab to open", until: has_tab((tab) => /options|desertbird/i.test(`${tab.title} ${tab.raw?.url ?? ""}`) && tab.type !== "mail") }, 1200);
+    await key("o  Options", ["o"], { what: "the Settings tab to open", until: has_tab((tab) => /options|desertbird/i.test(`${tab.title} ${tab.raw?.url ?? ""}`) && tab.type !== "mail") }, 1200);
     // f focuses a select, j and k step it, Escape leaves it.
     await hint_pick("theme", "f  Click any setting", 800);
     for (let step = 0; step < THEME_STEPS_UP; step++) await key(step === 0 ? "k  Pick a theme" : null, ["k"], null, 350);
     await key("Esc  Leave the list", [["-k", "Escape"]], null, 500);
     await key("G  Bottom", ["G"], null, 700);
     // The helper add-on cannot read another add-on's storage and the select is page DOM, so the theme cannot be read back. A changed, settled frame proves only that the Save click landed ("Saved." shows, the hint labels go). That the theme is oasis_lagoon rests on the fixed k count.
-    const before_save = await wait_pixels(instance, "the options page to hold still before Save", `${app}_demo_save_page_before`, strip_region, holds_twice(), { timeout_ms: 5000 });
+    const before_save = await wait_pixels(instance, "the Settings page to hold still before Save", `${app}_demo_save_page_before`, strip_region, holds_twice(), { timeout_ms: 5000 });
     await hint_pick("save", "f  Click any button", 800);
     const settled = holds_twice();
-    await wait_pixels(instance, "the options page to take the saved theme", `${app}_demo_save_page_after`, strip_region, (hash) => settled(hash) && hash !== before_save, { timeout_ms: 10000 });
+    await wait_pixels(instance, "the Settings page to take the saved theme", `${app}_demo_save_page_after`, strip_region, (hash) => settled(hash) && hash !== before_save, { timeout_ms: 10000 });
     await pause(HOLD_MS);
     await key("q  Close the tab", ["q"], null, 500);
 

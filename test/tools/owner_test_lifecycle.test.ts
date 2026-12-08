@@ -329,11 +329,11 @@ test("reload stops the unit before it starts the app again", async () => {
   } finally { w.done(); }
 });
 
-test("open prints the hints to apply on the options page", async () => {
+test("open prints the hints to apply on the Settings page", async () => {
   const w = world();
   try {
     await open_window(request(w), "betterbird", "/usr/bin/betterbird", w.deps, ["toast_ms 3000"]);
-    assert.ok(w.said.some((line) => line.includes("options page") && line.includes("toast_ms 3000")));
+    assert.ok(w.said.some((line) => line.includes("Settings page") && line.includes("toast_ms 3000")));
   } finally { w.done(); }
 });
 

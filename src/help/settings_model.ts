@@ -1,4 +1,4 @@
-// The logic behind the options page, free of the DOM so tests drive it directly. Every change saves at once: the page sends it to the background, which writes it.
+// The logic behind the Settings page, free of the DOM so tests drive it directly. Every change saves at once: the page sends it to the background, which writes it.
 
 import type { KeyBinding } from "../../vendor/desertfox/invocation.ts";
 import { DEFAULT_KEYMAP, is_menu_command } from "../background/commands/index.ts";
@@ -28,6 +28,27 @@ export function field_rows(): FieldRow[] {
     return (Object.keys(SETTING_KINDS) as SettingName[]).map((name) => ({ name, ...SETTING_HELP[name], long_text: SETTING_DOCS[name] }));
 }
 
+export interface SettingsGroup {
+    title: string;
+    intro: string;
+    /** A setting belongs to the first group with a prefix its name starts with. */
+    prefixes: string[];
+}
+
+/** The topics of the Settings page, in page order. No group takes what is left over: a setting that matches none fails `test/settings_model.test.ts`, so each new setting names its topic. */
+export const GROUPS: SettingsGroup[] = [
+    { title: "Appearance", intro: "Colors, the look of the panels, the mode label and the which-key panel.", prefixes: ["theme", "ui_style", "mode_indicator", "which_key_"] },
+    { title: "Start page", intro: "What the DesertBird start page shows.", prefixes: ["start_page", "newtab_"] },
+    { title: "Command line", intro: "How the command line looks and what it shows at its right end.", prefixes: ["cmdline_", "statusbar_"] },
+    { title: "Keys and hints", intro: "How far a key scrolls, which letters label hints and how other layouts type keys.", prefixes: ["message_scroll_", "hint_", "layout_"] },
+    { title: "Notices", intro: "Which events show a notice and how long it stays.", prefixes: ["toast_", "notify_", "notice_"] },
+    { title: "Compose", intro: "Writing and sending in a compose window.", prefixes: ["external_editor", "compose_"] },
+    { title: "Bridge", intro: "What outside programs may read and do through the native host, an optional small Linux program.", prefixes: ["bridge"] },
+];
+
+/** The group a setting belongs to, or undefined when no prefix matches. */
+export const group_of = (name: SettingName): SettingsGroup | undefined => GROUPS.find((group) => group.prefixes.some((prefix) => name.startsWith(prefix)));
+
 export interface BindingRow {
     keys: string;
     command: string;
@@ -51,7 +72,7 @@ export function default_rows(): BindingRow[] {
     });
 }
 
-/** The default menu keys, shown in the options page apart from the thread list keys. */
+/** The default menu keys, shown on the Settings page apart from the thread list keys. */
 export function default_menu_rows(): BindingRow[] {
     return Object.entries(default_menu_keymap().normal ?? {}).flatMap(([keys, binding]) => {
         const one = single(binding);

@@ -29,15 +29,12 @@ export async function open_own_page(scope: HandlerScope<HelpApi>, page_url: stri
 
 export const open_help = (scope: HandlerScope<HelpApi>): Promise<void> => open_own_page(scope, scope.api.runtime.getURL(HELP_PAGE), scope.api.runtime.getURL(HELP_SITE));
 
-export interface OptionsApi extends MainWindowApi {
-    runtime: { openOptionsPage(): Promise<void> };
-}
+export const SETTINGS_ROUTE = `${HELP_SITE}#/settings`;
 
-/** Opens the options page the manifest names. Thunderbird puts it in a main window, which comes to the front for a key in a message window. */
-export async function open_options(scope: HandlerScope<OptionsApi>): Promise<void> {
-    await main_window_of(scope.api, scope.window_id);
-    await scope.api.runtime.openOptionsPage();
-}
+export type OptionsApi = HelpApi;
+
+/** Opens the Settings route of the help site, the page `options_ui` names. An open help tab is shown again and pointed at Settings, so the page never opens twice. */
+export const open_options = (scope: HandlerScope<OptionsApi>): Promise<void> => open_own_page(scope, scope.api.runtime.getURL(SETTINGS_ROUTE), scope.api.runtime.getURL(HELP_SITE));
 
 export interface WhichKeyApi {
     which_key?: { show_root(window_id: number): Promise<void> };

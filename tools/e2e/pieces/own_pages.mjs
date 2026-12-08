@@ -1,4 +1,4 @@
-// DesertBird's own pages: the xpi is a copy whose background page opens the options or help page when the helper add-on sends the page name.
+// DesertBird's own pages: the xpi is a copy whose background page opens the Settings or help page when the helper add-on sends the page name.
 
 import { sleep, CTRL_SHIFT, KEY_LIST_REGION, back_to, main_window_tabs, PAINT_MARGIN_MS, CHROME_TAB_MARGIN_MS, tab_count_is, active_is, last_tab_loaded } from "../predicates.mjs";
 import { OPEN_OWN_PAGES_SCRIPT } from "../seed.mjs";
@@ -47,30 +47,30 @@ async function run_own_pages(instance, ctx) {
   await instance.click(1150, 450);
   await sleep(500);
   // The page scrolls to the match and draws under the strip, so a first find moves it and the compared find starts from the scrolled page, after any toast of the first has gone.
-  const find_key_bindings = async () => {
+  const find_menu_keys = async () => {
     await instance.press(["/"]);
     await sleep(1500);
-    await instance.press(["Key bindings"]);
+    await instance.press(["Keys that move the selection"]);
     await sleep(400);
     await instance.press(["-k", "Return"]);
     await sleep(1500);
   };
-  await find_key_bindings();
+  await find_menu_keys();
   await sleep(7000);
   const strip_before_find = await hud_pixels(instance, `${app}_own_find_before`);
-  await find_key_bindings();
-  await shot("options_find", "options page after / and Key bindings: the heading is selected");
-  check(app, kind, "/ finds text on the options page with no refusal toast", (await hud_pixels(instance, `${app}_own_find_after`)) === strip_before_find);
+  await find_menu_keys();
+  await shot("options_find", "Settings page after / and Keys that move the selection: the Menu keys text is selected");
+  check(app, kind, "/ finds text on the Settings page with no refusal toast", (await hud_pixels(instance, `${app}_own_find_after`)) === strip_before_find);
   await instance.ask("remove_tab", 20000, { index: before });
   await wait_for_state(instance, tab_count_is(before));
-  // A click on the first setting, a text input.
+  // A click on the first setting (which_key_delay_ms), a text input, under the intro of the first group.
   await open_page("options");
-  await instance.click(590, 250);
+  await instance.click(590, 424);
   await sleep(500);
-  await shot("options_input_focused", "options page with the first control focused");
+  await shot("options_input_focused", "Settings page with the first control focused");
   const typed = await key_and_state(instance, ["q"], 1500);
   check(app, kind, "q in an options input does not close the tab", main_window_tabs(typed).length === before + 1, `tabs ${main_window_tabs(typed).length}`);
-  // Step 0 of the page keys: a keydown aimed at a remote page reaches the main-window listener. Alt+q closes the options tab with an input focused, and the page itself cannot have done it.
+  // Step 0 of the page keys: a keydown aimed at a remote page reaches the main-window listener. Alt+q closes the Settings tab with an input focused, and the page itself cannot have done it.
   const chord_closed = await key_and_state(instance, ["-M", "alt", "q", "-m", "alt"], tab_count_is(before));
   check(app, kind, "Alt+q closes a remote page tab, input focused", main_window_tabs(chord_closed).length === before, `tabs ${main_window_tabs(chord_closed).length}, expected ${before}`);
   await instance.ask("select_tab", 20000, { index: 0 });

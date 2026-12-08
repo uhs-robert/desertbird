@@ -1,4 +1,4 @@
-// What `:set`, `:toggle` and `:unset` do to the stored overrides, as pure functions: overrides in, new overrides and the toast text out. A setting equal to its default is no override, as on the options page.
+// What `:set`, `:toggle` and `:unset` do to the stored overrides, as pure functions: overrides in, new overrides and the toast text out. A setting equal to its default is no override, as on the Settings page.
 
 import { SETTING_DEFAULTS, SETTING_KINDS, SETTING_NAMES, parse_setting_text, setting_to_text } from "./settings.ts";
 import type { SettingName, Settings } from "./settings.ts";

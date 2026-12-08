@@ -25,10 +25,10 @@ const sections: KeymapSection[] = [
   { title: "Message", about: "A message in a tab or the message pane.", keymap: default_keymap_of("message") },
   { title: "Message window", about: "A message in a window of its own (message mode), in the body and in the header. It has no tab, pane or command line keys.", keymap: default_keymap_of("window") },
   { title: "Compose window", about: "A message being written, in normal mode: the body and the To, Cc, Bcc and Subject fields share one mode (Escape enters it, `i` returns to typing). Ctrl+E edits in either mode. A key left out is not a key there. `q` closes through Thunderbird, which asks to save a changed draft. `g S` sends only while the `compose_send` setting is on. A binding on `i` or on Escape has no effect.", keymap: default_keymap_of("compose") },
-  { title: "Own pages", about: "The options page and the help page.", keymap: default_keymap_of("own") },
+  { title: "Own pages", about: "The Settings page and the help page.", keymap: default_keymap_of("own") },
   { title: "Other tabs", about: "Calendar, tasks, chat, the address book, settings and `about:` pages.", keymap: default_keymap_of("page") },
   { title: "Text fields", about: "A text field in a page tab or in the mail tab (the quick filter, the search box). Plain keys are text there. Alt+j and Alt+k also work in insert mode.", keymap: default_typing_keymap() },
-  { title: "Open menus", about: "A native menu or popup is open (a context menu, a menu bar menu, a dropdown, the app menu opened by the keyboard) in any window, dialogs included. These keys move the selection and are rebindable in the Menu keys section of the options page, which is apart from the key bindings. A menu key must be one typed character. The access keys of the menu lose the keys that move it.", keymap: default_menu_keymap() },
+  { title: "Open menus", about: "A native menu or popup is open (a context menu, a menu bar menu, a dropdown, the app menu opened by the keyboard) in any window, dialogs included. These keys move the selection and are rebindable in the Menu keys section of the Settings page, which is apart from the key bindings. A menu key must be one typed character. The access keys of the menu lose the keys that move it.", keymap: default_menu_keymap() },
 ];
 
 const current = readFileSync(doc_path, "utf8");

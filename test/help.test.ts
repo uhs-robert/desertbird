@@ -75,14 +75,37 @@ test("Alt+? and ,? show the root keys, g? opens help and the help page keeps no 
     assert.deepEqual(shown, [4]);
 });
 
-test("options.open opens the options page", async () => {
+test("options.open opens the Settings route of the help site, and from a message window the main window comes to the front", async () => {
     const calls: string[] = [];
-    const api = { notifications: { create: async () => "n" }, keys: undefined, runtime: { openOptionsPage: async () => void calls.push("openOptionsPage") }, windows: windows_fake(calls) };
+    const api = {
+        runtime: { getURL: (path: string) => `moz-extension://x/${path}` },
+        tabs: { query: async () => [], create: async (properties: object) => void calls.push(`create ${JSON.stringify(properties)}`), update: async () => void calls.push("update") },
+        windows: windows_fake(calls),
+        notifications: { create: async () => "n" },
+        keys: undefined,
+    };
     await create_router(registry, api as unknown as RouterApi).run({ command: "options.open", args: {}, count: 1, windowId: 4, messageIds: [] });
-    assert.deepEqual(calls, ["openOptionsPage"]);
+    assert.deepEqual(calls, ['create {"url":"moz-extension://x/help/home.html#/settings","windowId":4}']);
     calls.length = 0;
     await create_router(registry, api as unknown as RouterApi).run({ command: "options.open", args: {}, count: 1, windowId: 6, messageIds: [] });
-    assert.deepEqual(calls, ["focus 2", "openOptionsPage"], "from a message window the main window comes to the front");
+    assert.deepEqual(calls, ["focus 2", 'create {"url":"moz-extension://x/help/home.html#/settings","windowId":2}']);
+});
+
+test("options.open shows an open help site tab and points it at Settings, so the page never opens twice", async () => {
+    const calls: string[] = [];
+    const api = {
+        runtime: { getURL: (path: string) => `moz-extension://x/${path}` },
+        tabs: {
+            query: async (query: object) => (calls.push(`query ${JSON.stringify(query)}`), [{ id: 9, windowId: 2 }]),
+            create: async () => void calls.push("create"),
+            update: async (tab_id: number, properties: object) => void calls.push(`update ${tab_id} ${JSON.stringify(properties)}`),
+        },
+        windows: windows_fake(calls),
+        notifications: { create: async () => "n" },
+        keys: undefined,
+    };
+    await create_router(registry, api as unknown as RouterApi).run({ command: "options.open", args: {}, count: 1, windowId: 4, messageIds: [] });
+    assert.deepEqual(calls, ['query {"url":"moz-extension://x/help/home.html"}', "focus 2", 'update 9 {"active":true,"url":"moz-extension://x/help/home.html#/settings"}']);
 });
 
 test("help.open opens the page in the key's window", async () => {

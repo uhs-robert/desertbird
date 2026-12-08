@@ -19,7 +19,7 @@ export function seed_storage(xpi, work_dir, records, extra_script = "") {
 // Quick replies. The seeded slots are in the xpi this kind installs (see `seed_storage`). g r 1 opens a reply with the slot text. The run checks that the quote survives and records where the text, the quote and the signature land.
 export const QUICK_REPLY_SEED = ["Quick reply one.\nSecond & <b>line</b>.", "", "", "", "", "", "", "", ""];
 
-// The own_pages kind installs a copy of the xpi that opens its options or help page when the helper add-on sends the page name.
+// The own_pages kind installs a copy of the xpi that opens its Settings or help page when the helper add-on sends the page name.
 export const OPEN_OWN_PAGES_SCRIPT = `messenger.runtime.onMessageExternal.addListener((page) => (page === "help" ? messenger.tabs.create({ url: messenger.runtime.getURL("help/home.html#/commands") }) : messenger.runtime.openOptionsPage()).then(() => true));\n`;
 
 // The external editor kind: the native host from a DesertFox install, reached through a desertbird_host manifest in the session's own HOME, runs a fake editor that rewrites the scratch file. Nothing is written outside the work directory.

@@ -1,4 +1,4 @@
-// The settings and the user's key bindings in `storage.local`. The background page and the options page each build one store. The memory copy refills from storage and drops on `storage.onChanged` and after its own write, so an edit from either side applies at once.
+// The settings and the user's key bindings in `storage.local`. The background page and the Settings page each build one store. The memory copy refills from storage and drops on `storage.onChanged` and after its own write, so an edit from either side applies at once.
 
 import { SETTINGS_STORAGE_KEY } from "../../shared/protocol.ts";
 import { keep_chain } from "../../shared/swallow.ts";
@@ -103,7 +103,7 @@ export function create_config_store(api: ConfigStorage, options: StoreOptions = 
     };
 }
 
-// One store and one queue for every writer of the setting overrides that edits what it just read (`:set`, `:toggle`, `:unset`, `notify.toggle`). Two such edits at once would read the same map and the later write would drop the earlier change. One store per storage object also keeps one cache, so a read after a write never sees the old map. The queue orders the writes of one page only, so the options page sends its changes to the background (`options_requests.ts`) and does not write here itself.
+// One store and one queue for every writer of the setting overrides that edits what it just read (`:set`, `:toggle`, `:unset`, `notify.toggle`). Two such edits at once would read the same map and the later write would drop the earlier change. One store per storage object also keeps one cache, so a read after a write never sees the old map. The queue orders the writes of one page only, so the Settings page sends its changes to the background (`options_requests.ts`) and does not write here itself.
 const shared_stores = new WeakMap<object, ConfigStore>();
 let edit_queue: Promise<unknown> = Promise.resolve();
 

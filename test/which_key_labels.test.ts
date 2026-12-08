@@ -90,7 +90,7 @@ test("which-key in a message shows no row and no panel for a mail sequence that 
     assert.deepEqual(rows_of(message_root, [";"]), { f: "Focus link", c: "Click link", y: "Copy link" });
 });
 
-test("the leader opens help, the options page and the key list in the mail tree and keeps them in a message", () => {
+test("the leader opens help, the Settings page and the key list in the mail tree and keeps them in a message", () => {
     for (const root of [mail_root, message_root]) {
         assert.equal(command_at(root, [",", "h"])?.id, "help.open");
         assert.equal(command_at(root, [",", "s"])?.id, "options.open");

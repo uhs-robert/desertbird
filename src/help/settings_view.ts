@@ -1,0 +1,192 @@
+// The Settings page: the settings in their topic groups, then the Keys, Menu keys and Quick replies sections of `keys_view.ts`. Every change saves at once and the page never draws itself again for its own saves: a storage change moves the fields in place, so the focus and the text being typed stay.
+
+import { SETTING_KINDS } from "../background/config/settings.ts";
+import type { SettingName } from "../background/config/settings.ts";
+import { CONFIG_VERSION } from "../background/config/migrations.ts";
+import { SETTINGS_KEY, USER_KEYMAP_KEY } from "../background/config/store.ts";
+import type { Config, ConfigStore } from "../background/config/store.ts";
+import { QUICK_REPLY_STORAGE_KEY } from "../background/quick_reply_store.ts";
+import type { QuickReplyStore } from "../background/quick_reply_store.ts";
+import type { OptionsWriteAnswer, OptionsWriteRequest } from "../shared/protocol.ts";
+import { permissions_needed, request_permissions } from "../background/native_permission.ts";
+import type { PermissionsApi } from "../background/native_permission.ts";
+import { el } from "../../vendor/desertfox/dom.ts";
+import { KEYS_SECTIONS, create_keys_view } from "./keys_view.ts";
+import { INPUT_CLASS, commit_on_enter, make, message_of, show_problem } from "./page_form.ts";
+import { section_heading, sections_from_titles } from "./sections.ts";
+import type { Section } from "./sections.ts";
+import { GROUPS, create_settings_session, field_rows, group_of } from "./settings_model.ts";
+import type { FieldRow, SettingsSession } from "./settings_model.ts";
+
+/** The sidebar sections of the Settings page: the topic groups, then the key sections. */
+export const settings_sections = (): Section[] => [...sections_from_titles(GROUPS.map((group) => group.title)), ...KEYS_SECTIONS];
+
+/** The settings that need an optional permission when set to true. */
+const PERMISSION_GATED_SETTINGS = ["external_editor", "bridge", "bridge_share_contacts"] as const;
+const is_gated = (name: SettingName): name is (typeof PERMISSION_GATED_SETTINGS)[number] => (PERMISSION_GATED_SETTINGS as readonly string[]).includes(name);
+
+export interface SettingsViewDeps {
+    store: ConfigStore;
+    quick_reply_store: QuickReplyStore;
+    messenger: PermissionsApi & { runtime: { sendMessage(message: OptionsWriteRequest): Promise<unknown> } };
+}
+
+/** What a storage change touched: the settings, the user keymap or the quick replies. */
+export const touches_settings_page = (changes: Record<string, unknown>): boolean => SETTINGS_KEY in changes || USER_KEYMAP_KEY in changes || QUICK_REPLY_STORAGE_KEY in changes;
+
+export function create_settings_view(deps: SettingsViewDeps) {
+    let session: SettingsSession | undefined;
+    let loaded = false;
+    let locked = false;
+    let status_text = "";
+    let status_is_error = false;
+    let status_node: HTMLElement | undefined;
+    const setting_inputs = new Map<SettingName, HTMLInputElement | HTMLSelectElement>();
+    const setting_messages = new Map<SettingName, HTMLElement>();
+    /** What changed in storage while another route was showing. The next draw of the page refreshes it. */
+    const stale = { settings: false, keymap: false, quick_replies: false };
+
+    function say(message: string, is_error = false): void {
+        status_text = message;
+        status_is_error = is_error;
+        if (!status_node) return;
+        status_node.textContent = message;
+        status_node.className = is_error ? "error" : "";
+    }
+
+    /** Has the background write one change, through the same queue as `:set`. It rejects with the background's reason. */
+    async function ask_background_to_write(request: OptionsWriteRequest): Promise<void> {
+        const answer = (await deps.messenger.runtime.sendMessage(request)) as OptionsWriteAnswer | undefined;
+        if (!answer?.ok) throw new Error(answer?.message ?? "the background page did not answer");
+    }
+
+    const keys_view = create_keys_view({ store: deps.store, quick_reply_store: deps.quick_reply_store, write: ask_background_to_write, say, is_locked: () => locked });
+    const report = (action: string) => (error: unknown) => say(`Could not ${action}: ${message_of(error)}`, true);
+
+    function draw_field(name: SettingName): void {
+        const field = session?.field(name);
+        const input = setting_inputs.get(name);
+        if (!field || !input) return;
+        const text = field.draft ?? field.stored_text;
+        if (input.value !== text) input.value = text;
+        show_problem(input, setting_messages.get(name)!, field.error);
+    }
+
+    /** The number of the last change of each setting, so a change that waited on the permission prompt gives way to a later one. */
+    const setting_attempts = new Map<SettingName, number>();
+
+    /** Asks for the permission a gated setting needs. Resolves undefined when it is granted, else the reason it is not. */
+    async function permission_refusal(name: (typeof PERMISSION_GATED_SETTINGS)[number]): Promise<string | undefined> {
+        const wanted = permissions_needed({ external_editor: false, bridge: false, bridge_share_contacts: false, [name]: true });
+        try {
+            if (await request_permissions(deps.messenger, wanted)) return undefined;
+            return `Not saved. ${name} needs the ${wanted.join(" and ")} permission, and it was not granted. Set it to true again and allow the prompt.`;
+        } catch (error) {
+            return `Not saved. Thunderbird did not ask for the ${wanted.join(" and ")} permission: ${message_of(error)}`;
+        }
+    }
+
+    async function commit_setting(name: SettingName, text: string): Promise<void> {
+        if (!session) return;
+        const attempt = (setting_attempts.get(name) ?? 0) + 1;
+        setting_attempts.set(name, attempt);
+        if (is_gated(name) && text === "true") {
+            // The field keeps the choice while the prompt shows, so a refresh does not flip it back.
+            session.draft(name, text);
+            // The request is the first await: it needs the user gesture of the change, and a stored write first can lose it.
+            const refusal = await permission_refusal(name);
+            if (setting_attempts.get(name) !== attempt) return;
+            if (refusal !== undefined) {
+                session.revert(name, refusal);
+                return say(refusal, true);
+            }
+        }
+        if (await session.commit(name, text)) return say(`Saved ${name}.`);
+        const field = session.field(name);
+        if (field.error === undefined || field.draft !== text) return;
+        say(field.error.startsWith(`${name}:`) ? `Not saved. ${field.error}` : `Not saved. ${name}: ${field.error}`, true);
+    }
+
+    function setting_row({ name, label, summary, long_text }: FieldRow): HTMLElement {
+        const spec = SETTING_KINDS[name];
+        let input: HTMLInputElement | HTMLSelectElement;
+        if (spec.kind === "choice" || spec.kind === "boolean") {
+            const choices = spec.kind === "choice" ? spec.choices.map(String) : ["true", "false"];
+            input = make("select", { className: INPUT_CLASS, onchange: () => void commit_setting(name, input.value) }, ...choices.map((choice) => make("option", { value: choice, textContent: choice })));
+        } else {
+            // Typing only checks. The value is saved when the field is left or Enter is pressed.
+            input = make("input", {
+                className: INPUT_CLASS,
+                type: "text",
+                oninput: () => void session?.draft(name, input.value),
+                onchange: () => void commit_setting(name, input.value),
+                onkeydown: commit_on_enter(() => commit_setting(name, input.value)),
+            });
+        }
+        input.id = `setting_${name}`;
+        input.disabled = locked;
+        const message = make("p", { id: `setting_${name}_message`, className: "desertfox-settings-error" });
+        input.setAttribute("aria-describedby", message.id);
+        setting_inputs.set(name, input);
+        setting_messages.set(name, message);
+        const head = make("label", { className: "desertfox-settings-head", htmlFor: input.id, textContent: label });
+        const more = make("details", { className: "desertfox-settings-more" }, make("summary", { textContent: "More" }), make("p", { className: "desertfox-help-muted", textContent: long_text }));
+        return make("div", { className: "desertfox-settings-row" }, head, make("small", { className: "desertfox-help-muted" }, make("code", { textContent: name })), make("p", { className: "desertfox-help-muted desertfox-settings-doc", textContent: summary }), more, input, message);
+    }
+
+    /** One section per topic group, each with its intro and the rows of its settings. */
+    function group_sections(): HTMLElement[] {
+        setting_inputs.clear();
+        setting_messages.clear();
+        const rows = field_rows();
+        const titles = settings_sections();
+        return GROUPS.map((group, index) =>
+            el("section", undefined, section_heading("settings", titles[index]!), el("p", undefined, group.intro), ...rows.filter((row) => group_of(row.name) === group).map(setting_row)),
+        );
+    }
+
+    async function refresh_stale(): Promise<void> {
+        const due = { ...stale };
+        stale.settings = stale.keymap = stale.quick_replies = false;
+        if (due.settings) await session?.refresh(async () => (await deps.store.read()).setting_overrides);
+        if (due.keymap) await keys_view.refresh_bindings();
+        if (due.quick_replies) await keys_view.refresh_quick_replies();
+    }
+
+    /** The page body. A page opened before the first read ended shows only the status line. */
+    function page(): HTMLElement[] {
+        status_node = make("p", { id: "status", role: "status", textContent: status_text, className: status_is_error ? "error" : "" });
+        if (!loaded) return [status_node];
+        const form = make("form", { id: "settings_form", onsubmit: (event) => event.preventDefault() }, ...group_sections());
+        const body = [form, ...keys_view.sections(), status_node];
+        for (const name of setting_inputs.keys()) draw_field(name);
+        if (stale.settings || stale.keymap || stale.quick_replies) void refresh_stale().catch(report("refresh"));
+        return body;
+    }
+
+    /** Takes the config the page reads once at the start and the quick replies from their store. */
+    async function load(config: Config): Promise<void> {
+        session = create_settings_session(config.setting_overrides, {
+            write: (name, text) => ask_background_to_write({ type: "options.set_setting", name, text }),
+            on_change: (name) => (name === undefined ? setting_inputs.forEach((_input, each) => draw_field(each)) : draw_field(name)),
+        });
+        // A write would put newer data in the old shape under the newer stamp, so the page only shows it.
+        locked = config.stored_version > CONFIG_VERSION;
+        if (locked) say("These settings were saved by a newer DesertBird. This version shows them and cannot save.", true);
+        await keys_view.load(config.user_keymap);
+        loaded = true;
+    }
+
+    /** Follows a storage change. While the page shows, it refreshes at once and in place. While another route shows, it only notes what is stale. */
+    function follow(changes: Record<string, unknown>, is_shown: boolean): void {
+        if (!loaded) return;
+        stale.settings ||= SETTINGS_KEY in changes;
+        stale.keymap ||= USER_KEYMAP_KEY in changes;
+        stale.quick_replies ||= QUICK_REPLY_STORAGE_KEY in changes;
+        if (is_shown) void refresh_stale().catch(report("refresh"));
+    }
+
+    return { page, load, follow };
+}
+
+export type SettingsView = ReturnType<typeof create_settings_view>;

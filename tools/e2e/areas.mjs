@@ -32,21 +32,21 @@ export const area_rules = [
   // The folder list of the command line completes from the folder pane.
   { globs: ["src/background/cmdline/folder_rows.ts"], areas: ["cmdline", "folders"] },
   { globs: ["src/background/cmdline/**", "src/background/{commands,handlers}/cmdline.ts", "src/overlay/{cmdline,confirm,line_edit}.*"], areas: ["cmdline"] },
-  // The setting commands run from the command line and change what the options page shows.
+  // The setting commands run from the command line and change what the Settings page shows.
   { globs: ["src/background/{commands,handlers}/settings.ts"], areas: ["cmdline", "own_pages"] },
   // The message window type is read by the command line, the body requests and the tab close.
   { globs: ["src/background/window_types.ts"], areas: ["cmdline", "message_body", "tabs"] },
   { globs: ["src/background/hud/**", "src/overlay/{hud,panel_fonts,which_key_height}.*", "src/background/new_mail_notify.ts", "src/background/commands/new_mail.ts"], areas: ["hud"] },
   // The help page shows in the hud piece and the own_pages piece.
   { globs: ["src/help/**", "src/background/{commands,handlers}/help.ts"], areas: ["hud", "own_pages"] },
-  { globs: ["src/options/**", "src/background/options_requests.ts"], areas: ["own_pages"] },
+  { globs: ["src/background/options_requests.ts"], areas: ["own_pages"] },
   { globs: ["src/shared/{follow_ui_style_pages.ts,page_layout.css}"], areas: ["own_pages", "theme"] },
   // The toolbar popup and its icon run only by hand: no piece clicks a toolbar button, and the unit tests read the request handler.
   { globs: ["src/popup/**", "src/icons/**", "src/background/popup_requests.ts"], areas: [] },
   // No piece clicks Grant: a headless run cannot answer the permission prompt.
   { globs: ["src/grant/**", "src/background/{commands,handlers}/{permissions,grant}.ts"], areas: [] },
   { globs: ["src/content/body_hints.ts"], areas: ["hints", "message_body"] },
-  // The own pages (options, help) run these same body scripts for j, q and /.
+  // The own pages (the help site) run these same body scripts for j, q and /.
   { globs: ["src/content/{body_find,body_keys,shared_key_matcher}.ts"], areas: ["message_body", "own_pages"] },
   { globs: ["src/content/page_keys.ts"], areas: ["own_pages"] },
   { globs: ["src/chrome/{hint_pick,hint_targets,parent_hints,page_hints_child}.ts", "src/shared/{hint_hold,hint_labels,hint_view}.ts", "src/background/commands/hints.ts", "src/background/handlers/hint_window.ts", "src/experiment/hints.schema.json"], areas: ["hints", "pages"] },
