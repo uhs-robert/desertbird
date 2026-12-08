@@ -1,6 +1,7 @@
 // The `app` verbs that move the focus between panes, run a Thunderbird command and open a fixed page. Each table below is the whole set a verb can reach: the schema enum names the keys, and no caller passes a function name or an address.
 
-import { focused_pane } from "./focus.ts";
+import { focused_pane, is_start_page } from "./focus.ts";
+import type { FocusNode } from "./focus.ts";
 import type { MainWindow, ExtensionContext } from "./platform.ts";
 import { guard, open_main_windows, open_windows, tabmail_of } from "./platform.ts";
 import { move_border, reset_sizes } from "./pane_resize.ts";
@@ -38,6 +39,7 @@ interface MessageBodyBrowser {
 /** The members of `about:3pane` these verbs read. Its main window is `browsingContext.topChromeWindow`. */
 interface AppPane extends ThreadVerbPane, ResizePane {
     folderTree: FolderTreeLike;
+    webBrowser: FocusNode & { focus(): void };
     messageBrowser: { contentWindow?: { getMessagePaneBrowser?(): MessageBodyBrowser } | null };
     paneLayout: ResizePane["paneLayout"] & { folderPaneVisible: boolean; messagePaneVisible: boolean };
     browsingContext: { topChromeWindow: AppWindow };
@@ -104,7 +106,7 @@ const PANES = [
     (pane: AppPane) => pane.threadTree.table?.body,
     (pane: AppPane) => {
         const body = pane.messageBrowser.contentWindow?.getMessagePaneBrowser?.();
-        return pane.paneLayout.messagePaneVisible && body?.contentDocument?.documentElement?.hasAttribute(BODY_SCRIPT_LIVE_ATTRIBUTE) && body;
+        return pane.paneLayout.messagePaneVisible && (body?.contentDocument?.documentElement?.hasAttribute(BODY_SCRIPT_LIVE_ATTRIBUTE) ? body : is_start_page(pane.webBrowser) && pane.webBrowser);
     },
 ];
 

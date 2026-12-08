@@ -263,8 +263,8 @@ test("any other page in the web browser stays the thread list, and so does a sta
     assert.equal(in_reading_pane(lookalike), false);
 });
 
-test("focused_pane, which the app verbs count panes by, still names the start page as the thread list", () => {
+test("focused_pane, which the app verbs count panes by, names the start page as the reading pane", () => {
     const start = document_of(element("browser", { contentDocument: { activeElement: element("browser", { id: "webBrowser", currentURI: { spec: `moz-extension://abc/${START_PAGE_PATH}` } }) } }));
-    assert.equal(focused_pane(start), 1);
+    assert.equal(focused_pane(start), 2);
     assert.equal(in_reading_pane(start), true);
 });
