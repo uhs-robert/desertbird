@@ -93,7 +93,7 @@ declare const messenger: {
  * `last_used` answers the date of a folder's last use, or undefined for one never used.
  */
 export async function recent_one_by_one(folders: readonly ReadFolder[], last_used: (folder: ReadFolder) => Promise<Date | undefined>, limit: number): Promise<ReadFolder[]> {
-    const used = await Promise.all(folders.filter(is_listable_folder).map((folder) => last_used(folder).then((date) => ({ folder, time: date?.getTime() ?? 0 }), () => ({ folder, time: 0 }))));
+    const used = await Promise.all(folders.filter(is_listable_folder).map((folder) => refused_as(last_used(folder), undefined).then((date) => ({ folder, time: date?.getTime() ?? 0 }))));
     return used.filter((entry) => entry.time > 0).sort((a, b) => b.time - a.time).slice(0, limit).map((entry) => entry.folder);
 }
 
