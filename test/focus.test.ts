@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { blur_text_field, body_script_is_live, capture_focus, focused_pane, in_reading_pane, innermost_focus, is_text_field, is_typing, menu_is_open, menu_takes_key } from "../src/chrome/focus.ts";
 import type { FocusNode } from "../src/chrome/focus.ts";
 import { OVERLAY_BROWSER_ID, OVERLAY_LOADING_ID } from "../src/chrome/overlay_id.ts";
-import { BODY_SCRIPT_LIVE_ATTRIBUTE } from "../src/shared/protocol.ts";
+import { BODY_SCRIPT_LIVE_ATTRIBUTE, START_PAGE_PATH } from "../src/shared/protocol.ts";
 
 const element = (localName: string, extra: Partial<FocusNode> = {}): FocusNode => ({ localName, ...extra });
 const document_of = (active: FocusNode | null) => ({ activeElement: active });
@@ -242,4 +242,29 @@ test("blur_text_field leaves the focus alone once it has left the text field, as
     const thread_tree = element("tree-view", { blur: () => void (blurred = true) } as Partial<FocusNode>);
     blur_text_field(document_of(element("browser", { contentDocument: { activeElement: thread_tree } })));
     assert.equal(blurred, false);
+});
+
+test("the message pane's web browser on the start page is the reading pane, and a key there is typing", () => {
+    const web_browser = (spec: string) => element("browser", { id: "webBrowser", currentURI: { spec } });
+    const in_three_pane = (browser: FocusNode) => document_of(element("browser", { contentDocument: { activeElement: browser } }));
+    const start = in_three_pane(web_browser(`moz-extension://abc/${START_PAGE_PATH}`));
+    assert.equal(in_reading_pane(start), true);
+    assert.equal(body_script_is_live(start), true);
+    assert.equal(is_typing({ target: element("div") }, start), true);
+});
+
+test("any other page in the web browser stays the thread list, and so does a start page of no URL", () => {
+    for (const current_uri of [{ spec: "https://example.org/" }, { spec: "moz-extension://abc/other/start.html" }, null]) {
+        const other = document_of(element("browser", { contentDocument: { activeElement: element("browser", { id: "webBrowser", currentURI: current_uri }) } }));
+        assert.equal(in_reading_pane(other), false);
+        assert.equal(body_script_is_live(other), false);
+    }
+    const lookalike = document_of(element("browser", { contentDocument: { activeElement: element("browser", { id: "other", currentURI: { spec: `moz-extension://abc/${START_PAGE_PATH}` } }) } }));
+    assert.equal(in_reading_pane(lookalike), false);
+});
+
+test("focused_pane, which the app verbs count panes by, still names the start page as the thread list", () => {
+    const start = document_of(element("browser", { contentDocument: { activeElement: element("browser", { id: "webBrowser", currentURI: { spec: `moz-extension://abc/${START_PAGE_PATH}` } }) } }));
+    assert.equal(focused_pane(start), 1);
+    assert.equal(in_reading_pane(start), true);
 });

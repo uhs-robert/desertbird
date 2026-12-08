@@ -278,7 +278,7 @@ The build fails when a bundle passes its guard (`tools/build.mjs`). Each guard h
 
 | Bundle | Guard | Ceiling |
 | --- | --- | --- |
-| `experiment/keys.js` | 23040 | 40960 |
+| `experiment/keys.js` | 23552 | 40960 |
 | `experiment/overlay.js` | 27212 | 40960 |
 | `experiment/app.js` | 12645 | 12800 |
 | `experiment/folderpane.js` | 6412 | 10240 |
@@ -332,6 +332,7 @@ The first measured size of `keys.js` as its own bundle was 15003 bytes. That plu
 - The key matcher and keymap compiler code of the DesertFox resync to 6cb4e77e (clause: decides what happens to a key) made it 28462 (498 over). The guard rose by one 512-byte step to 28476.
 - Dropping the group hold that the resynced matcher opens on Space after a prefix with no Space child (the reset and retype in `matcher_for_tree`; clause: decides what happens to a key) made it 28625 (149 over). The guard rose by one 512-byte step to 28988.
 - Moving the matcher into the shared key module (`experiment/key_matcher.sys.mjs`, below) made it 22877 (5748 under main's 28625). The guard fell to 23040, the size rounded up to the next 512-byte step. The ceiling stays.
+- The start page took the reading pane rule and the page script check into `focus.ts` (`is_start_page`, 226 bytes in the key bundle): the guard rose by one step to 23552, 286 above the new size (clause: decides what happens to a key).
 
 ### Backspace in an open which-key
 
