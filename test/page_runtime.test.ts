@@ -394,6 +394,20 @@ test("in a message tab a plain key with no binding is cancelled, so Thunderbird'
     assert.equal(invocations().length, 0);
 });
 
+test("a loading message body in a message window drops every key but a chord and runs nothing, so u undoes nothing and Escape keeps the window", () => {
+    const { windows, runtime, invocations, pending, scrolls } = setup();
+    runtime.install(tree());
+    const window = windows[0]!;
+    window.message_window = true;
+    window.situation = "loading";
+    for (const key of ["u", "a", "Escape", " ", "Backspace", "j"]) assert.deepEqual(press(window, key), { cancelled: true, stopped: true }, key);
+    assert.equal(press(window, "c", { ctrlKey: true }).cancelled, false, "an unbound chord still reaches Thunderbird");
+    assert.deepEqual([invocations(), pending(), scrolls], [[], [], []]);
+    window.situation = "message";
+    press(window, "u");
+    assert.deepEqual(invocations().map((event) => event.command), ["msg.undo"], "no half-typed key waits from the load");
+});
+
 test("in a message tab the find key opens no line, and f sends hint.window with the tab's message and holds the plain keys", () => {
     const { windows, runtime, invocations } = setup();
     runtime.install(tree(), ["hint.window"]);

@@ -10,12 +10,17 @@ declare const browser: { storage: { local: Pick<BodyStorage, "get">; onChanged: 
 const ask_tree = () => ignore_refusal(browser.runtime.sendMessage({ type: "body.tree" }));
 // A background that takes the question and never answers must not leave the document with no keys, so the wait ends after FIRST_TREE_WAIT_MS as if it could not answer.
 const FIRST_TREE_WAIT_MS = 500;
-const first_tree = Promise.race([ask_tree(), new Promise<undefined>((resolve) => setTimeout(resolve, FIRST_TREE_WAIT_MS))]);
+const first_ask = ask_tree();
+const first_tree = Promise.race([first_ask, new Promise<undefined>((resolve) => setTimeout(resolve, FIRST_TREE_WAIT_MS))]);
 start_body_script(window as unknown as BodyWindow, { get: (key) => browser.storage.local.get(key), onChanged: browser.storage.onChanged }, browser.runtime, undefined, undefined, (action) => browser.runtime.sendMessage({ type: "body.hints", action }) as Promise<number>, first_tree)
     .then(async (use_tree) => {
-        for (let tries = 29, answer = await first_tree; !answer && tries--; ) {
+        let answer = await first_tree;
+        // The background took the share of a handed-over hold with the first question, so an answer after the wait still counts.
+        if (!answer) void first_ask.then((late) => late && !answer && use_tree((answer = late)));
+        for (let tries = 29; !answer && tries--; ) {
             await new Promise((resolve) => setTimeout(resolve, 1000));
-            if ((answer = await ask_tree())) use_tree(answer);
+            const retried = answer ? undefined : await ask_tree();
+            if (retried && !answer) use_tree((answer = retried));
         }
     })
     .catch((error: unknown) => console.error("desertbird message keys:", error));

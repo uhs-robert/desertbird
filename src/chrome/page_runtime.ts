@@ -120,6 +120,11 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
         // The child sends the keys it takes after the chrome saw them, so the chrome leaves them alone: a reset here would break the sequence the child is typing.
         if (from_child ? situation === "pass" : situation === "remote" && deps.child()?.takes_keys(window)) return;
         situation = from_child ?? situation;
+        // A new message body before its body script runs: the script queues keys from its first line, so a key here would run at the root ahead of them (u undoes), and an Escape would close a message window. Chords take the message path as before.
+        if (situation === "loading") {
+            if (!(event.ctrlKey || event.altKey || event.metaKey)) return void (event.preventDefault(), event.stopPropagation());
+            situation = "message";
+        }
         const in_text_field = situation === "field";
         // The focus moved to a document with its own keys, so this flag ends.
         if (insert.has(window) && situation === "typing") set_insert(window, false);
