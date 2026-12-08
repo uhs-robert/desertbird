@@ -62,6 +62,38 @@ export const SETTING_KINDS: Record<SettingName, SettingKind> = {
     bridge_allow_actions: { kind: "boolean" },
 };
 
+/** The short phrase for the kind of value each setting takes, which the name rows of `:set`, `:toggle` and `:unset` show. It sits beside the kinds, as DesertFox keeps it in the per-setting spec. */
+export const SETTING_EXPECTATIONS: Record<SettingName, string> = {
+    message_scroll_step_px: "stub expectation",
+    which_key_delay_ms: "stub expectation",
+    toast_ms: "stub expectation",
+    toast_error_ms: "stub expectation",
+    which_key_border: "stub expectation",
+    which_key_skip: "stub expectation",
+    layout_fallback: "stub expectation",
+    mode_indicator: "stub expectation",
+    mode_indicator_style: "stub expectation",
+    notify_new_mail: "stub expectation",
+    notice_show_subject: "stub expectation",
+    theme: "stub expectation",
+    ui_style: "stub expectation",
+    external_editor: "stub expectation",
+    compose_send: "stub expectation",
+    cmdline_prompt: "stub expectation",
+    statusbar_widgets: "stub expectation",
+    hint_letters: "stub expectation",
+    bridge: "stub expectation",
+    bridge_share_headers: "stub expectation",
+    bridge_share_bodies: "stub expectation",
+    bridge_share_attachments: "stub expectation",
+    bridge_share_folders: "stub expectation",
+    bridge_share_contacts: "stub expectation",
+    bridge_allow_drafts: "stub expectation",
+    bridge_allow_actions: "stub expectation",
+};
+
+export const expectation_of = (name: SettingName): string => SETTING_EXPECTATIONS[name];
+
 export const SETTING_NAMES = Object.keys(SETTING_KINDS) as SettingName[];
 
 export const is_setting_name = (name: string): name is SettingName => Object.hasOwn(SETTING_KINDS, name);
