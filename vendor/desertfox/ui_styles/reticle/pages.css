@@ -98,6 +98,8 @@
   100% { --bracket: 0.7rem; --bracket-color: var(--reticle-hairline-bright); }
 }
 @keyframes reticle-lock-on-content { from { opacity: 0; } }
+/* The date is drawn along its line from the left, after the clock has locked on. */
+@keyframes reticle-trace { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 /* Corner brackets: a one-pixel border with the middle of each side masked away. A border is at least one device pixel wide, where a 1px gradient can round away when the page is zoomed out. */
 :where(.desertfox-help-command, .desertfox-help-tip, .desertfox-help-code, .desertfox-card, .digital-clock, .weather-detail, .desertfox-popup-card) {
   --bracket: 0.7rem;
@@ -121,4 +123,7 @@
 @media (prefers-reduced-motion: no-preference) {
   :root [data-lock-on] { animation: reticle-lock-on-frame 520ms cubic-bezier(0.2, 0.7, 0.1, 1) var(--lock-on-delay, 0ms) backwards; }
   :root [data-lock-on] > * { animation: reticle-lock-on-content 380ms ease-out calc(var(--lock-on-delay, 0ms) + 160ms) backwards; }
+  /* The new tab page marks more than boxes (lock_on.ts): the date traces in, the clock keeps the frame fade, and headings and the hint have no reveal. */
+  .desertfox-newtab .date[data-lock-on] { animation: reticle-trace 350ms ease-out calc(var(--lock-on-delay, 0ms) + 240ms) backwards; }
+  .desertfox-newtab :is(h4, .command-hint)[data-lock-on], .desertfox-newtab :is(h4, .command-hint)[data-lock-on] > * { animation: none; }
 }
