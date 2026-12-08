@@ -78,9 +78,14 @@ export function ref_of(args: readonly string[], pin: string): string {
     return ref;
 }
 
+/** The checkout is the first argument that is not `--ref` or its value, so the flag may come first. */
+export function checkout_of(args: readonly string[]): string | undefined {
+    return args.find((arg, at) => arg !== "--ref" && args[at - 1] !== "--ref");
+}
+
 async function main(): Promise<number> {
     const args = process.argv.slice(2);
-    const checkout = (args[0] === "--ref" ? undefined : args[0]) ?? process.env.DESERTFOX_DIR;
+    const checkout = checkout_of(args) ?? process.env.DESERTFOX_DIR;
     if (!checkout) {
         console.warn("SKIPPED: key parity check not run. Pass a DesertFox checkout or set DESERTFOX_DIR.");
         return 0;
