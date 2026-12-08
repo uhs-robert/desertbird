@@ -606,3 +606,100 @@ test("a failed first read shows why instead of a blank page", async () => {
     assert.match(page.status()!, /Could not load: disk gone/);
     await page.close();
 });
+
+/** Wraps the page's `sendMessage`: `around(message, send)` runs in place of the plain send. */
+function around_send(api: ReturnType<Awaited<ReturnType<typeof shared_storage>>["api"]>, around: (type: string, send: () => Promise<unknown>) => Promise<unknown>) {
+    const original = api.runtime.sendMessage;
+    api.runtime.sendMessage = (message: unknown) => around((message as { type: string }).type, () => original(message) as Promise<unknown>) as ReturnType<typeof original>;
+}
+
+test("a keymap another tab saves while the page's own save is in flight is read again and shown", async () => {
+    const storage = await shared_storage();
+    const api = storage.api();
+    const gate = gated_reads(api, USER_KEYMAP_KEY);
+    const page = await open_options(api);
+    const { create_config_store } = await background_store_module();
+    around_send(api, async (type, send) => {
+        const answer = await send();
+        if (type !== "options.set_keymap") return answer;
+        // The other tab saves after the page's write landed and before the page hears the answer. Its change event starts a read that the answer then overtakes.
+        gate.arm();
+        await create_config_store(storage.api()).write_user_keymap({ normal: { Y: { id: "msg.reply" } } });
+        await settle();
+        (page.document.activeElement as HTMLElement).blur();
+        setTimeout(() => gate.release(), 0);
+        return answer;
+    });
+    page.document.getElementById("add_binding")!.click();
+    const [keys, command] = [...page.document.querySelectorAll("#bindings_table tr")].at(-1)!.querySelectorAll("input");
+    page.type_into(keys!, "Z");
+    page.change(command!, "msg.reply");
+    await settle();
+    await settle();
+    const shown = [...page.document.querySelectorAll("#bindings_table input")].map((input) => (input as HTMLInputElement).value);
+    assert.ok(shown.includes("Y"), "the other tab's keymap shows");
+    assert.ok(!shown.includes("Z"), "and replaces the older table");
+    await page.close();
+});
+
+test("a keymap read that began before a save and returns while its write is in flight is dropped", async () => {
+    const storage = await shared_storage();
+    const api = storage.api();
+    const gate = gated_reads(api, USER_KEYMAP_KEY);
+    const page = await open_options(api);
+    const { create_config_store } = await background_store_module();
+    gate.arm();
+    await create_config_store(storage.api()).write_user_keymap({ normal: { Y: { id: "msg.reply" } } });
+    await settle();
+    around_send(api, async (type, send) => {
+        if (type === "options.set_keymap") {
+            // The held read began before this save and comes back while the write is open. The tables are not busy.
+            (page.document.activeElement as HTMLElement).blur();
+            gate.release();
+            await settle();
+        }
+        return send();
+    });
+    page.document.getElementById("add_binding")!.click();
+    const [keys, command] = [...page.document.querySelectorAll("#bindings_table tr")].at(-1)!.querySelectorAll("input");
+    page.type_into(keys!, "Z");
+    page.change(command!, "msg.reply");
+    await settle();
+    await settle();
+    const shown = [...page.document.querySelectorAll("#bindings_table input")].map((input) => (input as HTMLInputElement).value);
+    assert.ok(shown.includes("Z"), "the saved row stays");
+    await page.close();
+});
+
+test("a failed read of the command rows is tried again on the next visit to Commands", async () => {
+    const storage = await shared_storage();
+    const api = storage.api();
+    const page = await open_options(api);
+    const win = page.document.defaultView!;
+    win.location.hash = "#/";
+    await settle();
+    const { create_config_store } = await background_store_module();
+    await create_config_store(storage.api()).write_user_keymap({ normal: { Z: { id: "msg.reply" } } });
+    await settle();
+    const original = api.storage.local.get;
+    let fail_next = true;
+    api.storage.local.get = async (keys?: string | string[]) => {
+        if (fail_next && Array.isArray(keys) && keys.includes(USER_KEYMAP_KEY)) {
+            fail_next = false;
+            throw new Error("disk gone");
+        }
+        return original(keys);
+    };
+    const logged = console.error;
+    console.error = () => {};
+    win.location.hash = "#/commands";
+    await settle();
+    console.error = logged;
+    assert.equal(fail_next, false, "the first visit read and failed");
+    win.location.hash = "#/";
+    await settle();
+    win.location.hash = "#/commands";
+    await settle();
+    assert.ok([...page.document.querySelectorAll(".desertfox-keycap")].some((cap) => cap.textContent === "Z"), "the second visit reads again");
+    await page.close();
+});
