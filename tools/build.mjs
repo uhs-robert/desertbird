@@ -259,6 +259,9 @@ copyFileSync(join(root, "src", "icons", "desertbird-128.png"), join(out_dir, "ic
 mkdirSync(join(out_dir, "help"), { recursive: true });
 await build({ ...shared_options, entryPoints: ["src/help/help.ts"], outfile: join(out_dir, "help", "help.js") });
 for (const file of ["help.html"]) copyFileSync(join(root, "src", "help", file), join(out_dir, "help", file));
+// The help site (`home.html`) replaces `help.html` as the pages move onto it.
+await build({ ...shared_options, entryPoints: ["src/help/main.ts"], outfile: join(out_dir, "help", "home.js") });
+copyFileSync(join(root, "src", "help", "home.html"), join(out_dir, "help", "home.html"));
 // The two own pages link the page base sheet and the shared layout sheet from their folders. The look sheet comes from `overlay/ui_style/<look>/pages.css` (`follow_ui_style_pages`).
 for (const dir of ["options", "help"]) for (const [from, name] of [[join(root, "vendor", "desertfox", "page_base.css"), "page_base.css"], [join(root, "src", "shared", "page_layout.css"), "page_layout.css"]]) copyFileSync(from, join(out_dir, dir, name));
 

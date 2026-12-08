@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DesertBird</title>
+<!-- The base first, so the theme sheet and the look sheet that the scripts add win over it. The look sheet goes before the theme sheet, and the layout sheet after the base. -->
+<link rel="stylesheet" href="page_base.css">
+<link rel="stylesheet" href="page_layout.css">
+</head>
+<body>
+<div id="root"></div>
+<!-- home.js goes first so its Escape listener, set in the capture phase, runs before the page keys. -->
+<script src="home.js"></script>
+<script src="../content/key_matcher.js"></script>
+<script src="../content/page_keys.js"></script>
+</body>
+</html>
