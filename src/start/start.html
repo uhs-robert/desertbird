@@ -5,9 +5,57 @@
 <title>DesertBird start page</title>
 <!-- The base first, so the theme sheet and the look sheet that the script adds win over it. -->
 <link rel="stylesheet" href="page_base.css">
+<style>
+  /* Declared only on this page, so no other page or script pulls the font. Until it loads, swap shows the digits in monospace. */
+  @font-face { font-family: "DSEG7 Classic"; src: url("DSEG7Classic-Regular.ttf") format("truetype"); font-display: swap; }
+  html { background: var(--desertfox-bg-core); }
+  html, body { margin: 0; height: 100%; }
+  /* The body is the column and the page fills it. */
+  body { display: flex; flex-direction: column; }
+  .desertfox-newtab {
+    position: relative;
+    background: var(--desertfox-bg-core);
+    color: var(--desertfox-fg-core);
+    font: var(--desertfox-font);
+    line-height: 1.25;
+    font-weight: 500;
+  }
+  /* One column: the clock area takes the room above the lists and centers the clock in it, and the lists shrink to a scroll area, so they never cover the clock. The page scrolls when both cannot fit. */
+  .desertfox-newtab { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+  .desertfox-newtab .time-area { flex: 1 0 auto; display: flex; align-items: center; justify-content: center; }
+  .desertfox-newtab .time { margin: 1rem; font-size: calc(24px * var(--desertfox-font-scale, 1)); text-align: center; font-variant-numeric: tabular-nums; }
+  .desertfox-newtab .clock { display: block; width: 100%; max-width: calc(10em / var(--desertfox-font-scale, 1)); margin: 0 auto; }
+  .desertfox-newtab .clock .bezel { fill: transparent; stroke-width: 1.5; }
+  .desertfox-newtab .clock line { transform-origin: 50px 50px; transition: transform 0.15s cubic-bezier(0.175, 0.885, 0.32, 1.275); }
+  .desertfox-newtab .clock.jumping line { transition: none; }
+  @media (prefers-reduced-motion: reduce) { .desertfox-newtab .clock line { transition: none; } }
+  .desertfox-newtab .clock .hour, .desertfox-newtab .clock .minute { stroke: var(--desertfox-fg-core); }
+  .desertfox-newtab .clock .cap { fill: var(--desertfox-bg-mantle); }
+  .desertfox-newtab .date { margin: 0; font-size: 1.5em; color: var(--desertfox-primary); }
+  .desertfox-newtab .digital-clock { display: inline-flex; align-items: baseline; gap: 0.5rem; padding: 0.5rem 1rem; color: var(--desertfox-primary); }
+  .desertfox-newtab .digital-clock .digits { font-family: "DSEG7 Classic", monospace; font-size: min(84px, 22vw); }
+  .desertfox-newtab .digital-clock .meridiem { font-size: 0.75em; }
+  .desertfox-newtab .clock + .date, .desertfox-newtab .digital-clock + .date { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid transparent; }
+  .desertfox-newtab .lists { flex: 0 1 auto; min-height: 6rem; overflow-y: auto; display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 1rem 3rem; padding: 0 1.5rem; }
+  /* With no clock the lists are the first child and sit at the bottom. */
+  .desertfox-newtab .lists:first-child { margin-top: auto; }
+  .desertfox-newtab .lists h4 { margin: 0 0 0.25rem; color: var(--desertfox-primary); }
+  /* Two 14rem columns, one when the window is narrow. A grid fills row by row, so the DOM order is the visual order. */
+  .desertfox-newtab .lists section { max-width: 100%; }
+  .desertfox-newtab .tiles { display: grid; grid-template-columns: repeat(2, 14rem); gap: 0.5rem; }
+  @media (max-width: 32rem) { .desertfox-newtab .tiles { grid-template-columns: minmax(0, 14rem); } }
+  .desertfox-newtab .tile { flex-direction: row; align-items: center; gap: 0.75rem; box-sizing: border-box; height: 3.5rem; padding: 0 0.75rem; text-decoration: none; min-width: 0; }
+  .desertfox-newtab .tile:focus-visible { outline: 2px solid var(--desertfox-primary); outline-offset: 2px; }
+  .desertfox-newtab .tile-icon { flex: none; width: 1.75rem; height: 1.75rem; border-radius: 0; object-fit: contain; }
+  .desertfox-newtab .tile-letter { display: flex; align-items: center; justify-content: center; color: var(--desertfox-fg-core); }
+  .desertfox-newtab .tile-text { display: flex; flex-direction: column; min-width: 0; }
+  .desertfox-newtab .tile-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .desertfox-newtab .tile-site { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--desertfox-text-small); }
+  .desertfox-newtab .command-hint { flex: none; align-self: center; margin: 0.75rem 0 0; padding: 0.25rem 0.5rem; background: none; border: 1px solid transparent; border-radius: 0; font: inherit; font-size: var(--desertfox-text-small); }
+  .desertfox-newtab .command-hint kbd { padding: 0 0.4em; border: 1px solid transparent; border-radius: 0; font: inherit; font-family: var(--desertfox-font-family-mono, inherit); }
+</style>
 </head>
 <body>
-<div class="desertfox-newtab" id="start"></div>
 <script src="start.js"></script>
 </body>
 </html>
