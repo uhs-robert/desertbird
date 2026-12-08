@@ -75,7 +75,7 @@ export const GROUP_NAMES: Record<string, string> = {
     ",": "DesertBird",
     s: "Sort",
     t: "Tabs",
-    w: "Panes",
+    e: "Panes",
     z: "Zoom and scroll",
     y: "Copy",
     ";": "Hints",

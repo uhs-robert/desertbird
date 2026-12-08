@@ -202,7 +202,7 @@ Open a group for the details. [docs/keymap.md](docs/keymap.md) lists every defau
 
 - Move with `j` and `k`, jump with `gg` and `G`, and step ten rows with `Ctrl+d` and `Ctrl+u`.
 - Put a label on the controls of the front tab with `f`, then type the label. The `;` keys do other things with a label, such as `;y` to copy.
-- Switch panes with `H` and `L`, focus one with `gf`, `ge` and `gm`, and show or hide one with `wm` and `wf`. `wr` resizes a pane with the keys.
+- Switch panes with `H` and `L`, focus one with `gf`, `ge` and `em`, and show or hide one with `eM` and `eF`. `er` resizes a pane with the keys, and `e<`, `e>`, `e-`, `e+` and `e=` resize it one step at a time. `gm` fetches new mail for the selected account and `gM` for every account.
 - Open the Inbox, Drafts, Sent and Trash with `gi`, `gd`, `gs` and `gt`.
 - Step to the next or previous unread, starred or attachment message, or thread root, with `]u`, `[u`, `]s`, `[s`, `]a`, `[a`, `]t` and `[t`. `]U` and `[U` cross folders.
 - Copy the subject, the sender, an address or the message id with `ys`, `yf`, `ya` and `yi`.

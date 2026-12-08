@@ -142,7 +142,7 @@ export const view: CommandGroup = {
         sr: sort_key("received", "descending", "Received"),
         sp: sort_key("priority", "ascending", "Priority"),
         so: sort_key("current", "toggle", "Toggle direction"),
-        wm: { id: "pane.toggle", args: { pane: "message" }, label: "Message pane" },
-        wf: { id: "pane.toggle", args: { pane: "folder" }, label: "Folder pane" },
+        eM: { id: "pane.toggle", args: { pane: "message" }, label: "Message pane" },
+        eF: { id: "pane.toggle", args: { pane: "folder" }, label: "Folder pane" },
     },
 };

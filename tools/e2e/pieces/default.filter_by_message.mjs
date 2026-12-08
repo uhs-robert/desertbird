@@ -114,15 +114,15 @@ async function run_filter_by_message(instance, ctx) {
   await thread_keys(["b", "m", "l"], 1, "b m l on an open thread root filters on its list");
   await thread_keys(["b", "m", "d"], 1, "b m d on the thread root adds its day");
   await thread_keys(["b", "r"], 2, "b r shows the Threads folder again after the open thread");
-  // A mouse click on the closed thread row, as a user selects a thread. G first selects the single row, so only the click can select the thread. With the message pane shown the list is one row high and scrolled to the selection, so w m hides the pane for the click and shows it again, with the thread summary, before the keys.
+  // A mouse click on the closed thread row, as a user selects a thread. G first selects the single row, so only the click can select the thread. With the message pane shown the list is one row high and scrolled to the selection, so e M hides the pane for the click and shows it again, with the thread summary, before the keys.
   await key_and_state(instance, ["G"], selects(thread(2)));
-  await instance.press(["w"]);
-  await key_and_state(instance, ["m"], pane_is("message", false));
+  await instance.press(["e"]);
+  await key_and_state(instance, ["M"], pane_is("message", false));
   await instance.click(...FIRST_THREAD_ROW);
   state = await wait_for_state(instance, { ...selects_all([thread(0), thread(1)]), timeout_ms: 5000, soft: true });
   check(app, kind, "a click on the closed thread row selects both its messages", same(selected_ids(state), [thread(0), thread(1)]), `selected ${selected_ids(state)}`);
-  await instance.press(["w"]);
-  await key_and_state(instance, ["m"], pane_is("message", true));
+  await instance.press(["e"]);
+  await key_and_state(instance, ["M"], pane_is("message", true));
   await shot("filter_clicked_thread", "the Threads folder after a click on the closed thread: its row selected and the thread summary in the message pane");
   await thread_keys(["b", "m", "d"], 1, "b m d on a clicked thread filters on the day of its root");
   await thread_keys(["b", "m", "l"], 1, "b m l on a clicked thread adds the list of its root");

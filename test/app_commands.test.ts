@@ -41,10 +41,10 @@ test("the app keys bind their commands and add no warning, and u undoes", () => 
     assert.deepEqual(normal["gC"], { id: "thread.open_conversation", label: "Open conversation" });
     for (const [keys, page, label] of [["gpa", "addons", "Add-ons"], ["gpt", "themes", "Themes"], ["gpc", "config", "Config"], ["gpm", "mail", "Mail"], ["gpb", "addressbook", "Address book"], ["gpl", "calendar", "Calendar"], ["gpk", "tasks", "Tasks"], ["gph", "chat", "Chat"], ["gps", "settings", "Settings"], ["gpn", "accountsettings", "Account settings"], ["gpd", "downloads", "Saved files"], ["gpy", "activity", "Activity manager"], ["gpi", "support", "Troubleshooting"]] as const) assert.deepEqual(normal[keys], { id: "app.open_page", args: { page }, label }, keys);
     for (const keys of ["gx", "gT", "gc"]) assert.equal(normal[keys], undefined, keys);
-    for (const [keys, pane, label] of [["gf", "folders", "Folder pane"], ["ge", "threads", "Thread list"], ["gm", "message", "Message pane"]] as const) assert.deepEqual(normal[keys], { id: "pane.focus", args: { pane }, label }, keys);
+    for (const [keys, pane, label] of [["gf", "folders", "Folder pane"], ["ge", "threads", "Thread list"], ["ee", "folders", "Folder pane"], ["em", "message", "Message pane"]] as const) assert.deepEqual(normal[keys], { id: "pane.focus", args: { pane }, label }, keys);
     assert.ok(registry.get("folder.collapse"), "the command stays in the registry");
     assert.equal(Object.values(normal).some((binding) => (binding as { id?: string })?.id === "folder.collapse"), false, "folder.collapse has no default key");
-    for (const [keys, id] of [["wh", "pane.left"], ["wl", "pane.right"], ["H", "pane.left"], ["<A-h>", "pane.left"], ["L", "pane.right"], ["<A-l>", "pane.right"]] as const) assert.deepEqual(normal[keys], { id, label: id === "pane.left" ? "Pane left" : "Pane right" }, keys);
+    for (const [keys, id] of [["eh", "pane.left"], ["el", "pane.right"], ["H", "pane.left"], ["<A-h>", "pane.left"], ["L", "pane.right"], ["<A-l>", "pane.right"]] as const) assert.deepEqual(normal[keys], { id, label: id === "pane.left" ? "Pane left" : "Pane right" }, keys);
     assert.deepEqual(compile_default_keymap().warnings ?? [], []);
 });
 
@@ -174,8 +174,10 @@ test("app.get_mail fetches for the current account, or for every account with --
     assert.deepEqual(fake.calls, ["appCommand cmd_getNewMessages", "appCommand cmd_getMsgsForAuthAccounts"]);
 });
 
-test("app.get_mail has one default key, e, and refuses with a message when Thunderbird has the command disabled", async () => {
-    assert.deepEqual(DEFAULT_KEYMAP.normal?.["e"], { id: "app.get_mail", label: "Fetch mail" });
+test("app.get_mail has the default keys gm (selected account) and gM (all accounts), and refuses with a message when Thunderbird has the command disabled", async () => {
+    assert.deepEqual(DEFAULT_KEYMAP.normal?.["gm"], { id: "app.get_mail", label: "Fetch mail" });
+    assert.deepEqual(DEFAULT_KEYMAP.normal?.["gM"], { id: "app.get_mail", args: { all: true }, label: "Fetch all mail" });
+    assert.equal(DEFAULT_KEYMAP.normal?.["e"], undefined, "bare e is the pane prefix");
     assert.equal(registry.get("app.get_mail")?.bridge, false);
     const fake = app_fake(false);
     await fake.run("app.get_mail");

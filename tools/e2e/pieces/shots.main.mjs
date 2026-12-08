@@ -37,7 +37,7 @@ async function run_shots(instance, ctx) {
   await show_folder(instance, "/Inbox");
   await sleep(SETTLE_MS);
   await instance.press(["-k", "F6"]);
-  if ((await instance.ask("state")).mail_tab?.message_pane_visible) { await instance.press(["w"]); await instance.press(["m"]); }
+  if ((await instance.ask("state")).mail_tab?.message_pane_visible) { await instance.press(["e"]); await instance.press(["M"]); }
   await sleep(SETTLE_MS);
   await instance.press(["g"]);
   await instance.press(["g"]);

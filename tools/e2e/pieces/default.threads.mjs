@@ -59,8 +59,8 @@ async function run_threads(instance, ctx) {
   expect("z M closes every thread", await reaches(["j"], id_of(1, 0)), id_of(1, 0));
   await reaches(["G"], COLLAPSED_ROWS.at(-1));
   // Hide the message pane so the list is tall enough to show several rows around the scrolled one.
-  await press_keys(["w"]);
-  await key_and_state(instance, ["m"], { what: "the message pane to hide after w m", until: (state) => state.mail_tab?.message_pane_visible === false });
+  await press_keys(["e"]);
+  await key_and_state(instance, ["M"], { what: "the message pane to hide after e M", until: (state) => state.mail_tab?.message_pane_visible === false });
   // The list shows about 21 of the 30 rows, so a row can only reach the top near the start and the bottom near the end.
   for (const [name, sequence, down] of [["top", ["z", "t"], ["5", "j"]], ["center", ["z", "z"], ["1", "5", "j"]], ["bottom", ["z", "b"], ["2", "5", "j"]]]) {
     await reaches(["g", "g"], COLLAPSED_ROWS[0]);
@@ -70,8 +70,8 @@ async function run_threads(instance, ctx) {
     await sleep(1500);
     await shot(`z_${name}`, `${down.slice(0, -1).join("")} rows down, then z ${sequence[1]}: the current row sits at the ${name} of the thread list`);
   }
-  await press_keys(["w"]);
-  await key_and_state(instance, ["m"], { what: "the message pane to show after w m", until: (state) => state.mail_tab?.message_pane_visible === true });
+  await press_keys(["e"]);
+  await key_and_state(instance, ["M"], { what: "the message pane to show after e M", until: (state) => state.mail_tab?.message_pane_visible === true });
   await reaches(["g", "g"], COLLAPSED_ROWS[0]);
 }
 

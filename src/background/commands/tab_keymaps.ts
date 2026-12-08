@@ -86,9 +86,9 @@ function complete_mail_sequences(branch: TreeBranch, mail_branch: TreeBranch, is
     }
 }
 
-// Before the zoom keys, a body tree lacked `z`, so `complete_mail_sequences` gave it a capture and any key after `z` ran nothing. The zoom keys made `z` a real prefix there, and a key with no zoom binding (a vim `z a`) would break the sequence and run as `a`, which archives. The pane keys do the same to `w`. The capture beside the real keys keeps that guard: the matcher tries the typed key first and the capture second.
+// Before the zoom keys, a body tree lacked `z`, so `complete_mail_sequences` gave it a capture and any key after `z` ran nothing. The zoom keys made `z` a real prefix there, and a key with no zoom binding (a vim `z a`) would break the sequence and run as `a`, which archives. The pane keys do the same to `e`. The capture beside the real keys keeps that guard: the matcher tries the typed key first and the capture second.
 function close_shared_prefixes(root: TreeBranch): void {
-    for (const prefix of ["z", "w"]) {
+    for (const prefix of ["z", "e"]) {
         const branch = root.children[prefix];
         if (branch?.kind === "branch") branch.children[ANY_KEY] ??= { kind: "leaf", steps: [] };
     }

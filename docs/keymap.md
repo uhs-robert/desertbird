@@ -8,7 +8,7 @@ A command shows in the long form the command line takes. A note "(prompts)" mean
 
 <!-- BEGIN generated -->
 
-bound: 543 (Mail tab 170, Message 112, Message window 94, Compose window 24, Own pages 73, Other tabs 62, Text fields 4, Open menus 4)
+bound: 556 (Mail tab 177, Message 114, Message window 95, Compose window 24, Own pages 75, Other tabs 63, Text fields 4, Open menus 4)
 
 ### Mail tab
 
@@ -51,7 +51,6 @@ The thread list and the folder pane.
 | `<C-u>` | `view.half_page previous` |
 | `<A-?>` | `help.whichkey` |
 | `u` | `undo` |
-| `e` | `fetch` |
 | `H` | `pane.left` |
 | `<A-h>` | `pane.left` |
 | `L` | `pane.right` |
@@ -77,9 +76,10 @@ The thread list and the folder pane.
 | `ga` | `msg.save_attachments` |
 | `g?` | `help` |
 | `gC` | `thread.open_conversation` |
+| `gm` | `fetch` |
+| `gM` | `fetch --all` |
 | `gf` | `pane.focus folders` |
 | `ge` | `pane.focus threads` |
-| `gm` | `pane.focus message` |
 | `gh` | `startpage` |
 
 #### Quick reply
@@ -209,11 +209,18 @@ The thread list and the folder pane.
 
 | Key | Command |
 | --- | --- |
-| `wr` | `pane.resize_mode` |
-| `wm` | `pane.toggle message` |
-| `wf` | `pane.toggle folder` |
-| `wh` | `pane.left` |
-| `wl` | `pane.right` |
+| `er` | `pane.resize_mode` |
+| `eM` | `pane.toggle message` |
+| `eF` | `pane.toggle folder` |
+| `ee` | `pane.focus folders` |
+| `em` | `pane.focus message` |
+| `eh` | `pane.left` |
+| `el` | `pane.right` |
+| `e<` | `pane.resize left` |
+| `e>` | `pane.resize right` |
+| `e-` | `pane.resize up` |
+| `e+` | `pane.resize down` |
+| `e=` | `pane.resize reset` |
 
 #### Zoom and scroll
 
@@ -315,7 +322,6 @@ A message in a tab or the message pane.
 | `:` | `cmdline.open` |
 | `T` | `cmdline.open 'tab '` |
 | `u` | `undo` |
-| `e` | `fetch` |
 | `H` | `pane.left` |
 | `<A-h>` | `pane.left` |
 | `L` | `pane.right` |
@@ -332,9 +338,10 @@ A message in a tab or the message pane.
 | `ga` | `msg.save_attachments` |
 | `g?` | `help` |
 | `gC` | `thread.open_conversation` |
+| `gm` | `fetch` |
+| `gM` | `fetch --all` |
 | `gf` | `pane.focus folders` |
 | `ge` | `pane.focus threads` |
-| `gm` | `pane.focus message` |
 
 #### Quick reply
 
@@ -424,8 +431,10 @@ A message in a tab or the message pane.
 
 | Key | Command |
 | --- | --- |
-| `wh` | `pane.left` |
-| `wl` | `pane.right` |
+| `ee` | `pane.focus folders` |
+| `em` | `pane.focus message` |
+| `eh` | `pane.left` |
+| `el` | `pane.right` |
 
 #### Zoom and scroll
 
@@ -498,7 +507,6 @@ A message in a window of its own (message mode), in the body and in the header. 
 | `<A-q>` | `tab.close` |
 | `:` | `cmdline.open` |
 | `u` | `undo` |
-| `e` | `fetch` |
 | `i` | `mode.insert` |
 
 #### Go
@@ -511,6 +519,8 @@ A message in a window of its own (message mode), in the body and in the header. 
 | `ga` | `msg.save_attachments` |
 | `g?` | `help` |
 | `gC` | `thread.open_conversation` |
+| `gm` | `fetch` |
+| `gM` | `fetch --all` |
 
 #### Quick reply
 
@@ -712,7 +722,6 @@ DesertBird's Settings page and the help page.
 | `<A-q>` | `tab.close` |
 | `:` | `cmdline.open` |
 | `T` | `cmdline.open 'tab '` |
-| `e` | `fetch` |
 | `H` | `pane.left` |
 | `<A-h>` | `pane.left` |
 | `L` | `pane.right` |
@@ -725,9 +734,10 @@ DesertBird's Settings page and the help page.
 | --- | --- |
 | `gg` | `message.top` |
 | `g?` | `help` |
+| `gm` | `fetch` |
+| `gM` | `fetch --all` |
 | `gf` | `pane.focus folders` |
 | `ge` | `pane.focus threads` |
-| `gm` | `pane.focus message` |
 
 #### Pages
 
@@ -773,8 +783,10 @@ DesertBird's Settings page and the help page.
 
 | Key | Command |
 | --- | --- |
-| `wh` | `pane.left` |
-| `wl` | `pane.right` |
+| `ee` | `pane.focus folders` |
+| `em` | `pane.focus message` |
+| `eh` | `pane.left` |
+| `el` | `pane.right` |
 
 #### Zoom and scroll
 
@@ -816,7 +828,6 @@ Calendar, tasks, chat, the address book, settings and `about:` pages.
 | `:` | `cmdline.open` |
 | `T` | `cmdline.open 'tab '` |
 | `<A-?>` | `help.whichkey` |
-| `e` | `fetch` |
 | `f` | `hint` |
 | `i` | `mode.insert` |
 | `j` | `page.scroll_down` |
@@ -834,6 +845,8 @@ Calendar, tasks, chat, the address book, settings and `about:` pages.
 | Key | Command |
 | --- | --- |
 | `g?` | `help` |
+| `gm` | `fetch` |
+| `gM` | `fetch --all` |
 | `gg` | `page.top` |
 
 #### Pages
