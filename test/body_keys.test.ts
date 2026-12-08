@@ -1352,3 +1352,24 @@ test("the message script entry asks body.tree once and opens the hold it answers
     assert.deepEqual(asked.filter((type) => type === "body.tree"), ["body.tree"]);
     assert.deepEqual(sent.filter((message) => (message as { type?: string }).type === "body.invoke").map((message) => (message as { command?: string }).command), ["step.message"]);
 });
+
+test("the message script entry goes live on the message keys when the first body.tree answer never comes, and switches with a later answer", async () => {
+    const window = new StubWindow();
+    const { storage } = stub_storage({ [KEYMAP_STORAGE_KEY]: window_record() });
+    const sent: unknown[] = [];
+    let tree_asks = 0;
+    const runtime: BodyRuntime = {
+        // The first question is taken and never answered, as by a background that hangs.
+        sendMessage: (message) => (message.type === "body.tree" ? (tree_asks++ === 0 ? new Promise(() => {}) : Promise.resolve({ tree: "window_tree" })) : Promise.resolve(void sent.push(message))),
+        onMessage: { addListener() {} },
+    };
+    Object.assign(globalThis, { window, browser: { storage: { local: storage, onChanged: storage.onChanged }, runtime } });
+    const fresh_entry = "../src/content/message_display.ts?hung";
+    await import(fresh_entry);
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    window.press("J");
+    assert.deepEqual(sent.map((message) => (message as { command?: string }).command), ["tab.next"], "live on the message keys after the wait");
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    window.press("J");
+    assert.deepEqual(sent.map((message) => (message as { command?: string }).command), ["tab.next", "step.message"], "the retry switched to the window keys");
+});

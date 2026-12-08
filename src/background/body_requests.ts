@@ -41,7 +41,8 @@ const HELD_STEP_LIFETIME_MS = 3000;
 /** A hold the steps of one tab left for the documents they load: the group, where the next document must be to take it, and how many documents still get it. */
 interface HeldStep {
     window_id: number;
-    tree: BodyTreeField;
+    /** Unset until the window type is read, so no document can take the record before its step runs. */
+    tree?: BodyTreeField;
     keys: string[];
     /** One per held step whose document has not asked yet. A second step during a load adds one, so the last document of a fast `u u` still gets the hold, whether or not the middle one ran its script. */
     owed: number;
@@ -98,26 +99,27 @@ export function create_body_requests(deps: BodyRequestDeps): (message: unknown, 
     async function invoke(request: BodyInvokeRequest, sender: Sender): Promise<unknown> {
         const { id: tab_id, windowId: window_id } = sender.tab ?? {};
         if (tab_id === undefined || window_id === undefined) return {};
+        const held_step = record_held_step(request, tab_id, window_id);
+        // A step that never runs, or that Thunderbird refuses, loads nothing: the document that sent it keeps its own hold, and no later load may take this step's share.
+        const give_back = () => held_step && --held_step.owed <= 0 && held_steps.get(tab_id) === held_step && held_steps.delete(tab_id);
         // A compose window sends no `body.invoke` (its keys run in the chrome runtime), so it runs nothing here.
         const window_type = (await ignore_refusal(deps.api.windows.get(window_id)))?.type;
         // A window that is gone or cannot be read has no commands: the check never falls back to the larger set.
-        if (window_type === undefined || window_type === COMPOSE_WINDOW_TYPE || !(await deps.allowed()).has(request.command)) return {};
+        if (window_type === undefined || window_type === COMPOSE_WINDOW_TYPE || !(await deps.allowed()).has(request.command)) return (give_back(), {});
+        if (held_step) held_step.tree ??= window_type === MESSAGE_WINDOW_TYPE ? "window_tree" : "message_tree";
         // A page of the add-on is a tab with no message. The call may refuse for a page, and the key then runs with no messages.
         const message_ids = is_start_page_sender(sender) ? [] : (await deps.api.messageDisplay.getDisplayedMessages(tab_id).catch((error: unknown) => (console.error("desertbird body request:", error), []))).map((message) => message.id);
-        const held_step = record_held_step(request, tab_id, window_id, window_type);
-        const ran = await deps.run({ command: request.command, args: request.args, count: request.count, windowId: window_id, messageIds: message_ids });
-        // A refused step loads nothing, so the document that sent it keeps its own hold, and no later load may take this step's share.
-        if (!ran && held_step && --held_step.owed <= 0 && held_steps.get(tab_id) === held_step) held_steps.delete(tab_id);
+        if (!(await deps.run({ command: request.command, args: request.args, count: request.count, windowId: window_id, messageIds: message_ids }))) give_back();
         return {};
     }
 
-    // The record goes in before the step runs, so it is there however soon the next document asks.
-    function record_held_step(request: BodyInvokeRequest, tab_id: number, window_id: number, window_type: string): HeldStep | undefined {
+    // The record goes in before the first await of `invoke`, so an Escape report that comes during the awaits finds it and ends it.
+    function record_held_step(request: BodyInvokeRequest, tab_id: number, window_id: number): HeldStep | undefined {
         if (request.held === undefined || request.command !== LOADS_NEXT_MESSAGE) return undefined;
         const live = live_held_step(tab_id);
         if (live) return ((live.owed += 1), (live.expires_at = Date.now() + HELD_STEP_LIFETIME_MS), live);
         for (const [id, step] of held_steps) if (step.expires_at <= Date.now()) held_steps.delete(id);
-        const step: HeldStep = { window_id, tree: window_type === MESSAGE_WINDOW_TYPE ? "window_tree" : "message_tree", keys: request.held, owed: 1, expires_at: Date.now() + HELD_STEP_LIFETIME_MS };
+        const step: HeldStep = { window_id, keys: request.held, owed: 1, expires_at: Date.now() + HELD_STEP_LIFETIME_MS };
         held_steps.set(tab_id, step);
         return step;
     }
