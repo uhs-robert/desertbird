@@ -29,7 +29,7 @@ const GROUP_TABLE: Record<string, { runs_in: "chrome" | "background" | "message"
     permissions: { runs_in: "background", ids: ["permissions.grant"] },
     search: { runs_in: "background", ids: ["search.open", "search.next", "search.prev"] },
     page: { runs_in: "chrome", ids: ["page.scroll_down", "page.scroll_up", "page.half_down", "page.half_up", "page.page_down", "page.page_up", "page.scroll_left", "page.scroll_right", "page.top", "page.bottom", "mode.insert", "mode.escape"] },
-    app: { runs_in: "background", ids: ["msg.undo", "thread.open_conversation", "app.get_mail", "app.open_page", "pane.focus", "pane.left", "pane.right", "pane.resize"] },
+    app: { runs_in: "background", ids: ["msg.undo", "thread.open_conversation", "app.get_mail", "app.open_page", "app.go_start_page", "pane.focus", "pane.left", "pane.right", "pane.resize"] },
     zoom: { runs_in: "background", ids: ["zoom.by", "zoom.set"] },
     context: { runs_in: "background", ids: ["context.menu"] },
     settings: { runs_in: "background", ids: ["settings.set", "settings.toggle", "settings.unset"] },

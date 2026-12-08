@@ -8,7 +8,7 @@ A command shows in the long form the command line takes. A note "(prompts)" mean
 
 <!-- BEGIN generated -->
 
-bound: 533 (Mail tab 169, Message 112, Message window 94, Compose window 24, Own pages 64, Other tabs 62, Text fields 4, Open menus 4)
+bound: 534 (Mail tab 170, Message 112, Message window 94, Compose window 24, Own pages 64, Other tabs 62, Text fields 4, Open menus 4)
 
 ### Mail tab
 
@@ -80,6 +80,7 @@ The thread list and the folder pane.
 | `gf` | `pane.focus folders` |
 | `ge` | `pane.focus threads` |
 | `gm` | `pane.focus message` |
+| `gh` | `startpage` |
 
 #### Quick reply
 

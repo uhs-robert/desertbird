@@ -10,6 +10,11 @@ export interface AppHandlerApi {
     app: AppApi;
 }
 
+// Join step: `OverlayApi` (protocol.ts) gains `goStartPage` from layer B. Then this interface goes and the handler takes `{ overlay: OverlayApi }`.
+export interface StartPageApi {
+    overlay: { goStartPage(): Promise<boolean> };
+}
+
 type AppScope = HandlerScope<AppHandlerApi>;
 
 export async function open_conversation(scope: AppScope): Promise<void> {
@@ -47,4 +52,8 @@ export async function step_message(scope: HandlerScope<AppHandlerApi & MainWindo
     const unread = args["unread"] === true;
     const name = unread ? (forward ? "cmd_nextUnreadMsg" : "cmd_previousUnreadMsg") : forward ? "cmd_nextMsg" : "cmd_previousMsg";
     if (!(await scope.api.app.appCommand({ windowId: scope.window_id, name }))) throw new RuntimeRefusal(`No ${forward ? "later" : "earlier"} ${unread ? "unread " : ""}message here.`);
+}
+
+export async function go_start_page(scope: HandlerScope<StartPageApi>): Promise<void> {
+    if (!(await scope.api.overlay.goStartPage())) throw new RuntimeRefusal("The window shows no start page: the message pane is hidden or no mail window is open.");
 }

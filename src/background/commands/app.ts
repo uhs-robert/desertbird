@@ -1,7 +1,7 @@
-import { focus_pane, focus_pane_beside, get_mail, open_conversation, open_page, resize_pane } from "../handlers/app.ts";
+import { focus_pane, focus_pane_beside, get_mail, go_start_page, open_conversation, open_page, resize_pane } from "../handlers/app.ts";
 import { undo } from "../handlers/undo.ts";
 import type { UndoApi } from "../handlers/undo.ts";
-import type { AppHandlerApi } from "../handlers/app.ts";
+import type { AppHandlerApi, StartPageApi } from "../handlers/app.ts";
 import type { MainWindowApi } from "../handlers/tabs.ts";
 import { needing, scoped } from "./define.ts";
 import type { CommandGroup } from "./define.ts";
@@ -63,6 +63,16 @@ export const app: CommandGroup = {
                         params: [{ name: "page", type: "enum", values: ["addons", "themes", "config", "mail", "addressbook", "calendar", "tasks", "chat", "settings", "accountsettings", "activity", "downloads", "support"], short: { addons: "a", themes: "t", config: "c", mail: "m", addressbook: "b", calendar: "l", tasks: "k", settings: "s", accountsettings: "n", activity: "y", downloads: "d", support: "i" }, description: { addons: "Open the add-ons manager.", themes: "Open the themes page.", config: "Open the configuration editor.", mail: "Switch to the first mail tab.", addressbook: "Open the address book.", calendar: "Open the calendar.", tasks: "Open the tasks.", chat: "Open the chat, unless chat is turned off.", settings: "Open the Thunderbird settings.", accountsettings: "Open the account settings.", activity: "Open the activity manager.", downloads: "Open the saved files.", support: "Open the troubleshooting information." } }],
             run: scoped<AppHandlerApi & MainWindowApi>(open_page),
         },
+        // The Experiment verb is in `experiment/overlay.js`, not `app.appCommand`: `experiment/app.js` has no room for the name.
+        "app.go_start_page": {
+            bridge: false,
+            runs_in: "background",
+            name: "startpage",
+            label: "Show the start page",
+            intent: "Show the start page in the message pane of the mail tab. A message you select replaces it.",
+            needs: ["list", "overlay.goStartPage"],
+            run: scoped<StartPageApi>(go_start_page),
+        },
         "pane.focus": {
             bridge: true,
             runs_in: "background",
@@ -118,6 +128,7 @@ export const app: CommandGroup = {
         gf: { id: "pane.focus", args: { pane: "folders" }, label: "Folder pane" },
         ge: { id: "pane.focus", args: { pane: "threads" }, label: "Thread list" },
         gm: { id: "pane.focus", args: { pane: "message" }, label: "Message pane" },
+        gh: { id: "app.go_start_page", label: "Start page" },
         wh: { id: "pane.left", label: "Pane left" },
         wl: { id: "pane.right", label: "Pane right" },
         ...PANE_CHORDS,
