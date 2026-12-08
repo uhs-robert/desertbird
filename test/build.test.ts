@@ -6,6 +6,9 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createContext, runInContext } from "node:vm";
+import { SETTING_DOCS } from "../src/background/config/setting_docs.ts";
+import { SETTING_HELP } from "../src/background/config/setting_help.ts";
+import { SETTING_EXPECTATIONS } from "../src/background/config/settings.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const PARENT_MAX_BYTES = Number(/PARENT_MAX_BYTES = (\d+);/.exec(readFileSync(join(root, "tools/build.mjs"), "utf8"))?.[1]);
@@ -179,6 +182,22 @@ test("the manifest injects the body script into message documents and the xpi ho
     assert.deepEqual(files, ["content/key_matcher.js", "content/message_display.js"]);
     const listing = execFileSync("unzip", ["-Z1", join(out_dir, "desertbird.xpi")], { encoding: "utf8" }).split("\n");
     for (const file of files) assert.ok(listing.includes(file), file);
+});
+
+test("the command line script holds no setting text", () => {
+    const script = readFileSync(join(out_dir, "overlay/cmdline.js"), "utf8");
+    const texts = [...Object.values(SETTING_HELP).flatMap((help) => [help.label, help.summary]), ...Object.values(SETTING_DOCS), ...Object.values(SETTING_EXPECTATIONS)];
+    assert.ok(texts.length > 0);
+    for (const text of texts) assert.equal(script.includes(text), false, text);
+});
+
+// The background holds the expectation phrases for completion, so only the options page text is checked there. A short phrase such as "true or false" can sit in any bundle for another reason.
+test("the background and help scripts hold no setting text of the options page", () => {
+    const texts = [...Object.values(SETTING_HELP).flatMap((help) => [help.label, help.summary]), ...Object.values(SETTING_DOCS)];
+    for (const file of ["background.js", "help/help.js"]) {
+        const script = readFileSync(join(out_dir, file), "utf8");
+        for (const text of texts) assert.equal(script.includes(text), false, `${file}: ${text}`);
+    }
 });
 
 test("the xpi holds the manifest and every file it names", () => {

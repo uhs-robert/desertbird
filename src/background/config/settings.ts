@@ -62,6 +62,38 @@ export const SETTING_KINDS: Record<SettingName, SettingKind> = {
     bridge_allow_actions: { kind: "boolean" },
 };
 
+/** The short phrase for the kind of value each setting takes, which the name rows of `:set`, `:toggle` and `:unset` show. It sits beside the kinds, as DesertFox keeps it in the per-setting spec. */
+export const SETTING_EXPECTATIONS: Record<SettingName, string> = {
+    message_scroll_step_px: "a number of pixels, 1 or more",
+    which_key_delay_ms: "a number of milliseconds, 0 or more",
+    toast_ms: "a whole number of milliseconds, from 500 to 30000",
+    toast_error_ms: "a whole number of milliseconds, from 500 to 30000",
+    which_key_border: "\"style\", \"square\", \"round\" or \"chamfer\"",
+    which_key_skip: "a list of key prefixes in keymap notation",
+    layout_fallback: "true or false",
+    mode_indicator: "\"always\", \"not_normal\" or \"off\"",
+    mode_indicator_style: "\"classic\" or \"badge\"",
+    notify_new_mail: "true or false",
+    notice_show_subject: "true or false",
+    theme: "the name of an Oasis theme",
+    ui_style: "\"reticle\", \"neovim\", \"terminal\" or \"modern\"",
+    external_editor: "true or false",
+    compose_send: "true or false",
+    cmdline_prompt: "a string of 1 to 8 characters on one line",
+    statusbar_widgets: "a list of \"folder\" and \"position\"",
+    hint_letters: "a string of 2 or more distinct letters, without /",
+    bridge: "true or false",
+    bridge_share_headers: "true or false",
+    bridge_share_bodies: "true or false",
+    bridge_share_attachments: "true or false",
+    bridge_share_folders: "true or false",
+    bridge_share_contacts: "true or false",
+    bridge_allow_drafts: "true or false",
+    bridge_allow_actions: "true or false",
+};
+
+export const expectation_of = (name: SettingName): string => SETTING_EXPECTATIONS[name];
+
 export const SETTING_NAMES = Object.keys(SETTING_KINDS) as SettingName[];
 
 export const is_setting_name = (name: string): name is SettingName => Object.hasOwn(SETTING_KINDS, name);

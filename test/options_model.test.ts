@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SETTING_DEFAULTS as DEFAULT_SETTINGS } from "../src/background/config/settings.ts";
-import { build_user_keymap, default_menu_rows, default_rows, edits_from_user_keymap, menu_edits_from_user_keymap, overrides_from_texts, parse_setting_text, setting_to_text } from "../src/options/model.ts";
+import { build_user_keymap, field_rows, default_menu_rows, default_rows, edits_from_user_keymap, menu_edits_from_user_keymap, overrides_from_texts, parse_setting_text, setting_to_text } from "../src/options/model.ts";
 import { DEFAULT_KEYMAP } from "../src/background/commands/index.ts";
 import { SETTING_NAMES } from "../src/background/config/settings.ts";
+import { SETTING_HELP } from "../src/background/config/setting_help.ts";
+import { SETTING_DOCS } from "../src/background/config/setting_docs.ts";
 import type { SettingName } from "../src/background/config/settings.ts";
 
 const default_texts = () => Object.fromEntries(SETTING_NAMES.map((name) => [name, setting_to_text(name, DEFAULT_SETTINGS[name])])) as Record<SettingName, string>;
@@ -112,5 +114,16 @@ test("toast times are whole numbers from 500 to 30000, which_key_skip holds key 
     }
     for (const [name, text, value] of [["toast_ms", "500", 500], ["toast_error_ms", "30000", 30000], ["which_key_skip", "gu, <C-w>", ["gu", "<C-w>"]], ["hint_letters", "jfkdls", "jfkdls"]] as [SettingName, string, unknown][]) {
         assert.deepEqual(parse_setting_text(name, text), { value }, `${name} ${text}`);
+    }
+});
+
+test("field_rows gives every setting in form order with its label, summary and long text", () => {
+    const rows = field_rows();
+    assert.deepEqual(rows.map((row) => row.name), [...SETTING_NAMES]);
+    for (const row of rows) {
+        assert.equal(row.label, SETTING_HELP[row.name].label);
+        assert.equal(row.summary, SETTING_HELP[row.name].summary);
+        assert.equal(row.long_text, SETTING_DOCS[row.name]);
+        assert.ok(row.label !== "" && row.summary !== "" && row.long_text !== "", row.name);
     }
 });
