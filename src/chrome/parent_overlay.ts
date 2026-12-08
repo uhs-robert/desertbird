@@ -14,8 +14,7 @@ import type { ExtensionContext, MainWindow } from "./platform.ts";
 import type { KeydownEvent } from "./runtime.ts";
 import { front_about_3pane } from "./view.ts";
 import { release_start_page, release_start_page_unless_quitting } from "./start_page.ts";
-import { LABEL_FONT_PATH, load_label_font } from "../shared/label_font.ts";
-import type { FontWindow } from "../shared/label_font.ts";
+import { label_font_loader } from "../shared/label_font.ts";
 import { CMDLINE_INITIAL_HEIGHT_PX, OVERLAY_READY_TITLE } from "../shared/protocol.ts";
 import type { OverlayClosed, OverlayMountArgs, OverlayResizeArgs, OverlaySetModeLabelArgs, OverlaySurface, OverlayUnmountArgs } from "../shared/protocol.ts";
 
@@ -201,7 +200,7 @@ function ensure_mode_label(context: ExtensionContext & { extension: OverlayExten
     mode_label ??= create_mode_label<MainWindow>({
         window_with_id: (window_id) => open_label_windows().find((window) => context.extension.windowManager.getWrapper(window)?.id === window_id) ?? null,
         ...mode_label_window_deps,
-        load_font: (window) => load_label_font(window as unknown as FontWindow, context.extension.baseURI.resolve(LABEL_FONT_PATH)),
+        load_font: label_font_loader(context.extension.baseURI),
     });
     return mode_label;
 }

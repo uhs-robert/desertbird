@@ -82,8 +82,8 @@
                       },
                       "shape": {
                         "type": "string",
-                        "pattern": "^(?!.*[u]rl\\()[-a-zA-Z0-9 .,:;%()#\"'/!]{1,600}$",
-                        "description": "The rest of the look as inline declarations: font, case, border, corners, shadow. Declarations only: no `url(` function, no nested rule, no script."
+                        "pattern": "^(?:[-a-zA-Z0-9 .,:;%)#\"'/!]|(?:color-mix|rgb|light-dark)\\(){1,600}$",
+                        "description": "The rest of the look as inline declarations: font, case, border, corners, shadow. Declarations only: `(` only after color-mix, rgb or light-dark, no nested rule, no script."
                       }
                     }
                   },
@@ -100,8 +100,8 @@
                       },
                       "shape": {
                         "type": "string",
-                        "pattern": "^(?!.*[u]rl\\()[-a-zA-Z0-9 .,:;%()#\"'/!]{1,600}$",
-                        "description": "The rest of the look as inline declarations: font, case, border, corners, shadow. Declarations only: no `url(` function, no nested rule, no script."
+                        "pattern": "^(?:[-a-zA-Z0-9 .,:;%)#\"'/!]|(?:color-mix|rgb|light-dark)\\(){1,600}$",
+                        "description": "The rest of the look as inline declarations: font, case, border, corners, shadow. Declarations only: `(` only after color-mix, rgb or light-dark, no nested rule, no script."
                       }
                     }
                   }

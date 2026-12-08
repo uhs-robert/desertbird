@@ -79,16 +79,16 @@
               },
               "look": {
                 "type": "object",
-                "description": "The look of the label for the active ui style: inline CSS declarations the background builds from its table,. Declarations only: no `url(` function, no nested rule, no script.",
+                "description": "The look of the label for the active ui style: inline CSS declarations the background builds from its table. Declarations only: `(` only after color-mix, rgb or light-dark, no nested rule, no script.",
                 "properties": {
                   "badge": {
                     "type": "string",
-                    "pattern": "^(?!.*[u]rl\\()[-a-zA-Z0-9 .,:;%()#\"'/!]{1,600}$",
+                    "pattern": "^(?:[-a-zA-Z0-9 .,:;%)#\"'/!]|(?:color-mix|rgb|light-dark)\\(){1,600}$",
                     "description": "The font and shape of the badge."
                   },
                   "classic": {
                     "type": "string",
-                    "pattern": "^(?!.*[u]rl\\()[-a-zA-Z0-9 .,:;%()#\"'/!]{1,600}$",
+                    "pattern": "^(?:[-a-zA-Z0-9 .,:;%)#\"'/!]|(?:color-mix|rgb|light-dark)\\(){1,600}$",
                     "description": "The font of the classic text."
                   },
                   "bracketed": {
