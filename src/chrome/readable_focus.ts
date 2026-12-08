@@ -1,6 +1,6 @@
 // Decides from the focus chain what the keys of the front tab meet. Thunderbird draws its tabs in chrome documents and parent-process pages that no content script reaches, so the bundle reads them from here. A page of another process is out of reach: only chords are safe there.
 
-import { focus_chain, is_text_field, is_typing, menu_is_open } from "./focus.ts";
+import { focus_chain, is_text_field, is_typing, menu_is_open, starting_body_situation } from "./focus.ts";
 import type { FocusDocument, KeyEventTargets } from "./focus.ts";
 import { MAIL_TAB_MODE } from "./view.ts";
 
@@ -13,9 +13,10 @@ export const MESSAGE_TAB_MODE = "mailMessageTab";
  * - `field`: a text field, in the mail tab too. Only the typing keys run.
  * - `remote`: a page of another process. Only chords are safe.
  * - `page`: a chrome or parent-process document.
- * - `message`: a message tab whose focus is outside the body, in the header or the tab strip.
+ * - `message`: a message tab whose focus is outside the body, in the header or the tab strip, or in a body with no body script.
+ * - `loading`: a message body in a message tab or window in its first second, before its body script's first line. No key but a chord may run or reach Thunderbird.
  */
-export type Situation = "pass" | "typing" | "field" | "remote" | "page" | "message";
+export type Situation = "pass" | "typing" | "field" | "remote" | "page" | "message" | "loading";
 
 export interface FrontTab {
     mode: string;
@@ -39,5 +40,5 @@ export function situation_of(document: FocusDocument, tab: FrontTab | null, even
     if (tab.mode === MAIL_TAB_MODE) return "pass";
     if (is_typing(event, document)) return "typing";
     if (page_is_remote(document, tab)) return "remote";
-    return tab.mode === MESSAGE_TAB_MODE ? "message" : "page";
+    return tab.mode === MESSAGE_TAB_MODE ? (starting_body_situation(document) ?? "message") : "page";
 }

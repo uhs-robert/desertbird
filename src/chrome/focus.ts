@@ -1,7 +1,7 @@
 // Finds out where a key is going: a text field, the reading pane or an open menu. The top window sees keys from every document below it, so the event target alone can name the wrapping element and not the field.
 
 import { OVERLAY_BROWSER_ID, OVERLAY_LOADING_ID } from "./overlay_id.ts";
-import { BODY_SCRIPT_LIVE_ATTRIBUTE, HINTS_DONE_ATTRIBUTE, START_PAGE_PATH } from "../shared/protocol.ts";
+import { BODY_SCRIPT_LIVE_ATTRIBUTE, BODY_SCRIPT_STARTING_ATTRIBUTE, BODY_SCRIPT_STARTING_MS, HINTS_DONE_ATTRIBUTE, START_PAGE_PATH } from "../shared/protocol.ts";
 
 export interface FocusNode {
     localName?: string;
@@ -22,6 +22,7 @@ export interface FocusDocument {
     activeElement: FocusNode | null;
     body?: FocusNode | null;
     documentElement?: MarkedRoot | null;
+    defaultView?: { performance: { now(): number } } | null;
     querySelectorAll?(selectors: string): Iterable<PopupNode>;
 }
 
@@ -77,6 +78,14 @@ export const in_reading_pane = (document: FocusDocument): boolean => focused_pan
 
 /** Whether the document that holds the focus is a message body that runs the body script, or the start page, which runs the page script. Only the innermost document counts: the script runs in the top frame only, so a key from a frame in the mail never reaches it. Focus in the message header or the thread list is in another document. */
 export const body_script_is_live = (document: FocusDocument): boolean => focus_chain(document).some(is_start_page) || focus_chain(document).findLast((node) => node.contentDocument)?.contentDocument?.documentElement?.hasAttribute(BODY_SCRIPT_LIVE_ATTRIBUTE) === true;
+
+/** Where the message body under the focus stands in its first second, for a body that is not live: `typing` while its body script starts and queues the keys, `loading` before that script's first line, undefined after. Only the `messagepane` browser counts, so the header and the about:message document around it never do. */
+export function starting_body_situation(document: FocusDocument): "typing" | "loading" | undefined {
+    const body = focus_chain(document).find((node) => node.id === "messagepane")?.contentDocument;
+    if (!body) return undefined;
+    if (Date.now() - Number(body.documentElement?.getAttribute?.(BODY_SCRIPT_STARTING_ATTRIBUTE)) < BODY_SCRIPT_STARTING_MS) return "typing";
+    return (body.defaultView?.performance.now() ?? BODY_SCRIPT_STARTING_MS) < BODY_SCRIPT_STARTING_MS ? "loading" : undefined;
+}
 
 // A menu or panel shows from the moment it opens until it closes. Its `open` attribute stays unset, so only `state` tells.
 const SHOWN_POPUP_STATES = new Set(["showing", "open"]);

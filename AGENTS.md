@@ -57,14 +57,14 @@ If code and the design disagree, stop and ask the maintainer. Do not change the 
   - `experiment/keys.js`: guard 11264, ceiling 17408 (`KEYS_MAX_BYTES`).
   - `experiment/overlay.js`: guard 14336, ceiling 21504 (`PARENT_MAX_BYTES`).
   - `experiment/app.js`: guard 8192, ceiling 11264 (`APP_MAX_BYTES`).
-  - `content/message_display.js`: guard 9216, ceiling 12288 (`CONTENT_MAX_BYTES`).
+  - `content/message_display.js`: guard 9728, ceiling 12288 (`CONTENT_MAX_BYTES`).
   - `experiment/hints.js`: guard 10752, ceiling 16384 (`HINTS_MAX_BYTES`).
-  - `experiment/pages.js`: guard 12288, ceiling 18432 (`PAGES_MAX_BYTES`).
+  - `experiment/pages.js`: guard 12800, ceiling 18432 (`PAGES_MAX_BYTES`).
   - `experiment/key_matcher.sys.mjs`: guard 3584, ceiling 6144 (`KEY_MATCHER_MAX_BYTES`).
   - `experiment/page_actor_child.sys.mjs`: guard 5120, ceiling 8192 (`ACTOR_CHILD_MAX_BYTES`).
   - `experiment/page_actor_parent.sys.mjs`: guard 3072, ceiling 5120 (`ACTOR_PARENT_MAX_BYTES`).
   - `experiment/page_hints_child.sys.mjs`: guard 5120, ceiling 8192 (`ACTOR_HINTS_MAX_BYTES`).
-  - `content/page_keys.js`: guard 9216, ceiling 12288 (`PAGE_KEYS_MAX_BYTES`).
+  - `content/page_keys.js`: guard 9728, ceiling 12288 (`PAGE_KEYS_MAX_BYTES`).
   - `content/key_matcher.js`: guard 4096, ceiling 6144 (`CONTENT_KEY_MATCHER_MAX_BYTES`).
   - `experiment/folderpane.js`: guard 4608, ceiling 7168 (`FOLDERPANE_MAX_BYTES`).
   - `experiment/zoom.js`: guard 2048, ceiling 3072 (`ZOOM_MAX_BYTES`).

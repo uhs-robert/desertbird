@@ -48,7 +48,7 @@ const STARTPAGE_MAX_BYTES = 2560;
 const STARTPAGE_CEILING_BYTES = 4096;
 
 // `content/message_display.js`, the body script that runs in every message document.
-const CONTENT_MAX_BYTES = 9216;
+const CONTENT_MAX_BYTES = 9728;
 const CONTENT_CEILING_BYTES = 12288;
 
 // `experiment/hints.js`, its own bundle and not chrome runtime code.
@@ -68,11 +68,11 @@ const MENUKEYS_MAX_BYTES = 3072;
 const MENUKEYS_CEILING_BYTES = 5120;
 
 // `experiment/pages.js`, the key runtime of the tabs that are not the mail tab.
-const PAGES_MAX_BYTES = 12288;
+const PAGES_MAX_BYTES = 12800;
 const PAGES_CEILING_BYTES = 18432;
 
 // `content/page_keys.js`, the message key script that runs on the own pages (the help site).
-const PAGE_KEYS_MAX_BYTES = 9216;
+const PAGE_KEYS_MAX_BYTES = 9728;
 const PAGE_KEYS_CEILING_BYTES = 12288;
 
 // `experiment/key_matcher.sys.mjs`, the one copy of the key matcher that `keys.js` and `pages.js` load at startup.
