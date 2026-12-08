@@ -2,7 +2,7 @@
 
 import type { Registry } from "../../vendor/desertfox/registry/define.ts";
 import { check_args } from "../../vendor/desertfox/registry/check_args.ts";
-import type { BodyHintsRequest, BodyInvokeRequest, BodyModeRequest, BodyOpenLinkRequest, BodyPendingRequest, BodyTreeField, BodyTreeRequest, BodyYankRequest, HintAction, JsonValue, KeysInvocation, KeysMode } from "../shared/protocol.ts";
+import type { BodyHintsRequest, BodyInvokeRequest, BodyModeRequest, BodyOpenLinkRequest, BodyPendingRequest, BodyResumeRequest, BodyTreeField, BodyTreeRequest, BodyYankRequest, HintAction, JsonValue, KeysInvocation, KeysMode } from "../shared/protocol.ts";
 import type { ThemedHints } from "./handlers/hint_window.ts";
 import { ignore_refusal } from "../shared/swallow.ts";
 import { MESSAGE_WINDOW_TYPE } from "./window_types.ts";
@@ -26,18 +26,33 @@ export interface BodyRequestDeps {
     which_key?: { on_body_pending(window_id: number, keys: string[], source: "message" | "window" | "own", held?: boolean): Promise<void>; message_loaded?(window_id: number): void } | undefined;
     /** Takes the mode a message document reports (insert mode), as the key runtimes' own mode events are taken. */
     on_mode?: ((event: KeysMode) => void) | undefined;
-    /** Runs one invocation through the router and its validator. It reports its own failures. */
-    run(invocation: KeysInvocation): Promise<void>;
+    /** Runs one invocation through the router and its validator. It reports its own failures and answers false for one. */
+    run(invocation: KeysInvocation): Promise<boolean | void>;
 }
 
 const COMPOSE_WINDOW_TYPE = "messageCompose";
 
+// The one command whose key loads another message into the document that sent it, so a hold it ran in must pass to the next document.
+const LOADS_NEXT_MESSAGE = "step.message";
+
+// Long enough for a message to load and its body script to ask, short enough that a later load the user starts some other way never picks the hold up.
+const HELD_STEP_LIFETIME_MS = 3000;
+
+/** A hold a step left for the document it loads: the group, and where the next document must be to take it. */
+interface HeldStep {
+    window_id: number;
+    tree: BodyTreeField;
+    keys: string[];
+    expires_at: number;
+}
+
 function read_invoke(message: unknown): BodyInvokeRequest | undefined {
     const request = message as Partial<Record<string, unknown>> | null;
     if (typeof request !== "object" || request === null || request["type"] !== "body.invoke") return undefined;
-    const { command, args, count } = request;
+    const { command, args, count, held } = request;
     if (typeof command !== "string" || typeof args !== "object" || args === null || Array.isArray(args) || typeof count !== "number" || !Number.isInteger(count) || count < 1) return undefined;
-    return { type: "body.invoke", command, args: args as Record<string, JsonValue>, count };
+    const held_keys = Array.isArray(held) && held.length > 0 && held.every((key) => typeof key === "string") ? { held: held as string[] } : {};
+    return { type: "body.invoke", command, args: args as Record<string, JsonValue>, count, ...held_keys };
 }
 
 function read_pending(message: unknown): BodyPendingRequest | undefined {
@@ -63,8 +78,15 @@ export function create_body_requests(deps: BodyRequestDeps): (message: unknown, 
     // A new message loads into the same browser and its fresh body script starts in normal mode with no keys typed, so insert mode that a body reported ends there, and so does its which-key panel (a hold the labels of a pick outlived, say).
     // Keyed by tab, since another tab of the window may show a message while this body stays in insert mode.
     const inserting = new Map<number, number>();
+    // Memory only, keyed by tab: each record lives at most HELD_STEP_LIFETIME_MS and goes to one document.
+    const held_steps = new Map<number, HeldStep>();
+    const live_held_step = (tab_id: number): HeldStep | undefined => {
+        const step = held_steps.get(tab_id);
+        return step && step.expires_at > Date.now() ? step : undefined;
+    };
     deps.api.messageDisplay?.onMessageDisplayed?.addListener(({ id, windowId }) => {
-        if (windowId !== undefined) deps.which_key?.message_loaded?.(windowId);
+        // The held panel stays up for the document that takes the hold over.
+        if (windowId !== undefined && !(id !== undefined && live_held_step(id))) deps.which_key?.message_loaded?.(windowId);
         const window_id = id === undefined ? undefined : inserting.get(id);
         if (id === undefined || window_id === undefined) return;
         inserting.delete(id);
@@ -80,8 +102,30 @@ export function create_body_requests(deps: BodyRequestDeps): (message: unknown, 
         if (window_type === undefined || window_type === COMPOSE_WINDOW_TYPE || !(await deps.allowed()).has(request.command)) return {};
         // A page of the add-on is a tab with no message. The call may refuse for a page, and the key then runs with no messages.
         const message_ids = is_start_page_sender(sender) ? [] : (await deps.api.messageDisplay.getDisplayedMessages(tab_id).catch((error: unknown) => (console.error("desertbird body request:", error), []))).map((message) => message.id);
-        await deps.run({ command: request.command, args: request.args, count: request.count, windowId: window_id, messageIds: message_ids });
+        const held_step = record_held_step(request, tab_id, window_id, window_type);
+        const ran = await deps.run({ command: request.command, args: request.args, count: request.count, windowId: window_id, messageIds: message_ids });
+        // A refused step loads nothing, so the document that sent it keeps its own hold, and a later load must not take this one.
+        if (ran === false && held_step && held_steps.get(tab_id) === held_step) held_steps.delete(tab_id);
         return {};
+    }
+
+    // The record goes in before the step runs, so it is there however soon the next document asks. A second held step during the load keeps the first record: one document takes it either way.
+    function record_held_step(request: BodyInvokeRequest, tab_id: number, window_id: number, window_type: string): HeldStep | undefined {
+        if (request.held === undefined || request.command !== LOADS_NEXT_MESSAGE || live_held_step(tab_id)) return undefined;
+        for (const [id, step] of held_steps) if (step.expires_at <= Date.now()) held_steps.delete(id);
+        const step: HeldStep = { window_id, tree: window_type === MESSAGE_WINDOW_TYPE ? "window_tree" : "message_tree", keys: request.held, expires_at: Date.now() + HELD_STEP_LIFETIME_MS };
+        held_steps.set(tab_id, step);
+        return step;
+    }
+
+    // Each record answers one request. One that ran out kept the panel up at the load for nothing, so it ends the panel here.
+    async function resume_hold(sender: Sender): Promise<string[] | null> {
+        const { id: tab_id, windowId: window_id } = sender.tab ?? {};
+        const step = tab_id === undefined ? undefined : held_steps.get(tab_id);
+        if (tab_id === undefined || step === undefined) return null;
+        held_steps.delete(tab_id);
+        if (step.expires_at <= Date.now()) return (deps.which_key?.message_loaded?.(step.window_id), null);
+        return step.window_id === window_id && step.tree === (await tree_field_of(sender)) ? step.keys : null;
     }
 
     // The Enter goes to the window of the sender and no other, so a mail that fakes this message can at worst press Enter on its own link.
@@ -126,6 +170,7 @@ export function create_body_requests(deps: BodyRequestDeps): (message: unknown, 
         }
         if ((message as Partial<BodyOpenLinkRequest> | null)?.type === "body.open_link") return open_link(sender);
         if ((message as Partial<BodyTreeRequest> | null)?.type === "body.tree") return tree_field_of(sender);
+        if ((message as Partial<BodyResumeRequest> | null)?.type === "body.resume") return resume_hold(sender);
         const hints = message as Partial<BodyHintsRequest> | null;
         if (hints?.type === "body.hints") return hints_pick(hints, sender);
         const yanked = message as Partial<BodyYankRequest> | null;

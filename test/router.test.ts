@@ -12,7 +12,7 @@ const reply_args = { to: "sender" };
 
 test("r with no identity refuses and never calls beginReply", async () => {
     const { api, calls } = fake_api({ messages: [{ id: 5, folder: { accountId: "a1" } }], identities: [] });
-    await create_router(registry, api).run(invoke("msg.reply", reply_args, [5]));
+    assert.equal(await create_router(registry, api).run(invoke("msg.reply", reply_args, [5])), false, "run answers that the command did not run");
     assert.ok(calls.includes("identities.list"));
     assert.equal(calls.some((call) => call.startsWith("compose.beginReply")), false);
     assert.equal(notifications(calls).length, 1);
@@ -20,7 +20,7 @@ test("r with no identity refuses and never calls beginReply", async () => {
 
 test("r with one id replies to that message", async () => {
     const { api, calls } = fake_api({ messages: [{ id: 5, folder: { accountId: "a1" } }, { id: 9, folder: { accountId: "a1" } }] });
-    await create_router(registry, api).run(invoke("msg.reply", reply_args, [5]));
+    assert.equal(await create_router(registry, api).run(invoke("msg.reply", reply_args, [5])), true);
     assert.deepEqual(calls.filter((call) => call.startsWith("compose.")), ["compose.beginReply 5 replyToSender i1"]);
     assert.deepEqual(notifications(calls), []);
 });
