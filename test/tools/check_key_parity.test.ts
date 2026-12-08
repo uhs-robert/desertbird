@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { ALLOW_KINDS, find_key_drift, load_desertfox_keys, ref_of, type AllowEntry } from "../../tools/check_key_parity.ts";
+import { ALLOW_KINDS, checkout_of, find_key_drift, load_desertfox_keys, ref_of, type AllowEntry } from "../../tools/check_key_parity.ts";
 
 const keys = (...names: string[]) => new Set(names);
 const entry = (kind: AllowEntry["kind"], ...names: string[]): AllowEntry => ({ keys: names, kind, reason: "a reason" });
@@ -63,6 +63,14 @@ test("--ref overrides the pin", () => {
     assert.equal(ref_of(["checkout"], "pin"), "pin");
     assert.equal(ref_of(["checkout", "--ref", "main"], "pin"), "main");
     assert.throws(() => ref_of(["--ref"], "pin"));
+});
+
+test("the checkout is found before or after --ref", () => {
+    assert.equal(checkout_of(["dir"]), "dir");
+    assert.equal(checkout_of(["dir", "--ref", "main"]), "dir");
+    assert.equal(checkout_of(["--ref", "main", "dir"]), "dir");
+    assert.equal(checkout_of(["--ref", "main"]), undefined);
+    assert.equal(checkout_of([]), undefined);
 });
 
 test("the DesertFox keys are read from the commit and a null row is not a key", async () => {

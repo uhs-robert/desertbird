@@ -1,8 +1,8 @@
 {
   "entries": [
-    {"keys": ["<A-j>", "<A-k>"], "kind": "keep", "reason": "DesertBird keeps Alt+j and Alt+k on the next and previous tab. DesertFox gave them to pane focus, and DesertBird moves panes with eh and el."},
+    {"keys": ["<A-j>", "<A-k>"], "kind": "keep", "reason": "DesertBird keeps Alt+j and Alt+k on the next and previous tab. DesertFox binds them to pane focus in its window table, and to the next and previous tab in its browser table, which this check does not read. DesertBird moves panes with eh and el."},
     {"keys": ["<C-f>"], "kind": "keep", "reason": "DesertFox Ctrl+f opens find. DesertBird keeps Ctrl+f as page down in the message and own page keys, which the mail tab table does not carry."},
-    {"keys": ["<A-h>", "<A-l>"], "kind": "keep", "reason": "DesertBird keeps H and L on pane left and right in the mail tab. DesertFox binds Alt+h and Alt+l in its window table, which this check does not read."},
+    {"keys": ["<A-h>", "<A-l>"], "kind": "keep", "reason": "DesertBird binds Alt+h and Alt+l to pane left and right in the mail tab. DesertFox binds them to pane focus in its window table, which this check does not read."},
     {"keys": ["tn"], "kind": "keep", "reason": "Thunderbird tabs do not pin, so DesertBird keeps tn for the next tab beside tp, J and K."},
     {"keys": ["<A-q>"], "kind": "keep", "reason": "DesertBird closes a tab with q and Alt+q, since q is not a macro key here."},
     {"keys": ["<C-c>"], "kind": "keep", "reason": "DesertBird closes the mail tab with Ctrl+c. DesertFox binds it in no normal key."},
