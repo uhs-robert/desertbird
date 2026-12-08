@@ -178,11 +178,11 @@ test("app.get_mail has one default key, e, and refuses with a message when Thund
     assert.deepEqual(fake.calls, ["appCommand cmd_getNewMessages", "notify Thunderbird cannot fetch mail now. There may be no mail account."]);
 });
 
-test("app.go_start_page calls the overlay verb with no arguments, and refuses when the window shows no start page", async () => {
+test("app.go_start_page calls the startpage verb with no arguments, and refuses when the window shows no start page", async () => {
     for (const shown of [true, false]) {
         const calls: unknown[][] = [];
-        const overlay = { goStartPage: async (...args: unknown[]) => (calls.push(args), shown) };
-        const run = () => create_router(registry, { overlay } as unknown as RouterApi).run({ command: "app.go_start_page", args: {}, count: 1, windowId: 3, messageIds: [] });
+        const startpage = { goStartPage: async (...args: unknown[]) => (calls.push(args), shown) };
+        const run = () => create_router(registry, { startpage } as unknown as RouterApi).run({ command: "app.go_start_page", args: {}, count: 1, windowId: 3, messageIds: [] });
         if (shown) await run();
         else await assert.rejects(run);
         assert.deepEqual(calls, [[]]);

@@ -4,7 +4,7 @@ An extension page that Thunderbird shows as the start page of the message pane, 
 
 ## Files
 
-- `start.html`: the page and its layout rules (the DesertFox ones, without the weather, IP info and footer). It links `page_base.css`, which the build copies beside it with the DSEG7 font and its license. It loads no key script yet.
+- `start.html`: the page and its layout rules (the DesertFox ones, without the weather, IP info and footer). It links `page_base.css`, which the build copies beside it with the DSEG7 font and its license. It loads `../content/key_matcher.js` and `../content/page_keys.js` before `main.ts`, as the help page does, so DesertBird keys work on the page.
 - `main.ts`: the page script. It reads the settings, draws the page, redraws on a settings change (one draw at a time) and wires the card clicks to `messenger`. It follows the `theme` and `ui_style` settings.
 - `render.ts`: draws the clock, the date, the lists and the command hint. A redraw builds the new page off screen and swaps it in.
 - `lists.ts`: the row types and the readers. Favorite folders (`folders.query` with `isFavorite`), recent folders (`folders.query` sorted by `lastUsed`) and open tabs (`tabs.query`, in tab strip order). A reader that fails leaves only its list out. The vendored `tile.ts` imports `ListRow` from here.
