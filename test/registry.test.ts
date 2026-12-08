@@ -218,7 +218,7 @@ test("the message keymap carries the mail keys of the message-capable groups wit
         assert.equal(excluded.test(id), false, keys);
         assert.ok(["message", "background"].includes(registry.get(id)?.runs_in ?? "") || id === "mode.insert", keys);
     }
-    for (const keys of ["mR", "bt", "bf", "ss", ";;", "<C-x>", "<C-c>", "<C-h>", "zz", "]u", "eM", "eF", "er", "e=", "gi"]) assert.equal(message[keys], undefined, keys);
+    for (const keys of ["mR", "bt", "bf", "ss", ";;", "<C-x>", "<C-c>", "<C-h>", "zz", "]u", "eM", "eE", "er", "e=", "gi"]) assert.equal(message[keys], undefined, keys);
 });
 
 // Every id here was audited for the bridge: it moves the view or the selection and does no harm doing so. A command newly marked `bridge: true` fails this test until it is reviewed and added. The bridge rules still refuse `repeat.last` and `hint.pick`, and every command that does not run in the background.

@@ -107,3 +107,8 @@ test("the folder toggle step leaves a keymap with no eF row as it was", () => {
     assert.deepEqual(MIGRATIONS[FOLDER_TOGGLE_VERSION - 2]!(keymap), keymap);
     assert.deepEqual(MIGRATIONS[FOLDER_TOGGLE_VERSION - 2]!({}), {});
 });
+
+test("running the folder toggle step again changes nothing", () => {
+    const once = MIGRATIONS[FOLDER_TOGGLE_VERSION - 2]!({ [USER_KEYMAP_KEY]: { normal: { eF: null, dd: null } } });
+    assert.deepEqual(MIGRATIONS[FOLDER_TOGGLE_VERSION - 2]!(once), once);
+});
