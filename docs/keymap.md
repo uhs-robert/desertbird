@@ -8,7 +8,7 @@ A command shows in the long form the command line takes. A note "(prompts)" mean
 
 <!-- BEGIN generated -->
 
-bound: 640 (Mail tab 198, Message 134, Message window 102, Compose window 25, Own pages 95, Other tabs 78, Text fields 4, Open menus 4)
+bound: 658 (Mail tab 198, Message 139, Message window 107, Compose window 25, Own pages 100, Other tabs 81, Text fields 4, Open menus 4)
 
 ### Mail tab
 
@@ -320,12 +320,17 @@ A message in a tab or the message pane.
 
 | Key | Command |
 | --- | --- |
+| `0` | `message.edge_left` |
 | `j` | `message.scroll_down` |
 | `k` | `message.scroll_up` |
 | `<C-d>` | `message.half_page_down` |
 | `<C-u>` | `message.half_page_up` |
 | `<C-f>` | `message.page_down` |
 | `<C-b>` | `message.page_up` |
+| `^` | `message.edge_left` |
+| `$` | `message.edge_right` |
+| `*` | `find_word` |
+| `#` | `find_word --backward` |
 | `h` | `message.scroll_left` |
 | `l` | `message.scroll_right` |
 | `G` | `message.bottom` |
@@ -543,6 +548,7 @@ A message in a window of its own (message mode), in the body and in the header. 
 
 | Key | Command |
 | --- | --- |
+| `0` | `message.edge_left` |
 | `J` | `step.message --next --unread=false` |
 | `K` | `step.message --previous --unread=false` |
 | `j` | `message.scroll_down` |
@@ -551,6 +557,10 @@ A message in a window of its own (message mode), in the body and in the header. 
 | `<C-u>` | `message.half_page_up` |
 | `<C-f>` | `message.page_down` |
 | `<C-b>` | `message.page_up` |
+| `^` | `message.edge_left` |
+| `$` | `message.edge_right` |
+| `*` | `find_word` |
+| `#` | `find_word --backward` |
 | `h` | `message.scroll_left` |
 | `l` | `message.scroll_right` |
 | `G` | `message.bottom` |
@@ -773,12 +783,17 @@ DesertBird's Settings page and the help page.
 
 | Key | Command |
 | --- | --- |
+| `0` | `message.edge_left` |
 | `j` | `message.scroll_down` |
 | `k` | `message.scroll_up` |
 | `<C-d>` | `message.half_page_down` |
 | `<C-u>` | `message.half_page_up` |
 | `<C-f>` | `message.page_down` |
 | `<C-b>` | `message.page_up` |
+| `^` | `message.edge_left` |
+| `$` | `message.edge_right` |
+| `*` | `find_word` |
+| `#` | `find_word --backward` |
 | `h` | `message.scroll_left` |
 | `l` | `message.scroll_right` |
 | `G` | `message.bottom` |
@@ -927,6 +942,7 @@ Calendar, tasks, chat, the address book, settings and `about:` pages.
 
 | Key | Command |
 | --- | --- |
+| `0` | `page.edge_left` |
 | `c` | `msg.new` |
 | `J` | `tab.next` |
 | `K` | `tab.prev` |
@@ -950,6 +966,8 @@ Calendar, tasks, chat, the address book, settings and `about:` pages.
 | `<C-b>` | `page.page_up` |
 | `h` | `page.scroll_left` |
 | `l` | `page.scroll_right` |
+| `^` | `page.edge_left` |
+| `$` | `page.edge_right` |
 | `G` | `page.bottom` |
 
 #### Go

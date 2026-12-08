@@ -14,7 +14,7 @@ export interface ScrollNode {
     ownerDocument?: ScrollDocument | null;
     checkVisibility?(): boolean;
     scrollBy(options: { top?: number; left?: number; behavior: "instant" }): void;
-    scrollTo(options: { top: number; behavior: "instant" }): void;
+    scrollTo(options: { top?: number; left?: number; behavior: "instant" }): void;
 }
 
 export interface ScrollDocument {
@@ -71,6 +71,10 @@ const whole_page = (target: ScrollNode) => target.clientHeight;
 const sideways = () => SIDEWAYS_PX;
 const to_top: ScrollAction = (target) => target.scrollTo({ top: 0, behavior: "instant" });
 const to_bottom: ScrollAction = (target) => target.scrollTo({ top: target.scrollHeight, behavior: "instant" });
+// A far target, since the browser clamps it. A fixed 0 or scrollWidth would reach the wrong edge of a right-to-left scroller, whose scroll range is negative.
+const EDGE_PX = 1e9;
+const to_left_edge: ScrollAction = (target) => target.scrollTo({ left: -EDGE_PX, behavior: "instant" });
+const to_right_edge: ScrollAction = (target) => target.scrollTo({ left: EDGE_PX, behavior: "instant" });
 
 // Pixels of one `h` or `l`, the step of DesertFox. It is not a setting: a page tab has no storage here.
 const SIDEWAYS_PX = 50;
@@ -85,6 +89,9 @@ const SCROLLS: [string, string, ScrollAction][] = [
     ["page_up", "page_up", scroll_by("top", opposite(whole_page))],
     ["scroll_left", "scroll_left", scroll_by("left", opposite(sideways))],
     ["scroll_right", "scroll_right", scroll_by("left", sideways)],
+    // The `_left` and `_right` endings keep `scroll_axis_of` on the x axis.
+    ["edge_left", "edge_left", to_left_edge],
+    ["edge_right", "edge_right", to_right_edge],
     ["top", "top", to_top],
     ["bottom", "bottom", to_bottom],
 ];

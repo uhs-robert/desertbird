@@ -7,7 +7,7 @@ import { is_typing_element } from "../chrome/focus.ts";
 import type { FocusNode } from "../chrome/focus.ts";
 import { NORMAL_MODE, is_plain_printable, matcher_for_tree, report_of } from "../shared/keymap_tree.ts";
 import { BODY_SCRIPT_LIVE_ATTRIBUTE, HINT_STYLE_STORAGE_KEY, KEYMAP_STORAGE_KEY, MESSAGE_SCROLL_STEP_PX, SETTINGS_STORAGE_KEY } from "../shared/protocol.ts";
-import type { BodyFindReply, BodyFindRequest, BodyHintsRequest, BodyInvokeRequest, BodyModeRequest, BodyOpenLinkRequest, BodyPendingRequest, BodyTreeField, BodyTreeReply, BodyTreeRequest, BodyYankRequest, HintAction, JsonValue } from "../shared/protocol.ts";
+import type { BodyFindReply, BodyFindRequest, BodyFindWordRequest, BodyHintsRequest, BodyInvokeRequest, BodyModeRequest, BodyOpenLinkRequest, BodyPendingRequest, BodyTreeField, BodyTreeReply, BodyTreeRequest, BodyYankRequest, HintAction, JsonValue } from "../shared/protocol.ts";
 import { leaves_insert } from "../chrome/escape_rule.ts";
 import { create_finder } from "./body_find.ts";
 import type { FindWindow, Finder } from "./body_find.ts";
@@ -38,7 +38,7 @@ export interface BodyWindow extends FindWindow, HintWindow {
     addEventListener(type: "scroll" | "blur" | "pointerdown", listener: () => void, capture: boolean): void;
     removeEventListener(type: "keydown", listener: (event: BodyKeyEvent) => void, capture: boolean): void;
     scrollBy(options: { top?: number; left?: number; behavior: "instant" }): void;
-    scrollTo(options: { top: number; behavior: "instant" }): void;
+    scrollTo(options: { top?: number; left?: number; behavior: "instant" }): void;
     document: HintWindow["document"] & { body: unknown; documentElement: { scrollHeight: number; setAttribute(name: string, value: string): void; removeAttribute(name: string): void } };
 }
 
@@ -81,6 +81,8 @@ const ACTIONS: Record<string, Action> = {
     "message.page_up": scroll_by("top", (context) => -whole_page(context)),
     "message.scroll_left": scroll_by("left", () => -SIDEWAYS_PX),
     "message.scroll_right": scroll_by("left", () => SIDEWAYS_PX),
+    "message.edge_left": ({ window }) => window.scrollTo({ left: -1e9, behavior: "instant" }),
+    "message.edge_right": ({ window }) => window.scrollTo({ left: 1e9, behavior: "instant" }),
     "message.top": ({ window }) => window.scrollTo({ top: 0, behavior: "instant" }),
     "message.bottom": ({ window }) => window.scrollTo({ top: window.document.documentElement.scrollHeight, behavior: "instant" }),
     "message.find_next": ({ finder }) => finder.step(false),
@@ -264,7 +266,10 @@ export async function start_body_script(window: BodyWindow, storage: BodyStorage
     for (const type of ["scroll", "blur", "pointerdown"] as const) window.addEventListener(type, cancel, true);
     runtime.onMessage.addListener((message) => {
         const request = message as Partial<BodyFindRequest> | null;
-        return request?.type === "body.find" && typeof request.pattern === "string" ? Promise.resolve({ found: context.finder.start(request.pattern) }) : undefined;
+        if (request?.type !== "body.find") return undefined;
+        if (typeof request.pattern === "string") return Promise.resolve({ found: context.finder.start(request.pattern) });
+        const word_request = message as Partial<BodyFindWordRequest>;
+        return word_request.source === "word" ? Promise.resolve(context.finder.start_word(word_request.backwards === true)) : undefined;
     });
     storage.onChanged.addListener((changes, area) => {
         if (area !== "local") return;

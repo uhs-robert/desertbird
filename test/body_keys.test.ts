@@ -62,6 +62,9 @@ class StubWindow implements BodyWindow {
     appended: StubNode[] = [];
     text = "";
     at = -1;
+    /** The length of the match last selected. */
+    selected_length = 0;
+    text_node = { nodeType: 3, textContent: "" };
     finds: string[] = [];
     selection_cleared = 0;
     focused = 0;
@@ -77,6 +80,7 @@ class StubWindow implements BodyWindow {
         const pool = after.length > 0 ? after : wrap ? starts : [];
         if (pool.length === 0) return false;
         this.at = backwards ? pool[pool.length - 1]! : pool[0]!;
+        this.selected_length = pattern.length;
         return true;
     }
     getSelection() {
@@ -87,7 +91,14 @@ class StubWindow implements BodyWindow {
             },
             selectAllChildren: () => void 0,
             collapseToEnd: () => void (this.at = this.text.length),
+            toString: () => (this.at < 0 ? "" : this.text.slice(this.at, this.at + this.selected_length)),
+            rangeCount: this.at < 0 ? 0 : 1,
+            getRangeAt: () => ({ startContainer: this.text_node_of(), startOffset: this.at, endContainer: this.text_node_of(), endOffset: this.at + this.selected_length }),
         };
+    }
+    text_node_of() {
+        this.text_node.textContent = this.text;
+        return this.text_node;
     }
     focus() {
         this.focused++;
@@ -130,8 +141,8 @@ class StubWindow implements BodyWindow {
     scrollBy(options: { top?: number; left?: number }) {
         this.scrolls.push(options.left === undefined ? `by ${options.top}` : `by left ${options.left}`);
     }
-    scrollTo(options: { top: number }) {
-        this.scrolls.push(`to ${options.top}`);
+    scrollTo(options: { top?: number; left?: number }) {
+        this.scrolls.push(options.left === undefined ? `to ${options.top}` : `to left ${options.left}`);
     }
     press(key: string, options: Partial<BodyKeyEvent> = {}): { cancelled: boolean; stopped: boolean } {
         const result = { cancelled: false, stopped: false };
@@ -162,7 +173,7 @@ function stub_runtime() {
     const trees: unknown[] = [];
     // Each report as its keys, with " held" when a hold keeps the group open.
     const held_reports: string[] = [];
-    let listener: ((message: unknown) => Promise<{ found: boolean }> | undefined) | undefined;
+    let listener: ((message: unknown) => Promise<{ found: boolean; word?: string; other?: boolean }> | undefined) | undefined;
     const runtime: BodyRuntime = {
         sendMessage: async (message) => void (message.type === "body.pending" ? (reports.push(message.keys), trees.push(message.tree), held_reports.push(`${message.keys.join("")}${message.held ? " held" : ""}`)) : sent.push(message)),
         onMessage: { addListener: (added) => void (listener = added) },
@@ -404,6 +415,54 @@ test("n and N do nothing before a first find, and a request that is not a find i
     assert.deepEqual(window.finds, []);
     assert.equal(receive({ type: "other" }), undefined);
     assert.equal(receive({ type: "body.find", pattern: 4 }), undefined);
+});
+
+test("edge keys scroll to the left and the right edge of the document", async () => {
+    const { window } = await started();
+    for (const key of ["$", "0", "^"]) assert.equal(window.press(key).cancelled, true, key);
+    assert.deepEqual(window.scrolls, ["to left 1000000000", "to left -1000000000", "to left -1000000000"]);
+});
+
+test("a bound 0 starts no count, and 0 after a digit still counts", async () => {
+    const { window } = await started();
+    window.press("1");
+    window.press("0");
+    window.press("j");
+    window.press("0");
+    assert.deepEqual(window.scrolls, [`by ${10 * MESSAGE_SCROLL_STEP_PX}`, "to left -1000000000"]);
+});
+
+test("a word request takes the word around the selection and skips matches inside a longer word", async () => {
+    const { window, receive } = await started();
+    window.text = "cat concat cats cat, Cat";
+    window.at = 1;
+    window.selected_length = 1;
+    assert.deepEqual(await receive({ type: "body.find", source: "word", backwards: false }), { word: "cat", found: true, other: true });
+    assert.equal(window.at, 16, "the matches inside concat and cats are skipped");
+    assert.deepEqual(await receive({ type: "body.find", source: "word", backwards: true }), { word: "cat", found: true, other: true });
+    assert.equal(window.at, 0);
+});
+
+test("a word request with no selection names no word, and a word with no other match says so", async () => {
+    const { window, receive } = await started();
+    window.text = "one cat here";
+    assert.deepEqual(await receive({ type: "body.find", source: "word", backwards: false }), { word: "", found: false, other: false });
+    window.at = 4;
+    window.selected_length = 3;
+    assert.deepEqual(await receive({ type: "body.find", source: "word", backwards: false }), { word: "cat", found: true, other: false });
+});
+
+test("n goes the way a backward word search went and N the other way", async () => {
+    const { window, receive } = await started();
+    window.text = "cat a cat b cat";
+    window.at = 12;
+    window.selected_length = 3;
+    await receive({ type: "body.find", source: "word", backwards: true });
+    assert.equal(window.at, 6);
+    window.press("n");
+    assert.equal(window.at, 0);
+    window.press("N");
+    assert.equal(window.at, 6);
 });
 
 test("slash sends the command line command to the background with the find text, and runs nothing here", async () => {
