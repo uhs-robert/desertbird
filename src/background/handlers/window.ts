@@ -37,12 +37,12 @@ export async function close_window(scope: WindowScope): Promise<void> {
 export async function close_other_windows(scope: WindowScope): Promise<void> {
     const others = (await scope.api.windows.getAll()).filter((window) => window.id !== undefined && window.id !== scope.window_id);
     const closing = others.filter((window) => CLOSED_BY_CLOSE_OTHERS.has(window.type ?? ""));
-    const kept_by_rule = others.length - closing.length;
-    if (closing.length === 0) throw new RuntimeRefusal(kept_by_rule === 0 ? "No other window to close." : `No other window to close, ${windows_word(kept_by_rule)} stayed open.`);
-    const results = await Promise.allSettled(closing.map((window) => scope.api.windows.remove(window.id as number)));
+    const kept_open_by_rule = others.length - closing.length;
+    if (closing.length === 0) throw new RuntimeRefusal(kept_open_by_rule === 0 ? "No other window to close." : `No other window to close, ${windows_word(kept_open_by_rule)} stayed open.`);
+    const results = await Promise.allSettled(closing.map((window) => scope.api.windows.remove(window.id as number))); // `others` kept only windows with an id
     const failed_ids = closing.filter((_window, index) => results[index]?.status === "rejected").map((window) => window.id);
     // A remove that failed because the window had already closed is no stayed-open window, so read the list again.
     const still_open = failed_ids.length === 0 ? [] : (await refused_as(scope.api.windows.getAll(), [])).filter((window) => failed_ids.includes(window.id));
-    const stayed = kept_by_rule + still_open.length;
-    if (stayed > 0) throw new RuntimeRefusal(`Closed ${windows_word(closing.length - still_open.length)}, ${windows_word(stayed)} stayed open.`);
+    const stayed_open = kept_open_by_rule + still_open.length;
+    if (stayed_open > 0) throw new RuntimeRefusal(`Closed ${windows_word(closing.length - still_open.length)}, ${windows_word(stayed_open)} stayed open.`);
 }

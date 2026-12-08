@@ -26,14 +26,13 @@ async function run_windows(instance, ctx) {
     await sleep(1500);
     await instance.press(["W"]);
     await instance.press(["c"]);
-    state = await instance.ask("state");
     await sleep(1500);
     state = await instance.ask("state");
   }
   state = await wait_for_state(instance, window_is_closed(second));
   check(app, kind, "W c closes the window it runs in and leaves the other main window", main_ids(state).length === 1 && main_ids(state)[0] === first, `main windows ${JSON.stringify(main_ids(state))}`);
 
-  // Wo from the first window with a second main window and a compose window open: the second closes, the compose window and the first window stay.
+  // Wo from the first window, with a second main window and a compose window open: the second closes, the compose window and the first window stay.
   await instance.press(["W"]);
   state = await key_and_state(instance, ["n"], main_count_is(2));
   const third = main_ids(state).find((id) => id !== first);
