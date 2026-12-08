@@ -34,6 +34,7 @@ import { snooze } from "./snooze.ts";
 import { quick_reply } from "./quick_reply.ts";
 import { reading } from "./reading.ts";
 import { view } from "./view.ts";
+import { window_commands } from "./window.ts";
 import { tabs } from "./tabs.ts";
 import { step } from "./step.ts";
 import { thread } from "./thread.ts";
@@ -42,7 +43,7 @@ import { zoom } from "./zoom.ts";
 
 export type { ScopedContext } from "./define.ts";
 
-export const GROUPS: Record<string, CommandGroup> = { motion, messages, compose, view, clipboard, tabs, cmdline, snooze, reading, folders, thread, unsubscribe, attachments, new_mail, quick_reply, followup, step, help, permissions, app, search, hints, page, zoom, menu, context, settings: setting_commands };
+export const GROUPS: Record<string, CommandGroup> = { motion, messages, compose, view, clipboard, tabs, cmdline, snooze, reading, folders, thread, unsubscribe, attachments, new_mail, quick_reply, followup, step, help, permissions, app, search, hints, page, zoom, window: window_commands, menu, context, settings: setting_commands };
 
 export const registry = create_registry();
 
@@ -76,6 +77,7 @@ export const GROUP_NAMES: Record<string, string> = {
     s: "Sort",
     t: "Tabs",
     e: "Panes",
+    W: "Windows",
     z: "Zoom and scroll",
     y: "Copy",
     ";": "Hints",

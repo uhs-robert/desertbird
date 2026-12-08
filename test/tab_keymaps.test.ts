@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { TreeBranch, TreeNode } from "../vendor/desertfox/prefix_tree.ts";
 import { GROUPS, compile_default_keymap, registry } from "../src/background/commands/index.ts";
+import { ANY_KEY } from "../vendor/desertfox/prefix_tree.ts";
 import { TAB_NEEDS, needing, tab_needs_of } from "../src/background/commands/define.ts";
 import { compile_effective_keymap, sanitize_user_keymap } from "../src/background/config/keymap.ts";
 import { TAB_KINDS, compile_tab_keymap, compile_typing_keymap, default_keymap_of, default_menu_keymap, effective_menu_keymap, menu_key_table, offered_in, page_message_tree } from "../src/background/commands/tab_keymaps.ts";
@@ -332,4 +333,22 @@ test("`, m` opens the context menu in every tab kind and the mail tab, and the c
     assert.deepEqual(command.needs, ["main", "context.open"]);
     assert.equal(command.name, undefined);
     assert.equal(registry.list().some((each) => each.name === "context"), false);
+});
+
+test("Wn, Wc and Wo bind in the mail tab and every tab kind but a message window's Wo and the compose window", () => {
+    const keys = [["W", "n"], ["W", "c"], ["W", "o"]];
+    const ids = (root: TreeBranch) => keys.map((tokens) => leaf_at(root, ...tokens)?.id);
+    const all = ["window.new", "window.close", "window.close_others"];
+    for (const root of [compile_default_keymap().compiled.modes.normal as TreeBranch, message_root(), own_root(), root_of()]) assert.deepEqual(ids(root), all);
+    assert.deepEqual(ids(window_root()), ["window.new", "window.close", undefined], "a message window has no tab bar, so no Wo");
+    assert.equal((compile_tab_keymap("compose").compiled.modes.normal as TreeBranch).children["W"], undefined, "a compose window has no W keys");
+});
+
+test("a stray key after W in a message document runs nothing, so a mail key never fires from the tail", () => {
+    for (const root of [message_root(), own_root(), window_root()]) {
+        const branch = root.children["W"];
+        assert.equal(branch?.kind, "branch");
+        const stray = branch?.kind === "branch" ? branch.children[ANY_KEY] : undefined;
+        assert.deepEqual(stray, { kind: "leaf", steps: [] });
+    }
 });

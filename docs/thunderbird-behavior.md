@@ -395,6 +395,16 @@ Facts measured while the end-to-end tab checks ran on Thunderbird 153.7 ESR and 
 - The tabs API gives the first mail tab and a second mail tab the same fields (`type: "mail"`, `mailTab: true`, the same `spaceId`). Only the index differs. `tabs.move` of the first tab fails with "The primary mail tab in a normal Thunderbird window cannot be moved", so it always stays at index 0.
 - `mailTabs.create({})` opens a second mail tab (folder tab) and brings it to the front. `tabs.remove` closes it, and `q` closes it by key.
 
+### Closing a main window
+
+Measured on Betterbird 153.8 in the headless end-to-end session, with `calendar.item.editInTab` on, a local calendar and an event open in a tab of a second main window, its title changed and not saved. Thunderbird was not installed on the measuring machine, so its column is open. The close button's code is the same file in both apps (`mailCore.js`).
+
+- `windows.remove` on that window closed it at once, with no prompt, and the change was lost.
+- The window's close button, Alt+F4 and Ctrl+W showed the Save Event prompt (Don't Save, Cancel, Save) and kept the window until it was answered. The close button runs `requestWindowClose()`, which sends the window a cancelable `close` event and closes it only if no listener cancelled it. The calendar's listener in the main window cancels it while an event tab is open, asks each event tab in turn through a message, and closes the window itself after the last answer. With nothing changed it closes the window with no prompt, after those message hops.
+- `requestWindowClose()` called from the Experiment behaves the same: the prompt showed over the window, Cancel kept the window with its edit, Save saved the event and closed the window, and a window with nothing to save closed at once. In the last main window with nothing to save it closed the window and the app quit with code 0.
+- The prompt is a window of its own (`chrome://global/content/commonDialog.xhtml`), opened with no parent tab, and the helper's `windows.getAll` does not list it. While it shows, no main window reports `focused: true`.
+- Betterbird adds a `close` listener for `mail.closeToTray` (`closeToTray.mjs`): with the pref on, closing the last main window hides it to the tray and it stays open.
+
 ## Sort keys
 
 Facts measured while the end-to-end sort key checks ran on Thunderbird 153.7 ESR and Betterbird. Both apps gave the same result.

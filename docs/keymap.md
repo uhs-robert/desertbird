@@ -8,7 +8,7 @@ A command shows in the long form the command line takes. A note "(prompts)" mean
 
 <!-- BEGIN generated -->
 
-bound: 620 (Mail tab 193, Message 129, Message window 100, Compose window 25, Own pages 90, Other tabs 75, Text fields 4, Open menus 4)
+bound: 634 (Mail tab 196, Message 132, Message window 102, Compose window 25, Own pages 93, Other tabs 78, Text fields 4, Open menus 4)
 
 ### Mail tab
 
@@ -233,6 +233,14 @@ The thread list and the folder pane.
 | `e-` | `pane.resize up` |
 | `e+` | `pane.resize down` |
 | `e=` | `pane.resize reset` |
+
+#### Windows
+
+| Key | Command |
+| --- | --- |
+| `Wn` | `window.new` |
+| `Wc` | `window.close` |
+| `Wo` | `window.close_others` |
 
 #### Zoom and scroll
 
@@ -465,6 +473,14 @@ A message in a tab or the message pane.
 | `eh` | `pane.left` |
 | `el` | `pane.right` |
 
+#### Windows
+
+| Key | Command |
+| --- | --- |
+| `Wn` | `window.new` |
+| `Wc` | `window.close` |
+| `Wo` | `window.close_others` |
+
 #### Zoom and scroll
 
 | Key | Command |
@@ -638,6 +654,13 @@ A message in a window of its own (message mode), in the body and in the header. 
 | `,,` | `cmdline.open` |
 | `,t` | `cmdline.open 'toggle '` |
 | `,m` | `context.menu` |
+
+#### Windows
+
+| Key | Command |
+| --- | --- |
+| `Wn` | `window.new` |
+| `Wc` | `window.close` |
 
 #### Zoom and scroll
 
@@ -848,6 +871,14 @@ DesertBird's Settings page and the help page.
 | `eh` | `pane.left` |
 | `el` | `pane.right` |
 
+#### Windows
+
+| Key | Command |
+| --- | --- |
+| `Wn` | `window.new` |
+| `Wc` | `window.close` |
+| `Wo` | `window.close_others` |
+
 #### Zoom and scroll
 
 | Key | Command |
@@ -970,6 +1001,14 @@ Calendar, tasks, chat, the address book, settings and `about:` pages.
 | `tM` | `cmdline.open tab.move --offset=` |
 | `tT` | `cmdline.open 'tab '` |
 | `tt` | `cmdline.open 'tab '` |
+
+#### Windows
+
+| Key | Command |
+| --- | --- |
+| `Wn` | `window.new` |
+| `Wc` | `window.close` |
+| `Wo` | `window.close_others` |
 
 #### Zoom and scroll
 

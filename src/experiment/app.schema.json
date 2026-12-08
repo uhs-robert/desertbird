@@ -222,6 +222,23 @@
             }
           }
         ]
+      },
+      {
+        "name": "appCloseWindow",
+        "type": "function",
+        "async": true,
+        "description": "Closes a main window or a message window as its close button does, so Thunderbird asks about unsaved changes first. Answers true when the window closed and false when it stayed open.",
+        "parameters": [
+          {
+            "name": "args",
+            "type": "object",
+            "properties": {
+              "windowId": {
+                "type": "integer"
+              }
+            }
+          }
+        ]
       }
     ]
   }

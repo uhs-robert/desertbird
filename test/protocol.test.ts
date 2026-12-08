@@ -4,7 +4,7 @@ import { BODY_SCRIPT_LIVE_ATTRIBUTE, EXPERIMENT_VERBS, KEYMAP_STORAGE_KEY, type 
 
 test("the Experiment exposes the fixed verb table", () => {
     assert.deepEqual(EXPERIMENT_VERBS.keys.functions, ["install"]);
-    assert.deepEqual(EXPERIMENT_VERBS.app.functions, ["viewRows", "viewThread", "viewAllThreads", "viewScroll", "paneFocus", "paneResize", "appCommand", "appOpenPage"]);
+    assert.deepEqual(EXPERIMENT_VERBS.app.functions, ["viewRows", "viewThread", "viewAllThreads", "viewScroll", "paneFocus", "paneResize", "appCommand", "appOpenPage", "appCloseWindow"]);
     assert.deepEqual(EXPERIMENT_VERBS.overlay.functions, ["mount", "unmount", "setModeLabel", "resize", "releaseStartPage"]);
     assert.deepEqual(Object.keys(EXPERIMENT_VERBS), ["keys", "overlay", "hints", "pages", "folderpane", "app", "context", "zoom", "startpage", "composewin", "filter", "menukeys"]);
     assert.deepEqual(EXPERIMENT_VERBS.zoom, { functions: ["get", "set"], events: [] });

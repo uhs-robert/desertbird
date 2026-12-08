@@ -32,7 +32,7 @@ const KEYS_MAX_BYTES = 11264;
 const KEYS_CEILING_BYTES = 17408;
 
 // `experiment/app.js`, loaded on the first thread list, pane focus or app call.
-const APP_MAX_BYTES = 7168;
+const APP_MAX_BYTES = 7680;
 const APP_CEILING_BYTES = 11264;
 
 // `experiment/folderpane.js`, loaded on the first folder pane call.

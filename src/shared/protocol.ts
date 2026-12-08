@@ -229,7 +229,7 @@ export const EXPERIMENT_VERBS = {
     // Loaded on first use, so the folder pane verbs stay out of the key script, which loads at startup.
     folderpane: { functions: ["fold", "focused", "viewRowCount", "viewFindRow", "indexFolder"], events: [] },
     // Loaded on first use, so the thread list, pane focus and app verbs stay out of the key script.
-    app: { functions: ["viewRows", "viewThread", "viewAllThreads", "viewScroll", "paneFocus", "paneResize", "appCommand", "appOpenPage"], events: [] },
+    app: { functions: ["viewRows", "viewThread", "viewAllThreads", "viewScroll", "paneFocus", "paneResize", "appCommand", "appOpenPage", "appCloseWindow"], events: [] },
     // Loaded on first use, like `folderpane`. Opens the native context menu of what the focus is on.
     context: { functions: ["open"], events: [] },
     // Loaded on first use, like `folderpane`.
@@ -261,6 +261,8 @@ export interface AppApi {
     appCommand(args: AppCommandArgs): Promise<boolean>;
     /** False when the page is not offered (chat while turned off). */
     appOpenPage(args: AppOpenPageArgs): Promise<boolean>;
+    /** True when the window closed. False when it stayed open after its save prompts: Cancel was chosen, or the app hid the window instead. */
+    appCloseWindow(args: AppCloseWindowArgs): Promise<boolean>;
 }
 
 /** Installs the page keymap: the keys of the tabs that are not the mail tab. */
@@ -497,6 +499,11 @@ export const APP_PAGES = ["addons", "themes", "config", "mail", "addressbook", "
 export interface AppOpenPageArgs {
     windowId: number;
     page: (typeof APP_PAGES)[number];
+}
+
+/** A main window or a message window, closed as its own close button does. */
+export interface AppCloseWindowArgs {
+    windowId: number;
 }
 
 export interface OverlayApi {
