@@ -1,4 +1,4 @@
-// The options page. It lists the settings, the key bindings and the quick replies and saves each change at once: it sends the change to the background, which writes it to `storage.local`. The background page picks the change up through `storage.onChanged`, and so does this page, which redraws the rows the person is not editing.
+// The options page. It lists the settings, the key bindings and the quick replies and saves each change at once: it sends the change to the background, which writes it to `storage.local`. The background page picks the change up through `storage.onChanged`, and so does this page, which redraws every row that holds no unsaved edit.
 
 import { SETTING_KINDS } from "../background/config/settings.ts";
 import type { SettingName } from "../background/config/settings.ts";
@@ -27,6 +27,8 @@ const queue_keymap_save = create_write_queue();
 const quick_reply_inputs: HTMLTextAreaElement[] = [];
 /** The texts as stored, so a refresh can tell a slot the person changed from one they did not touch. */
 let stored_quick_replies: string[] = [];
+/** How many writes of each slot have landed, so a refresh that read storage before one landed leaves that slot alone. */
+const quick_reply_writes_landed: number[] = [];
 // Stays false when the load failed, so a commit cannot write empty slots over the stored texts.
 let quick_replies_loaded = false;
 /** The class of the look sheets for a field. */
@@ -83,19 +85,39 @@ function draw_field(name: SettingName): void {
 
 const is_gated = (name: SettingName): name is (typeof PERMISSION_GATED_SETTINGS)[number] => (PERMISSION_GATED_SETTINGS as readonly string[]).includes(name);
 
+/** The number of the last change of each setting, so a change that waited on the permission prompt gives way to a later one. */
+const setting_attempts = new Map<SettingName, number>();
+
+/** Asks for the permission a gated setting needs. Resolves undefined when it is granted, else the reason it is not. */
+async function permission_refusal(name: (typeof PERMISSION_GATED_SETTINGS)[number]): Promise<string | undefined> {
+    const wanted = permissions_needed({ external_editor: false, bridge: false, bridge_share_contacts: false, [name]: true });
+    try {
+        if (await request_permissions(messenger, wanted)) return undefined;
+        return `Not saved. ${name} needs the ${wanted.join(" and ")} permission, and it was not granted. Set it to true again and allow the prompt.`;
+    } catch (error) {
+        return `Not saved. Thunderbird did not ask for the ${wanted.join(" and ")} permission: ${message_of(error)}`;
+    }
+}
+
 async function commit_setting(name: SettingName, text: string): Promise<void> {
     if (!session) return;
-    // The request comes before any other await: it needs the user gesture of the change, and a stored write first can lose it.
+    const attempt = (setting_attempts.get(name) ?? 0) + 1;
+    setting_attempts.set(name, attempt);
     if (is_gated(name) && text === "true") {
-        const wanted = permissions_needed({ external_editor: false, bridge: false, bridge_share_contacts: false, [name]: true });
-        if (!(await request_permissions(messenger, wanted))) {
-            session.revert(name, `Not saved. ${name} needs the ${wanted.join(" and ")} permission, and it was not granted. Set it to true again and allow the prompt.`);
-            return say(`Not saved. ${name} needs a permission.`, true);
+        // The field keeps the choice while the prompt shows, so a refresh does not flip it back.
+        session.draft(name, text);
+        // The request is the first await: it needs the user gesture of the change, and a stored write first can lose it.
+        const refusal = await permission_refusal(name);
+        if (setting_attempts.get(name) !== attempt) return;
+        if (refusal !== undefined) {
+            session.revert(name, refusal);
+            return say(refusal, true);
         }
     }
     if (await session.commit(name, text)) return say(`Saved ${name}.`);
     const field = session.field(name);
-    if (field.error !== undefined && field.draft === text) say(`Not saved. ${name}: ${field.error}`, true);
+    if (field.error === undefined || field.draft !== text) return;
+    say(field.error.startsWith(`${name}:`) ? `Not saved. ${field.error}` : `Not saved. ${name}: ${field.error}`, true);
 }
 
 const commit_on_enter = (commit: () => unknown) => (event: KeyboardEvent) => {
@@ -240,19 +262,25 @@ async function commit_quick_reply(index: number, text: string): Promise<void> {
     try {
         await ask_background_to_write({ type: "options.set_quick_reply", slot: index + 1, text });
         stored_quick_replies[index] = text;
+        quick_reply_writes_landed[index] = (quick_reply_writes_landed[index] ?? 0) + 1;
         say(`Saved quick reply ${index + 1}.`);
     } catch (error) {
         say(`Could not save: ${message_of(error)}`, true);
     }
 }
 
+/** A slot whose text the person has not changed takes the stored text. An edited slot keeps its text, and its stored text moves on, so leaving it unchanged later still shows what is stored. */
 async function refresh_quick_replies(): Promise<void> {
+    const landed_before_read = [...quick_reply_writes_landed];
     const slots = await quick_reply_store.read_all();
     slots.forEach((text, index) => {
+        // A write of this slot landed after the read began, so the read is older than the slot.
+        if (quick_reply_writes_landed[index] !== landed_before_read[index]) return;
         const input = quick_reply_inputs[index];
-        if (input && input !== document.activeElement && input.value === stored_quick_replies[index]) input.value = text;
+        const is_edited = input !== undefined && input.value !== stored_quick_replies[index];
+        if (input && !is_edited) input.value = text;
+        stored_quick_replies[index] = text;
     });
-    stored_quick_replies = slots;
 }
 
 function follow_storage(): void {
@@ -273,7 +301,6 @@ async function start(): Promise<void> {
     session = create_settings_session(config.setting_overrides, {
         write: (name, text) => ask_background_to_write({ type: "options.set_setting", name, text }),
         on_change: (name) => (name === undefined ? setting_inputs.forEach((_input, each) => draw_field(each)) : draw_field(name)),
-        is_editing: (name) => setting_inputs.get(name) === document.activeElement,
     });
     render_settings();
     take_keymap(config.user_keymap);

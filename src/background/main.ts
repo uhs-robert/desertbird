@@ -386,17 +386,17 @@ const body_requests = create_body_requests({ registry, api: messenger, allowed: 
 
 const popup_requests = create_popup_requests({ popup_url: () => messenger.runtime.getURL(POPUP_PAGE), target_window: last_focused_main_window, run: (invocation) => router.run(invocation) });
 const options_requests = create_options_requests({
-    options_url: () => messenger.runtime.getURL(OPTIONS_PAGE),
+    from_options_page: (sender) => from_own_page(sender, OPTIONS_PAGE),
     set_setting: (name, text) => edit_overrides(messenger, (overrides) => plan_set(overrides, name, text)),
     set_keymap: (user_keymap) => config_store.write_user_keymap(user_keymap),
     set_quick_reply: (slot, text) => quick_replies.write_slot(slot, text),
 });
 
 // The prompt answers first: it takes `cmdline.hello` from its own page while it shows.
-// The command line and hud requests come from the overlay pages only. The sender address tells them apart: a content script carries the address of its mail, and another extension page carries its own. The tab is not checked, because the overlay page of a message window has one.
-const from_overlay_page = (sender: { url?: string }, page: string): boolean => sender.url?.split(/[?#]/)[0] === messenger.runtime.getURL(page);
+// The command line, hud and options requests come from their own pages only. The sender address tells them apart: a content script carries the address of its mail, and another extension page carries its own. The tab is not checked, because the overlay page of a message window has one.
+const from_own_page = (sender: { url?: string }, page: string): boolean => sender.url?.split(/[?#]/)[0] === messenger.runtime.getURL(page);
 
-messenger.runtime.onMessage.addListener((message, sender) => confirm.handle(message, sender) ?? (from_overlay_page(sender, "overlay/cmdline.html") ? cmdline.handle(message) : undefined) ?? (from_overlay_page(sender, "overlay/hud.html") ? hud.handle(message) : undefined) ?? popup_requests(message, sender) ?? options_requests(message, sender) ?? compose_requests(message, sender) ?? body_requests(message, sender));
+messenger.runtime.onMessage.addListener((message, sender) => confirm.handle(message, sender) ?? (from_own_page(sender, "overlay/cmdline.html") ? cmdline.handle(message) : undefined) ?? (from_own_page(sender, "overlay/hud.html") ? hud.handle(message) : undefined) ?? popup_requests(message, sender) ?? options_requests(message, sender) ?? compose_requests(message, sender) ?? body_requests(message, sender));
 // A surface left a window on its own (a tab change or a closed window), so its state for that window is dropped.
 messenger.overlay?.onClosed.addListener(({ windowId, surface, reason }) => {
     if (surface !== "cmdline") return hud.forget(windowId);

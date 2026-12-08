@@ -13,7 +13,7 @@ The `options_ui` page of the add-on. It opens in a tab, lists the settings, the 
 
 The page has no Save button. A select saves on change. A text field checks on each key and saves when it is left or Enter is pressed. A bad value shows under its field with `aria-invalid`, stays in the box and is not written, so the stored value stays in force. The status line at the bottom says what was saved or why a write failed.
 
-The page reads `storage.local` and never writes it. It sends each change to the background (`src/background/options_requests.ts`), which writes a setting through `edit_overrides`, the one queue of `:set`. That queue reads the stored overrides afresh and orders every writer, so a change made by `:set` while the page is open is never overwritten. A storage change redraws every row the person is not editing. A row with typed text or the focus keeps it.
+The page reads `storage.local` and never writes it. It sends each change to the background (`src/background/options_requests.ts`), which writes a setting through `edit_overrides`, the one queue of `:set`. That queue reads the stored overrides afresh and orders every writer, so a change made by `:set` while the page is open is never overwritten. A storage change moves the stored value of every row. A row with an unsaved edit (a draft) goes on showing it, and shows the stored value again once the edit is saved or typed back. Focus alone keeps nothing, so a select that keeps the focus after a change still follows a later `:toggle`.
 
 ## Native host settings
 

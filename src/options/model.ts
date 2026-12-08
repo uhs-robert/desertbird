@@ -153,9 +153,9 @@ export function create_write_queue(): <T>(step: () => Promise<T>) => Promise<T> 
 
 export interface SettingField {
     name: SettingName;
-    /** The form text of the value in force. */
+    /** The form text of the value in storage, as far as the page knows. A refresh keeps it current even while the person edits the field. */
     stored_text: string;
-    /** Text the person typed that is not stored yet. While it is set, a refresh leaves the field alone. */
+    /** Text the person typed or picked that is not stored yet. The field shows it in place of `stored_text`. */
     draft?: string;
     /** The check's or the write's message, shown under the field. */
     error?: string;
@@ -166,50 +166,67 @@ export interface SettingsSessionDeps {
     write: (name: SettingName, text: string) => Promise<void>;
     /** Called with the field that changed, or undefined when any may have. */
     on_change: (name: SettingName | undefined) => void;
-    /** True while the person is in the field, so a refresh does not move what they look at. */
-    is_editing: (name: SettingName) => boolean;
 }
 
 const text_in = (overrides: Partial<Settings>, name: SettingName) => setting_to_text(name, Object.hasOwn(overrides, name) ? overrides[name] : SETTING_DEFAULTS[name]);
 const message_of = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** The settings form without the DOM, shaped like DesertFox's `create_settings_session`: typing only checks, a commit stores one setting, and a refresh from storage skips the fields the person is working on. */
+/** The settings form without the DOM, shaped like DesertFox's `create_settings_session`. Typing only checks. A commit stores one setting. A refresh moves the stored value of every field, and a field with a draft goes on showing the draft. */
 export function create_settings_session(overrides: Partial<Settings>, deps: SettingsSessionDeps) {
     const fields = new Map<SettingName, SettingField>(SETTING_NAMES.map((name) => [name, { name, stored_text: text_in(overrides, name) }]));
-    // Bumped when a commit starts. A refresh or a write answer that began before a bump is stale for that field.
-    const touched = new Map<SettingName, number>();
-    const bump = (name: SettingName) => touched.set(name, (touched.get(name) ?? 0) + 1).get(name)!;
+    // Per field: the number of the last commit started, of the last one stored, and the commits still waiting for their answer.
+    const started = new Map<SettingName, number>();
+    const landed = new Map<SettingName, number>();
+    const in_flight = new Map<SettingName, number>();
     let refresh_running = false;
     let refresh_again = false;
 
     const field = (name: SettingName) => fields.get(name)!;
+    const count = (map: Map<SettingName, number>, name: SettingName, step: number) => map.set(name, (map.get(name) ?? 0) + step).get(name)!;
 
-    function draft(name: SettingName, text: string): SettingParse {
-        const typed = field(name);
-        typed.draft = text;
+    function check(name: SettingName, text: string): SettingParse {
+        const edited = field(name);
+        edited.draft = text;
         const parsed = parse_setting_text(name, text);
-        if ("error" in parsed) typed.error = parsed.error;
-        else delete typed.error;
-        deps.on_change(name);
+        if ("error" in parsed) edited.error = parsed.error;
+        else delete edited.error;
         return parsed;
+    }
+
+    /** Marks the person's typing: the check runs, nothing is stored. Text back at the stored value is no draft, unless a write of the field is in flight. */
+    function draft(name: SettingName, text: string): void {
+        const edited = field(name);
+        check(name, text);
+        if (text === edited.stored_text && (in_flight.get(name) ?? 0) === 0) {
+            delete edited.draft;
+            delete edited.error;
+        }
+        deps.on_change(name);
     }
 
     /** Stores the text unless the check refuses it. Resolves true when the text is stored. */
     async function commit(name: SettingName, text: string): Promise<boolean> {
-        const parsed = draft(name, text);
+        const parsed = check(name, text);
+        deps.on_change(name);
         if ("error" in parsed) return false;
         const committed = field(name);
-        const sequence = bump(name);
+        const sequence = count(started, name, 1);
+        count(in_flight, name, 1);
         try {
             await deps.write(name, text);
         } catch (error) {
-            if (touched.get(name) === sequence && committed.draft === text) committed.error = message_of(error);
+            // A later commit of this field is in flight. Its answer decides what shows.
+            if (started.get(name) === sequence && committed.draft === text) committed.error = message_of(error);
             deps.on_change(name);
             return false;
+        } finally {
+            count(in_flight, name, -1);
         }
-        // A later commit of this field is in flight. Its answer decides.
-        if (touched.get(name) !== sequence) return true;
-        committed.stored_text = setting_to_text(name, parsed.value);
+        // An answer can overtake an earlier one, so only a newer stored write moves the stored value.
+        if (sequence > (landed.get(name) ?? 0)) {
+            landed.set(name, sequence);
+            committed.stored_text = setting_to_text(name, parsed.value);
+        }
         // The person typed again while the write was in flight. That draft and its check stay.
         if (committed.draft === text) {
             delete committed.draft;
@@ -227,12 +244,12 @@ export function create_settings_session(overrides: Partial<Settings>, deps: Sett
     }
 
     async function refresh_once(read: () => Promise<Partial<Settings>>): Promise<void> {
-        const seen = new Map(touched);
+        const landed_before_read = new Map(landed);
         const stored = await read();
         for (const name of SETTING_NAMES) {
-            const shown = field(name);
-            if (shown.draft !== undefined || touched.get(name) !== seen.get(name) || deps.is_editing(name)) continue;
-            shown.stored_text = text_in(stored, name);
+            // A commit of the field stored its value after this read began, so the read is older than the field.
+            if (landed.get(name) !== landed_before_read.get(name)) continue;
+            field(name).stored_text = text_in(stored, name);
         }
         deps.on_change(undefined);
     }
@@ -258,5 +275,3 @@ export function create_settings_session(overrides: Partial<Settings>, deps: Sett
 }
 
 export type SettingsSession = ReturnType<typeof create_settings_session>;
-
-

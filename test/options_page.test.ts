@@ -39,7 +39,8 @@ async function shared_storage(initial: Record<string, unknown> = {}) {
     const backing: Record<string, unknown> = structuredClone(initial);
     const listeners: Listener[] = [];
     const permission_requests: string[][] = [];
-    const api = (grant = true) => ({
+    /** `grant` is the answer of every permission request, or a function that gives each answer. */
+    const api = (grant: boolean | (() => Promise<boolean>) = true) => ({
         storage: {
             local: {
                 get: async (keys?: string | string[]) => {
@@ -57,9 +58,9 @@ async function shared_storage(initial: Record<string, unknown> = {}) {
             onChanged: { addListener: (listener: Listener) => void listeners.push(listener) },
         },
         permissions: {
-            contains: async () => grant,
+            contains: async () => grant === true,
             // Records the call before its first await, so a test can tell it ran inside the change event.
-            request: (query: { permissions: string[] }) => (permission_requests.push(query.permissions), Promise.resolve(grant)),
+            request: (query: { permissions: string[] }) => (permission_requests.push(query.permissions), typeof grant === "function" ? grant() : Promise.resolve(grant)),
         },
         runtime: {
             onMessage: { addListener: () => {} },
@@ -71,7 +72,7 @@ async function shared_storage(initial: Record<string, unknown> = {}) {
     const config_store = create_config_store(background_api);
     const quick_replies = create_quick_reply_store(background_api);
     const handle = create_options_requests({
-        options_url: () => OPTIONS_URL,
+        from_options_page: (sender) => sender.url?.split(/[?#]/)[0] === OPTIONS_URL,
         set_setting: (name, text) => edit_overrides(background_api, (overrides) => plan_set(overrides, name, text)),
         set_keymap: (user_keymap) => config_store.write_user_keymap(user_keymap),
         set_quick_reply: (slot, text) => quick_replies.write_slot(slot, text),
@@ -262,5 +263,57 @@ test("an invalid binding row shows its message and does not block a valid row", 
 test("the page has no Save button", async () => {
     const page = await open_options((await shared_storage()).api());
     assert.equal(page.document.querySelectorAll("#save, #save_quick_replies").length, 0);
+    await page.close();
+});
+
+test("a :toggle reaches a select that still has the focus after its own change", async () => {
+    const storage = await shared_storage();
+    const page = await open_options(storage.api());
+    const select = page.field("layout_fallback");
+    await page.commit("layout_fallback", opposite("layout_fallback"));
+    assert.equal(page.document.activeElement, select);
+    await storage.edit((overrides) => plan_toggle(overrides, "layout_fallback"));
+    await settle();
+    assert.equal(select.value, String(SETTING_DEFAULTS.layout_fallback));
+    await page.close();
+});
+
+test("a stored quick reply reaches a slot that has the focus but no edit", async () => {
+    const storage = await shared_storage();
+    const page = await open_options(storage.api());
+    const slot = page.document.querySelector<HTMLTextAreaElement>("#quick_replies_form textarea")!;
+    slot.focus();
+    const quick_replies = create_quick_reply_store(storage.api());
+    await quick_replies.write_slot(1, "From elsewhere.");
+    await settle();
+    assert.equal(slot.value, "From elsewhere.");
+    await page.close();
+});
+
+test("a gated select ends on the last choice when the first waited on the permission prompt", async () => {
+    const storage = await shared_storage();
+    let answer_prompt = (_granted: boolean) => {};
+    const page = await open_options(storage.api(() => new Promise((resolve) => void (answer_prompt = resolve))));
+    const select = page.field("bridge");
+    page.change(select, "true");
+    page.change(select, "false");
+    await settle();
+    answer_prompt(true);
+    await settle();
+    assert.equal((storage.backing[SETTINGS_KEY] as Record<string, unknown> | undefined)?.bridge ?? SETTING_DEFAULTS.bridge, false);
+    assert.equal(select.value, "false");
+    await page.close();
+});
+
+test("a permission request that throws reverts the select and says why", async () => {
+    const storage = await shared_storage();
+    const page = await open_options(storage.api(() => Promise.reject(new Error("may only be called from a user input handler"))));
+    const select = page.field("external_editor");
+    page.change(select, "true");
+    await settle();
+    assert.equal(select.value, "false");
+    assert.match(page.message("external_editor")!, /user input handler/);
+    assert.match(page.status()!, /Not saved/);
+    assert.equal(storage.backing[SETTINGS_KEY], undefined);
     await page.close();
 });

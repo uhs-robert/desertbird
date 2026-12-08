@@ -14,7 +14,7 @@ function held_writes() {
 function session_with(overrides: Partial<Settings> = {}, deps: Partial<SettingsSessionDeps> = {}) {
     const changes: (SettingName | undefined)[] = [];
     const held = held_writes();
-    const session = create_settings_session(overrides, { write: held.write, on_change: (name) => void changes.push(name), is_editing: () => false, ...deps });
+    const session = create_settings_session(overrides, { write: held.write, on_change: (name) => void changes.push(name), ...deps });
     return { session, changes, ...held };
 }
 
@@ -63,25 +63,39 @@ test("a failed write shows its message under the field", async () => {
     assert.equal(session.field("toast_ms").error, "read only");
 });
 
-test("a refresh skips the field with a draft, the field in focus and a field whose write began after the read", async () => {
-    let editing: SettingName | undefined = "toast_error_ms";
-    const { session, writes } = session_with({}, { is_editing: (name) => name === editing });
+test("a refresh moves the stored value of every field, and a field with a draft goes on showing the draft", async () => {
+    const { session } = session_with();
     session.draft("toast_ms", "12");
+    await session.refresh(async () => ({ toast_ms: 900, layout_fallback: false }));
+    assert.equal(session.field("toast_ms").draft, "12");
+    assert.equal(session.field("toast_ms").stored_text, "900");
+    assert.equal(session.field("layout_fallback").stored_text, "false");
+    // Typing back to the stored value ends the draft, so the field shows what is stored.
+    session.draft("toast_ms", "900");
+    assert.deepEqual(session.field("toast_ms"), { name: "toast_ms", stored_text: "900" });
+});
+
+test("a refresh that read storage before a commit landed does not undo the committed value", async () => {
+    const { session, writes } = session_with();
+    const committed = session.commit("toast_ms", "700");
     let release_read = (_value: Partial<Settings>) => {};
     const refreshed = session.refresh(() => new Promise((resolve) => void (release_read = resolve)));
-    const committed = session.commit("which_key_delay_ms", "300");
-    release_read({ toast_ms: 900, toast_error_ms: 4000, which_key_delay_ms: 50, layout_fallback: true });
-    await refreshed;
-    assert.equal(session.field("toast_ms").draft, "12");
-    assert.notEqual(session.field("toast_ms").stored_text, "900");
-    assert.notEqual(session.field("toast_error_ms").stored_text, "4000");
-    assert.notEqual(session.field("which_key_delay_ms").stored_text, "50");
-    assert.equal(session.field("layout_fallback").stored_text, "true");
     writes[0]!.release();
     await committed;
-    editing = undefined;
-    await session.refresh(async () => ({ toast_error_ms: 4000 }));
-    assert.equal(session.field("toast_error_ms").stored_text, "4000");
+    release_read({});
+    await refreshed;
+    assert.deepEqual(session.field("toast_ms"), { name: "toast_ms", stored_text: "700" });
+});
+
+test("when a first commit lands and a second fails, the stored value is the first", async () => {
+    const { session, writes } = session_with();
+    const first = session.commit("toast_ms", "700");
+    const second = session.commit("toast_ms", "800");
+    writes[0]!.release();
+    writes[1]!.release(new Error("read only"));
+    await Promise.all([first, second]);
+    session.revert("toast_ms", "not saved");
+    assert.deepEqual(session.field("toast_ms"), { name: "toast_ms", stored_text: "700", error: "not saved" });
 });
 
 test("two quick commits end on the second value, whatever order the writes answer in", async () => {
