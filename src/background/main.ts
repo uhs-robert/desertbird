@@ -24,12 +24,14 @@ import { themed_hints } from "./theme/themed_hints.ts";
 import { write_to_clipboard } from "./handlers/clipboard.ts";
 import { compile_effective_keymap, effective_keymap, mark_steps } from "./config/keymap.ts";
 import { as_event_keys, hint_key_sequences } from "../shared/hint_hold.ts";
-import { SETTINGS_KEY, USER_KEYMAP_KEY, create_config_store } from "./config/store.ts";
+import { SETTINGS_KEY, USER_KEYMAP_KEY, create_config_store, edit_overrides } from "./config/store.ts";
+import { plan_set } from "./config/settings_plan.ts";
 import type { Config } from "./config/store.ts";
 import type { CompileResult } from "../../vendor/desertfox/keys/compiler.ts";
 import { start_jump_history } from "./handlers/jump_history.ts";
 import { create_body_requests } from "./body_requests.ts";
 import { create_popup_requests, POPUP_PAGE } from "./popup_requests.ts";
+import { create_options_requests, OPTIONS_PAGE } from "./options_requests.ts";
 import type { BodyRequestApi } from "./body_requests.ts";
 import { notify_refusal, notify_result } from "./notify.ts";
 import { create_new_mail_notifier } from "./new_mail_notify.ts";
@@ -342,7 +344,8 @@ const external_editor = create_external_editor({
 });
 
 // The keys and the bridge `act` frame share this API, so a bridge move lands in the same undo log as a key move.
-const handler_api = { ...messenger, hints: themed_hints(messenger.hints, async () => (await config_store.read()).settings.theme, read_hint_keys, async () => (await config_store.read()).settings.hint_letters, hud), keys: messenger.keys, app: messenger.app, overlay: command_line_overlay, cmdline, search, toasts: hud, which_key: hud, quick_replies: create_quick_reply_store(messenger), snooze: { items: snoozes, now: () => new Date(), create_timeout_ms: CREATE_FOLDER_TIMEOUT_MS }, followup: { items: followups, now: () => new Date() }, undo: { log: create_undo_log(messenger), retry_delays_ms: UNDO_RETRY_DELAYS_MS }, external_editor };
+const quick_replies = create_quick_reply_store(messenger);
+const handler_api = { ...messenger, hints: themed_hints(messenger.hints, async () => (await config_store.read()).settings.theme, read_hint_keys, async () => (await config_store.read()).settings.hint_letters, hud), keys: messenger.keys, app: messenger.app, overlay: command_line_overlay, cmdline, search, toasts: hud, which_key: hud, quick_replies, snooze: { items: snoozes, now: () => new Date(), create_timeout_ms: CREATE_FOLDER_TIMEOUT_MS }, followup: { items: followups, now: () => new Date() }, undo: { log: create_undo_log(messenger), retry_delays_ms: UNDO_RETRY_DELAYS_MS }, external_editor };
 const router = create_router(registry, handler_api);
 
 // The bridge to the native host. It connects only while the `bridge` setting is on, and runs a command only through the bridge rules and the router.
@@ -382,12 +385,18 @@ const compose_requests = create_compose_requests((window_id) => router.run({ com
 const body_requests = create_body_requests({ registry, api: messenger, allowed: async () => bound_message_commands(await load_record()), which_key: hud, on_mode: (event) => on_key_event(event), run: (invocation) => router.run(invocation), hints: handler_api.hints, write_text: write_to_clipboard });
 
 const popup_requests = create_popup_requests({ popup_url: () => messenger.runtime.getURL(POPUP_PAGE), target_window: last_focused_main_window, run: (invocation) => router.run(invocation) });
+const options_requests = create_options_requests({
+    options_url: () => messenger.runtime.getURL(OPTIONS_PAGE),
+    set_setting: (name, text) => edit_overrides(messenger, (overrides) => plan_set(overrides, name, text)),
+    set_keymap: (user_keymap) => config_store.write_user_keymap(user_keymap),
+    set_quick_reply: (slot, text) => quick_replies.write_slot(slot, text),
+});
 
 // The prompt answers first: it takes `cmdline.hello` from its own page while it shows.
 // The command line and hud requests come from the overlay pages only. The sender address tells them apart: a content script carries the address of its mail, and another extension page carries its own. The tab is not checked, because the overlay page of a message window has one.
 const from_overlay_page = (sender: { url?: string }, page: string): boolean => sender.url?.split(/[?#]/)[0] === messenger.runtime.getURL(page);
 
-messenger.runtime.onMessage.addListener((message, sender) => confirm.handle(message, sender) ?? (from_overlay_page(sender, "overlay/cmdline.html") ? cmdline.handle(message) : undefined) ?? (from_overlay_page(sender, "overlay/hud.html") ? hud.handle(message) : undefined) ?? popup_requests(message, sender) ?? compose_requests(message, sender) ?? body_requests(message, sender));
+messenger.runtime.onMessage.addListener((message, sender) => confirm.handle(message, sender) ?? (from_overlay_page(sender, "overlay/cmdline.html") ? cmdline.handle(message) : undefined) ?? (from_overlay_page(sender, "overlay/hud.html") ? hud.handle(message) : undefined) ?? popup_requests(message, sender) ?? options_requests(message, sender) ?? compose_requests(message, sender) ?? body_requests(message, sender));
 // A surface left a window on its own (a tab change or a closed window), so its state for that window is dropped.
 messenger.overlay?.onClosed.addListener(({ windowId, surface, reason }) => {
     if (surface !== "cmdline") return hud.forget(windowId);

@@ -676,3 +676,9 @@ export interface PopupRunRequest {
     type: "popup.run";
     command: PopupCommand;
 }
+
+/** A change on the options page. The page sends it and the background writes it, so it joins the one edit queue that `:set`, `:toggle`, `:unset` and `notify.toggle` use. `text` of a setting is its form text, parsed as `:set` parses it. `slot` of a quick reply runs from 1 to 9. */
+export type OptionsWriteRequest = { type: "options.set_setting"; name: string; text: string } | { type: "options.set_keymap"; user_keymap: unknown } | { type: "options.set_quick_reply"; slot: number; text: string };
+
+/** The answer to an `OptionsWriteRequest`. `message` says why nothing was written, ready to show under the field. */
+export type OptionsWriteAnswer = { ok: true } | { ok: false; message: string };

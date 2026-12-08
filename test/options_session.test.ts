@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { create_settings_session, create_slot_writer, store_setting } from "../src/options/model.ts";
+import { create_settings_session } from "../src/options/model.ts";
 import type { SettingsSessionDeps } from "../src/options/model.ts";
-import { SETTINGS_KEY } from "../src/background/config/store.ts";
-import { SETTING_DEFAULTS } from "../src/background/config/settings.ts";
 import type { SettingName, Settings } from "../src/background/config/settings.ts";
 
 /** A write the test releases by hand, so it can act while the write is in flight. */
@@ -94,41 +92,4 @@ test("two quick commits end on the second value, whatever order the writes answe
     writes[0]!.release();
     await Promise.all([first, second]);
     assert.deepEqual(session.field("layout_fallback"), { name: "layout_fallback", stored_text: "false" });
-});
-
-/** A `storage.local` in memory for the store's write path. */
-function memory_storage(initial: Record<string, unknown> = {}) {
-    const backing: Record<string, unknown> = { ...initial };
-    return {
-        backing,
-        storage: {
-            local: {
-                get: async (keys: string | string[]) => Object.fromEntries((typeof keys === "string" ? [keys] : keys).filter((key) => key in backing).map((key) => [key, structuredClone(backing[key])])),
-                set: async (items: Record<string, unknown>) => void Object.assign(backing, structuredClone(items)),
-            },
-            onChanged: { addListener: () => {} },
-        },
-    };
-}
-
-test("store_setting changes one name of the stored overrides and drops a value equal to its default", async () => {
-    const api = memory_storage({ [SETTINGS_KEY]: { toast_ms: 900, which_key_delay_ms: 300 } });
-    await store_setting(api, "layout_fallback", String(!SETTING_DEFAULTS.layout_fallback));
-    await store_setting(api, "toast_ms", String(SETTING_DEFAULTS.toast_ms));
-    assert.deepEqual(api.backing[SETTINGS_KEY], { which_key_delay_ms: 300, layout_fallback: !SETTING_DEFAULTS.layout_fallback });
-    await assert.rejects(store_setting(api, "toast_ms", "soon"), /toast_ms: /);
-});
-
-test("a quick reply commit changes its one slot, and two quick commits both land", async () => {
-    let stored = ["a", "b", "c", "", "", "", "", "", ""];
-    const store = {
-        read_all: async () => [...stored],
-        write_all: async (slots: string[]) => {
-            await new Promise((resolve) => setTimeout(resolve, 0));
-            stored = [...slots];
-        },
-    };
-    const write_slot = create_slot_writer(store);
-    await Promise.all([write_slot(0, "first"), write_slot(2, "third")]);
-    assert.deepEqual(stored.slice(0, 4), ["first", "b", "third", ""]);
 });

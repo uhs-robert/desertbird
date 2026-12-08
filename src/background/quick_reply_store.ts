@@ -20,6 +20,8 @@ export interface QuickReplyStore {
     /** The text of a slot from 1 to 9, "" when the slot is empty. */
     read_slot(slot: number): Promise<string>;
     write_all(slots: string[]): Promise<void>;
+    /** Reads the stored texts, changes the one slot from 1 to 9 and writes them back, in one step of the store's queue. */
+    write_slot(slot: number, text: string): Promise<void>;
 }
 
 const empty_slots = (): string[] => Array.from({ length: QUICK_REPLY_SLOT_COUNT }, () => "");
@@ -38,6 +40,7 @@ export function create_quick_reply_store(api: RecordStorageApi): QuickReplyStore
     return {
         read_all: async () => [...(await store.read()).slots],
         read_slot: async (slot) => (await store.read()).slots[slot - 1] ?? "",
+        write_slot: (slot, text) => store.update((record) => ({ value: { ...record, slots: record.slots.map((old, index) => (index === slot - 1 ? text : old)) }, result: undefined })),
         write_all: (slots) => store.update(() => ({ value: { record_version: QUICK_REPLY_RECORD_VERSION, slots: empty_slots().map((_, index) => slots[index] ?? "") }, result: undefined })),
     };
 }

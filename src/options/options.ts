@@ -1,4 +1,4 @@
-// The options page. It lists the settings, the key bindings and the quick replies and saves each change at once to `storage.local`. The background page picks the change up through `storage.onChanged`, and so does this page, which redraws the rows the person is not editing.
+// The options page. It lists the settings, the key bindings and the quick replies and saves each change at once: it sends the change to the background, which writes it to `storage.local`. The background page picks the change up through `storage.onChanged`, and so does this page, which redraws the rows the person is not editing.
 
 import { SETTING_KINDS } from "../background/config/settings.ts";
 import type { SettingName } from "../background/config/settings.ts";
@@ -8,22 +8,22 @@ import type { ConfigStorage } from "../background/config/store.ts";
 import type { UserKeymap } from "../background/config/keymap.ts";
 import type { RecordStorageApi } from "../background/record_store.ts";
 import { QUICK_REPLY_STORAGE_KEY, create_quick_reply_store } from "../background/quick_reply_store.ts";
+import type { OptionsWriteAnswer, OptionsWriteRequest } from "../shared/protocol.ts";
 import { permissions_needed, request_permissions } from "../background/native_permission.ts";
 import type { PermissionsApi } from "../background/native_permission.ts";
 import { follow_theme } from "../shared/follow_theme.ts";
 import { follow_ui_style_pages } from "../shared/follow_ui_style_pages.ts";
-import { check_bindings, create_settings_session, create_slot_writer, create_write_queue, default_menu_rows, default_rows, edits_from_user_keymap, field_rows, menu_edits_from_user_keymap, store_setting } from "./model.ts";
+import { check_bindings, create_settings_session, create_write_queue, default_menu_rows, default_rows, edits_from_user_keymap, field_rows, menu_edits_from_user_keymap } from "./model.ts";
 import type { BindingRow, SettingsSession } from "./model.ts";
 
-// Both stores read `storage.local`. Their `get` types differ only in the argument shape, so the page holds the intersection.
-declare const messenger: ConfigStorage & RecordStorageApi & PermissionsApi;
+// Both stores read `storage.local`. Their `get` types differ only in the argument shape, so the page holds the intersection. The page only reads storage: every write goes to the background.
+declare const messenger: ConfigStorage & RecordStorageApi & PermissionsApi & { runtime: { sendMessage(message: OptionsWriteRequest): Promise<unknown> } };
 
 follow_ui_style_pages(follow_theme());
 
 const store = create_config_store(messenger);
 const quick_reply_store = create_quick_reply_store(messenger);
-const write_quick_reply = create_slot_writer(quick_reply_store);
-const queue_keymap_write = create_write_queue();
+const queue_keymap_save = create_write_queue();
 const quick_reply_inputs: HTMLTextAreaElement[] = [];
 /** The texts as stored, so a refresh can tell a slot the person changed from one they did not touch. */
 let stored_quick_replies: string[] = [];
@@ -60,6 +60,12 @@ function say(message: string, is_error = false): void {
 }
 
 const message_of = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** Has the background write one change, through the same queue as `:set`. It rejects with the background's reason. */
+async function ask_background_to_write(request: OptionsWriteRequest): Promise<void> {
+    const answer = (await messenger.runtime.sendMessage(request)) as OptionsWriteAnswer | undefined;
+    if (!answer?.ok) throw new Error(answer?.message ?? "the background page did not answer");
+}
 
 function show_problem(input: HTMLElement, message: HTMLElement, problem: string | undefined): void {
     message.textContent = problem ?? "";
@@ -135,13 +141,13 @@ function render_settings(): void {
 
 /** Checks every binding row and stores the valid ones. Saves run one at a time, so the last change decides. */
 function save_bindings(): Promise<void> {
-    return queue_keymap_write(async () => {
+    return queue_keymap_save(async () => {
         const { setting_overrides } = await store.read();
         const check = check_bindings({ removed: [...removed_defaults], rows: user_rows }, setting_overrides, { removed: [...removed_menu_defaults], rows: user_menu_rows });
         for (const [row, view] of binding_views) for (const input of view.inputs) show_problem(input, view.message, check.row_errors.get(row));
         const json = JSON.stringify(check.user_keymap);
         if (json !== known_keymap_json) {
-            await store.write_user_keymap(check.user_keymap);
+            await ask_background_to_write({ type: "options.set_keymap", user_keymap: check.user_keymap });
             known_keymap_json = json;
         }
         const unsaved = check.row_errors.size === 0 ? "" : ` ${check.row_errors.size === 1 ? "One binding is" : `${check.row_errors.size} bindings are`} not saved. Its row says why.`;
@@ -232,7 +238,7 @@ function render_quick_replies(slots: string[]): void {
 async function commit_quick_reply(index: number, text: string): Promise<void> {
     if (!quick_replies_loaded) return say("The quick replies did not load, so they are not saved.", true);
     try {
-        await write_quick_reply(index, text);
+        await ask_background_to_write({ type: "options.set_quick_reply", slot: index + 1, text });
         stored_quick_replies[index] = text;
         say(`Saved quick reply ${index + 1}.`);
     } catch (error) {
@@ -265,7 +271,7 @@ async function start(): Promise<void> {
     quick_replies_loaded = true;
     const config = await store.read();
     session = create_settings_session(config.setting_overrides, {
-        write: (name, text) => store_setting(messenger, name, text),
+        write: (name, text) => ask_background_to_write({ type: "options.set_setting", name, text }),
         on_change: (name) => (name === undefined ? setting_inputs.forEach((_input, each) => draw_field(each)) : draw_field(name)),
         is_editing: (name) => setting_inputs.get(name) === document.activeElement,
     });

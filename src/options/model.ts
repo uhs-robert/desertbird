@@ -1,4 +1,4 @@
-// The logic behind the options page, free of the DOM so tests drive it directly. Every change saves at once: a setting through the edit queue of the config store, the key bindings and the quick replies through write queues of their own.
+// The logic behind the options page, free of the DOM so tests drive it directly. Every change saves at once: the page sends it to the background, which writes it.
 
 import type { KeyBinding } from "../../vendor/desertfox/invocation.ts";
 import { DEFAULT_KEYMAP, is_menu_command } from "../background/commands/index.ts";
@@ -8,9 +8,6 @@ import { compile_effective_keymap } from "../background/config/keymap.ts";
 import type { UserKeymap } from "../background/config/keymap.ts";
 import { SETTING_DEFAULTS, SETTING_KINDS, SETTING_NAMES, parse_setting_text, setting_to_text } from "../background/config/settings.ts";
 import { keep_chain } from "../shared/swallow.ts";
-import { edit_overrides } from "../background/config/store.ts";
-import type { ConfigStorage } from "../background/config/store.ts";
-import { plan_set } from "../background/config/settings_plan.ts";
 import type { SettingName, SettingParse, Settings } from "../background/config/settings.ts";
 import { SETTING_HELP } from "../background/config/setting_help.ts";
 import { SETTING_DOCS } from "../background/config/setting_docs.ts";
@@ -154,23 +151,6 @@ export function create_write_queue(): <T>(step: () => Promise<T>) => Promise<T> 
     };
 }
 
-/** The nine quick reply texts as the store keeps them. */
-export interface QuickReplySlots {
-    read_all(): Promise<string[]>;
-    write_all(slots: string[]): Promise<void>;
-}
-
-/** Writes one slot: it reads the stored texts, changes that slot and writes them back. The writes share one queue, so two quick edits never lose each other. */
-export function create_slot_writer(store: QuickReplySlots): (index: number, text: string) => Promise<void> {
-    const queue = create_write_queue();
-    return (index, text) =>
-        queue(async () => {
-            const slots = await store.read_all();
-            slots[index] = text;
-            await store.write_all(slots);
-        });
-}
-
 export interface SettingField {
     name: SettingName;
     /** The form text of the value in force. */
@@ -182,7 +162,7 @@ export interface SettingField {
 }
 
 export interface SettingsSessionDeps {
-    /** Stores one setting from its form text. It rejects with a message the page can show. */
+    /** Has one setting stored from its form text. It rejects with a message the page can show. */
     write: (name: SettingName, text: string) => Promise<void>;
     /** Called with the field that changed, or undefined when any may have. */
     on_change: (name: SettingName | undefined) => void;
@@ -280,8 +260,3 @@ export function create_settings_session(overrides: Partial<Settings>, deps: Sett
 export type SettingsSession = ReturnType<typeof create_settings_session>;
 
 
-/** Stores one setting the way `:set` does: through the shared edit queue, on the overrides as they are in storage now, so the page never writes back a stale copy of the others. */
-export async function store_setting(api: ConfigStorage, name: SettingName, text: string): Promise<void> {
-    const planned = await edit_overrides(api, (overrides) => plan_set(overrides, name, text));
-    if (planned.refused) throw new Error(planned.toast);
-}
