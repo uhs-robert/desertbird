@@ -61,13 +61,27 @@ function show_route(landing: boolean): void {
     document.querySelector<HTMLElement>(".desertfox-help-page h1")?.focus({ preventScroll: true });
 }
 
-window.addEventListener("hashchange", () => show_route(false));
-// A storage change that is not a binding or the data of the route on screen needs no read and no redraw. The Commands page lists the bindings, so a saved binding redraws it. The Settings page moves its own fields in place.
+// The command rows go stale when the keymap changes. Only the Commands route shows them, so they are read when that route is shown or while it is on screen.
+let groups_stale = false;
+
+async function refresh_groups(): Promise<void> {
+    if (!groups_stale) return;
+    groups_stale = false;
+    take_groups(await store.read());
+}
+
+const shows_commands = (): boolean => parse_route(location.hash).page === "commands";
+const when_groups_ready = (): Promise<void> => (shows_commands() ? refresh_groups().catch(console.error) : Promise.resolve());
+
+window.addEventListener("hashchange", () => void when_groups_ready().then(() => show_route(false)));
+// A storage change that is not a binding or the data of the route on screen needs no read and no redraw. The Settings page moves its own fields in place and reads the keymap itself. The route is checked again after the read, because the person may have moved on.
 messenger.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
-    const page = parse_route(location.hash).page;
-    if (USER_KEYMAP_KEY in changes) void store.read().then((config) => (take_groups(config), page === "commands" && draw())).catch(console.error);
-    settings_view.follow(changes, page === "settings");
+    if (USER_KEYMAP_KEY in changes) {
+        groups_stale = true;
+        if (shows_commands()) void refresh_groups().then(() => shows_commands() && draw()).catch(console.error);
+    }
+    settings_view.follow(changes, parse_route(location.hash).page === "settings");
 });
 
 async function start(): Promise<void> {
@@ -75,4 +89,4 @@ async function start(): Promise<void> {
     take_groups(config);
     await settings_view.load(config);
 }
-void start().catch(console.error).then(() => show_route(true));
+void start().catch((error: unknown) => (console.error(error), settings_view.fail(error))).then(() => show_route(true));

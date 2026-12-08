@@ -40,6 +40,8 @@ export function create_keys_view(deps: KeysViewDeps) {
     const binding_views = new Map<BindingRow, { message: HTMLElement; inputs: HTMLInputElement[] }>();
     /** The user keymap as last read or written, so the echo of the page's own write redraws nothing. */
     let known_keymap_json = "";
+    /** Counts the writes and takes of the keymap. A read that began under an older count may hold a keymap older than a save that has landed since, so its result is dropped. */
+    let keymap_epoch = 0;
     let bindings_table: HTMLElement | undefined;
     let menu_table: HTMLElement | undefined;
 
@@ -62,8 +64,10 @@ export function create_keys_view(deps: KeysViewDeps) {
             for (const [row, view] of binding_views) for (const input of view.inputs) show_problem(input, view.message, check.row_errors.get(row));
             const json = JSON.stringify(check.user_keymap);
             if (json !== known_keymap_json) {
+                keymap_epoch++;
                 await deps.write({ type: "options.set_keymap", user_keymap: check.user_keymap });
                 known_keymap_json = json;
+                keymap_epoch++;
             }
             const unsaved = check.row_errors.size === 0 ? "" : ` ${check.row_errors.size === 1 ? "One binding is" : `${check.row_errors.size} bindings are`} not saved. Its row says why.`;
             deps.say(`Saved key bindings.${unsaved}${check.messages.length > 0 ? ` ${check.messages.join(" | ")}` : ""}`, unsaved !== "");
@@ -114,6 +118,7 @@ export function create_keys_view(deps: KeysViewDeps) {
 
     function take_keymap(user_keymap: UserKeymap): void {
         known_keymap_json = JSON.stringify(user_keymap);
+        keymap_epoch++;
         const edits = edits_from_user_keymap(user_keymap);
         const menu_edits = menu_edits_from_user_keymap(user_keymap);
         removed_defaults.clear();
@@ -136,8 +141,9 @@ export function create_keys_view(deps: KeysViewDeps) {
     }
 
     async function refresh_bindings(): Promise<void> {
+        const epoch = keymap_epoch;
         const { user_keymap } = await deps.store.read();
-        if (JSON.stringify(user_keymap) === known_keymap_json || bindings_busy()) return;
+        if (epoch !== keymap_epoch || JSON.stringify(user_keymap) === known_keymap_json || bindings_busy()) return;
         take_keymap(user_keymap);
     }
 

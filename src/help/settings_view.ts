@@ -174,19 +174,22 @@ export function create_settings_view(deps: SettingsViewDeps) {
         locked = config.stored_version > CONFIG_VERSION;
         if (locked) say("These settings were saved by a newer DesertBird. This version shows them and cannot save.", true);
         await keys_view.load(config.user_keymap);
+        // A change that arrived while the load awaited sits in the stale flags, and the first draw of the page refreshes it.
         loaded = true;
     }
 
+    /** Says why the page could not load, in the place the page shows. */
+    const fail = (error: unknown): void => say(`Could not load: ${message_of(error)}`, true);
+
     /** Follows a storage change. While the page shows, it refreshes at once and in place. While another route shows, it only notes what is stale. */
     function follow(changes: Record<string, unknown>, is_shown: boolean): void {
-        if (!loaded) return;
         stale.settings ||= SETTINGS_KEY in changes;
         stale.keymap ||= USER_KEYMAP_KEY in changes;
         stale.quick_replies ||= QUICK_REPLY_STORAGE_KEY in changes;
-        if (is_shown) void refresh_stale().catch(report("refresh"));
+        if (is_shown && loaded) void refresh_stale().catch(report("refresh"));
     }
 
-    return { page, load, follow };
+    return { page, load, follow, fail };
 }
 
 export type SettingsView = ReturnType<typeof create_settings_view>;

@@ -683,7 +683,7 @@ A message being written, in normal mode: the body and the To, Cc, Bcc and Subjec
 
 ### Own pages
 
-The Settings page and the help page.
+DesertBird's Settings page and the help page.
 
 #### Single keys
 
@@ -900,7 +900,7 @@ A text field in a page tab or in the mail tab (the quick filter, the search box)
 
 ### Open menus
 
-A native menu or popup is open (a context menu, a menu bar menu, a dropdown, the app menu opened by the keyboard) in any window, dialogs included. These keys move the selection and are rebindable in the Menu keys section of the Settings page, which is apart from the key bindings. A menu key must be one typed character. The access keys of the menu lose the keys that move it.
+A native menu or popup is open (a context menu, a menu bar menu, a dropdown, the app menu opened by the keyboard) in any window, dialogs included. These keys move the selection and are rebindable in the Menu keys section of DesertBird's Settings page, which is apart from the key bindings. A menu key must be one typed character. The access keys of the menu lose the keys that move it.
 
 #### Single keys
 

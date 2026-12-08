@@ -45,7 +45,7 @@ Captions for the previews, in the order to upload them. The first is the 1280x80
 - `docs/images/which-key-message.png`: The popup after m lists the message keys.
 - `docs/images/which-key-betterbird.png`: The same popup in Betterbird.
 - `docs/images/help-page.png`: A help page that DesertBird builds from your keymap, so it is always current.
-- `docs/images/options-page.png`: The Settings page: settings, and below them the key editor.
+- `docs/images/options-page.png`: DesertBird's Settings page: settings, and below them the key editor.
 
 Retake them with the `shots/main` piece of the e2e tool (see `tools/e2e/README.md`). Its fixture mail is `tools/e2e/shots_fixture.mjs`. The hero image is `which-key.png` scaled to 880 px on a sand background with the logo and the tagline, rendered with `rsvg-convert` and `magick`.
 
