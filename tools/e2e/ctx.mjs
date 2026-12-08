@@ -142,7 +142,7 @@ export function create_ctx({ app, kind, section, piece_dir, deps }) {
     if ((await instance.ask("state")).mail_tab?.message_pane_visible === false) {
       note(app, kind, `message pane after the restart for the ${label}`, "hidden, shown again with e M");
       await instance.press(["-k", "Escape"]);
-    await instance.press(["e"]);
+      await instance.press(["e"]);
       await key_and_state(instance, ["M"], { what: "e M to show the message pane after the restart", until: (state) => state.mail_tab?.message_pane_visible === true });
     }
   }

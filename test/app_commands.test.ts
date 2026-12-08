@@ -174,6 +174,14 @@ test("app.get_mail fetches for the current account, or for every account with --
     assert.deepEqual(fake.calls, ["appCommand cmd_getNewMessages", "appCommand cmd_getMsgsForAuthAccounts"]);
 });
 
+test("e< e> e- e+ e= bind pane.resize with their direction in the mail tab, and the message tree has none of them", () => {
+    const normal = DEFAULT_KEYMAP.normal ?? {};
+    for (const [keys, direction] of [["e<", "left"], ["e>", "right"], ["e-", "up"], ["e+", "down"], ["e=", "reset"]] as const) {
+        assert.deepEqual([normal[keys]].flat().map((binding) => [binding?.id, binding?.args]), [["pane.resize", { direction }]], keys);
+        assert.equal(default_keymap_of("message").normal?.[keys], undefined, keys);
+    }
+});
+
 test("app.get_mail has the default keys gm (selected account) and gM (all accounts), and refuses with a message when Thunderbird has the command disabled", async () => {
     assert.deepEqual(DEFAULT_KEYMAP.normal?.["gm"], { id: "app.get_mail", label: "Fetch mail" });
     assert.deepEqual(DEFAULT_KEYMAP.normal?.["gM"], { id: "app.get_mail", args: { all: true }, label: "Fetch all mail" });

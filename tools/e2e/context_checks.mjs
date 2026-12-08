@@ -87,7 +87,7 @@ export async function run_context_menu_mail_tab(instance, ctx) {
   await close_menu(instance);
 
   // The message body.
-  for (const key of ["g", "m"]) await instance.press([key]);
+  for (const key of ["e", "m"]) await instance.press([key]);
   await sleep(600);
   result = await press_context_key(instance, ctx, "context_message_body", "message body after , m: the message context menu is open");
   check(app, kind, ", m in the message body opens a menu", result.opened, `window differs by ${result.share.toFixed(4)}`);
