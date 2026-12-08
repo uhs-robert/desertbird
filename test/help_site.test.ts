@@ -246,6 +246,20 @@ test("a saved binding redraws the Commands page with its key", async () => {
     await until(() => keys_of().includes("Z"));
 });
 
+test("a saved binding redraws the Quick Start page, and a binding saved while Home shows is read when Quick Start opens", async () => {
+    const { document, store_keymap } = await run_main("#/quick-start");
+    const keys_of = () => [...document.querySelectorAll(".desertfox-help-page kbd.desertfox-keycap")].map((cap) => cap.textContent);
+    await until(() => keys_of().includes("j"));
+    assert.ok(!keys_of().includes("Z"));
+    store_keymap({ normal: { gg: null, Z: { id: "motion.top" } } });
+    await until(() => keys_of().includes("Z"));
+    document.defaultView!.location.hash = "#/";
+    await until(() => document.querySelector("h1")?.textContent === "Home");
+    store_keymap({ normal: { gg: null, Z: null, Y: { id: "motion.top" } } });
+    document.defaultView!.location.hash = "#/quick-start";
+    await until(() => keys_of().includes("Y") && !keys_of().includes("Z"));
+});
+
 test("a command route scrolls to and focuses that command's card", async () => {
     const { document } = await run_main("#/");
     const card_of = () => document.getElementById("command-msg.archive")!;

@@ -11,7 +11,7 @@ const WARM_UP_MS = 4000;
 // The sidebar links, right of the window's own rail, which Thunderbird labels too.
 const SIDEBAR_REGION = "50,170 180x150";
 // The label of the Commands link, the second link in the sidebar (read from the shot of the labels).
-const COMMANDS_LABEL = "s";
+const COMMANDS_LABEL = "as";
 
 async function run_help_site(instance, ctx) {
   const { report, check, note, open_inbox, wait_for_state, wait_window_focus, key_and_state, hud_pixels } = ctx;
@@ -51,6 +51,14 @@ async function run_help_site(instance, ctx) {
     check(app, kind, `the label ${COMMANDS_LABEL} opens the Commands route`, url.endsWith("#/commands"), `url ${url}`);
     await shot("help_site_commands", "help site after picking the Commands link: the Commands page with its cards");
   }
+
+  // Quick Start opens in a tab of its own, which `q` closes before the check of the help site tab.
+  await instance.ask("open_own_page", 20000, { page: "#/quick-start" });
+  await wait_for_state(instance, last_tab_loaded(before + 2));
+  await sleep(PAINT_MARGIN_MS);
+  await shot("help_site_quick_start", "help site Quick Start: a short tour with a keycap per key and no (not bound) text");
+  const quick_start_closed = await key_and_state(instance, ["q"], tab_count_is(before + 1));
+  check(app, kind, "q closes the Quick Start tab", main_window_tabs(quick_start_closed).length === before + 1, `tabs ${main_window_tabs(quick_start_closed).length}, expected ${before + 1}`);
 
   const closed = await key_and_state(instance, ["q"], tab_count_is(before));
   check(app, kind, "q closes the help site tab", main_window_tabs(closed).length === before, `tabs ${main_window_tabs(closed).length}, expected ${before}`);
