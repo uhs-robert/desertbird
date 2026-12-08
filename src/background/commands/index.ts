@@ -84,8 +84,8 @@ export const GROUP_NAMES: Record<string, string> = {
     d: "Delete",
 };
 
-/** The groups that Space holds open: `z Space i i` zooms in twice, and each leaf after the first needs no prefix. These leaves step, zoom or filter again with each press, or start a hint pick that the hold outlives. In every other group Space drops the prefix and runs its root binding (see `matcher_for_tree`). A message view drops the flag on `]` and `[` (`compile_tab_keymap`). */
-export const HOLD_GROUPS: readonly string[] = ["]", "[", "z", "b", ";"];
+/** The groups that Space holds open: `z Space i i` zooms in twice, and each leaf after the first needs no prefix. These leaves step, zoom, filter or move between panes again with each press, or start a hint pick that the hold outlives. `e r` in a hold starts resize mode and ends the hold. In every other group Space drops the prefix and runs its root binding (see `matcher_for_tree`). A message view drops the flag on `]` and `[` (`compile_tab_keymap`). */
+export const HOLD_GROUPS: readonly string[] = ["]", "[", "z", "b", ";", "e"];
 
 export const DEFAULT_KEYMAP: KeymapConfig = { normal: Object.assign({}, ...Object.values(GROUPS).map((group) => group.normal_keys)), group_names: GROUP_NAMES };
 
