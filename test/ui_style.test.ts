@@ -6,6 +6,7 @@ import { JSDOM } from "jsdom";
 import { SETTING_DEFAULTS, SETTING_KINDS } from "../src/background/config/settings.ts";
 import { follow_theme } from "../src/shared/follow_theme.ts";
 import { follow_ui_style_file } from "../src/shared/follow_ui_style.ts";
+import { follow_ui_style_pages } from "../src/shared/follow_ui_style_pages.ts";
 import { THEME_STORAGE_KEY } from "../src/shared/theme_css.ts";
 import { DEFAULT_UI_STYLE, UI_STYLE_NAMES, ui_style_folder } from "../src/shared/ui_style_names.ts";
 import { which_key_panel } from "../src/background/hud/which_key.ts";
@@ -265,6 +266,21 @@ test("the hud panel of a held group says how to leave the hold, and any other pa
     };
     assert.equal(await footer_of({ ...panel, held: true }), "ESCleave hold\u2423end hold\u2190back");
     assert.equal(await footer_of(panel), "ESCclose");
+});
+
+test("the pages call on_switch once a new look has replaced a loaded one, and not for the first look", async () => {
+    const page = open_page("reticle");
+    let switches = 0;
+    follow_ui_style_pages(follow_theme(), () => switches++);
+    await settle();
+    page.loaded(page.links()[0]!);
+    assert.equal(switches, 0, "the first sheet is no switch");
+    page.change_style("neovim");
+    assert.equal(switches, 0, "the new sheet has not loaded");
+    page.loaded(page.links()[1]!);
+    assert.equal(switches, 1);
+    page.change_style("neovim");
+    assert.equal(switches, 1, "the same look is no switch");
 });
 
 test("a failed first read of the theme record still links the default look and frees the page", async () => {
