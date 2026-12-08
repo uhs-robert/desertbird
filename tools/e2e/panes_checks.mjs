@@ -1,4 +1,4 @@
-// The relative pane keys in the mail tab: H and Alt+h go one pane left, L and Alt+l one pane right, and each stops at the edge. It takes the helpers of `run.mjs` as arguments.
+// The relative pane keys in the mail tab: H and Alt+h go one pane left, L and Alt+l one pane right, and each stops at the edge. With a `layout` (classic or vertical), `e j` and `e k` run too. It takes the helpers of `run.mjs` as arguments.
 
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 const ALT = (key) => ["-M", "alt", key, "-m", "alt"];
 const first_selected = (state) => state.selected[0]?.header_id ?? null;
 
-export async function run_pane_moves(instance, ctx) {
+export async function run_pane_moves(instance, ctx, { layout = null } = {}) {
   const { check, shot, key_and_state, wait_state, wait_for_state } = ctx;
   const app = instance.app;
   const kind = instance.kind ?? "default";
@@ -37,17 +37,21 @@ export async function run_pane_moves(instance, ctx) {
     return "message";
   };
   // The helper state shows no pane focus, and the pane command lands after the key is injected, so one probe right after the key can see the old pane. The move polls the probe until it shows the expected pane, which a late command satisfies, and one more probe then confirms the focus held, which a late move past an edge would break.
-  const move = async (name, keys, expected) => {
+  // With `retry`, the keys go again on each probe that misses. `state.displayed` shows the message before its body script is live, and the pane takes no focus until then, so the first L can land too early. Only a key that is a no-op at its target may retry.
+  const move = async (name, keys, expected, { retry = false } = {}) => {
     await instance.press(keys);
     let pane = await probe();
     const began = Date.now();
-    while (pane !== expected && Date.now() - began < 5000) pane = await probe();
+    while (pane !== expected && Date.now() - began < 5000) {
+      if (retry) await instance.press(keys);
+      pane = await probe();
+    }
     if (pane === expected) pane = await probe();
     check(app, kind, name, pane === expected, `the focus is in the ${pane} pane, expected ${expected}`);
   };
 
   check(app, kind, "the run starts with the focus in the thread list on a single message", (await probe()) === "threads" && row !== null, `row ${row}`);
-  await move("L in the thread list focuses the message pane", ["L"], "message");
+  await move("L in the thread list focuses the message pane", ["L"], "message", { retry: true });
   await shot("panes_relative_L", "the message pane focused by L");
   await move("L in the message pane stays: it is the last pane", ["L"], "message");
   await move("H in the message pane focuses the thread list", ["H"], "threads");
@@ -61,6 +65,22 @@ export async function run_pane_moves(instance, ctx) {
   await move("Alt+h in the thread list focuses the folder pane", ALT("h"), "folders");
   await move("Alt+h in the folder pane stays: it is the first pane", ALT("h"), "folders");
   await move("Alt+l in the folder pane focuses the thread list", ALT("l"), "threads");
+
+  // The up and down keys read the boxes on screen, so each layout has its own rows: the default profile in Betterbird is the classic layout (see the piece), and the panes_vertical kind pins the vertical one. In the classic layout the message pane lies below the thread list and the folder pane beside both, and in the vertical layout nothing lies above or below.
+  if (layout === "classic") {
+    await move("e j in the thread list focuses the message pane below it", ["ej"], "message");
+    await move("e j in the message pane stays: nothing lies below it", ["ej"], "message");
+    await move("e k in the message pane focuses the thread list above it", ["ek"], "threads");
+    await move("e k in the thread list stays: nothing lies above it", ["ek"], "threads");
+  }
+  if (layout === "vertical") {
+    await move("e j in the thread list stays in the vertical layout", ["ej"], "threads");
+    await move("e k in the thread list stays in the vertical layout", ["ek"], "threads");
+    await move("L in the thread list focuses the message pane", ["L"], "message");
+    await move("e j in the message pane stays in the vertical layout", ["ej"], "message");
+    await move("e k in the message pane stays in the vertical layout", ["ek"], "message");
+    await move("H in the message pane focuses the thread list", ["H"], "threads");
+  }
 
   await wait_for_state(instance, { what: "the selection to stay on the row", until: (state) => first_selected(state) === row, show: (state) => `selected ${first_selected(state)}` });
 }

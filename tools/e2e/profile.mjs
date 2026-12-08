@@ -257,9 +257,11 @@ export function build_profile(profile_dir, { kind = "default" } = {}) {
   const start_page_prefs = kind === "start_page" ? OLD_START_PAGE_PREFS : {};
   // Kind "message_header" shows the dark scheme, the only one where the message header shows its day/night switch.
   const header_prefs = kind === "message_header" ? THEME_PREFS.default_os_dark : {};
+  // The panes_vertical kind pins the vertical layout (2). Every other kind keeps the app's own default.
+  const layout_prefs = kind === "panes_vertical" ? { "mail.pane_config.dynamic": 2 } : {};
   const shots_prefs = kind === "shots" ? SHOTS_PREFS : {};
   const event_tab_prefs = kind === "windows" ? EVENT_TAB_PREFS : {};
-  const prefs = { ...BASE_PREFS, ...(kind === "owner" ? {} : E2E_ONLY_PREFS), ...event_tab_prefs, ...identity_prefs, ...owner_prefs, ...start_page_prefs, ...mail_prefs, ...remote_prefs, ...header_prefs, ...shots_prefs, ...THEME_PREFS[process.env.E2E_THEME ?? ""], ...(process.env.E2E_CONSOLE ? CONSOLE_PREFS : {}), "mail.server.server1.directory": folder_dir };
+  const prefs = { ...BASE_PREFS, ...(kind === "owner" ? {} : E2E_ONLY_PREFS), ...event_tab_prefs, ...identity_prefs, ...owner_prefs, ...start_page_prefs, ...mail_prefs, ...remote_prefs, ...header_prefs, ...shots_prefs, ...layout_prefs, ...THEME_PREFS[process.env.E2E_THEME ?? ""], ...(process.env.E2E_CONSOLE ? CONSOLE_PREFS : {}), "mail.server.server1.directory": folder_dir };
   writeFileSync(join(profile_dir, "user.js"), Object.entries(prefs).map(([name, value]) => `user_pref(${JSON.stringify(name)}, ${JSON.stringify(value)});`).join("\n") + "\n");
   // nativeMessaging is an optional permission that the Settings page asks for with a prompt, and a headless run has no one to allow it. The app keeps granted optional permissions in the profile's extension-preferences.json. The editor kinds need the grant for the native host.
   if (kind.startsWith("compose_editor")) writeFileSync(join(profile_dir, "extension-preferences.json"), JSON.stringify({ "desertbird@uhs-robert": { permissions: ["nativeMessaging"], origins: [] } }));

@@ -4,7 +4,7 @@ import { focused_pane, is_start_page } from "./focus.ts";
 import type { FocusNode } from "./focus.ts";
 import type { MainWindow, ExtensionContext } from "./platform.ts";
 import { guard, open_label_windows, open_main_windows, open_windows, tabmail_of } from "./platform.ts";
-import { move_border, reset_sizes } from "./pane_resize.ts";
+import { move_border, PANE_IDS, reset_sizes } from "./pane_resize.ts";
 import type { ResizePane } from "./pane_resize.ts";
 import { mail_pane_of } from "./view.ts";
 import type { FolderTreeLike, ThreadVerbPane } from "./view.ts";
@@ -120,6 +120,28 @@ const PANES = [
 
 const PANE_NAMES = ["folders", "threads", "message"];
 
+// The splitter between two panes lies in their gap, as in `pane_resize.ts`.
+const SPLITTER_SLACK_PX = 6;
+
+// Up and down go by the boxes on screen, since Betterbird's six layouts put the panes in no one order: the pane nearest past the focused pane's edge that overlaps it on the cross axis. Panes whose edges lie within the slack of each other tie, and the longer overlap wins.
+function pane_toward(about_3pane: AppPane, focused: number, direction: "up" | "down") {
+    const down = direction === "down";
+    const [lo, hi, across_lo, across_hi] = down ? (["top", "bottom", "left", "right"] as const) : (["bottom", "top", "left", "right"] as const);
+    const box_of = (index: number) => about_3pane.document.getElementById(PANE_IDS[index]!)?.getBoundingClientRect();
+    const from = box_of(focused);
+    if (!from) return false;
+    const candidates = PANES.flatMap((element_of, index) => {
+        const box = box_of(index);
+        const element = index !== focused && box && element_of(about_3pane);
+        if (!element) return [];
+        const gap = down ? box[lo] - from[hi] : from[hi] - box[lo];
+        const overlap = Math.min(box[across_hi], from[across_hi]) - Math.max(box[across_lo], from[across_lo]);
+        return gap >= -SPLITTER_SLACK_PX && overlap > 0 ? [{ element, gap, overlap }] : [];
+    });
+    const nearest = Math.min(...candidates.map((each) => each.gap));
+    return candidates.filter((each) => each.gap - nearest < SPLITTER_SLACK_PX).sort((a, b) => b.overlap - a.overlap)[0]?.element ?? false;
+}
+
 // A save prompt is a window of its own, since Thunderbird's chrome code asks with no parent tab.
 const PROMPT_URLS = ["chrome://global/content/commonDialog.xhtml", "chrome://global/content/selectDialog.xhtml"];
 const prompt_open = () => Array.from(Services.wm.getEnumerator(null)).some((window) => PROMPT_URLS.includes(window.location.href));
@@ -146,7 +168,7 @@ export function app_verbs(context: ExtensionContext) {
             const about_3pane = pane_of(windowId);
             const focused = focused_pane(about_3pane.browsingContext.topChromeWindow.document);
             // Past either end the index finds no pane, so the focus stays.
-            const element = PANES[pane === "left" ? focused - 1 : pane === "right" ? focused + 1 : PANE_NAMES.indexOf(pane)]?.(about_3pane);
+            const element = pane === "up" || pane === "down" ? pane_toward(about_3pane, focused, pane) : PANES[pane === "left" ? focused - 1 : pane === "right" ? focused + 1 : PANE_NAMES.indexOf(pane)]?.(about_3pane);
             element && element.focus?.();
             return !!element;
         }),

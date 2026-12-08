@@ -472,8 +472,8 @@ test("the list of a message window holds only the commands it offers, and a refu
     assert.deepEqual(await names("sort --"), []);
     assert.ok((await names("move ")).includes("/Archive"));
     service.begin(4, { message_ids: [5], text: "" });
-    const in_main = (await ask<CmdlineCompletion>(service, { type: "cmdline.complete", windowId: 4, text: "", caret: 0 })).rows.map((row) => row.name);
-    for (const name of ["sort", "open", "find"]) assert.ok(in_main.includes(name), name);
+    const in_main = async (text: string) => (await ask<CmdlineCompletion>(service, { type: "cmdline.complete", windowId: 4, text, caret: text.length })).rows.map((row) => row.name);
+    for (const name of ["sort", "open", "find"]) assert.ok((await in_main(name)).includes(name), name);
 });
 
 test("a runtime refusal of the command ends in a notification, after the line closed", async () => {
@@ -644,7 +644,8 @@ test("accounts that share a name insert the id and show it, and a typed --accoun
 test("command rows carry the keys that run the command bare, mail keys and message keys counted once", async () => {
     const { rows } = await complete("", 0, no_selection);
     const keys_of = (name: string) => rows.find((row) => row.name === name)?.keys;
-    assert.equal(keys_of("sort"), "sa sd +8");
+    // The empty line holds the first 50 names only, so `sort` shows once typed.
+    assert.equal((await complete("sort", 4, no_selection)).rows.find((row) => row.name === "sort")?.keys, "sa sd +8");
     assert.equal(keys_of("search"), undefined);
     assert.equal(keys_of("msg.archive"), "a");
     assert.equal(keys_of("msg.delete"), "dd");

@@ -855,3 +855,11 @@ Read from the 153.8.0 `mail3PaneWindowCommands.js`, `messageWindow.js` and `mail
 - `cmd_getNewMessages` and `cmd_getMsgsForAuthAccounts` sit on the controller of the top window (`DefaultController` in the main window, `MessageWindowController` in a message window), not on the controller of `about:3pane` or `about:message`. `app.appCommand` reaches them through `topChromeWindow.controllers`.
 - Both are enabled when any account is not Local Folders. Offline, `MsgGetMessage` asks first through `MailOfflineMgr.getNewMail()`, so the command can open a dialog.
 - Which account: `GetSelectedMsgFolders` answers the folder of the mail tab, the `gFolder` of the displayed message in a message window, and nothing in a message tab. With nothing selected (or a message from an .eml file) the default account fetches.
+
+## Pane up and down (`e j`, `e k`)
+
+Measured with the end-to-end pieces `default/panes_chrome` (the default profile, which is the classic layout in Betterbird) and `panes_vertical/main` (`mail.pane_config.dynamic` 2) on Betterbird 153 in a headless session. Thunderbird ESR was not run, and neither were Betterbird's four other layouts (wide, widethread, stacked, horizontal).
+
+- Classic: `e j` from the thread list focuses the message pane below it, and stays there. `e k` from the message pane focuses the thread list, and stays there. The folder pane is beside both panes, so neither key reaches it.
+- Vertical: `e j` and `e k` stay put from the thread list and from the message pane, since the three panes sit side by side.
+- The rule reads the boxes of `#folderPane`, `#threadPane` and `#messagePane` and keeps the panes that give a focus target. The unit tests (`test/pane_focus.test.ts`) feed it box fixtures for all six layouts. The fixtures are drawn from the layout grids in `about3Pane.css`, not measured, so the other four layouts rest on the source.

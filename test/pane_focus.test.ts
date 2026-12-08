@@ -6,7 +6,7 @@ import type { Pane } from "../src/shared/protocol.ts";
 import { stub_platform } from "./chrome_stubs.ts";
 
 /** A main window with one mail tab. `focus` names the pane whose element holds the focus, and each pane's `focus()` moves it there. */
-function mail_window({ folder_pane = true, message_pane = true, body_live = true, start_page = false, page_hidden = false } = {}) {
+function mail_window({ folder_pane = true, message_pane = true, body_live = true, start_page = false, page_hidden = false, boxes = {} as Record<string, [number, number, number, number]> } = {}) {
     let focus: Pane | "header" = "threads";
     let focused_element = "";
     const focusable = (pane: Pane) => ({ focus: () => void (focus = pane) });
@@ -19,6 +19,8 @@ function mail_window({ folder_pane = true, message_pane = true, body_live = true
         messageBrowser: { contentWindow: { getMessagePaneBrowser: () => message_body } },
         paneLayout: { folderPaneVisible: folder_pane, messagePaneVisible: message_pane },
         browsingContext: { topChromeWindow: {} as unknown },
+        // Each box is [left, top, right, bottom], read through `getElementById` as the verb reads the pane boxes.
+        document: { getElementById: (id: string) => (boxes[id] ? { getBoundingClientRect: () => ({ left: boxes[id]![0], top: boxes[id]![1], right: boxes[id]![2], bottom: boxes[id]![3] }) } : null) },
     };
     const document = {
         get activeElement() {
@@ -34,7 +36,7 @@ function mail_window({ folder_pane = true, message_pane = true, body_live = true
 function verbs(window: unknown) {
     const platform = stub_platform([window]);
     const app = app_verbs({ extension: { windowManager: { getWrapper: () => ({ id: 1 }) }, messageManager: { convert: () => null } } });
-    return { focus: (pane: Pane | "left" | "right") => app.paneFocus({ windowId: 1, pane }), restore: platform.restore };
+    return { focus: (pane: Pane | "left" | "right" | "up" | "down") => app.paneFocus({ windowId: 1, pane }), restore: platform.restore };
 }
 
 test("pane focus by name moves the focus there and answers true", async () => {
@@ -124,4 +126,75 @@ test("a start page that Thunderbird has hidden is not pane 2: the live body take
     assert.equal(await focus("message"), true);
     assert.equal(mail.focused_node(), "body");
     restore();
+});
+
+// The six layouts of Betterbird, as boxes in a 1000 by 800 window with 4 px splitters. Each row gives the pane that `down` and `up` reach from each pane, or null where the focus stays.
+const LAYOUTS: Record<string, { boxes: Record<string, [number, number, number, number]>; down: Record<Pane, Pane | null>; up: Record<Pane, Pane | null> }> = {
+    classic: { boxes: { folderPane: [0, 0, 200, 800], threadPane: [204, 0, 1000, 400], messagePane: [204, 404, 1000, 800] }, down: { folders: null, threads: "message", message: null }, up: { folders: null, threads: null, message: "threads" } },
+    vertical: { boxes: { folderPane: [0, 0, 200, 800], threadPane: [204, 0, 600, 800], messagePane: [604, 0, 1000, 800] }, down: { folders: null, threads: null, message: null }, up: { folders: null, threads: null, message: null } },
+    widethread: { boxes: { folderPane: [0, 404, 200, 800], threadPane: [0, 0, 1000, 400], messagePane: [204, 404, 1000, 800] }, down: { folders: null, threads: "message", message: null }, up: { folders: "threads", threads: null, message: "threads" } },
+    stacked: { boxes: { folderPane: [0, 0, 300, 400], threadPane: [0, 404, 1000, 600], messagePane: [0, 604, 1000, 800] }, down: { folders: "threads", threads: "message", message: null }, up: { folders: null, threads: "folders", message: "threads" } },
+    horizontal: { boxes: { folderPane: [0, 0, 200, 800], threadPane: [204, 0, 1000, 300], messagePane: [204, 304, 1000, 800] }, down: { folders: null, threads: "message", message: null }, up: { folders: null, threads: null, message: "threads" } },
+};
+
+test("up and down go by the boxes on screen in each layout, and stay where nothing lies beyond", async () => {
+    for (const [name, layout] of Object.entries(LAYOUTS)) {
+        for (const [direction, targets] of [["down", layout.down], ["up", layout.up]] as const) {
+            for (const from of ["folders", "threads", "message"] as const) {
+                const mail = mail_window({ boxes: layout.boxes });
+                const { focus, restore } = verbs(mail.window);
+                mail.set_focus(from);
+                const to = targets[from];
+                assert.equal(await focus(direction), to !== null, `${name} ${direction} from ${from}`);
+                assert.equal(mail.focused(), to ?? from, `${name} ${direction} from ${from}`);
+                restore();
+            }
+        }
+    }
+});
+
+test("a hidden message pane is not below the thread list", async () => {
+    for (const options of [{ boxes: LAYOUTS["classic"]!.boxes, message_pane: false }, { boxes: LAYOUTS["classic"]!.boxes, body_live: false }]) {
+        const mail = mail_window(options);
+        const { focus, restore } = verbs(mail.window);
+        assert.equal(await focus("down"), false, JSON.stringify(options));
+        assert.equal(mail.focused(), "threads");
+        restore();
+    }
+});
+
+test("when two panes lie below, the nearer wins, and the longer overlap wins a tie", async () => {
+    // The folder pane starts 100 px lower than the message pane, so the message pane is nearer.
+    let mail = mail_window({ boxes: { threadPane: [0, 0, 1000, 300], folderPane: [0, 400, 500, 800], messagePane: [0, 304, 1000, 400] } });
+    let verb = verbs(mail.window);
+    await verb.focus("down");
+    assert.equal(mail.focused(), "message");
+    verb.restore();
+    // Both start one splitter below the thread list: the message pane overlaps 600 px, the folder pane 400.
+    mail = mail_window({ boxes: { threadPane: [0, 0, 1000, 300], folderPane: [0, 304, 400, 800], messagePane: [400, 304, 1000, 800] } });
+    verb = verbs(mail.window);
+    await verb.focus("down");
+    assert.equal(mail.focused(), "message");
+    verb.restore();
+});
+
+test("a pane that starts inside the splitter slack of the focused pane's edge counts as below, and one past it does not", async () => {
+    // The thread list ends at y 400. The message pane starts at y 396 (4 px inside), 394 (6 px inside) and 393 (7 px inside).
+    for (const [top, below] of [[396, true], [394, true], [393, false]] as const) {
+        const mail = mail_window({ boxes: { folderPane: [0, 0, 200, 800], threadPane: [204, 0, 1000, 400], messagePane: [204, top, 1000, 800] } });
+        const { focus, restore } = verbs(mail.window);
+        assert.equal(await focus("down"), below, `message pane top ${top}`);
+        restore();
+    }
+});
+
+test("two panes below tie within the slack, and the nearer one wins past it", async () => {
+    // The message pane is the nearer, with the shorter overlap (400 px against 600 px). Its top is 5 px above the folder pane's: a tie, so the folder pane wins on overlap. At 6 px the message pane wins on distance.
+    for (const [folder_top, expected] of [[309, "folders"], [310, "message"]] as const) {
+        const mail = mail_window({ boxes: { threadPane: [0, 0, 1000, 300], messagePane: [600, 304, 1000, 800], folderPane: [0, folder_top, 600, 800] } });
+        const { focus, restore } = verbs(mail.window);
+        await focus("down");
+        assert.equal(mail.focused(), expected, `folder pane top ${folder_top}`);
+        restore();
+    }
 });

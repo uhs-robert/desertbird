@@ -44,7 +44,7 @@ test("the app keys bind their commands and add no warning, and u undoes", () => 
     for (const [keys, pane, label] of [["gf", "folders", "Folder pane"], ["ge", "threads", "Thread list"], ["ee", "folders", "Folder pane"], ["em", "message", "Message pane"]] as const) assert.deepEqual(normal[keys], { id: "pane.focus", args: { pane }, label }, keys);
     assert.ok(registry.get("folder.collapse"), "the command stays in the registry");
     assert.equal(Object.values(normal).some((binding) => (binding as { id?: string })?.id === "folder.collapse"), false, "folder.collapse has no default key");
-    for (const [keys, id] of [["eh", "pane.left"], ["el", "pane.right"], ["H", "pane.left"], ["<A-h>", "pane.left"], ["L", "pane.right"], ["<A-l>", "pane.right"]] as const) assert.deepEqual(normal[keys], { id, label: id === "pane.left" ? "Pane left" : "Pane right" }, keys);
+    for (const [keys, id] of [["eh", "pane.left"], ["el", "pane.right"], ["ej", "pane.down"], ["ek", "pane.up"], ["H", "pane.left"], ["<A-h>", "pane.left"], ["L", "pane.right"], ["<A-l>", "pane.right"]] as const) assert.deepEqual(normal[keys], { id, label: { "pane.left": "Pane left", "pane.right": "Pane right", "pane.down": "Pane down", "pane.up": "Pane up" }[id] }, keys);
     assert.deepEqual(normal[",e"], { id: "pane.focus", args: { pane: "folders" }, label: "Folder pane" });
     assert.deepEqual(compile_default_keymap().warnings ?? [], []);
 });
@@ -91,7 +91,7 @@ test("the pane chords bind in the message document too, so focus can leave the m
 });
 
 test("the pane commands only move the focus, so the bridge may run them", () => {
-    for (const id of ["pane.focus", "pane.left", "pane.right"]) assert.equal(registry.get(id)?.bridge, true, id);
+    for (const id of ["pane.focus", "pane.left", "pane.right", "pane.down", "pane.up"]) assert.equal(registry.get(id)?.bridge, true, id);
     for (const id of ["motion.down", "motion.up", "motion.top", "motion.bottom"]) assert.equal(registry.get(id)?.bridge, true, id);
 });
 
@@ -100,6 +100,13 @@ test("pane.left and pane.right ask for the pane beside the focused one and stay 
     await fake.run("pane.left");
     await fake.run("pane.right");
     assert.deepEqual(fake.calls, ["paneFocus left", "paneFocus right"]);
+});
+
+test("pane.down and pane.up ask for the pane below and above, bind to ej and ek, and stay quiet at the edge", async () => {
+    const fake = app_fake(true, false);
+    await fake.run("pane.down");
+    await fake.run("pane.up");
+    assert.deepEqual(fake.calls, ["paneFocus down", "paneFocus up"]);
 });
 
 test("pane.focus on a hidden pane or an empty message pane is refused with a message", async () => {

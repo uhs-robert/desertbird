@@ -8,7 +8,7 @@ import { needing, scoped } from "./define.ts";
 import type { CommandGroup } from "./define.ts";
 
 // `msg.undo` reverses DesertBird's own changes from its undo log, never Thunderbird's: Thunderbird records no step for an API change, and mixing the two stacks would undo in the wrong order. It and the two commands that open a tab or a window change mail or open pages, so `bridge` is false. The pane commands only move the focus.
-// The relative pair `pane.left` and `pane.right` sit on `H` and `L`, `<A-h>` and `<A-l>`, and on `e h` and `e l` under the `e` prefix of the pane keys. Each stops at the edge and never wraps. The fixed jumps are `g f`, `g e`, `e e` and `e m`.
+// The relative pair `pane.left` and `pane.right` step by pane order. `pane.down` and `pane.up` go by position on screen, on `e j` and `e k`. The pair sit on `H` and `L`, `<A-h>` and `<A-l>`, and on `e h` and `e l` under the `e` prefix of the pane keys. Each stops at the edge and never wraps. The fixed jumps are `g f`, `g e`, `e e` and `e m`.
 const PANE_CHORDS = {
     H: { id: "pane.left", label: "Pane left" },
     "<A-h>": { id: "pane.left", label: "Pane left" },
@@ -96,6 +96,22 @@ export const app: CommandGroup = {
             needs: ["pane", "app.paneFocus"],
             run: scoped<AppHandlerApi>(focus_pane_beside("right")),
         },
+        "pane.down": {
+            bridge: true,
+            runs_in: "background",
+            label: "Focus the pane below",
+            intent: "Move the focus to the pane below the focused one on screen.",
+            needs: ["pane", "app.paneFocus"],
+            run: scoped<AppHandlerApi>(focus_pane_beside("down")),
+        },
+        "pane.up": {
+            bridge: true,
+            runs_in: "background",
+            label: "Focus the pane above",
+            intent: "Move the focus to the pane above the focused one on screen.",
+            needs: ["pane", "app.paneFocus"],
+            run: scoped<AppHandlerApi>(focus_pane_beside("up")),
+        },
         "pane.resize": {
             bridge: false,
             runs_in: "background",
@@ -132,6 +148,8 @@ export const app: CommandGroup = {
         gh: { id: "app.go_start_page", label: "Start page" },
         eh: { id: "pane.left", label: "Pane left" },
         el: { id: "pane.right", label: "Pane right" },
+        ej: { id: "pane.down", label: "Pane down" },
+        ek: { id: "pane.up", label: "Pane up" },
         "e<": { id: "pane.resize", args: { direction: "left" }, label: "Border left" },
         "e>": { id: "pane.resize", args: { direction: "right" }, label: "Border right" },
         "e-": { id: "pane.resize", args: { direction: "up" }, label: "Border up" },

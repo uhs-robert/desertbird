@@ -56,7 +56,7 @@ If code and the design disagree, stop and ask the maintainer. Do not change the 
 - Each bundle has a size guard in `tools/build.mjs` and a ceiling. Both count minified bytes: the build minifies each guarded bundle in memory and measures that, while `dist/` keeps the readable files the store reviewer reads. The build fails above a guard, and `test/build.test.ts` checks each guard against its ceiling. The raise history is in `docs/design.md`, "Bundle size guards". Guards and ceilings, in bytes:
   - `experiment/keys.js`: guard 11264, ceiling 17408 (`KEYS_MAX_BYTES`).
   - `experiment/overlay.js`: guard 14336, ceiling 21504 (`PARENT_MAX_BYTES`).
-  - `experiment/app.js`: guard 7680, ceiling 11264 (`APP_MAX_BYTES`).
+  - `experiment/app.js`: guard 8192, ceiling 11264 (`APP_MAX_BYTES`).
   - `content/message_display.js`: guard 8192, ceiling 12288 (`CONTENT_MAX_BYTES`).
   - `experiment/hints.js`: guard 10752, ceiling 16384 (`HINTS_MAX_BYTES`).
   - `experiment/pages.js`: guard 12288, ceiling 18432 (`PAGES_MAX_BYTES`).

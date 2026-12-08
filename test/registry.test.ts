@@ -29,7 +29,7 @@ const GROUP_TABLE: Record<string, { runs_in: "chrome" | "background" | "message"
     permissions: { runs_in: "background", ids: ["permissions.grant"] },
     search: { runs_in: "background", ids: ["search.open", "search.next", "search.prev"] },
     page: { runs_in: "chrome", ids: ["page.scroll_down", "page.scroll_up", "page.half_down", "page.half_up", "page.page_down", "page.page_up", "page.scroll_left", "page.scroll_right", "page.top", "page.bottom", "mode.insert", "mode.escape"] },
-    app: { runs_in: "background", ids: ["msg.undo", "thread.open_conversation", "app.get_mail", "app.open_page", "app.go_start_page", "pane.focus", "pane.left", "pane.right", "pane.resize"] },
+    app: { runs_in: "background", ids: ["msg.undo", "thread.open_conversation", "app.get_mail", "app.open_page", "app.go_start_page", "pane.focus", "pane.left", "pane.right", "pane.down", "pane.up", "pane.resize"] },
     zoom: { runs_in: "background", ids: ["zoom.by", "zoom.set"] },
     window: { runs_in: "background", ids: ["window.new", "window.close", "window.close_others"] },
     context: { runs_in: "background", ids: ["context.menu"] },
@@ -231,7 +231,7 @@ test("the bridge: true set is the audited one", () => {
         "folder.open", "folder.collapse", "mark.jump", "jump.back", "jump.forward",
         "motion.left", "motion.right", "step.thread_root", "view.reposition", "view.half_page", "thread.fold_all",
         "step.unread", "step.starred", "step.attachment",
-        "pane.focus", "pane.left", "pane.right",
+        "pane.focus", "pane.left", "pane.right", "pane.down", "pane.up",
         "search.open", "search.next", "search.prev",
     ];
     const marked = registry.list().filter((command) => (command as { bridge?: boolean }).bridge === true).map((command) => command.id);

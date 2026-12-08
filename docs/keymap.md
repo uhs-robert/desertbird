@@ -8,7 +8,7 @@ A command shows in the long form the command line takes. A note "(prompts)" mean
 
 <!-- BEGIN generated -->
 
-bound: 634 (Mail tab 196, Message 132, Message window 102, Compose window 25, Own pages 93, Other tabs 78, Text fields 4, Open menus 4)
+bound: 640 (Mail tab 198, Message 134, Message window 102, Compose window 25, Own pages 95, Other tabs 78, Text fields 4, Open menus 4)
 
 ### Mail tab
 
@@ -228,6 +228,8 @@ The thread list and the folder pane.
 | `em` | `pane.focus message` |
 | `eh` | `pane.left` |
 | `el` | `pane.right` |
+| `ej` | `pane.down` |
+| `ek` | `pane.up` |
 | `e<` | `pane.resize left` |
 | `e>` | `pane.resize right` |
 | `e-` | `pane.resize up` |
@@ -472,6 +474,8 @@ A message in a tab or the message pane.
 | `em` | `pane.focus message` |
 | `eh` | `pane.left` |
 | `el` | `pane.right` |
+| `ej` | `pane.down` |
+| `ek` | `pane.up` |
 
 #### Windows
 
@@ -870,6 +874,8 @@ DesertBird's Settings page and the help page.
 | `em` | `pane.focus message` |
 | `eh` | `pane.left` |
 | `el` | `pane.right` |
+| `ej` | `pane.down` |
+| `ek` | `pane.up` |
 
 #### Windows
 
