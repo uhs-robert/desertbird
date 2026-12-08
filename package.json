@@ -18,7 +18,8 @@
     "docs:gen": "node --no-warnings tools/gen-keymap-docs.ts --write",
     "docs:check": "node --no-warnings tools/gen-keymap-docs.ts --check",
     "defaults:check": "node tools/check_default_settings.ts",
-    "check": "npm run --silent docs:check && npm run --silent lint && npm run --silent typecheck && npm run --silent unit && npm run --silent defaults:check"
+    "keys:check": "node tools/check_key_parity.ts",
+    "check": "npm run --silent docs:check && npm run --silent lint && npm run --silent typecheck && npm run --silent unit && npm run --silent defaults:check && npm run --silent keys:check"
   },
   "devDependencies": {
     "@types/firefox-webext-browser": "^143.0.1",
