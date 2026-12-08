@@ -6,7 +6,7 @@ import type { Pane } from "../src/shared/protocol.ts";
 import { stub_platform } from "./chrome_stubs.ts";
 
 /** A main window with one mail tab. `focus` names the pane whose element holds the focus, and each pane's `focus()` moves it there. */
-function mail_window({ folder_pane = true, message_pane = true, body_live = true, start_page = false } = {}) {
+function mail_window({ folder_pane = true, message_pane = true, body_live = true, start_page = false, page_hidden = false } = {}) {
     let focus: Pane | "header" = "threads";
     let focused_element = "";
     const focusable = (pane: Pane) => ({ focus: () => void (focus = pane) });
@@ -15,7 +15,7 @@ function mail_window({ folder_pane = true, message_pane = true, body_live = true
     const about_3pane = {
         folderTree: focusable("folders"),
         threadTree: { table: { body: focusable("threads") } },
-        webBrowser: { focus: () => void ((focus = "message"), (focused_element = "webBrowser")), id: "webBrowser", currentURI: { spec: start_page ? `moz-extension://abc/${START_PAGE_PATH}` : "about:blank" } },
+        webBrowser: { focus: () => void ((focus = "message"), (focused_element = "webBrowser")), id: "webBrowser", hidden: page_hidden, currentURI: { spec: start_page ? `moz-extension://abc/${START_PAGE_PATH}` : "about:blank" } },
         messageBrowser: { contentWindow: { getMessagePaneBrowser: () => message_body } },
         paneLayout: { folderPaneVisible: folder_pane, messagePaneVisible: message_pane },
         browsingContext: { topChromeWindow: {} as unknown },
@@ -115,5 +115,13 @@ test("a live body behind the start page is not the target: the page takes the fo
     assert.equal(await focus("message"), true);
     assert.equal(mail.focused(), "message");
     assert.equal(mail.focused_node(), "webBrowser");
+    restore();
+});
+
+test("a start page that Thunderbird has hidden is not pane 2: the live body takes the focus", async () => {
+    const mail = mail_window({ body_live: true, start_page: true, page_hidden: true });
+    const { focus, restore } = verbs(mail.window);
+    assert.equal(await focus("message"), true);
+    assert.equal(mail.focused_node(), "body");
     restore();
 });

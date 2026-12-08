@@ -105,7 +105,7 @@
         "name": "paneFocus",
         "type": "function",
         "async": true,
-        "description": "Moves the focus to the folder pane, the thread list or the message pane, or to the pane left or right of the focused one. Answers false, with the focus left where it was, when that pane is hidden, shows no message, or lies past the end.",
+        "description": "Moves the focus to the folder pane, the thread list or the message pane, or to the pane left or right of the focused one. Answers false, with the focus left where it was, when that pane is hidden, shows neither a message nor the start page, or lies past the end.",
         "parameters": [
           {
             "name": "args",

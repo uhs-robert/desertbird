@@ -39,7 +39,7 @@ interface MessageBodyBrowser {
 /** The members of `about:3pane` these verbs read. Its main window is `browsingContext.topChromeWindow`. */
 interface AppPane extends ThreadVerbPane, ResizePane {
     folderTree: FolderTreeLike;
-    webBrowser: FocusNode & { focus(): void };
+    webBrowser: FocusNode & { focus(): void; hidden?: boolean };
     messageBrowser: { contentWindow?: { getMessagePaneBrowser?(): MessageBodyBrowser } | null };
     paneLayout: ResizePane["paneLayout"] & { folderPaneVisible: boolean; messagePaneVisible: boolean };
     browsingContext: { topChromeWindow: AppWindow };
@@ -106,7 +106,7 @@ const PANES = [
     (pane: AppPane) => pane.threadTree.table?.body,
     (pane: AppPane) => {
         const body = pane.messageBrowser.contentWindow?.getMessagePaneBrowser?.();
-        return pane.paneLayout.messagePaneVisible && (is_start_page(pane.webBrowser) ? pane.webBrowser : body?.contentDocument?.documentElement?.hasAttribute(BODY_SCRIPT_LIVE_ATTRIBUTE) && body);
+        return pane.paneLayout.messagePaneVisible && (is_start_page(pane.webBrowser) && !pane.webBrowser.hidden ? pane.webBrowser : body?.contentDocument?.documentElement?.hasAttribute(BODY_SCRIPT_LIVE_ATTRIBUTE) && body);
     },
 ];
 
