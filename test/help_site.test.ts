@@ -158,7 +158,14 @@ async function run_main(hash: string) {
     const scrolled: unknown[][] = [];
     dom.window.scrollTo = ((...args: unknown[]) => void scrolled.push(args)) as typeof dom.window.scrollTo;
     Object.assign(globalThis, { window: dom.window, document: dom.window.document, location: dom.window.location, messenger });
-    await import(`../src/help/main.ts?run=${Math.random()}`);
+    // follow_theme arms a one-second deadline that would fire after the test, when the globals are gone.
+    const real_set_timeout = globalThis.setTimeout;
+    globalThis.setTimeout = ((handler: () => void, ms?: number) => (ms !== undefined && ms >= 1000 ? 0 : real_set_timeout(handler, ms))) as typeof setTimeout;
+    try {
+        await import(`../src/help/main.ts?run=${Math.random()}`);
+    } finally {
+        globalThis.setTimeout = real_set_timeout;
+    }
     return { window: dom.window, document: dom.window.document, scrolled };
 }
 
