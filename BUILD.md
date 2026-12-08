@@ -22,7 +22,7 @@ The built add-on is `dist/`. The submitted package is `dist/desertbird.xpi`.
 ## What each step does
 
 - `npm ci` installs the exact dependencies of `package-lock.json`. They are build tools only (TypeScript and esbuild). No dependency enters the package.
-- `npm run build` typechecks with TypeScript, then bundles each script with esbuild (`tools/build.mjs`). It copies the pages, the schemas, the icon, the manifest and the `vendor/` files as they are, and zips them into `dist/desertbird.xpi`. The build does not minify. The esbuild metafiles go to `dist/meta/` and stay out of the package.
+- `npm run build` typechecks with TypeScript, then bundles each script with esbuild (`tools/build.mjs`). It copies the pages, the schemas, the icon, the manifest and the `vendor/` files as they are, and zips them into `dist/desertbird.xpi`. The build does not minify what it writes. It minifies a copy of each guarded bundle in memory only to measure its size against the guard, so `dist/` stays readable. The esbuild metafiles go to `dist/meta/` and stay out of the package.
 
 ## Compare with the submitted package
 

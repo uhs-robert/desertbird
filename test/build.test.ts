@@ -63,10 +63,18 @@ let out_dir = "";
 const PARENT_NAMES = ["keys", "overlay", "hints", "pages", "folderpane", "app", "zoom", "startpage", "composewin", "filter", "menukeys", "context"];
 const sources: Record<string, string> = {};
 const inputs: Record<string, string[]> = {};
+// Minified bytes of each guarded bundle, read from the build's log line. The files in `out_dir` stay readable, and the regex tests below run on them.
+const minified_sizes: Record<string, number> = {};
+const minified_size = (file: string) => {
+    const size = minified_sizes[file] ?? minified_sizes[file.replace(/^(content|experiment)\//, "")];
+    assert.ok(size !== undefined, `the build log has no size for ${file}`);
+    return size;
+};
 
 before(() => {
     out_dir = mkdtempSync(join(tmpdir(), "desertbird-build-"));
-    execFileSync("node", ["tools/build.mjs", "--out", out_dir], { cwd: root, stdio: "pipe" });
+    const build_log = execFileSync("node", ["tools/build.mjs", "--out", out_dir], { cwd: root, stdio: "pipe", encoding: "utf8" });
+    for (const [, file, bytes] of build_log.matchAll(/([\w/]+\.(?:js|sys\.mjs)) (\d+) bytes/g)) minified_sizes[file!] = Number(bytes);
     for (const name of PARENT_NAMES) {
         sources[name] = readFileSync(join(out_dir, `experiment/${name}.js`), "utf8");
         inputs[name] = Object.keys((JSON.parse(readFileSync(join(out_dir, `meta/parent_${name}.json`), "utf8")) as { inputs: object }).inputs);
@@ -111,7 +119,7 @@ test("each parent bundle defines its API class", () => {
 test("each parent bundle stays within the size guard", () => {
     assert.ok(PARENT_MAX_BYTES > 0);
     for (const name of PARENT_NAMES) {
-        const size = readFileSync(join(out_dir, `experiment/${name}.js`)).length;
+        const size = minified_size(`experiment/${name}.js`);
         const max_bytes = { app: APP_MAX_BYTES, keys: KEYS_MAX_BYTES, folderpane: FOLDERPANE_MAX_BYTES, hints: HINTS_MAX_BYTES, pages: PAGES_MAX_BYTES, zoom: ZOOM_MAX_BYTES, startpage: STARTPAGE_MAX_BYTES, composewin: COMPOSEWIN_MAX_BYTES, filter: FILTER_MAX_BYTES, menukeys: MENUKEYS_MAX_BYTES, context: CONTEXT_MAX_BYTES }[name] ?? PARENT_MAX_BYTES;
         assert.ok(size <= max_bytes, `${name}.js is ${size} bytes, over ${max_bytes}`);
     }
@@ -148,7 +156,7 @@ test("the body script bundle takes only the matcher side, the shared files and i
 
 test("the body script bundle stays within its size guard", () => {
     assert.ok(CONTENT_MAX_BYTES > 0 && CONTENT_MAX_BYTES < 100000);
-    const size = readFileSync(join(out_dir, "content/message_display.js")).length;
+    const size = minified_size("content/message_display.js");
     assert.ok(size <= CONTENT_MAX_BYTES, `message_display.js is ${size} bytes, over ${CONTENT_MAX_BYTES}`);
 });
 
@@ -158,7 +166,7 @@ test("the pages bundle holds no code of the mail tab's key runtime, the hints or
 
 test("the own page script stays within its size guard", () => {
     assert.ok(PAGE_KEYS_MAX_BYTES > 0 && PAGE_KEYS_MAX_BYTES < 100000);
-    const size = readFileSync(join(out_dir, "content/page_keys.js")).length;
+    const size = minified_size("content/page_keys.js");
     assert.ok(size <= PAGE_KEYS_MAX_BYTES, `page_keys.js is ${size} bytes, over ${PAGE_KEYS_MAX_BYTES}`);
 });
 
@@ -171,7 +179,7 @@ test("the compose script bundle takes only its own files, the shared protocol an
     const matcher_bytes = Object.values(outputs).flatMap((output) => Object.entries(output.inputs)).filter(([input]) => input === "vendor/desertfox/prefix_tree.ts").map(([, entry]) => entry.bytesInOutput);
     assert.deepEqual(matcher_bytes.filter((bytes) => bytes !== 0), []);
     assert.ok(COMPOSE_MAX_BYTES > 0 && COMPOSE_MAX_BYTES < 10000);
-    const size = readFileSync(join(out_dir, "content/compose_keys.js")).length;
+    const size = minified_size("content/compose_keys.js");
     assert.ok(size <= COMPOSE_MAX_BYTES, `compose_keys.js is ${size} bytes, over ${COMPOSE_MAX_BYTES}`);
     const listing = execFileSync("unzip", ["-Z1", join(out_dir, "desertbird.xpi")], { encoding: "utf8" }).split("\n");
     assert.ok(listing.includes("content/compose_keys.js"));
@@ -249,7 +257,7 @@ test("the page actor halves are ES modules that export their class, hold only al
         assert.doesNotMatch(source, /^\(\(\) => \{/m, `${file} is no IIFE`);
         for (const input of bytes_by_input(name)) assert.ok(ACTOR_ALLOWED_INPUTS[name]!.some((allowed) => allowed.test(input)), `${input} is not allowed in ${file}`);
         for (const [banned, pattern] of BANNED_IN_PARENT) assert.ok(!pattern.test(source), `${file} contains ${banned}`);
-        assert.ok(source.length <= number_of(guard), `${file} is ${source.length} bytes, over ${number_of(guard)}`);
+        assert.ok(minified_size(file) <= number_of(guard), `${file} is ${minified_size(file)} minified bytes, over ${number_of(guard)}`);
         assert.ok(listing.includes(file), `the xpi holds ${file}`);
     }
 });
@@ -262,7 +270,7 @@ test("the context menu actor is an ES module with no `matches`, no key code and 
     assert.doesNotMatch(source, /matches|JSWindowActorParent|importESModule/);
     for (const input of bytes_by_input("context_actor_child")) assert.ok(ACTOR_ALLOWED_INPUTS["context_actor_child"]!.some((allowed) => allowed.test(input)), `${input} is not allowed in ${file}`);
     for (const [banned, pattern] of BANNED_IN_PARENT) assert.ok(!pattern.test(source), `${file} contains ${banned}`);
-    assert.ok(source.length <= number_of("CONTEXT_ACTOR_MAX_BYTES"), `${file} is ${source.length} bytes, over ${number_of("CONTEXT_ACTOR_MAX_BYTES")}`);
+    assert.ok(minified_size(file) <= number_of("CONTEXT_ACTOR_MAX_BYTES"), `${file} is ${minified_size(file)} minified bytes, over ${number_of("CONTEXT_ACTOR_MAX_BYTES")}`);
     assert.doesNotMatch(sources["context"]!, /DesertBirdContextChild/);
     assert.deepEqual(inputs["context"]!.filter((input) => /context_actor_child|page_actor/.test(input)), []);
     for (const name of ["keys", "pages", "app"]) assert.deepEqual(inputs[name]!.filter((input) => /context_(menu|actor)|parent_context/.test(input)), [], name);
@@ -275,7 +283,7 @@ test("the hint module of the actor's child is an ES module that exports start, h
     assert.match(source, /^export \{[^}]*\bstart\b/m);
     for (const input of bytes_by_input("page_hints_child")) assert.ok(ACTOR_ALLOWED_INPUTS["page_hints_child"]!.some((allowed) => allowed.test(input)), `${input} is not allowed in ${file}`);
     for (const [banned, pattern] of BANNED_IN_PARENT) assert.ok(!pattern.test(source), `${file} contains ${banned}`);
-    assert.ok(source.length <= number_of("ACTOR_HINTS_MAX_BYTES"), `${file} is ${source.length} bytes, over ${number_of("ACTOR_HINTS_MAX_BYTES")}`);
+    assert.ok(minified_size(file) <= number_of("ACTOR_HINTS_MAX_BYTES"), `${file} is ${minified_size(file)} minified bytes, over ${number_of("ACTOR_HINTS_MAX_BYTES")}`);
     assert.ok(execFileSync("unzip", ["-Z1", join(out_dir, "desertbird.xpi")], { encoding: "utf8" }).split("\n").includes(file));
 });
 
@@ -295,7 +303,7 @@ test("the shared key matcher is an ES module of the matcher files alone, within 
     assert.doesNotMatch(source, /^\(\(\) => \{/m);
     for (const input of bytes_by_input("key_matcher")) assert.ok(KEY_MATCHER_INPUTS.some((allowed) => allowed.test(input)), `${input} is not allowed in ${file}`);
     for (const [banned, pattern] of BANNED_IN_PARENT) assert.ok(!pattern.test(source), `${file} contains ${banned}`);
-    assert.ok(source.length <= number_of("KEY_MATCHER_MAX_BYTES"), `${file} is ${source.length} bytes, over ${number_of("KEY_MATCHER_MAX_BYTES")}`);
+    assert.ok(minified_size(file) <= number_of("KEY_MATCHER_MAX_BYTES"), `${file} is ${minified_size(file)} minified bytes, over ${number_of("KEY_MATCHER_MAX_BYTES")}`);
     assert.ok(execFileSync("unzip", ["-Z1", join(out_dir, "desertbird.xpi")], { encoding: "utf8" }).split("\n").includes(file));
     for (const name of ["keys", "pages"]) {
         assert.deepEqual(bytes_by_input(`parent_${name}`).filter((input) => KEY_MATCHER_INPUTS.some((matcher) => matcher.test(input))), [], `${name}.js holds matcher code`);
@@ -308,7 +316,7 @@ test("the content key matcher is a script of the matcher files alone that sets i
     const source = readFileSync(join(out_dir, file), "utf8");
     assert.match(source, /^var desertbird_key_matcher = \(\(\) => \{/m);
     for (const input of bytes_by_input("content_key_matcher")) assert.ok(KEY_MATCHER_INPUTS.some((allowed) => allowed.test(input)), `${input} is not allowed in ${file}`);
-    assert.ok(source.length <= number_of("CONTENT_KEY_MATCHER_MAX_BYTES"), `${file} is ${source.length} bytes, over ${number_of("CONTENT_KEY_MATCHER_MAX_BYTES")}`);
+    assert.ok(minified_size(file) <= number_of("CONTENT_KEY_MATCHER_MAX_BYTES"), `${file} is ${minified_size(file)} minified bytes, over ${number_of("CONTENT_KEY_MATCHER_MAX_BYTES")}`);
     assert.ok(execFileSync("unzip", ["-Z1", join(out_dir, "desertbird.xpi")], { encoding: "utf8" }).split("\n").includes(file));
     for (const name of ["message_display", "page_keys"]) {
         assert.deepEqual(bytes_by_input(name).filter((input) => KEY_MATCHER_INPUTS.some((matcher) => matcher.test(input))), [], `${name}.js holds matcher code`);

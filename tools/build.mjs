@@ -3,7 +3,7 @@
 // The esbuild metafiles go to <out>/meta/ and stay out of the xpi. test/build.test.ts reads them.
 
 import { build } from "esbuild";
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,90 +22,90 @@ if (relative(out_dir, root).split(sep)[0] !== "..") {
     process.exit(1);
 }
 
-// Size guards, in bytes of the bundle as written (the build does not minify). The build fails above a guard. A guard never rises past its ceiling, and every guard needs a ceiling. The raise history and the rules are in docs/design.md, "Bundle size guards", and AGENTS.md. test/build.test.ts reads each `NAME_MAX_BYTES = number;` line.
+// Size guards, in bytes of the bundle as written (the build measures a minified copy in memory and writes the readable bundle, so dist stays reviewable). The build fails above a guard. A guard never rises past its ceiling, and every guard needs a ceiling. The raise history and the rules are in docs/design.md, "Bundle size guards", and AGENTS.md. test/build.test.ts reads each `NAME_MAX_BYTES = number;` line.
 // `experiment/overlay.js`, the parent bundle. It keeps this default guard, and the `??` fallback below still covers any parent without its own.
-const PARENT_MAX_BYTES = 27212;
-const PARENT_CEILING_BYTES = 40960;
+const PARENT_MAX_BYTES = 14336;
+const PARENT_CEILING_BYTES = 21504;
 
 // `experiment/keys.js`, the key runtime that loads at startup. A verb module may not enter it (test/build.test.ts), so it stays near its measured size.
-const KEYS_MAX_BYTES = 23552;
-const KEYS_CEILING_BYTES = 40960;
+const KEYS_MAX_BYTES = 11264;
+const KEYS_CEILING_BYTES = 17408;
 
 // `experiment/app.js`, loaded on the first thread list, pane focus or app call.
-const APP_MAX_BYTES = 12645;
-const APP_CEILING_BYTES = 12800;
+const APP_MAX_BYTES = 7168;
+const APP_CEILING_BYTES = 11264;
 
 // `experiment/folderpane.js`, loaded on the first folder pane call.
-const FOLDERPANE_MAX_BYTES = 7436;
-const FOLDERPANE_CEILING_BYTES = 10240;
+const FOLDERPANE_MAX_BYTES = 4608;
+const FOLDERPANE_CEILING_BYTES = 7168;
 
 // `experiment/zoom.js`, loaded on the first zoom call.
-const ZOOM_MAX_BYTES = 3544;
-const ZOOM_CEILING_BYTES = 6144;
+const ZOOM_MAX_BYTES = 2048;
+const ZOOM_CEILING_BYTES = 3072;
 
 // `experiment/startpage.js`, loaded on the first start page call.
-const STARTPAGE_MAX_BYTES = 4096;
-const STARTPAGE_CEILING_BYTES = 6144;
+const STARTPAGE_MAX_BYTES = 2560;
+const STARTPAGE_CEILING_BYTES = 4096;
 
 // `content/message_display.js`, the body script that runs in every message document.
-const CONTENT_MAX_BYTES = 15872;
-const CONTENT_CEILING_BYTES = 24576;
+const CONTENT_MAX_BYTES = 8192;
+const CONTENT_CEILING_BYTES = 12288;
 
 // `experiment/hints.js`, its own bundle and not chrome runtime code.
-const HINTS_MAX_BYTES = 20218;
-const HINTS_CEILING_BYTES = 20480;
+const HINTS_MAX_BYTES = 10752;
+const HINTS_CEILING_BYTES = 16384;
 
 // `content/compose_keys.js`, registered into every compose body.
-const COMPOSE_MAX_BYTES = 4012;
-const COMPOSE_CEILING_BYTES = 8192;
+const COMPOSE_MAX_BYTES = 512;
+const COMPOSE_CEILING_BYTES = 1024;
 
 // `experiment/composewin.js`, the key runtime of the compose windows. See docs/design.md, "Compose window bundle".
-const COMPOSEWIN_MAX_BYTES = 11776;
-const COMPOSEWIN_CEILING_BYTES = 15360;
+const COMPOSEWIN_MAX_BYTES = 6144;
+const COMPOSEWIN_CEILING_BYTES = 9216;
 
 // `experiment/menukeys.js`, the keys that move an open native menu, hooked into every window at startup. See docs/design.md, "Menu keys bundle".
-const MENUKEYS_MAX_BYTES = 5632;
-const MENUKEYS_CEILING_BYTES = 8192;
+const MENUKEYS_MAX_BYTES = 3072;
+const MENUKEYS_CEILING_BYTES = 5120;
 
 // `experiment/pages.js`, the key runtime of the tabs that are not the mail tab.
-const PAGES_MAX_BYTES = 25088;
-const PAGES_CEILING_BYTES = 34816;
+const PAGES_MAX_BYTES = 12288;
+const PAGES_CEILING_BYTES = 18432;
 
 // `content/page_keys.js`, the message key script that runs on the own pages (the help site).
-const PAGE_KEYS_MAX_BYTES = 15872;
-const PAGE_KEYS_CEILING_BYTES = 32768;
+const PAGE_KEYS_MAX_BYTES = 8192;
+const PAGE_KEYS_CEILING_BYTES = 12288;
 
 // `experiment/key_matcher.sys.mjs`, the one copy of the key matcher that `keys.js` and `pages.js` load at startup.
-const KEY_MATCHER_MAX_BYTES = 7168;
-const KEY_MATCHER_CEILING_BYTES = 10752;
+const KEY_MATCHER_MAX_BYTES = 3584;
+const KEY_MATCHER_CEILING_BYTES = 6144;
 
 // `content/key_matcher.js`, the one copy of the key matcher that `message_display.js` and `page_keys.js` read from the global it sets.
-const CONTENT_KEY_MATCHER_MAX_BYTES = 8704;
-const CONTENT_KEY_MATCHER_CEILING_BYTES = 12288;
+const CONTENT_KEY_MATCHER_MAX_BYTES = 4096;
+const CONTENT_KEY_MATCHER_CEILING_BYTES = 6144;
 
 // `experiment/page_actor_child.sys.mjs`, the page actor's child, which runs in the process of every web page and other add-on's page a tab shows.
-const ACTOR_CHILD_MAX_BYTES = 8704;
-const ACTOR_CHILD_CEILING_BYTES = 11264;
+const ACTOR_CHILD_MAX_BYTES = 5120;
+const ACTOR_CHILD_CEILING_BYTES = 8192;
 
 // `experiment/page_actor_parent.sys.mjs`, the page actor's parent, loaded with the pages bundle.
-const ACTOR_PARENT_MAX_BYTES = 5632;
-const ACTOR_PARENT_CEILING_BYTES = 9216;
+const ACTOR_PARENT_MAX_BYTES = 3072;
+const ACTOR_PARENT_CEILING_BYTES = 5120;
 
 // `experiment/page_hints_child.sys.mjs`, the page actor's hint labels, which a child loads on the first hint pick in its process.
-const ACTOR_HINTS_MAX_BYTES = 9216;
-const ACTOR_HINTS_CEILING_BYTES = 10240;
+const ACTOR_HINTS_MAX_BYTES = 5120;
+const ACTOR_HINTS_CEILING_BYTES = 8192;
 
 // `experiment/context.js`, the context menu key (`, m`), loaded on the first call. It holds the row, header and compose field dispatch and the registration of the menu actor. See docs/design.md, "Context menu bundle".
-const CONTEXT_MAX_BYTES = 5691;
-const CONTEXT_CEILING_BYTES = 9216;
+const CONTEXT_MAX_BYTES = 3072;
+const CONTEXT_CEILING_BYTES = 5120;
 
 // `experiment/context_actor_child.sys.mjs`, the context menu actor. It has no parent half and no `matches`, so a window global loads it only when `, m` meets a message body, a compose body or a page tab.
-const CONTEXT_ACTOR_MAX_BYTES = 1898;
-const CONTEXT_ACTOR_CEILING_BYTES = 3072;
+const CONTEXT_ACTOR_MAX_BYTES = 1024;
+const CONTEXT_ACTOR_CEILING_BYTES = 2048;
 
 // `experiment/filter.js`, the add-on's own quick filter for the list and date terms, loaded on the first `filter.set` call: the first `b m l` or `b m d`, typed or keyed. See docs/design.md, "Filter bundle".
-const FILTER_MAX_BYTES = 5632;
-const FILTER_CEILING_BYTES = 8192;
+const FILTER_MAX_BYTES = 3072;
+const FILTER_CEILING_BYTES = 5120;
 
 // Reads this file for every `*_MAX_BYTES` const, so a new guard without a `*_CEILING_BYTES` fails the build.
 const own_source = readFileSync(fileURLToPath(import.meta.url), "utf8");
@@ -171,6 +171,12 @@ const shared_key_matcher_plugin = (stand_in) => ({
 const PARENT_MATCHER_SWAP = shared_key_matcher_plugin("src/chrome/shared_key_matcher.ts");
 const CONTENT_MATCHER_SWAP = shared_key_matcher_plugin("src/content/shared_key_matcher.ts");
 
+// The size an in-memory minified build of the same entry, plugins and footer comes to. The guards count these bytes. dist keeps the readable files, which the store review reads. `keepNames` stays off, since no code reads a function name.
+const minified_bytes = async (options) => {
+    const result = await build({ ...options, minify: true, write: false, metafile: false });
+    return result.outputFiles[0].contents.length;
+};
+
 const shared_options = {
     bundle: true,
     format: "iife",
@@ -190,41 +196,47 @@ const background = await build({ ...shared_options, entryPoints: ["src/backgroun
 const parent_sizes = [];
 for (const parent of PARENTS) {
     const outfile = join(out_dir, "experiment", `${parent.name}.js`);
-    const result = await build({ ...shared_options, entryPoints: [parent.entry], outfile, globalName: parent.global_name, footer: { js: parent.footer }, plugins: SHARED_KEY_MATCHER_PARENTS.has(parent.name) ? [PARENT_MATCHER_SWAP] : [] });
+    const options = { ...shared_options, entryPoints: [parent.entry], outfile, globalName: parent.global_name, footer: { js: parent.footer }, plugins: SHARED_KEY_MATCHER_PARENTS.has(parent.name) ? [PARENT_MATCHER_SWAP] : [] };
+    const result = await build(options);
     writeFileSync(join(out_dir, "meta", `parent_${parent.name}.json`), JSON.stringify(result.metafile));
     copyFileSync(join(root, "src", "experiment", `${parent.name}.schema.json`), join(out_dir, "experiment", `${parent.name}.schema.json`));
-    parent_sizes.push([parent.name, statSync(outfile).size]);
+    parent_sizes.push([parent.name, await minified_bytes(options)]);
 }
 const actor_sizes = [];
 for (const actor of ACTORS) {
     const outfile = join(out_dir, "experiment", `${actor.name}.sys.mjs`);
-    const result = await build({ ...shared_options, format: "esm", entryPoints: [actor.entry], outfile });
+    const options = { ...shared_options, format: "esm", entryPoints: [actor.entry], outfile };
+    const result = await build(options);
     writeFileSync(join(out_dir, "meta", `${actor.name}.json`), JSON.stringify(result.metafile));
-    actor_sizes.push([actor, statSync(outfile).size]);
+    actor_sizes.push([actor, await minified_bytes(options)]);
 }
 writeFileSync(join(out_dir, "meta", "background.json"), JSON.stringify(background.metafile));
 // The manifest and the own pages load this before `message_display.js` and `page_keys.js`. Its `var` global is how they reach it: the scripts of one message document share a sandbox, and the scripts of a page share its window.
 const content_key_matcher_file = join(out_dir, "content", "key_matcher.js");
-const content_key_matcher = await build({ ...shared_options, entryPoints: ["src/shared/key_matcher.ts"], outfile: content_key_matcher_file, globalName: "desertbird_key_matcher" });
+const content_key_matcher_options = { ...shared_options, entryPoints: ["src/shared/key_matcher.ts"], outfile: content_key_matcher_file, globalName: "desertbird_key_matcher" };
+const content_key_matcher = await build(content_key_matcher_options);
 writeFileSync(join(out_dir, "meta", "content_key_matcher.json"), JSON.stringify(content_key_matcher.metafile));
-const content_key_matcher_bytes = statSync(content_key_matcher_file).size;
+const content_key_matcher_bytes = await minified_bytes(content_key_matcher_options);
 
 const message_display_file = join(out_dir, "content", "message_display.js");
-const message_display = await build({ ...shared_options, entryPoints: ["src/content/message_display.ts"], outfile: message_display_file, plugins: [CONTENT_MATCHER_SWAP] });
+const message_display_options = { ...shared_options, entryPoints: ["src/content/message_display.ts"], outfile: message_display_file, plugins: [CONTENT_MATCHER_SWAP] };
+const message_display = await build(message_display_options);
 writeFileSync(join(out_dir, "meta", "message_display.json"), JSON.stringify(message_display.metafile));
-const message_display_bytes = statSync(message_display_file).size;
+const message_display_bytes = await minified_bytes(message_display_options);
 
 // The own pages (the help site) run the message key script from one shared bundle, since a content tab gets no script from the manifest.
 const page_keys_file = join(out_dir, "content", "page_keys.js");
-const page_keys = await build({ ...shared_options, entryPoints: ["src/content/page_keys.ts"], outfile: page_keys_file, plugins: [CONTENT_MATCHER_SWAP] });
+const page_keys_options = { ...shared_options, entryPoints: ["src/content/page_keys.ts"], outfile: page_keys_file, plugins: [CONTENT_MATCHER_SWAP] };
+const page_keys = await build(page_keys_options);
 writeFileSync(join(out_dir, "meta", "page_keys.json"), JSON.stringify(page_keys.metafile));
-const page_keys_bytes = statSync(page_keys_file).size;
+const page_keys_bytes = await minified_bytes(page_keys_options);
 
 // The compose script is registered by the background with `composeScripts.register`, so the manifest does not name it.
 const compose_keys_file = join(out_dir, "content", "compose_keys.js");
-const compose_keys = await build({ ...shared_options, entryPoints: ["src/content/compose_keys.ts"], outfile: compose_keys_file });
+const compose_keys_options = { ...shared_options, entryPoints: ["src/content/compose_keys.ts"], outfile: compose_keys_file };
+const compose_keys = await build(compose_keys_options);
 writeFileSync(join(out_dir, "meta", "compose_keys.json"), JSON.stringify(compose_keys.metafile));
-const compose_keys_bytes = statSync(compose_keys_file).size;
+const compose_keys_bytes = await minified_bytes(compose_keys_options);
 
 // The command line page is an ordinary extension page. The overlay parent loads it into the window.
 await build({ ...shared_options, entryPoints: ["src/overlay/cmdline.ts"], outfile: join(out_dir, "overlay", "cmdline.js") });
