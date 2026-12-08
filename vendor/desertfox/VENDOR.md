@@ -13,6 +13,7 @@ The folder mirrors `src/shared/` (the theme files are `themes.ts`, `theme_names.
 - `tools/vendor_desertfox.sh <desertfox-checkout>` writes the pinned files, applies `local_edits.patch` and rewrites the table below.
 - `tools/vendor_desertfox.sh --verify <desertfox-checkout>` diffs this folder against the pin plus the patch. It reads the checkout with `git show`, never its working tree.
 - `npm run defaults:check [<desertfox-checkout>]` compares the setting defaults with the table at the pin (see Setting defaults). It skips with a warning when no checkout is given and `DESERTFOX_DIR` is unset.
+- `npm run keys:check [<desertfox-checkout>] [--ref <rev>]` compares the mail tab keys with the DesertFox normal mode keys at the pin. It skips with a warning when no checkout is given and `DESERTFOX_DIR` is unset. After a re-vendor to a newer pin, run it and update `tools/key_parity.json`.
 - `npm test` runs `test/vendor.test.ts`. It re-hashes each file against the table and fails on a change that has no new row, or an edit with no entry below.
 
 ## Local edits

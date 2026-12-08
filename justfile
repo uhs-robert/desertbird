@@ -55,6 +55,10 @@ install_deps:
 settings-defaults checkout=env('DESERTFOX_DIR', ''):
     DESERTFOX_DIR={{quote(checkout)}} npm run --silent defaults:check
 
+# Compare the mail tab keys with the DesertFox normal mode keys at the pin, against the allow list in tools/key_parity.json. The checkout is the argument or DESERTFOX_DIR, and the check skips with a warning when neither is set.
+key-parity checkout=env('DESERTFOX_DIR', ''):
+    DESERTFOX_DIR={{quote(checkout)}} npm run --silent keys:check
+
 # Open a visible Betterbird (or Thunderbird with `--app thunderbird`) with a worktree's build in a throwaway profile. Each argument after the worktree is one `name value` setting hint, quoted, for example 'toast_ms 3000'. An agent runs it on the maintainer's display only for a hand check the maintainer asked for, and tests the tool only in a nested headless session.
 [positional-arguments]
 owner-test worktree="." *args:
