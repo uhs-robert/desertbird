@@ -1,4 +1,4 @@
-// The relative pane keys in the mail tab: H and Alt+h go one pane left, L and Alt+l one pane right, and each stops at the edge. It takes the helpers of `run.mjs` as arguments.
+// The relative pane keys in the mail tab: H and Alt+h go one pane left, L and Alt+l one pane right, and each stops at the edge. With a `layout`, `e j` and `e k` run too. It takes the helpers of `run.mjs` as arguments.
 
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 const ALT = (key) => ["-M", "alt", key, "-m", "alt"];
 const first_selected = (state) => state.selected[0]?.header_id ?? null;
 
-export async function run_pane_moves(instance, ctx) {
+export async function run_pane_moves(instance, ctx, { layout = null } = {}) {
   const { check, shot, key_and_state, wait_state, wait_for_state } = ctx;
   const app = instance.app;
   const kind = instance.kind ?? "default";
@@ -20,6 +20,8 @@ export async function run_pane_moves(instance, ctx) {
   // The Inbox threads open collapsed and show a summary, so the second last row, a single message, is the one that lets the message pane take the focus.
   await key_and_state(instance, ["k"], { what: "k to select the second last row", until: (state) => first_selected(state) !== null && first_selected(state) === state.listed.at(-2) });
   const row = first_selected(await instance.ask("state"));
+  // L reaches the message pane only once its body script is live, and the key goes once. A piece that starts here with no step before it presses L while the message still loads.
+  await wait_for_state(instance, { what: "the selected message to show in the pane", until: (state) => state.displayed.length === 1 && state.displayed[0].header_id === row, show: (state) => `displayed ${state.displayed.length}` });
 
   // Native Down tells the focused pane: it moves the folder in the folder pane, the selection in the thread list, and nothing in the message. The probe puts the selection back, so it changes no row.
   const probe = async () => {
@@ -61,6 +63,22 @@ export async function run_pane_moves(instance, ctx) {
   await move("Alt+h in the thread list focuses the folder pane", ALT("h"), "folders");
   await move("Alt+h in the folder pane stays: it is the first pane", ALT("h"), "folders");
   await move("Alt+l in the folder pane focuses the thread list", ALT("l"), "threads");
+
+  // The up and down keys read the boxes on screen, so they need a layout the profile pins (the panes_classic and panes_vertical kinds). In the classic layout the message pane lies below the thread list and the folder pane beside both, and in the vertical layout nothing lies above or below.
+  if (layout === "classic") {
+    await move("e j in the thread list focuses the message pane below it", ["ej"], "message");
+    await move("e j in the message pane stays: nothing lies below it", ["ej"], "message");
+    await move("e k in the message pane focuses the thread list above it", ["ek"], "threads");
+    await move("e k in the thread list stays: nothing lies above it", ["ek"], "threads");
+  }
+  if (layout === "vertical") {
+    await move("e j in the thread list stays in the vertical layout", ["ej"], "threads");
+    await move("e k in the thread list stays in the vertical layout", ["ek"], "threads");
+    await move("L in the thread list focuses the message pane", ["L"], "message");
+    await move("e j in the message pane stays in the vertical layout", ["ej"], "message");
+    await move("e k in the message pane stays in the vertical layout", ["ek"], "message");
+    await move("H in the message pane focuses the thread list", ["H"], "threads");
+  }
 
   await wait_for_state(instance, { what: "the selection to stay on the row", until: (state) => first_selected(state) === row, show: (state) => `selected ${first_selected(state)}` });
 }

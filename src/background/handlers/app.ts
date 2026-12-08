@@ -47,7 +47,7 @@ export async function resize_pane(scope: AppScope, args: CheckedArgs): Promise<v
 }
 
 // Past the end the focus just stays, with no toast: the key does nothing, as at the end of a list.
-export const focus_pane_beside = (side: "left" | "right") => async (scope: AppScope): Promise<void> => void (await in_mail_panes(() => scope.api.app.paneFocus({ windowId: scope.window_id, pane: side })));
+export const focus_pane_beside = (side: "left" | "right" | "up" | "down") => async (scope: AppScope): Promise<void> => void (await in_mail_panes(() => scope.api.app.paneFocus({ windowId: scope.window_id, pane: side })));
 
 // A message window only: in the mail tab the list steps with `] u` and the thread keys. The Experiment answers false for a window with no message list (an .eml) and at the first or last message, and never wraps.
 export async function step_message(scope: HandlerScope<AppHandlerApi & MainWindowApi>, args: CheckedArgs): Promise<void> {

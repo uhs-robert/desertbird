@@ -466,10 +466,10 @@ export interface FilterApi {
 
 export type Pane = "folders" | "threads" | "message";
 
-/** `left` and `right` name the pane beside the focused one, in the order folders, threads, message. The answer is false, with the focus left where it was, when the target pane is hidden, shows neither a message nor the start page, or lies past the end. */
+/** `left` and `right` name the pane beside the focused one, in the order folders, threads, message. `up` and `down` name the pane above or below it on screen, which no order gives. The answer is false, with the focus left where it was, when the target pane is hidden, shows neither a message nor the start page, or lies past the end. */
 export interface AppPaneFocusArgs {
     windowId: number;
-    pane: Pane | "left" | "right";
+    pane: Pane | "left" | "right" | "up" | "down";
 }
 
 /** The way a pane border moves: the border of the focused pane goes left, right, up or down, or both splitters go back to their default sizes. */

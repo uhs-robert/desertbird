@@ -40,7 +40,7 @@ const STEP_PX = 24;
 const STORE_URL = "chrome://messenger/content/messenger.xhtml";
 const STORE_IDS = { folderPaneSplitter: "folderPaneBox", messagePaneSplitter: "messagepaneboxwrapper" } as const;
 
-const PANE_IDS = ["folderPane", "threadPane", "messagePane"];
+export const PANE_IDS = ["folderPane", "threadPane", "messagePane"];
 
 /**
  * Moves the border of the pane at index `pane` (0 folders, 1 threads, 2 message) by `steps` steps toward `direction`. A border is a splitter that touches the pane on the axis of the move and overlaps it on the other axis, whichever pane the splitter sizes. A pane with two borders moves the one after it.
