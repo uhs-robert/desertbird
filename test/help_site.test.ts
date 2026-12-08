@@ -122,9 +122,77 @@ test("a page that does not scroll has no end to reach", () => {
     assert.equal(at_page_end(400, 800, 1200), true);
 });
 
-test("home.html carries the layout sheets and the key scripts, with home.js first", () => {
+test("home.html carries the layout sheets and the key scripts, like the other pages", () => {
     const html = readFileSync(join(root, "src", "help", "home.html"), "utf8");
     assert.match(html, /href="page_base\.css"[\s\S]*href="page_layout\.css"/);
     const scripts = [...html.matchAll(/<script src="([^"]+)">/g)].map((match) => match[1]);
-    assert.deepEqual(scripts, ["home.js", "../content/key_matcher.js", "../content/page_keys.js"]);
+    assert.deepEqual(scripts, ["../content/key_matcher.js", "../content/page_keys.js", "home.js"]);
+});
+
+test("Escape closes an open drawer and goes no further, but a hidden menu button leaves Escape alone", async () => {
+    const { document } = await draw("#/");
+    const { close_drawer_on_escape } = await import("../src/help/sidebar.ts");
+    const help = document.querySelector(".desertfox-help")!;
+    const toggle = document.querySelector<HTMLElement>(".desertfox-help-menu-toggle")!;
+    toggle.click();
+    assert.ok(help.classList.contains("desertfox-help-drawer-open"));
+    // jsdom lays nothing out, so the button counts as shown only when it reports a box.
+    (toggle as unknown as { getClientRects: () => unknown[] }).getClientRects = () => [{}];
+    const event = new (document.defaultView as unknown as { KeyboardEvent: typeof KeyboardEvent }).KeyboardEvent("keydown", { key: "Escape", cancelable: true });
+    close_drawer_on_escape(event);
+    assert.ok(!help.classList.contains("desertfox-help-drawer-open"));
+    assert.equal(event.defaultPrevented, true);
+    assert.equal(document.activeElement, toggle);
+    toggle.click();
+    (toggle as unknown as { getClientRects: () => unknown[] }).getClientRects = () => [];
+    const wide = new (document.defaultView as unknown as { KeyboardEvent: typeof KeyboardEvent }).KeyboardEvent("keydown", { key: "Escape", cancelable: true });
+    close_drawer_on_escape(wide);
+    assert.equal(wide.defaultPrevented, false);
+});
+
+/** Runs the real `main.ts` against `home.html` and returns the window, so a test can change the hash. */
+async function run_main(hash: string) {
+    const html = readFileSync(join(root, "src", "help", "home.html"), "utf8").replace(/<link[^>]*>|<script[^>]*><\/script>/g, "");
+    const dom = new JSDOM(html, { url: `moz-extension://x/help/home.html${hash}` });
+    const messenger = { storage: { local: { get: async () => ({}) }, onChanged: { addListener: () => {} } } };
+    const scrolled: unknown[][] = [];
+    dom.window.scrollTo = ((...args: unknown[]) => void scrolled.push(args)) as typeof dom.window.scrollTo;
+    Object.assign(globalThis, { window: dom.window, document: dom.window.document, location: dom.window.location, messenger });
+    await import(`../src/help/main.ts?run=${Math.random()}`);
+    return { window: dom.window, document: dom.window.document, scrolled };
+}
+
+test("the first load keeps the browser's focus and scroll, and a move to another page lands on its title", async () => {
+    const { window, document, scrolled } = await run_main("#/");
+    assert.equal(document.querySelector("h1")?.textContent, "Home");
+    assert.deepEqual(scrolled, []);
+    assert.notEqual(document.activeElement, document.querySelector("h1"));
+    window.location.hash = "#/commands";
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(document.querySelector("h1")?.textContent, "Commands");
+    assert.deepEqual(scrolled, [[0, 0]]);
+    assert.equal(document.activeElement, document.querySelector("h1"));
+});
+
+test("a section route scrolls to and focuses its heading, and a window blur closes the drawer", async () => {
+    const { window, document, scrolled } = await run_main("#/");
+    const heading = document.createElement("h2");
+    heading.id = "commands-msg";
+    heading.tabIndex = -1;
+    let scrolled_into_view = false;
+    heading.scrollIntoView = () => void (scrolled_into_view = true);
+    const original_replace = document.getElementById("root")!.replaceChildren.bind(document.getElementById("root"));
+    document.getElementById("root")!.replaceChildren = (...nodes: (Node | string)[]) => {
+        original_replace(...nodes);
+        document.querySelector(".desertfox-help-page")!.append(heading);
+    };
+    window.location.hash = "#section=commands/msg";
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.ok(scrolled_into_view);
+    assert.equal(document.activeElement, heading);
+    assert.deepEqual(scrolled, []);
+    document.querySelector<HTMLElement>(".desertfox-help-menu-toggle")!.click();
+    assert.ok(document.querySelector(".desertfox-help-drawer-open"));
+    window.dispatchEvent(new window.Event("blur"));
+    assert.equal(document.querySelector(".desertfox-help-drawer-open"), null);
 });
