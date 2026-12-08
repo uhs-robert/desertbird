@@ -103,7 +103,7 @@ export function create_config_store(api: ConfigStorage, options: StoreOptions = 
     };
 }
 
-// One store and one queue for every writer of the setting overrides that edits what it just read (`:set`, `:toggle`, `:unset`, `notify.toggle`). Two such edits at once would read the same map and the later write would drop the earlier change. One store per storage object also keeps one cache, so a read after a write never sees the old map. The options page save is not in the queue.
+// One store and one queue for every writer of the setting overrides that edits what it just read (`:set`, `:toggle`, `:unset`, `notify.toggle`). Two such edits at once would read the same map and the later write would drop the earlier change. One store per storage object also keeps one cache, so a read after a write never sees the old map. The queue orders the writes of one page only, so the options page sends its changes to the background (`options_requests.ts`) and does not write here itself.
 const shared_stores = new WeakMap<object, ConfigStore>();
 let edit_queue: Promise<unknown> = Promise.resolve();
 

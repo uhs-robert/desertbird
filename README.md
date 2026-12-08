@@ -68,8 +68,8 @@ The other permissions are the ones the commands need:
 | `tabs` | Tab keys |
 | `clipboardWrite` | The yank keys |
 | `downloads` | `ga` saves attachments to `Downloads/DesertBird/` |
-| `addressBooks` (optional) | The bridge contact lookup. Thunderbird asks for it when you save `bridge_share_contacts` as true. The add-on only searches contacts |
-| `nativeMessaging` (optional) | The native host. Thunderbird asks for it when you save `external_editor` or `bridge` as true on the options page |
+| `addressBooks` (optional) | The bridge contact lookup. Thunderbird asks for it when you set `bridge_share_contacts` to true on the options page. The add-on only searches contacts |
+| `nativeMessaging` (optional) | The native host. Thunderbird asks for it when you set `external_editor` or `bridge` to true on the options page |
 
 DesertBird makes no network request of its own. See [docs/privacy.md](docs/privacy.md).
 
@@ -97,7 +97,7 @@ The host adds two things: editing a message in your own editor, and the bridge t
 
    The hashes come from the same release as the scripts, so they catch a damaged download and not a changed release. The installer writes the host files under `~/.local/share/desertfox/` and the host manifests under `~/.mozilla/native-messaging-hosts/`, including the `desertbird_host` and `desertbird_bridge` manifests for DesertBird and the `desertfox_host.json` and `desertfox_bridge.json` manifests for DesertFox Firefox. It also links `~/.local/bin/desertfox`. If a regular file already sits there, the installer keeps it and prints the path of the installed command line to run instead. Put `~/.local/bin` on your `PATH` to use the `desertfox` command line.
 
-   The installer ends with "Return to Firefox or Thunderbird and press the permission button on the extension's page". For DesertBird this means step 3 below: turn on `external_editor` or `bridge` in the DesertBird options, press Save and allow the `nativeMessaging` prompt.
+   The installer ends with "Return to Firefox or Thunderbird and press the permission button on the extension's page". For DesertBird this means step 3 below: set `external_editor` or `bridge` to true in the DesertBird options and allow the `nativeMessaging` prompt.
 
 2. Create `~/.config/desertfox/editor.toml` and name your editor. The host has no default. This example opens Neovim in a floating `foot` terminal and quits after one save:
 
@@ -108,7 +108,7 @@ The host adds two things: editing a message in your own editor, and the bridge t
 
    The terminal must stay in the foreground until the editor quits. The [host README](https://github.com/uhs-robert/desertfox/blob/main/host/README.md) explains each field.
 
-3. On the DesertBird options page, set `external_editor` to true and press Save. Thunderbird asks once for the `nativeMessaging` permission. Allow it.
+3. On the DesertBird options page, set `external_editor` to true. Thunderbird asks once for the `nativeMessaging` permission. Allow it.
 
 4. Open a compose window, click in the body and press `Ctrl+E`. Save and quit the editor, and the text goes back into the draft. Without the host or the file, `Ctrl+E` shows a message that names what is missing.
 
@@ -257,7 +257,7 @@ Open a group for the details. [docs/keymap.md](docs/keymap.md) lists every defau
 - A user binding on `i`, on `Escape` or on a chord has no effect there. The other keys are rebindable.
 - A small `-- INSERT --` or `-- NORMAL --` label shows the mode at the bottom right. The body and the To, Cc, Bcc and Subject fields share one mode: `Escape` in any of them enters normal mode and `i` returns to typing.
 - In normal mode, `gt`, `gc`, `gb`, `gs` and `gm` jump to To, Cc, Bcc, Subject and the body. `gS` sends the message through Thunderbird's own send command, with its checks, but only while the `compose_send` setting is on. The setting is off by default. With it off, `gS` does nothing and the which-key popup leaves it out.
-- External editor: it is off by default. Turn on the `external_editor` setting on the options page and press Save. Thunderbird asks once for the `nativeMessaging` permission, which the editor needs to reach the native host. Then press `Ctrl+E` in the body. With the setting on, `e` in normal mode does the same.
+- External editor: it is off by default. Set `external_editor` to true on the options page. Thunderbird asks once for the `nativeMessaging` permission, which the editor needs to reach the native host. Then press `Ctrl+E` in the body. With the setting on, `e` in normal mode does the same.
 - The DesertFox native host opens your editor on the message text, and DesertBird writes the result back when you save and quit. The host runs the command in its `editor.toml` and has no default, so the host and that file must be set up first. The add-on reaches the host through its `desertbird_host` manifest.
 - DesertBird writes back only when the text changed and the body in the window did not change meanwhile, and says why otherwise. Closing or sending the compose window while the editor is open discards the edited text. DesertBird keeps waiting for the editor, so the host can delete its scratch file when the editor closes.
 - In an HTML message only your own text goes to the editor, as Markdown in a `.md` file. The quote, a forwarded message and the signature stay as Thunderbird wrote them. A reply with your text on both sides of the quote is refused.
@@ -279,10 +279,10 @@ Open a group for the details. [docs/keymap.md](docs/keymap.md) lists every defau
 <details>
 <summary><b>🎨 Make it yours</b></summary>
 
-- Change settings and rebind keys on the options page. A binding the compiler skips blocks the save, so a typo never reaches storage.
+- Change settings and rebind keys on the options page. Each change saves at once, with no Save button. A bad value or a binding the compiler skips is not saved and shows why under its field or in its row, so a typo never reaches storage.
 - Pick one of the 16 Oasis themes with the `theme` setting. The options page, the which-key popup, the command line and the mode label follow it.
 - Choose when the mode label shows with `mode_indicator`.
-- Bridge: it is off by default and nothing connects until you turn it on. See [docs/privacy.md](docs/privacy.md) for what it can pass to programs on your own computer. The `bridge` setting lets the DesertFox bridge host connect, so a desktop bar can show the mode and a script can run a few safe commands, such as `pane.toggle folder` or `step.unread`. The add-on needs the `nativeMessaging` permission for this. It is an optional permission: Thunderbird shows "Exchange messages with programs other than Thunderbird" as a prompt when you turn `bridge` on and press Save on the options page. If you deny it, the setting is not saved. Nothing connects while `bridge` is off, which is the default. While it is on, the add-on sends the mode of the focused window and the ids of that window and its active tab, plus the list of commands the bridge allows. Commands that send mail, delete it for good or open a link never run through the bridge. Archive, trash and move run only when `bridge_allow_actions` is on and you press `y` on a prompt in Thunderbird.
+- Bridge: it is off by default and nothing connects until you turn it on. See [docs/privacy.md](docs/privacy.md) for what it can pass to programs on your own computer. The `bridge` setting lets the DesertFox bridge host connect, so a desktop bar can show the mode and a script can run a few safe commands, such as `pane.toggle folder` or `step.unread`. The add-on needs the `nativeMessaging` permission for this. It is an optional permission: Thunderbird shows "Exchange messages with programs other than Thunderbird" as a prompt when you set `bridge` to true on the options page. If you deny it, the setting is not saved. Nothing connects while `bridge` is off, which is the default. While it is on, the add-on sends the mode of the focused window and the ids of that window and its active tab, plus the list of commands the bridge allows. Commands that send mail, delete it for good or open a link never run through the bridge. Archive, trash and move run only when `bridge_allow_actions` is on and you press `y` on a prompt in Thunderbird.
 
 Five more settings, each off by default and each inert while `bridge` is off, let a script read mail or look up a contact:
 
@@ -292,7 +292,7 @@ Five more settings, each off by default and each inert while `bridge` is off, le
 | `bridge_share_headers` | Sender, subject, date and read and flagged state of the messages in one folder, at most 200 at a time. Needs `bridge_share_folders` on too |
 | `bridge_share_bodies` | The text of one message, with `bridge_share_headers` on too. HTML turns into plain text, the text is cut at 64 KiB, and an encrypted message is never sent |
 | `bridge_share_attachments` | Attachment names, sizes and types. Never the files |
-| `bridge_share_contacts` | Name and email address of at most 20 contacts that match a search of at least 2 characters per word, in the address books on your device (LDAP books are not searched, and a synced CardDAV book is). Needs the optional `addressBooks` permission, which Thunderbird asks for when you save this setting as true. No phone, address, note, photo or mailing list |
+| `bridge_share_contacts` | Name and email address of at most 20 contacts that match a search of at least 2 characters per word, in the address books on your device (LDAP books are not searched, and a synced CardDAV book is). Needs the optional `addressBooks` permission, which Thunderbird asks for when you set this setting to true on the options page. No phone, address, note, photo or mailing list |
 
 With all five off, the bridge sends no mail, no folder names, no tags and no contacts.
 
@@ -312,7 +312,7 @@ Saving a draft needs the `compose.save` permission, which Thunderbird shows on i
 - Thunderbird 153 does not support action buttons on notifications, so DesertBird notifications have none.
 - Some keys stay Thunderbird's, such as `Ctrl+Enter` and `Ctrl+S` in the compose window. A single key that is missing from a table reaches Thunderbird. See [docs/thunderbird-behavior.md](docs/thunderbird-behavior.md).
 - The privileged part is an Experiment, and it can break when Thunderbird internals change between ESR releases. A fixed table of calls keeps the breakage in one small file. See [Risks](docs/design.md#risks).
-- The `nativeMessaging` permission is optional. The options page asks for it when you save `external_editor` or `bridge` as true. The `addressBooks` permission is optional too and is asked for when you save `bridge_share_contacts` as true. `:permissions.grant nativeMessaging` (or `addressBooks`) opens a page with a Grant button for the same prompt, and the bridge connects after it with no restart. A key or a bridge start with no grant refuses with a message that says how to grant it. The native host itself is optional too.
+- The `nativeMessaging` permission is optional. The options page asks for it when you set `external_editor` or `bridge` to true. The `addressBooks` permission is optional too and is asked for when you set `bridge_share_contacts` to true. `:permissions.grant nativeMessaging` (or `addressBooks`) opens a page with a Grant button for the same prompt, and the bridge connects after it with no restart. A key or a bridge start with no grant refuses with a message that says how to grant it. The native host itself is optional too.
 - A first install opens the help page once. An update does not.
 
 ## 🔒 Privacy

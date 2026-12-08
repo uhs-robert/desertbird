@@ -62,6 +62,14 @@ test("the store keeps nine slots, pads short lists and drops bad entries", async
     assert.equal(migrate_quick_reply_record(undefined), undefined);
 });
 
+test("write_slot changes its one slot, and two quick writes both land", async () => {
+    const storage = fake_storage();
+    const store = create_quick_reply_store({ storage: storage.api });
+    await store.write_all(["a", "b", "c"]);
+    await Promise.all([store.write_slot(1, "first"), store.write_slot(3, "third"), store.write_slot(1, "first again")]);
+    assert.deepEqual((storage.data[QUICK_REPLY_STORAGE_KEY] as { slots: string[] }).slots.slice(0, 4), ["first again", "b", "third", ""]);
+});
+
 test("g r 1 pressed in a message tab replies to the displayed message and not to the mail tab selection", async () => {
     const { api, calls } = fake_api({ messages: [...MESSAGES, { id: 9, headerMessageId: "m9", folder: { accountId: "a1" } }], quick_replies: ["Thanks."] });
     const router = create_router(registry, api);
