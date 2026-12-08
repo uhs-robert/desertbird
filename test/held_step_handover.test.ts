@@ -1,4 +1,4 @@
-// The hand-over of a `]` or `[` hold across a message load in a message window: the record a held `step.message` leaves in the background, and the one `body.resume` of the next document that takes it.
+// The hand-over of a `]` or `[` hold across a message load in a message window: the record a held `step.message` leaves in the background, and the `body.tree` answer of the next document that takes it.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -10,6 +10,7 @@ import { MESSAGE_WINDOW_TYPE } from "../src/background/window_types.ts";
 const WINDOW = 7;
 const TAB = 3;
 const in_window = { tab: { id: TAB, windowId: WINDOW } };
+type Sender = { tab?: { id?: number; windowId?: number } };
 
 function setup(ran: (command: string) => boolean = () => true) {
     const loaded: number[] = [];
@@ -27,15 +28,19 @@ function setup(ran: (command: string) => boolean = () => true) {
         run: async (invocation) => ran(invocation.command),
     });
     const step = (held: unknown = ["]"], command = "step.message", sender = in_window) => handle({ type: "body.invoke", command, args: { direction: "next", unread: true }, count: 1, held }, sender);
-    const resume = (sender: { tab?: { id?: number; windowId?: number } } = in_window) => handle({ type: "body.resume" }, sender);
-    return { step, resume, loaded, display: (tab = in_window.tab) => displayed(tab), set_window_type: (type: string) => void (window_type = type) };
+    const tree_answer = (sender: Sender = in_window) => handle({ type: "body.tree" }, sender);
+    // The held group of a new document's `body.tree` answer, or null with none.
+    const resume = async (sender: Sender = in_window) => ((await tree_answer(sender)) as { held?: string[] }).held ?? null;
+    const report = (held: boolean, sender = in_window) => handle({ type: "body.pending", keys: held ? ["]"] : [], ...(held && { held }) }, sender);
+    return { step, tree_answer, resume, report, loaded, display: (tab = in_window.tab) => displayed(tab), set_window_type: (type: string) => void (window_type = type) };
 }
 
-test("a held step leaves its group for the next document of the tab, which takes it once", async () => {
-    const { step, resume } = setup();
+test("a held step leaves its group for the next document of the tab, which gets it with its tree", async () => {
+    const { step, tree_answer } = setup();
+    assert.deepEqual(await tree_answer(), { tree: "window_tree" }, "no step, no hold");
     await step();
-    assert.deepEqual(await resume(), ["]"]);
-    assert.equal(await resume(), null, "a second document gets nothing");
+    assert.deepEqual(await tree_answer(), { tree: "window_tree", held: ["]"] });
+    assert.deepEqual(await tree_answer(), { tree: "window_tree" }, "a second document gets nothing");
 });
 
 test("the record reaches no other tab, no other window and no other tree", async () => {
@@ -48,11 +53,13 @@ test("the record reaches no other tab, no other window and no other tree", async
     const other_window = setup();
     await other_window.step();
     assert.equal(await other_window.resume({ tab: { id: TAB, windowId: 8 } }), null);
+    assert.deepEqual(other_window.loaded, [WINDOW], "the panel the load kept up closes");
 
     const other_tree = setup();
     await other_tree.step();
     other_tree.set_window_type("normal");
-    assert.equal(await other_tree.resume(), null, "a document on the message keys does not take a window hold");
+    assert.deepEqual(await other_tree.tree_answer(), { tree: "message_tree" }, "a document on the message keys does not take a window hold");
+    assert.deepEqual(other_tree.loaded, [WINDOW]);
 });
 
 test("only a held step.message leaves a record", async () => {
@@ -64,7 +71,7 @@ test("only a held step.message leaves a record", async () => {
     assert.equal(await resume(), null);
 });
 
-test("a record runs out after 3 s, and the panel it kept up at the load then ends", async (context) => {
+test("a record runs out 3 s after its last step, and the panel it kept up at the load then ends", async (context) => {
     context.mock.timers.enable({ apis: ["Date"], now: 1000 });
     const { step, resume, loaded, display } = setup();
     await step();
@@ -76,6 +83,14 @@ test("a record runs out after 3 s, and the panel it kept up at the load then end
     assert.deepEqual(loaded, [WINDOW]);
     display();
     assert.deepEqual(loaded, [WINDOW, WINDOW], "with the record gone a load ends the panel again");
+});
+
+test("a load event that comes after the new document took the hold leaves the panel up", async () => {
+    const { step, resume, loaded, display } = setup();
+    await step();
+    assert.deepEqual(await resume(), ["]"]);
+    display();
+    assert.deepEqual(loaded, []);
 });
 
 test("a load in another tab of the window still ends the panel", async () => {
@@ -91,16 +106,44 @@ test("a refused or failed step leaves no record, so a later load starts with no 
     assert.equal(await resume(), null);
 });
 
-test("a second held step during the load keeps the first record, and one document takes it", async () => {
-    const both_run = setup();
-    await Promise.all([both_run.step(), both_run.step()]);
-    assert.deepEqual(await both_run.resume(), ["]"]);
-    assert.equal(await both_run.resume(), null);
+test("a second held step during the load owes the last document the hold too, whether or not the middle one asked", async () => {
+    const both_asked = setup();
+    await Promise.all([both_asked.step(), both_asked.step()]);
+    assert.deepEqual(await both_asked.resume(), ["]"], "the middle document");
+    assert.deepEqual(await both_asked.resume(), ["]"], "the last document");
+    assert.equal(await both_asked.resume(), null, "nothing is owed after that");
 
-    // The first step loads, the second finds no later message. The refusal must not take the hold from the document the first one loads.
+    // The first step loads, the second finds no later message. The refusal takes back its own share only.
     let calls = 0;
     const second_refused = setup(() => calls++ === 0);
     await second_refused.step();
     await second_refused.step();
     assert.deepEqual(await second_refused.resume(), ["]"]);
+    assert.equal(await second_refused.resume(), null);
+});
+
+test("a step from the document that took the hold owes the next document again", async () => {
+    const { step, resume } = setup();
+    await step();
+    assert.deepEqual(await resume(), ["]"]);
+    await step();
+    assert.deepEqual(await resume(), ["]"]);
+});
+
+test("a report with no hold from the tab ends the record: Escape in the old document before the load", async () => {
+    const escaped = setup();
+    await escaped.step();
+    await escaped.report(true);
+    await escaped.report(false);
+    assert.equal(await escaped.resume(), null);
+
+    const held_report = setup();
+    await held_report.step();
+    await held_report.report(true);
+    assert.deepEqual(await held_report.resume(), ["]"], "a held report keeps it");
+
+    const other_tab = setup();
+    await other_tab.step();
+    await other_tab.report(false, { tab: { id: 4, windowId: WINDOW } });
+    assert.deepEqual(await other_tab.resume(), ["]"], "another tab's report leaves it");
 });

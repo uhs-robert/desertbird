@@ -48,7 +48,7 @@ const STARTPAGE_MAX_BYTES = 2560;
 const STARTPAGE_CEILING_BYTES = 4096;
 
 // `content/message_display.js`, the body script that runs in every message document.
-const CONTENT_MAX_BYTES = 8192;
+const CONTENT_MAX_BYTES = 8704;
 const CONTENT_CEILING_BYTES = 12288;
 
 // `experiment/hints.js`, its own bundle and not chrome runtime code.

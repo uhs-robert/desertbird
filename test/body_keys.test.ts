@@ -882,7 +882,7 @@ test("the message script entry starts on the message keys while the background c
     let tree_answers = 0;
     // The first question finds no background, as in a message window that opens while the add-on starts.
     const runtime: BodyRuntime = {
-        sendMessage: async (message) => (message.type === "body.tree" ? (tree_answers++ === 0 ? Promise.reject(new Error("Receiving end does not exist")) : "window_tree") : message.type === "body.resume" ? null : void sent.push(message)),
+        sendMessage: async (message) => (message.type === "body.tree" ? (tree_answers++ === 0 ? Promise.reject(new Error("Receiving end does not exist")) : { tree: "window_tree" }) : void sent.push(message)),
         onMessage: { addListener() {} },
     };
     Object.assign(globalThis, { window, browser: { storage: { local: storage, onChanged: storage.onChanged }, runtime } });
@@ -1251,29 +1251,32 @@ test("a blur while the body's own labels show ends the hold with no held report 
     assert.ok(!held_reports.slice(4).some((report) => report.endsWith("held")), `${held_reports}`);
 });
 
-// A message window document, started on the message keys as the entry starts it (or on the window keys, as after a quick answer), with the answer to `use_tree` that `body.tree` and `body.resume` give.
-async function started_window(tree_field: "message_tree" | "window_tree" = "message_tree") {
-    const window_root = JSON.parse(JSON.stringify(compile_tab_keymap("window").compiled.modes.normal)) as unknown;
+const window_record = (hold = true) => {
+    const window_root = JSON.parse(JSON.stringify(compile_tab_keymap("window").compiled.modes.normal)) as { children: Record<string, { hold?: true }> };
+    if (!hold) delete window_root.children["]"]!.hold;
+    return { ...record(), window_tree: { version: COMPILED_KEYMAP_VERSION, root: window_root } };
+};
+
+// A message window document, started on the message keys as the entry starts it, with `first_tree` as the first answer to `body.tree`.
+async function started_window(first_tree: Promise<unknown>, stored: Record<string, unknown> = { [KEYMAP_STORAGE_KEY]: window_record() }) {
     const window = new StubWindow();
-    const { storage, change } = stub_storage({ [KEYMAP_STORAGE_KEY]: { ...record(), window_tree: { version: COMPILED_KEYMAP_VERSION, root: window_root } } });
+    const { storage } = stub_storage(stored);
     const { runtime, sent, held_reports } = stub_runtime();
-    const use_tree = await start_body_script(window, storage, runtime, undefined, tree_field);
+    const use_tree = await start_body_script(window, storage, runtime, undefined, "message_tree", undefined, first_tree);
     const commands = () => sent.map((message) => (message as { command?: string }).command);
-    return { window, change, sent, held_reports, use_tree, commands };
+    return { window, sent, held_reports, use_tree, commands };
 }
 
 test("a held ] u in a message window sends the group with the step, and a step outside a hold sends none", async () => {
-    const { window, sent, use_tree } = await started_window();
-    use_tree("window_tree", null);
+    const { window, sent } = await started_window(Promise.resolve({ tree: "window_tree" }));
     for (const key of ["]", " ", "u"]) window.press(key);
     window.press(" ");
     window.press("J");
     assert.deepEqual(sent.map((message) => (message as { held?: string[] }).held), [["]"], undefined]);
 });
 
-test("a new message window document opens the hold the step before handed over: u steps again and the panel says held", async () => {
-    const { window, held_reports, use_tree, commands } = await started_window();
-    use_tree("window_tree", ["]"]);
+test("a new message window document opens the hold its tree answer hands over: u steps again and the panel says held", async () => {
+    const { window, held_reports, commands } = await started_window(Promise.resolve({ tree: "window_tree", held: ["]"] }));
     assert.deepEqual(held_reports, ["] held"], "the panel opens held at once");
     assert.equal(window.press("u").cancelled, true);
     assert.equal(window.press("u").cancelled, true);
@@ -1281,52 +1284,63 @@ test("a new message window document opens the hold the step before handed over: 
     assert.deepEqual(held_reports, ["] held", "] held", "] held"]);
 });
 
+test("the keys of a message document go live only with the first tree answer, so no key runs at the root before a handed-over hold", async () => {
+    let answer: (value: unknown) => void = () => {};
+    const window = new StubWindow();
+    const { storage } = stub_storage({ [KEYMAP_STORAGE_KEY]: window_record() });
+    const { runtime, sent, held_reports } = stub_runtime();
+    const started = start_body_script(window, storage, runtime, undefined, "message_tree", undefined, new Promise((resolve) => (answer = resolve)));
+    await settle();
+    assert.deepEqual(window.press("u"), { cancelled: false, stopped: false }, "no keys before the answer");
+    assert.deepEqual(window.press("Escape"), { cancelled: false, stopped: false });
+    assert.deepEqual([sent, held_reports], [[], []]);
+    answer({ tree: "window_tree", held: ["]"] });
+    await started;
+    window.press("u");
+    assert.deepEqual(sent.map((message) => (message as { command?: string }).command), ["step.message"]);
+});
+
 test("Escape ends a handed-over hold, so u then runs undo and no step", async () => {
-    const { window, held_reports, use_tree, commands } = await started_window();
-    use_tree("window_tree", ["]"]);
+    const { window, held_reports, commands } = await started_window(Promise.resolve({ tree: "window_tree", held: ["]"] }));
     assert.equal(window.press("Escape").cancelled, true, "the open panel takes the Escape, so Thunderbird keeps the window");
     window.press("u");
     assert.deepEqual(commands(), ["msg.undo"]);
     assert.deepEqual(held_reports, ["] held", ""]);
 });
 
-test("no hold to take over leaves the document as it was: u runs undo", async () => {
-    for (const answer of [null, undefined, "]", {}]) {
-        const { window, held_reports, use_tree, commands } = await started_window();
-        use_tree("window_tree", answer);
+test("no hold in the answer leaves the document as it was: u runs undo", async () => {
+    for (const answer of [undefined, null, { tree: "window_tree" }, { tree: "window_tree", held: "]" }]) {
+        const { window, held_reports, commands } = await started_window(Promise.resolve(answer));
         window.press("u");
-        assert.deepEqual([commands(), held_reports], [["msg.undo"], []], String(answer));
+        assert.deepEqual([commands(), held_reports], [["msg.undo"], []], JSON.stringify(answer));
     }
 });
 
-test("a key typed before the answer, insert mode or a keymap where the group does not hold keeps the handed-over hold out", async () => {
-    const typed = await started_window("window_tree");
-    typed.window.press("g");
-    typed.use_tree("window_tree", ["]"]);
-    assert.deepEqual(typed.held_reports, ["g"], "the half-typed g stays, with no hold");
-
-    const inserting = await started_window();
-    inserting.window.press("i");
-    inserting.use_tree("window_tree", ["]"]);
-    assert.deepEqual(inserting.held_reports, []);
-
-    const no_hold = await started_window();
-    const window_root = JSON.parse(JSON.stringify(compile_tab_keymap("window").compiled.modes.normal)) as { children: Record<string, { hold?: true }> };
-    delete window_root.children["]"]!.hold;
-    no_hold.change({ ...record(), window_tree: { version: COMPILED_KEYMAP_VERSION, root: window_root } });
-    no_hold.use_tree("window_tree", ["]"]);
+test("a document that cannot take a handed-over hold sends an empty report, so the panel the load kept up closes", async () => {
+    const no_hold = await started_window(Promise.resolve({ tree: "window_tree", held: ["]"] }), { [KEYMAP_STORAGE_KEY]: window_record(false) });
+    assert.deepEqual(no_hold.held_reports, [""]);
     no_hold.window.press("u");
-    assert.deepEqual([no_hold.commands(), no_hold.held_reports], [["msg.undo"], []], "the Space falls to the root and the matcher starts clean");
+    assert.deepEqual(no_hold.commands(), ["msg.undo"], "the Space fell to the root and the matcher starts clean");
+
+    const no_tree = await started_window(Promise.resolve({ tree: "window_tree", held: ["]"] }), {});
+    assert.deepEqual(no_tree.held_reports, [""]);
 });
 
-test("the message script entry asks body.resume once after body.tree, and opens the hold it answers", async () => {
-    const window_root = JSON.parse(JSON.stringify(compile_tab_keymap("window").compiled.modes.normal)) as unknown;
+test("a later tree answer switches the tree and opens no hold", async () => {
+    const { window, held_reports, use_tree, commands } = await started_window(Promise.resolve(undefined));
+    use_tree({ tree: "window_tree", held: ["]"] });
+    assert.deepEqual(held_reports, []);
+    window.press("J");
+    assert.deepEqual(commands(), ["step.message"], "the window keys run");
+});
+
+test("the message script entry asks body.tree once and opens the hold it answers before the first key", async () => {
     const window = new StubWindow();
-    const { storage } = stub_storage({ [KEYMAP_STORAGE_KEY]: { ...record(), window_tree: { version: COMPILED_KEYMAP_VERSION, root: window_root } } });
+    const { storage } = stub_storage({ [KEYMAP_STORAGE_KEY]: window_record() });
     const asked: string[] = [];
     const sent: unknown[] = [];
     const runtime: BodyRuntime = {
-        sendMessage: async (message) => (asked.push(message.type), message.type === "body.tree" ? "window_tree" : message.type === "body.resume" ? ["]"] : void sent.push(message)),
+        sendMessage: async (message) => (asked.push(message.type), message.type === "body.tree" ? { tree: "window_tree", held: ["]"] } : void sent.push(message)),
         onMessage: { addListener() {} },
     };
     Object.assign(globalThis, { window, browser: { storage: { local: storage, onChanged: storage.onChanged }, runtime } });
@@ -1335,6 +1349,6 @@ test("the message script entry asks body.resume once after body.tree, and opens 
     await import(fresh_entry);
     await new Promise((resolve) => setTimeout(resolve, 100));
     window.press("u");
-    assert.deepEqual(asked.filter((type) => type === "body.tree" || type === "body.resume"), ["body.tree", "body.resume"]);
+    assert.deepEqual(asked.filter((type) => type === "body.tree"), ["body.tree"]);
     assert.deepEqual(sent.filter((message) => (message as { type?: string }).type === "body.invoke").map((message) => (message as { command?: string }).command), ["step.message"]);
 });

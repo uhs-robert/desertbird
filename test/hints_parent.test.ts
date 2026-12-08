@@ -13,7 +13,7 @@ const api: BodyRequestApi = {
 
 test("the body yank request writes its text through the clipboard writer, and an empty one or another shape writes nothing", async () => {
     const written: string[] = [];
-    const handle = create_body_requests({ registry, api, allowed: async () => new Set(), run: async () => {}, write_text: async (text) => void written.push(text) });
+    const handle = create_body_requests({ registry, api, allowed: async () => new Set(), run: async () => true, write_text: async (text) => void written.push(text) });
     await handle({ type: "body.yank", text: "https://example.org/x" }, { tab: { id: 5, windowId: 9 } });
     await handle({ type: "body.yank", text: "  " }, { tab: { id: 5, windowId: 9 } });
     assert.equal(handle({ type: "body.yank", text: 5 }, {}), undefined);
@@ -22,7 +22,7 @@ test("the body yank request writes its text through the clipboard writer, and an
 
 test("the body open_link request presses Enter in the window of the sender and in no other", async () => {
     const sent: unknown[] = [];
-    const handle = create_body_requests({ registry, api, allowed: async () => new Set(), run: async () => {}, hints: { sendEnter: async (args) => void sent.push(args) } });
+    const handle = create_body_requests({ registry, api, allowed: async () => new Set(), run: async () => true, hints: { sendEnter: async (args) => void sent.push(args) } });
     await handle({ type: "body.open_link", windowId: 99 }, { tab: { id: 5, windowId: 9 } });
     assert.deepEqual(sent, [{ windowId: 9 }]);
     await handle({ type: "body.open_link" }, {});
@@ -30,14 +30,14 @@ test("the body open_link request presses Enter in the window of the sender and i
 });
 
 test("the request does nothing when the hints Experiment is not loaded", async () => {
-    const handle = create_body_requests({ registry, api, allowed: async () => new Set(), run: async () => {} });
+    const handle = create_body_requests({ registry, api, allowed: async () => new Set(), run: async () => true });
     assert.deepEqual(await handle({ type: "body.open_link" }, { tab: { id: 5, windowId: 9 } }), {});
 });
 
 test("the body hints request checks the action with the command's validator, names the sender's window and the message place, and answers -1 when it cannot ask", async () => {
     const asked: unknown[] = [];
     const hints = { sendEnter: async () => {}, pick: async (args: unknown) => (asked.push(args), 4) };
-    const handle = create_body_requests({ registry, api, allowed: async () => new Set(), run: async () => {}, hints });
+    const handle = create_body_requests({ registry, api, allowed: async () => new Set(), run: async () => true, hints });
     assert.equal(await handle({ type: "body.hints", windowId: 99 }, { tab: { id: 5, windowId: 9 } }), 4);
     assert.equal(await handle({ type: "body.hints", action: "yank" }, { tab: { id: 5, windowId: 9 } }), 4);
     assert.deepEqual(asked, [{ windowId: 9, tabId: 5, action: "activate", place: "message" }, { windowId: 9, tabId: 5, action: "yank", place: "message" }], "the default action comes from the params, and the window and tab from the sender");
@@ -45,7 +45,7 @@ test("the body hints request checks the action with the command's validator, nam
     assert.equal(await handle({ type: "body.hints" }, {}), -1, "a sender with no window asks nothing");
     assert.equal(await handle({ type: "body.hints" }, { tab: { windowId: 9 } }), -1, "a sender with no tab asks nothing");
     assert.equal(asked.length, 2);
-    const without = create_body_requests({ registry, api, allowed: async () => new Set(), run: async () => {} });
+    const without = create_body_requests({ registry, api, allowed: async () => new Set(), run: async () => true });
     assert.equal(await without({ type: "body.hints" }, { tab: { id: 5, windowId: 9 } }), -1, "no hints Experiment: the body labels itself");
 });
 
@@ -573,7 +573,7 @@ test("the body pending request carries the held flag to the hud, and a message l
     let displayed: ((tab: { id?: number; windowId?: number }) => void) | undefined;
     const loading_api: BodyRequestApi = { ...api, messageDisplay: { getDisplayedMessages: async () => [], onMessageDisplayed: { addListener: (listener) => void (displayed = listener) } } };
     const which_key = { on_body_pending: async (...args: unknown[]) => void heard.push(["pending", ...args]), message_loaded: (window_id: number) => void heard.push(["loaded", window_id]) };
-    const handle = create_body_requests({ registry, api: loading_api, allowed: async () => new Set(), run: async () => {}, which_key });
+    const handle = create_body_requests({ registry, api: loading_api, allowed: async () => new Set(), run: async () => true, which_key });
     await handle({ type: "body.pending", keys: [";"], held: true }, { tab: { id: 5, windowId: 9 } });
     await handle({ type: "body.pending", keys: [";"], held: "yes" }, { tab: { id: 5, windowId: 9 } });
     displayed?.({ id: 5, windowId: 9 });
