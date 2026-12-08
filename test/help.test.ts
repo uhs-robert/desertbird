@@ -99,7 +99,7 @@ test("help.open opens the page in the key's window", async () => {
         keys: undefined,
     };
     await create_router(registry, api as unknown as RouterApi).run({ command: "help.open", args: {}, count: 1, windowId: 4, messageIds: [] });
-    assert.deepEqual(calls, ['query {"url":"moz-extension://x/help/help.html"}', 'create {"url":"moz-extension://x/help/help.html","windowId":4}']);
+    assert.deepEqual(calls, ['query {"url":"moz-extension://x/help/home.html"}', 'create {"url":"moz-extension://x/help/home.html#/commands","windowId":4}']);
 });
 
 test("help.open from a message window, which has no tab bar, opens the page in the first main window and brings it to the front", async () => {
@@ -112,7 +112,7 @@ test("help.open from a message window, which has no tab bar, opens the page in t
         keys: undefined,
     };
     await create_router(registry, api as unknown as RouterApi).run({ command: "help.open", args: {}, count: 1, windowId: 6, messageIds: [] });
-    assert.deepEqual(calls, ["focus 2", 'create {"url":"moz-extension://x/help/help.html","windowId":2}']);
+    assert.deepEqual(calls, ["focus 2", 'create {"url":"moz-extension://x/help/home.html#/commands","windowId":2}']);
 });
 
 test("help.open from a message window with no main window open refuses with a message", async () => {
@@ -170,4 +170,21 @@ test("the menu keys list under menu.down and menu.up, marked as working in an op
     assert.deepEqual(entries.find((entry) => entry.id === "menu.up")?.keys.map((key) => [key.keys, key.where]), [["k", "menu"]]);
     assert.deepEqual(entries.find((entry) => entry.id === "menu.left")?.keys.map((key) => [key.keys, key.where]), [["h", "menu"]]);
     assert.deepEqual(entries.find((entry) => entry.id === "menu.right")?.keys.map((key) => [key.keys, key.where]), [["l", "menu"]]);
+});
+
+test("help.open points an open help tab at the Commands route, whichever route it shows", async () => {
+    const calls: string[] = [];
+    const api = {
+        runtime: { getURL: (path: string) => `moz-extension://x/${path}` },
+        tabs: {
+            query: async (query: object) => (calls.push(`query ${JSON.stringify(query)}`), [{ id: 9, windowId: 2 }]),
+            create: async () => void calls.push("create"),
+            update: async (tab_id: number, properties: object) => void calls.push(`update ${tab_id} ${JSON.stringify(properties)}`),
+        },
+        windows: windows_fake(calls),
+        notifications: { create: async () => "n" },
+        keys: undefined,
+    };
+    await create_router(registry, api as unknown as RouterApi).run({ command: "help.open", args: {}, count: 1, windowId: 4, messageIds: [] });
+    assert.deepEqual(calls, ['query {"url":"moz-extension://x/help/home.html"}', "focus 2", 'update 9 {"active":true,"url":"moz-extension://x/help/home.html#/commands"}']);
 });

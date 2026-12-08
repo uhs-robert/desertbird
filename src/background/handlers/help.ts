@@ -2,7 +2,9 @@ import type { HandlerScope } from "./message.ts";
 import { main_window_of } from "./tabs.ts";
 import type { MainWindowApi } from "./tabs.ts";
 
-export const HELP_PAGE = "help/help.html";
+/** The help site document. Its tabs are found by this path, whatever route they show. */
+export const HELP_SITE = "help/home.html";
+export const HELP_PAGE = `${HELP_SITE}#/commands`;
 
 export interface HelpApi extends MainWindowApi {
     runtime: { getURL(path: string): string };
@@ -25,7 +27,7 @@ export async function open_own_page(scope: HandlerScope<HelpApi>, page_url: stri
     await scope.api.tabs.create({ url: page_url, ...(window_id >= 0 && { windowId: window_id }) });
 }
 
-export const open_help = (scope: HandlerScope<HelpApi>): Promise<void> => open_own_page(scope, scope.api.runtime.getURL(HELP_PAGE));
+export const open_help = (scope: HandlerScope<HelpApi>): Promise<void> => open_own_page(scope, scope.api.runtime.getURL(HELP_PAGE), scope.api.runtime.getURL(HELP_SITE));
 
 export interface OptionsApi extends MainWindowApi {
     runtime: { openOptionsPage(): Promise<void> };

@@ -20,7 +20,7 @@ export function seed_storage(xpi, work_dir, records, extra_script = "") {
 export const QUICK_REPLY_SEED = ["Quick reply one.\nSecond & <b>line</b>.", "", "", "", "", "", "", "", ""];
 
 // The own_pages kind installs a copy of the xpi that opens its options or help page when the helper add-on sends the page name.
-export const OPEN_OWN_PAGES_SCRIPT = `messenger.runtime.onMessageExternal.addListener((page) => (page === "help" ? messenger.tabs.create({ url: messenger.runtime.getURL("help/help.html") }) : messenger.runtime.openOptionsPage()).then(() => true));\n`;
+export const OPEN_OWN_PAGES_SCRIPT = `messenger.runtime.onMessageExternal.addListener((page) => (page === "help" ? messenger.tabs.create({ url: messenger.runtime.getURL("help/home.html#/commands") }) : messenger.runtime.openOptionsPage()).then(() => true));\n`;
 
 // The external editor kind: the native host from a DesertFox install, reached through a desertbird_host manifest in the session's own HOME, runs a fake editor that rewrites the scratch file. Nothing is written outside the work directory.
 export const EDITED_TEXT = "Edited by the e2e editor.";

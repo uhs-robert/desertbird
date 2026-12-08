@@ -37,7 +37,7 @@ async function close_first_run_help() {
   if (first_run_wait_done) return;
   for (let waited = 0; waited < 15000 && !first_run_help_seen; waited += 200) {
     for (const tab of await browser.tabs.query({})) {
-      if (!tab.url?.startsWith("moz-extension://") || !tab.url.endsWith("/help/help.html")) continue;
+      if (!tab.url?.startsWith("moz-extension://") || !tab.url.includes("/help/home.html")) continue;
       first_run_help_seen = true;
       localStorage.setItem("first_run_help_seen", "1");
       await browser.tabs.remove(tab.id);

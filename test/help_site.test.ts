@@ -6,6 +6,10 @@ import { JSDOM } from "jsdom";
 import { PAGES, parse_route } from "../src/help/help_route.ts";
 import { sections_from_titles, section_anchor, section_hash } from "../src/help/sections.ts";
 import type { SectionSource } from "../src/help/sections.ts";
+import { DEFAULT_KEYMAP, registry } from "../src/background/commands/index.ts";
+import { commands_sections } from "../src/help/commands_view.ts";
+import type { HelpGroup } from "../src/help/model.ts";
+import { help_groups } from "../src/help/model.ts";
 import { mark_current_section, at_page_end } from "../src/help/sidebar.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -20,13 +24,13 @@ afterEach(() => {
 });
 
 /** The real `home.html` body, with a root to draw into and the real render code. */
-async function draw(route_hash: string, sections_of?: SectionSource) {
+async function draw(route_hash: string, sections_of?: SectionSource, groups?: HelpGroup[]) {
     const html = readFileSync(join(root, "src", "help", "home.html"), "utf8").replace(/<link[^>]*>|<script[^>]*><\/script>/g, "");
     const dom = new JSDOM(html, { url: `moz-extension://x/help/home.html${route_hash}` });
     Object.assign(globalThis, { window: dom.window, document: dom.window.document, location: dom.window.location });
     const { render_help } = await import("../src/help/render.ts");
     const target = dom.window.document.getElementById("root") as HTMLElement;
-    render_help(target, parse_route(route_hash), sections_of);
+    render_help(target, parse_route(route_hash), sections_of, groups);
     return { document: dom.window.document, target };
 }
 
@@ -89,7 +93,7 @@ test("Home draws a heading, an intro and links to the other pages", async () => 
 });
 
 test("the pages without a piece yet show a placeholder under their title", async () => {
-    for (const page of PAGES.filter((candidate) => candidate.id !== "home")) {
+    for (const page of PAGES.filter((candidate) => !["home", "commands"].includes(candidate.id))) {
         const { document } = await draw(page.hash);
         assert.equal(document.querySelector("h1")?.textContent, page.title);
         assert.match(document.querySelector(".desertfox-help-page")?.textContent ?? "", /coming soon/);
@@ -154,7 +158,7 @@ test("Escape closes an open drawer and goes no further, but a hidden menu button
 async function run_main(hash: string) {
     const html = readFileSync(join(root, "src", "help", "home.html"), "utf8").replace(/<link[^>]*>|<script[^>]*><\/script>/g, "");
     const dom = new JSDOM(html, { url: `moz-extension://x/help/home.html${hash}` });
-    const messenger = { storage: { local: { get: async () => ({}) }, onChanged: { addListener: () => {} } } };
+    const messenger = { storage: { local: { get: async () => ({}), set: async () => {} }, onChanged: { addListener: () => {} } } };
     const scrolled: unknown[][] = [];
     dom.window.scrollTo = ((...args: unknown[]) => void scrolled.push(args)) as typeof dom.window.scrollTo;
     Object.assign(globalThis, { window: dom.window, document: dom.window.document, location: dom.window.location, messenger });
@@ -166,6 +170,8 @@ async function run_main(hash: string) {
     } finally {
         globalThis.setTimeout = real_set_timeout;
     }
+    // The first draw waits for the config read.
+    await new Promise((resolve) => setTimeout(resolve, 20));
     return { window: dom.window, document: dom.window.document, scrolled };
 }
 
@@ -184,7 +190,7 @@ test("the first load keeps the browser's focus and scroll, and a move to another
 test("a section route scrolls to and focuses its heading, and a window blur closes the drawer", async () => {
     const { window, document, scrolled } = await run_main("#/");
     const heading = document.createElement("h2");
-    heading.id = "commands-msg";
+    heading.id = "settings-look";
     heading.tabIndex = -1;
     let scrolled_into_view = false;
     heading.scrollIntoView = () => void (scrolled_into_view = true);
@@ -193,7 +199,7 @@ test("a section route scrolls to and focuses its heading, and a window blur clos
         original_replace(...nodes);
         document.querySelector(".desertfox-help-page")!.append(heading);
     };
-    window.location.hash = "#section=commands/msg";
+    window.location.hash = "#section=settings/look";
     await new Promise((resolve) => setTimeout(resolve, 20));
     assert.ok(scrolled_into_view);
     assert.equal(document.activeElement, heading);
@@ -202,4 +208,36 @@ test("a section route scrolls to and focuses its heading, and a window blur clos
     assert.ok(document.querySelector(".desertfox-help-drawer-open"));
     window.dispatchEvent(new window.Event("blur"));
     assert.equal(document.querySelector(".desertfox-help-drawer-open"), null);
+});
+
+const GROUPS = help_groups(registry, DEFAULT_KEYMAP);
+
+test("the Commands page has a heading per group and a card per command, with the keys, the usage and no placeholder", async () => {
+    const { document } = await draw("#/commands", (page) => (page === "commands" ? commands_sections(GROUPS) : []), GROUPS);
+    assert.deepEqual([...document.querySelectorAll(".desertfox-help-page h2")].map((heading) => heading.id), commands_sections(GROUPS).map((section) => `commands-${section.slug}`));
+    assert.equal(document.querySelectorAll(".desertfox-help-command").length, registry.list().length);
+    const archive = document.getElementById("command-msg.archive")!;
+    assert.equal(archive.querySelector("h3")?.textContent, `${registry.get("msg.archive")!.label} msg.archive`);
+    assert.deepEqual([...archive.querySelectorAll(".desertfox-help-keys .desertfox-keycap")].map((cap) => cap.textContent), ["a"]);
+    assert.ok(archive.querySelector("pre.desertfox-help-usage"));
+    assert.doesNotMatch(document.body.textContent ?? "", /coming soon|DesertFox/);
+    const sidebar_links = [...document.querySelectorAll("#desertfox-help-sections-commands a")].map((link) => link.getAttribute("href"));
+    assert.deepEqual(sidebar_links, commands_sections(GROUPS).map((section) => section_hash("commands", section.slug)));
+});
+
+test("a command route scrolls to and focuses that command's card", async () => {
+    const { document } = await run_main("#/");
+    const card_of = () => document.getElementById("command-msg.archive")!;
+    let scrolled_to: unknown;
+    const root = document.getElementById("root")!;
+    const original_replace = root.replaceChildren.bind(root);
+    root.replaceChildren = (...nodes: (Node | string)[]) => {
+        original_replace(...nodes);
+        const card = card_of();
+        if (card) card.scrollIntoView = () => void (scrolled_to = card);
+    };
+    document.defaultView!.location.hash = "#command=msg.archive";
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(scrolled_to, card_of());
+    assert.equal(document.activeElement, card_of());
 });

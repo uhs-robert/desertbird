@@ -194,7 +194,7 @@ test("the command line script holds no setting text", () => {
 // The background holds the expectation phrases for completion, so only the options page text is checked there. A short phrase such as "true or false" can sit in any bundle for another reason.
 test("the background and help scripts hold no setting text of the options page", () => {
     const texts = [...Object.values(SETTING_HELP).flatMap((help) => [help.label, help.summary]), ...Object.values(SETTING_DOCS)];
-    for (const file of ["background.js", "help/help.js"]) {
+    for (const file of ["background.js", "help/home.js"]) {
         const script = readFileSync(join(out_dir, file), "utf8");
         for (const text of texts) assert.equal(script.includes(text), false, `${file}: ${text}`);
     }
@@ -202,7 +202,7 @@ test("the background and help scripts hold no setting text of the options page",
 
 test("the xpi holds the manifest and every file it names", () => {
     const listing = execFileSync("unzip", ["-Z1", join(out_dir, "desertbird.xpi")], { encoding: "utf8" }).split("\n");
-    for (const file of ["manifest.json", "background.js", "experiment/keys.schema.json", "experiment/keys.js", "experiment/overlay.schema.json", "experiment/overlay.js", "experiment/folderpane.schema.json", "experiment/folderpane.js", "experiment/app.schema.json", "experiment/app.js", "experiment/hints.schema.json", "experiment/hints.js", "experiment/pages.schema.json", "experiment/pages.js", "experiment/zoom.schema.json", "experiment/zoom.js", "experiment/composewin.schema.json", "experiment/composewin.js", "experiment/filter.schema.json", "experiment/filter.js", "experiment/menukeys.schema.json", "experiment/menukeys.js", "experiment/context.schema.json", "experiment/context.js", "experiment/context_actor_child.sys.mjs", "overlay/cmdline.html", "overlay/cmdline.js", "overlay/cmdline.css", "overlay/hud.html", "overlay/hud.js", "overlay/hud.css", "overlay/ui_style/reticle/cmdline.css", "overlay/ui_style/reticle/panels.css", "overlay/ui_style/reticle/fonts/ShareTechMono-Regular.ttf", "overlay/ui_style/reticle/fonts/Jura-Variable.woff2", "overlay/ui_style/reticle/fonts/OFL-ShareTechMono.txt", "overlay/ui_style/reticle/fonts/OFL-Jura.txt", "overlay/ui_style/neovim/cmdline.css", "overlay/ui_style/neovim/panels.css", "overlay/ui_style/terminal/cmdline.css", "overlay/ui_style/terminal/panels.css", "overlay/ui_style/modern/cmdline.css", "overlay/ui_style/modern/panels.css", "overlay/ui_style/modern/fonts/Geist-Variable.woff2", "overlay/ui_style/modern/fonts/OFL-Geist.txt", "help/help.html", "help/help.js", "help/page_base.css", "help/page_layout.css", "options/page_base.css", "options/page_layout.css", "popup/popup.html", "popup/popup.js", "popup/popup.css", "grant/grant.html", "grant/grant.js", "grant/grant.css", "icons/desertbird.svg"]) assert.ok(listing.includes(file), file);
+    for (const file of ["manifest.json", "background.js", "experiment/keys.schema.json", "experiment/keys.js", "experiment/overlay.schema.json", "experiment/overlay.js", "experiment/folderpane.schema.json", "experiment/folderpane.js", "experiment/app.schema.json", "experiment/app.js", "experiment/hints.schema.json", "experiment/hints.js", "experiment/pages.schema.json", "experiment/pages.js", "experiment/zoom.schema.json", "experiment/zoom.js", "experiment/composewin.schema.json", "experiment/composewin.js", "experiment/filter.schema.json", "experiment/filter.js", "experiment/menukeys.schema.json", "experiment/menukeys.js", "experiment/context.schema.json", "experiment/context.js", "experiment/context_actor_child.sys.mjs", "overlay/cmdline.html", "overlay/cmdline.js", "overlay/cmdline.css", "overlay/hud.html", "overlay/hud.js", "overlay/hud.css", "overlay/ui_style/reticle/cmdline.css", "overlay/ui_style/reticle/panels.css", "overlay/ui_style/reticle/fonts/ShareTechMono-Regular.ttf", "overlay/ui_style/reticle/fonts/Jura-Variable.woff2", "overlay/ui_style/reticle/fonts/OFL-ShareTechMono.txt", "overlay/ui_style/reticle/fonts/OFL-Jura.txt", "overlay/ui_style/neovim/cmdline.css", "overlay/ui_style/neovim/panels.css", "overlay/ui_style/terminal/cmdline.css", "overlay/ui_style/terminal/panels.css", "overlay/ui_style/modern/cmdline.css", "overlay/ui_style/modern/panels.css", "overlay/ui_style/modern/fonts/Geist-Variable.woff2", "overlay/ui_style/modern/fonts/OFL-Geist.txt", "help/home.html", "help/home.js", "help/page_base.css", "help/page_layout.css", "options/page_base.css", "options/page_layout.css", "popup/popup.html", "popup/popup.js", "popup/popup.css", "grant/grant.html", "grant/grant.js", "grant/grant.css", "icons/desertbird.svg"]) assert.ok(listing.includes(file), file);
     assert.ok(!listing.some((file) => file.startsWith("meta/")));
     for (const style of ["reticle", "neovim", "terminal", "modern"]) assert.ok(listing.includes(`overlay/ui_style/${style}/pages.css`), `${style} ships pages.css`);
 });
@@ -215,7 +215,7 @@ test("every look ships pages.css with the fonts it loads, and each own page can 
         for (const match of sheet.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)) assert.ok(existsSync(join(style_dir, match[1]!)), `${style} pages.css loads ${match[1]}, which ships beside it`);
     }
     for (const page of ["options", "help"]) {
-        const html = readFileSync(join(out_dir, page, `${page}.html`), "utf8");
+        const html = readFileSync(join(out_dir, page, page === "help" ? "home.html" : `${page}.html`), "utf8");
         const linked = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map((match) => match[1]!);
         assert.ok(linked.includes("page_base.css") && linked.includes("page_layout.css"), page);
         for (const href of linked) assert.ok(existsSync(join(out_dir, page, href)), `${page} links ${href}`);
@@ -316,7 +316,7 @@ test("the content key matcher is a script of the matcher files alone that sets i
 });
 
 test("the own pages load the content key matcher before the own page script", () => {
-    for (const page of ["options/options.html", "help/help.html"]) {
+    for (const page of ["options/options.html", "help/home.html"]) {
         const scripts = [...readFileSync(join(out_dir, page), "utf8").matchAll(/<script src="([^"]+)"/g)].map((match) => match[1]);
         const matcher_at = scripts.indexOf("../content/key_matcher.js");
         assert.ok(matcher_at !== -1 && matcher_at < scripts.indexOf("../content/page_keys.js"), `${page} loads ${scripts.join(", ")}`);

@@ -775,7 +775,7 @@ test("the parent lets plain keys through to DesertBird's own popup and swallows 
 test("a DesertBird page browser that is no popup, the loading overlay included, keeps the swallow under an open panel", async () => {
     const { cancelled, emitted, stop } = await popup_parent(OWN_BASE);
     assert.equal(cancelled(browser_at(`${OWN_BASE}overlay/overlay.html`, {}, OVERLAY_LOADING_ID)), true);
-    assert.equal(cancelled(browser_at(`${OWN_BASE}help/help.html`)), true);
+    assert.equal(cancelled(browser_at(`${OWN_BASE}help/home.html`)), true);
     assert.deepEqual(emitted, []);
     stop();
 });

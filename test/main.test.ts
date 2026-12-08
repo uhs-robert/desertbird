@@ -388,7 +388,7 @@ test("a first install opens the help page once, and an update or a browser updat
     assert.deepEqual(created_tabs, []);
     installed_listeners[0]!({ reason: "install" });
     await wait_for("the help tab", () => created_tabs.length === 1);
-    assert.deepEqual(created_tabs, [{ url: "moz-extension://test/help/help.html" }]);
+    assert.deepEqual(created_tabs, [{ url: "moz-extension://test/help/home.html#/commands" }]);
 });
 
 test("a failed send leaves the editor job alone, and a send that went out orphans it", async () => {
