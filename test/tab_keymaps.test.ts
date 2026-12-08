@@ -65,10 +65,10 @@ test("the page tree reads the same command table: the keys that gain a place are
 
 test("the page tree holds no command that needs a list, a message or a body, and no group left empty", () => {
     for (const id of ids_under(root_of())) assert.ok(["tab", "line", "page", "typing", "close", "main"].includes(registry.get(id)?.needs?.find((need) => (TAB_NEEDS as readonly string[]).includes(need)) ?? ""), id);
-    for (const token of ["m", "d", "s", "b", "y", "]", "[", "o", "a", "r", "R", "u", "n", "N", "/", "?", "H", "L", "M", "'", "v", "."]) assert.equal(root_of().children[token], undefined, token);
+    for (const token of ["m", "d", "s", "b", "y", "o", "a", "r", "R", "u", "n", "N", "/", "?", "H", "L", "M", "'", "v", "."]) assert.equal(root_of().children[token], undefined, token);
     const tabs_group = root_of().children["t"] as TreeBranch;
     assert.equal(tabs_group.label, "Tabs");
-    assert.deepEqual(Object.keys(tabs_group.children).sort(), ["$", "0", "M", "T", "l", "m", "n", "p"]);
+    assert.deepEqual(Object.keys(tabs_group.children).sort(), ["$", "0", "M", "T", "l", "m", "n", "p", "t"]);
     assert.equal(root_of().children["w"], undefined);
     const zoom_group = root_of().children["z"] as TreeBranch;
     assert.equal(zoom_group.label, "Zoom and scroll");

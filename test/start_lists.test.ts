@@ -97,8 +97,8 @@ test("the command hint names the first key that opens the command line with no t
 });
 
 test("a user binding that opens the command line with text is not the key to name", () => {
-    assert.equal(command_line_key({ normal: { ":": null, ";": { id: "cmdline.open", args: { text: "open " } } } }), undefined);
-    assert.equal(command_line_key({ normal: { ":": null, ";": { id: "cmdline.open" } } }), ";");
+    assert.equal(command_line_key({ normal: { ":": null, ",,": null, ";": { id: "cmdline.open", args: { text: "open " } } } }), undefined);
+    assert.equal(command_line_key({ normal: { ":": null, ",,": null, ";": { id: "cmdline.open" } } }), ";");
 });
 
 test("one folder that fails to answer drops out of the recent list and the rest list newest first", async () => {

@@ -46,14 +46,14 @@ test("a key that sets args shows them", () => {
 
 test("a command with no key lists none, and the page can still show its usage", () => {
     const tab_switch = all_entries().find((entry) => entry.id === "tab.switch");
-    assert.deepEqual(tab_switch?.keys.map((key) => key.keys), ["t0"]);
+    assert.deepEqual(tab_switch?.keys.map((key) => key.keys), ["t0", "g0", "[T"]);
     assert.equal(tab_switch?.word, "tab");
 });
 
 test("the new tab keys are listed under their commands, and tm and tM show the typed text", () => {
     const entry = (id: string) => all_entries().find((candidate) => candidate.id === id);
-    assert.deepEqual(entry("tab.goto")?.keys.map((key) => key.keys), ["t$"]);
-    assert.deepEqual(entry("tab.alternate")?.keys.map((key) => key.keys), ["tl"]);
+    assert.deepEqual(entry("tab.goto")?.keys.map((key) => key.keys), ["t$", "g$", "]T"]);
+    assert.deepEqual(entry("tab.alternate")?.keys.map((key) => key.keys), ["tl", "gl"]);
     const open = entry("cmdline.open");
     assert.ok(open?.keys.some((key) => key.keys === "tm" && key.args === "text: tab.move"));
     assert.ok(open?.keys.some((key) => key.keys === "tM" && key.args === "text: tab.move --offset="));

@@ -67,6 +67,8 @@ export const folders: CommandGroup = {
         gs: { id: "folder.open", args: { special: "sent" }, label: "Sent" },
         "<C-o>": { id: "jump.back" },
         "<C-i>": { id: "jump.forward" },
+        "]j": { id: "jump.forward" },
+        "[j": { id: "jump.back" },
         M: { id: "mark.set", label: "Set mark" },
         "'": { id: "mark.jump", label: "Jump to mark" },
     },
