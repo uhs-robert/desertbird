@@ -48,7 +48,7 @@
     {"keys": ["]u", "[u", "]U", "[U", "]s", "[s", "]a", "[a"], "kind": "desertbird_only", "reason": "Step through unread, starred and attachment messages."},
     {"keys": ["gpa", "gpt", "gpc", "gpm", "gpb", "gpl", "gpk", "gph", "gps", "gpn", "gpd", "gpy", "gpi"], "kind": "desertbird_only", "reason": "Open a Thunderbird page (mail, address book, calendar, tasks, chat and the settings)."},
     {"keys": ["<Space>"], "kind": "desertbird_only", "reason": "Thread list selection toggle."},
-    {"keys": ["em", "eM", "eF", "er", "gf"], "kind": "desertbird_only", "reason": "Pane keys with no DesertFox counterpart: focus the message pane, show or hide a pane, the resize mode, and the folder pane focus on gf."},
+    {"keys": ["em", "eM", "eE", "er", "gf"], "kind": "desertbird_only", "reason": "Pane keys with no DesertFox counterpart: focus the message pane, show or hide a pane, the resize mode, and the folder pane focus on gf."},
     {"keys": ["gm", "gM"], "kind": "desertbird_only", "reason": "Get new mail, for the selected account and for all accounts. DesertFox has no mail to fetch."},
     {"keys": [",m"], "kind": "desertbird_only", "reason": "The context menu key, under the shared comma prefix."}
   ]

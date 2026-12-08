@@ -223,7 +223,7 @@ The thread list and the folder pane.
 | --- | --- |
 | `er` | `pane.resize_mode` |
 | `eM` | `pane.toggle message` |
-| `eF` | `pane.toggle folder` |
+| `eE` | `pane.toggle folder` |
 | `ee` | `pane.focus folders` |
 | `em` | `pane.focus message` |
 | `eh` | `pane.left` |

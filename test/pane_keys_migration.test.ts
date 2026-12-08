@@ -5,12 +5,13 @@ import { CONFIG_VERSION, MIGRATIONS, migrate } from "../src/background/config/mi
 import { USER_KEYMAP_KEY, VERSION_KEY, create_config_store } from "../src/background/config/store.ts";
 
 const PANE_VERSION = 3;
+const FOLDER_TOGGLE_VERSION = 4;
 const run_step = (normal: Record<string, unknown>, extra: Record<string, unknown> = {}) => MIGRATIONS[PANE_VERSION - 2]!({ [USER_KEYMAP_KEY]: { normal, ...extra } })[USER_KEYMAP_KEY] as { normal: Record<string, unknown> };
 
 const OLD_NULLS = { wh: null, wl: null, wm: null, wf: null, wr: null, gm: null };
 
-test("the pane keys step is version 3", () => {
-    assert.equal(CONFIG_VERSION, PANE_VERSION);
+test("the config version counts the folder toggle step", () => {
+    assert.equal(CONFIG_VERSION, FOLDER_TOGGLE_VERSION);
 });
 
 test("a null on each moved default moves to its new key, and the old row goes", () => {
@@ -60,7 +61,7 @@ test("running the step again changes nothing", () => {
     const once = MIGRATIONS[PANE_VERSION - 2]!({ [USER_KEYMAP_KEY]: { normal: { ...OLD_NULLS, e: { id: "app.get_mail" }, x: null } } });
     assert.deepEqual(MIGRATIONS[PANE_VERSION - 2]!(once), once);
     const walked = migrate(once, 2);
-    assert.deepEqual(walked.stored, once);
+    assert.deepEqual(walked.stored, MIGRATIONS[FOLDER_TOGGLE_VERSION - 2]!(once));
 });
 
 test("the store migrates a version 2 keymap on read and stamps the new version", async () => {
@@ -75,7 +76,39 @@ test("the store migrates a version 2 keymap on read and stamps the new version",
         },
     };
     const config = await create_config_store(api).read();
-    assert.deepEqual(config.user_keymap.normal, { eh: null, el: null, eM: null, eF: null, er: null, em: null });
+    assert.deepEqual(config.user_keymap.normal, { eh: null, el: null, eM: null, eE: null, er: null, em: null });
     assert.equal(stored[VERSION_KEY], CONFIG_VERSION);
     assert.deepEqual((stored[USER_KEYMAP_KEY] as { normal: unknown }).normal, config.user_keymap.normal);
+});
+
+const run_folder_step = (normal: Record<string, unknown>) => MIGRATIONS[FOLDER_TOGGLE_VERSION - 2]!({ [USER_KEYMAP_KEY]: { normal } })[USER_KEYMAP_KEY] as { normal: Record<string, unknown> };
+
+test("a null on eF moves to eE and keeps the folder toggle unbound", () => {
+    const { normal } = run_folder_step({ eF: null, dd: null });
+    assert.deepEqual(normal, { eE: null, dd: null });
+    const root = compile_effective_keymap({ normal } as never).compiled.modes.normal as { children: Record<string, { children?: Record<string, unknown> }> };
+    assert.equal(root.children["e"]?.children?.["E"], undefined);
+});
+
+test("a user binding on eF moves to eE, whatever the spelling", () => {
+    const binding = { id: "tab.next" };
+    assert.deepEqual(run_folder_step({ eF: binding }).normal, { eE: binding });
+    assert.deepEqual(run_folder_step({ "e<S-f>": binding }).normal, { eE: binding });
+});
+
+test("a row already on eE wins, and only a null on eF goes", () => {
+    assert.deepEqual(run_folder_step({ eF: null, eE: { id: "tab.next" } }).normal, { eE: { id: "tab.next" } });
+    const kept = { eF: { id: "tab.prev" }, eE: { id: "tab.next" } };
+    assert.deepEqual(run_folder_step(kept).normal, kept);
+});
+
+test("the folder toggle step leaves a keymap with no eF row as it was", () => {
+    const keymap = { [USER_KEYMAP_KEY]: { normal: { dd: null }, menu: { x: null } } };
+    assert.deepEqual(MIGRATIONS[FOLDER_TOGGLE_VERSION - 2]!(keymap), keymap);
+    assert.deepEqual(MIGRATIONS[FOLDER_TOGGLE_VERSION - 2]!({}), {});
+});
+
+test("running the folder toggle step again changes nothing", () => {
+    const once = MIGRATIONS[FOLDER_TOGGLE_VERSION - 2]!({ [USER_KEYMAP_KEY]: { normal: { eF: null, dd: null } } });
+    assert.deepEqual(MIGRATIONS[FOLDER_TOGGLE_VERSION - 2]!(once), once);
 });

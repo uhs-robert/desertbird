@@ -109,11 +109,11 @@ async function run_view_settings(instance, ctx) {
   state = await key_and_state(instance, ["M"], pane_is("message", before.mail_tab?.message_pane_visible));
   check(app, kind, "a second e M restores the message pane", state.mail_tab?.message_pane_visible === before.mail_tab?.message_pane_visible, `message/folder pane ${panes(state)}`);
   await instance.press(["e"]);
-  const folder_toggled = await key_and_state(instance, ["F"], pane_is("folder", !before.mail_tab?.folder_pane_visible));
-  check(app, kind, "e F toggles the folder pane", folder_toggled.mail_tab?.folder_pane_visible === !before.mail_tab?.folder_pane_visible, `message/folder pane ${panes(before)} then ${panes(folder_toggled)}`);
+  const folder_toggled = await key_and_state(instance, ["E"], pane_is("folder", !before.mail_tab?.folder_pane_visible));
+  check(app, kind, "e E toggles the folder pane", folder_toggled.mail_tab?.folder_pane_visible === !before.mail_tab?.folder_pane_visible, `message/folder pane ${panes(before)} then ${panes(folder_toggled)}`);
   await instance.press(["e"]);
-  state = await key_and_state(instance, ["F"], pane_is("folder", before.mail_tab?.folder_pane_visible));
-  check(app, kind, "a second e F restores the folder pane", state.mail_tab?.folder_pane_visible === before.mail_tab?.folder_pane_visible);
+  state = await key_and_state(instance, ["E"], pane_is("folder", before.mail_tab?.folder_pane_visible));
+  check(app, kind, "a second e E restores the folder pane", state.mail_tab?.folder_pane_visible === before.mail_tab?.folder_pane_visible);
   check(app, kind, "the view keys changed no mail", instance.exited() === null);
 }
 
