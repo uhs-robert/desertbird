@@ -122,13 +122,13 @@ async function run_panes_focus(instance, ctx) {
 
   // A hidden pane takes no focus: the keys stay in the thread list, so Down moves the selection. Each check starts on the first row, so Down has a row to reach.
   await keys(["g", "g"], at_top);
-  state = await keys(["e", "F"], pane_is("folder", false));
+  state = await keys(["e", "E"], pane_is("folder", false));
   const folder_pane_hidden = state.mail_tab?.folder_pane_visible === false;
   let list_row = first_selected(await keys(["H"], 1500));
   state = await down(leaves_row(list_row));
   check(app, kind, "H with the folder pane hidden leaves the focus in the thread list", folder_pane_hidden && first_selected(state) !== list_row && folder_of(state) === "/Inbox", `hidden ${folder_pane_hidden}, selected ${list_row} then ${first_selected(state)}, folder ${folder_of(state)}`);
   await shot("panes_hidden_folder_H", "H with the folder pane hidden: the focus stays");
-  await keys(["e", "F"], pane_is("folder", true));
+  await keys(["e", "E"], pane_is("folder", true));
   await keys(["g", "g"], at_top);
   state = await keys(["e", "M"], pane_is("message", false));
   const message_pane_hidden = state.mail_tab?.message_pane_visible === false;
