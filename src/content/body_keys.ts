@@ -6,7 +6,7 @@ import type { KeyEventLike } from "../../vendor/desertfox/keys/token.ts";
 import { is_typing_element } from "../chrome/focus.ts";
 import type { FocusNode } from "../chrome/focus.ts";
 import { NORMAL_MODE, is_plain_printable, matcher_for_tree, report_of } from "../shared/keymap_tree.ts";
-import { BODY_SCRIPT_LIVE_ATTRIBUTE, BODY_SCRIPT_STARTING_ATTRIBUTE, BODY_SCRIPT_STARTING_MS, BODY_SCRIPT_STARTING_NAMED_KEYS, HINT_STYLE_STORAGE_KEY, KEYMAP_STORAGE_KEY, MESSAGE_SCROLL_STEP_PX, SETTINGS_STORAGE_KEY } from "../shared/protocol.ts";
+import { BODY_SCRIPT_LIVE_ATTRIBUTE, HINT_STYLE_STORAGE_KEY, KEYMAP_STORAGE_KEY, MESSAGE_SCROLL_STEP_PX, SETTINGS_STORAGE_KEY } from "../shared/protocol.ts";
 import type { BodyFindReply, BodyFindRequest, BodyFindWordRequest, BodyHintsRequest, BodyInvokeRequest, BodyModeRequest, BodyOpenLinkRequest, BodyPendingRequest, BodyTreeField, BodyTreeReply, BodyTreeRequest, BodyYankRequest, HintAction, JsonValue } from "../shared/protocol.ts";
 import { leaves_insert } from "../chrome/escape_rule.ts";
 import { create_finder } from "./body_find.ts";
@@ -98,9 +98,6 @@ const INSERT_MODE = "mode.insert";
 
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta"]);
 
-// About a fast burst of keys. A queue that fills up drops the rest, still cancelled.
-const MAX_QUEUED_KEYS = 16;
-
 /** The scroll step in the stored settings, or the default when it is absent or below 1. */
 function scroll_step_of(settings: unknown): number {
     const step = (settings as { message_scroll_step_px?: unknown } | null | undefined)?.message_scroll_step_px;
@@ -113,14 +110,10 @@ function tree_of_record(record: unknown, tree_field: TreeField): { version: numb
     return typeof tree?.version === "number" ? { version: tree.version, root: tree.root } : null;
 }
 
-/** Starts the keys of one message document. `open_pick` runs on a picked link or button. A yank sends the text to the background, which owns the clipboard. The default asks the background for a trusted Enter. A page of the add-on passes a script click: it has no mail to lie about a link, and the trusted Enter is refused outside the message pane. The tree comes from storage and follows `storage.onChanged`. Until a tree is in, the live marker stays off. `first_tree` is the first answer to `body.tree`, waited for before the keys go live, so a hold it hands over is open before the first key. Keys typed before then are queued and run after the hold opens. Resolves to a switch for a later answer. */
+/** Starts the keys of one message document. `open_pick` runs on a picked link or button. A yank sends the text to the background, which owns the clipboard. The default asks the background for a trusted Enter. A page of the add-on passes a script click: it has no mail to lie about a link, and the trusted Enter is refused outside the message pane. The tree comes from storage and follows `storage.onChanged`. Until a tree is in, the live marker stays off. `first_tree` is the first answer to `body.tree`, waited for before the keys go live, so a hold it hands over is open before the first key. A key typed before then runs nothing here. Resolves to a switch for a later answer. */
 export async function start_body_script(window: BodyWindow, storage: BodyStorage, runtime: BodyRuntime, open_pick: (element: HintElement) => void = () => void runtime.sendMessage({ type: "body.open_link" }).catch(log_error), tree_field: TreeField = "message_tree", parent_pick: (action: HintAction | undefined) => Promise<number> = async () => -1, first_tree?: Promise<unknown>): Promise<(answer: unknown) => void> {
     let matcher: ReturnType<typeof matcher_for_tree> | null = null;
     const root_element = window.document.documentElement;
-    // From the first line the document owns its keys: `pages.js` leaves them to a starting document, so none runs at the window root while this script waits for its tree. Undefined once the keys went live.
-    const started_at = Date.now();
-    let queued: BodyKeyEvent[] | undefined = [];
-    root_element.setAttribute(BODY_SCRIPT_STARTING_ATTRIBUTE, String(started_at));
     // False once a key reached the live keys or the document lost the focus. A late hand-over then finds the document in another state, so it opens no hold.
     let hold_resumable = true;
     // Read once per document: each message loads the script anew, so a theme change shows on the next message.
@@ -216,12 +209,6 @@ export async function start_body_script(window: BodyWindow, storage: BodyStorage
     function on_keydown(event: BodyKeyEvent): void {
         if (!event.isTrusted) return;
         const token = event_to_token(event);
-        if (queued) {
-            // A chord and the other named keys pass as they would with no tree, since a replay cannot give a cancelled key back to Thunderbird. Past the bound the window root takes the keys again.
-            if (token === null || !(is_plain_printable(token) || BODY_SCRIPT_STARTING_NAMED_KEYS.includes(token)) || is_typing_element(event.target as FocusNode | null) || Date.now() - started_at >= BODY_SCRIPT_STARTING_MS) return;
-            if (queued.length < MAX_QUEUED_KEYS) queued.push(event);
-            return void (event.preventDefault(), event.stopPropagation());
-        }
         hold_resumable = false;
         if (context.hints.active()) return on_hint_key(event);
         if (!matcher || token === null) return;
@@ -276,8 +263,8 @@ export async function start_body_script(window: BodyWindow, storage: BodyStorage
         if (tree_field === "window_tree" && event.key === "Escape") event.preventDefault();
     }, false);
     // A half-typed `d` must not wait across a tab switch, or `d`, `J`, `K`, `d` trashes a message. It runs before the labels end below, so their end sends no held report after the hud closed the panel for the switch.
-    // A blur while starting drops the queued keys and the hold to come, as it ends both in a live document.
-    window.addEventListener("blur", () => (reset_sequence(), set_insert(false), (queued &&= []), (hold_resumable = false)), true);
+    // A blur before the keys go live drops the hold to come, as it ends one in a live document.
+    window.addEventListener("blur", () => (reset_sequence(), set_insert(false), (hold_resumable = false)), true);
     // The labels sit at fixed places. They end when the page moves under them, the window loses the focus or a click lands elsewhere.
     for (const type of ["scroll", "blur", "pointerdown"] as const) window.addEventListener(type, cancel, true);
     runtime.onMessage.addListener((message) => {
@@ -311,11 +298,6 @@ export async function start_body_script(window: BodyWindow, storage: BodyStorage
     if (tree) tree_field = tree;
     install(stored[KEYMAP_STORAGE_KEY]);
     take_hold(held);
-    // The queued keys run as if typed after the hold opened. A queue past the bound is dropped: the window root took the later keys. A queued Escape was cancelled, so no page handler used it, and it leaves insert mode here.
-    const starting_keys = queued;
-    queued = undefined;
-    root_element.removeAttribute(BODY_SCRIPT_STARTING_ATTRIBUTE);
-    if (Date.now() - started_at < BODY_SCRIPT_STARTING_MS) for (const event of starting_keys) (on_keydown(event), escaped === event && set_insert(false));
     // A later answer comes for a message window whose background could not answer within the first wait. It switches the tree, and opens a hold it hands over only if no key came first.
     return (later) => {
         const { tree: later_tree, held: later_held } = (later ?? {}) as Partial<BodyTreeReply>;
