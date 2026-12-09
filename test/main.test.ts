@@ -21,6 +21,7 @@ function stub_messenger(stored: Record<string, unknown> = {}, read_delays_ms: nu
     const change_listeners: ((changes: Record<string, StorageChange>, area: string) => void)[] = [];
     const installs: unknown[] = [];
     const page_installs: unknown[] = [];
+    const step_installs: (number | undefined)[] = [];
     const message_installs: unknown[] = [];
     const window_installs: unknown[] = [];
     const typing_installs: unknown[] = [];
@@ -88,7 +89,7 @@ function stub_messenger(stored: Record<string, unknown> = {}, read_delays_ms: nu
                 menu_installs.push(Object.fromEntries(args.keys.map((each) => [each.key, each.direction])));
             }) },
         keys: { install: (args: { tree: unknown }) => counted(async () => void (install_log.push("keys"), installs.push(args.tree))), onInvocation: { addListener: () => {} } },
-        pages: { install: (args: { pageTree: unknown; messageTree: unknown; windowTree: unknown; typingTree: unknown }) => counted(async () => void (install_log.push("pages"), page_installs.push(args.pageTree), message_installs.push(args.messageTree), window_installs.push(args.windowTree), typing_installs.push(args.typingTree))), onInvocation: { addListener: () => {} } },
+        pages: { install: (args: { pageTree: unknown; messageTree: unknown; windowTree: unknown; typingTree: unknown; messageScrollStepPx?: number }) => counted(async () => void (install_log.push("pages"), step_installs.push(args.messageScrollStepPx), page_installs.push(args.pageTree), message_installs.push(args.messageTree), window_installs.push(args.windowTree), typing_installs.push(args.typingTree))), onInvocation: { addListener: () => {} } },
         permissions: { contains: async () => granted.now, request: async () => granted.now, onAdded: { addListener: (listener: (details: { permissions?: string[] }) => void) => void added_listeners.push(listener) } },
         runtime: {
             onInstalled: { addListener: (listener: (details: { reason: string }) => void) => void installed_listeners.push(listener) },
@@ -127,7 +128,7 @@ function stub_messenger(stored: Record<string, unknown> = {}, read_delays_ms: nu
             if (busy === 0) return;
         }
     };
-    return { displayed_asks, message_listeners, when_installed, when_idle, reads_done: () => reads_done, stored, installs, install_log, menu_installs, page_installs, message_installs, window_installs, typing_installs, external_write, first_read, new_mail_listeners, native, native_messages, granted, added_listeners, installed_listeners, created_tabs, compose_scripts, session, after_send_listeners, storage_listener_count: () => change_listeners.length };
+    return { step_installs, displayed_asks, message_listeners, when_installed, when_idle, reads_done: () => reads_done, stored, installs, install_log, menu_installs, page_installs, message_installs, window_installs, typing_installs, external_write, first_read, new_mail_listeners, native, native_messages, granted, added_listeners, installed_listeners, created_tabs, compose_scripts, session, after_send_listeners, storage_listener_count: () => change_listeners.length };
 }
 
 const WAIT_DEADLINE_MS = 5_000;
@@ -224,6 +225,17 @@ test("a user key for a menu command changes the installed menu keys", async () =
     await when_installed(1);
     await when_idle();
     assert.deepEqual(menu_installs.at(-1), { j: "down", k: "up", h: "left", l: "right", n: "down" });
+});
+
+test("the pages Experiment gets the message scroll step, and again when the setting changes", async () => {
+    const { step_installs, external_write, when_installed, when_idle } = stub_messenger({ desertbird_settings: { message_scroll_step_px: 90 } });
+    await start_background();
+    await when_installed(1);
+    await when_idle();
+    external_write({ desertbird_settings: { message_scroll_step_px: 120 } });
+    await when_installed(2);
+    await when_idle();
+    assert.deepEqual(step_installs, [90, 120]);
 });
 
 test("a user key in the menu section changes the menu keys and nothing else", async () => {

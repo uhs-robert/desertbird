@@ -80,6 +80,12 @@
                 "additionalProperties": {
                   "type": "any"
                 }
+              },
+              "messageScrollStepPx": {
+                "type": "number",
+                "minimum": 1,
+                "optional": true,
+                "description": "The `message_scroll_step_px` setting: the pixels of one scroll down or scroll up key in a message tab or a message window. Absent takes the page step."
               }
             }
           }

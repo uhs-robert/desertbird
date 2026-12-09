@@ -287,6 +287,8 @@ export interface PagesInstallArgs {
     typingTree: KeymapTree;
     /** Ids of the commands that open the overlay. The runtime holds plain keys after one fires, until the focus moves. */
     holdCommands: string[];
+    /** The `message_scroll_step_px` setting: one `j` in a message tab or a message window. Absent takes the page step. */
+    messageScrollStepPx?: number;
 }
 
 /** Call and event shapes as the background sees them on `browser.pages`. Its events carry the same payloads as `keys.onInvocation`. */

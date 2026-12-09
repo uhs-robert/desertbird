@@ -67,6 +67,9 @@ const front_tab_of = (window: PagesWindow): FrontTabInfo | null => {
     return tabmail ? ((tabmail.currentTabInfo as FrontTabInfo | null | undefined) ?? null) : { mode: { name: MESSAGE_TAB_MODE }, chromeBrowser: window.messageBrowser ?? null };
 };
 
+// The `message_scroll_step_px` setting, from the last install. Undefined takes the page step.
+let message_line_px: number | undefined;
+
 function ensure_runtime(context: ExtensionContext): PageRuntime {
     load_shared_key_matcher(context);
     runtime ??= create_page_runtime<PagesWindow>({
@@ -99,7 +102,7 @@ function ensure_runtime(context: ExtensionContext): PageRuntime {
             if (actor?.scroll(window, id, count)) return true;
             const tab = front_tab_of(window);
             // The focus sits in the header of the message tab, so the body is scrolled, whatever the header holds.
-            if (tab?.mode.name === MESSAGE_TAB_MODE) return run_scroll(id, scroll_target(undefined, (tab.chromeBrowser?.contentWindow?.document?.getElementById("messagepane")?.contentDocument ?? {}) as ScrollDocument, undefined, scroll_axis_of(id)), count);
+            if (tab?.mode.name === MESSAGE_TAB_MODE) return run_scroll(id, scroll_target(undefined, (tab.chromeBrowser?.contentWindow?.document?.getElementById("messagepane")?.contentDocument ?? {}) as ScrollDocument, undefined, scroll_axis_of(id)), count, message_line_px);
             const { focused, document } = scroll_focus(focus_chain(window.document), (tab?.browser ?? tab?.chromeBrowser)?.contentDocument as ScrollDocument | null | undefined, window.document as unknown as ScrollDocument);
             // The window document holds every tab, so a search for the largest scrollable element stays in the panel of the front tab.
             const target_document = (focused as ScrollNode | undefined)?.ownerDocument ?? document;
@@ -142,7 +145,7 @@ function ensure_runtime(context: ExtensionContext): PageRuntime {
 export function get_pages_api(context: ExtensionContext) {
     return {
         pages: {
-            install: guard("pages.install", ({ pageTree, messageTree, windowTree, typingTree, holdCommands }: PagesInstallArgs): void => (ensure_runtime(context).install({ page: pageTree, message: messageTree, window: windowTree, typing: typingTree }, holdCommands), (actor ??= start_actor(context)).set_keys(pageTree, typingTree))),
+            install: guard("pages.install", ({ pageTree, messageTree, windowTree, typingTree, holdCommands, messageScrollStepPx }: PagesInstallArgs): void => ((message_line_px = messageScrollStepPx), ensure_runtime(context).install({ page: pageTree, message: messageTree, window: windowTree, typing: typingTree }, holdCommands), (actor ??= start_actor(context)).set_keys(pageTree, typingTree))),
             onInvocation: new (load_platform().ExtensionCommon.EventManager)({
                 context,
                 name: "pages.onInvocation",
