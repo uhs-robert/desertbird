@@ -118,12 +118,12 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
 
     const reset_matchers = () => ((held_open = false), [matcher, message_matcher, window_matcher, typing_matcher].forEach((each) => each?.reset()));
 
-    // The wait of the window, or undefined. A wait past its cap ends here, with its keys and the sequence.
+    // The wait of the window, or undefined. A wait past its cap ends here, with its keys and any sequence no hold keeps open: a held step at the last unread message loads nothing, and the next `u` must step again, not undo.
     function wait_of(window: Window) {
         const wait = waits.get(window);
         if (!wait || wait.ends_at > deps.now()) return wait;
         waits.delete(window);
-        if (sequence_window === window) (end_key_list(window), reset_matchers());
+        if (sequence_window === window && !held_open) (end_key_list(window), reset_matchers());
         return undefined;
     }
 
