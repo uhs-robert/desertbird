@@ -77,7 +77,7 @@ owner-test-status worktree=".":
 owner-test-close worktree=".":
     node --no-warnings tools/owner_test/cli.ts close {{quote(worktree)}}
 
-# Copy dist/desertbird.xpi into the everyday profile (default: Betterbird's, from installs.ini), back up the old xpi and start the app with -purgecaches. Refuses while Betterbird or Thunderbird runs. Options: --app thunderbird, --profile <dir>, --no-start. Only for the real profile: `owner-test` is the throwaway-profile path.
+# Copy dist/desertbird.xpi into the everyday profile (default: Betterbird's, from installs.ini), back up the old xpi and start the app with -purgecaches. Refuses only while the target profile's lock names a live process. Options: --app thunderbird, --profile <dir>, --no-start. Only for the real profile: `owner-test` is the throwaway-profile path.
 [positional-arguments]
 install-profile *args: build
     node --no-warnings tools/install_profile.ts "$@"

@@ -1,5 +1,5 @@
 // usage: node --no-warnings tools/install_profile.ts [--app betterbird|thunderbird] [--profile dir] [--xpi path] [--no-start]
-// Puts dist/desertbird.xpi into the everyday profile of an app, keeps a backup of the old xpi and starts the app again. Unlike owner_test it works on a real profile, so it refuses while any Betterbird or Thunderbird process runs.
+// Puts dist/desertbird.xpi into the everyday profile of an app, keeps a backup of the old xpi and starts the app again. Unlike owner_test it works on a real profile, so it refuses while the target profile is in use.
 
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -12,15 +12,8 @@ export const APPS = ["betterbird", "thunderbird"] as const;
 export type App = (typeof APPS)[number];
 
 const BACKUPS_KEPT = 5;
-const APP_NAMES = ["betterbird", "thunderbird"];
 
 export class Refusal extends Error {}
-
-export interface ProcessEntry {
-  pid: number;
-  exe: string | null;
-  comm: string | null;
-}
 
 export interface InstallDeps {
   env: NodeJS.ProcessEnv;
@@ -28,7 +21,8 @@ export interface InstallDeps {
   now_iso: () => string;
   read_text: (path: string) => string | null;
   exists: (path: string) => boolean;
-  list_processes: () => ProcessEntry[];
+  read_lock: (profile_dir: string) => string | null;
+  pid_alive: (pid: number) => boolean;
   gecko_id: (xpi: string) => string;
   replace_file: (from: string, to: string) => void;
   copy_file: (from: string, to: string) => void;
@@ -54,10 +48,10 @@ export function default_profile_dirs(installs_ini: string, root: string): string
   return [...new Set(dirs)];
 }
 
-// A process counts by its binary or its command name, never by its arguments, so an app started without -profile still counts. The lock file is not read at all: a crash leaves a stale one.
-export function running_app_pids(entries: ProcessEntry[], own_pid: number): number[] {
-  const is_app = (name: string | null) => name !== null && APP_NAMES.some((app_name) => basename(name).toLowerCase().includes(app_name));
-  return entries.filter((entry) => entry.pid !== own_pid && (is_app(entry.exe) || is_app(entry.comm))).map((entry) => entry.pid);
+// The app holds a `lock` symlink in the profile whose target is `<ip>:+<pid>`, and a crash leaves it behind. Like the app, count the profile as in use only while that pid lives. Other apps on other profiles never matter.
+export function lock_holder_pid(lock_target: string | null): number | null {
+  const match = lock_target === null ? null : /:\+(\d+)$/.exec(lock_target.trim());
+  return match?.[1] === undefined ? null : Number(match[1]);
 }
 
 // The hash of the full path keeps two profiles with one folder name apart, so one never prunes the other's backups.
@@ -80,13 +74,10 @@ export function start_argv(app: App, profile_dir: string): string[] {
   return [app, "-purgecaches", "-profile", profile_dir];
 }
 
-export async function install_profile(argv: string[], deps: InstallDeps, own_pid: number): Promise<void> {
+export async function install_profile(argv: string[], deps: InstallDeps): Promise<void> {
   const { values } = parseArgs({ args: argv, options: { app: { type: "string", default: "betterbird" }, profile: { type: "string" }, xpi: { type: "string", default: "dist/desertbird.xpi" }, "no-start": { type: "boolean", default: false } } });
   if (!APPS.includes(values.app as App)) throw new Refusal(`--app must be one of ${APPS.join(", ")}`);
   const app = values.app as App;
-
-  const running = running_app_pids(deps.list_processes(), own_pid);
-  if (running.length > 0) throw new Refusal(`${app} or another Thunderbird family app is running (pid ${running.join(", ")}). Close it first, then run this again.`);
 
   const root = profile_root(deps.home);
   let profile_dir: string;
@@ -99,6 +90,8 @@ export async function install_profile(argv: string[], deps: InstallDeps, own_pid
     profile_dir = candidates[0] as string;
   }
   if (!deps.exists(profile_dir)) throw new Refusal(`the profile ${profile_dir} does not exist`);
+  const holder = lock_holder_pid(deps.read_lock(profile_dir));
+  if (holder !== null && deps.pid_alive(holder)) throw new Refusal(`the profile ${profile_dir} is in use by pid ${holder}. Close that app first, then run this again.`);
   const xpi = resolve(values.xpi);
   if (!deps.exists(xpi)) throw new Refusal(`${xpi} does not exist. Run the build first.`);
 
@@ -123,24 +116,14 @@ export async function install_profile(argv: string[], deps: InstallDeps, own_pid
   deps.log(`started ${app} with -purgecaches on ${profile_dir}`);
 }
 
-function list_processes(): ProcessEntry[] {
-  const read = (path: string) => {
-    try {
-      return readFileSync(path, "utf8").trim();
-    } catch {
-      return null;
-    }
-  };
-  const link = (path: string) => {
-    try {
-      return readlinkSync(path);
-    } catch {
-      return null;
-    }
-  };
-  return readdirSync("/proc")
-    .filter((name) => /^\d+$/.test(name))
-    .map((name) => ({ pid: Number(name), exe: link(`/proc/${name}/exe`), comm: read(`/proc/${name}/comm`) }));
+function pid_alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // EPERM means the pid exists under another user.
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
 }
 
 async function real_deps(): Promise<InstallDeps> {
@@ -151,7 +134,14 @@ async function real_deps(): Promise<InstallDeps> {
     now_iso: () => new Date().toISOString(),
     read_text: (path) => (existsSync(path) ? readFileSync(path, "utf8") : null),
     exists: existsSync,
-    list_processes,
+    read_lock: (profile_dir) => {
+      try {
+        return readlinkSync(join(profile_dir, "lock"));
+      } catch {
+        return null;
+      }
+    },
+    pid_alive,
     gecko_id: xpi_gecko_id,
     // The copy goes to a temp name beside the target and renames over it, so a failed copy leaves the installed xpi whole. The temp name does not end in .xpi, so the app never loads it.
     replace_file: (from, to) => {
@@ -184,7 +174,7 @@ async function real_deps(): Promise<InstallDeps> {
 
 if (import.meta.main) {
   try {
-    await install_profile(process.argv.slice(2), await real_deps(), process.pid);
+    await install_profile(process.argv.slice(2), await real_deps());
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
     console.error(`install-profile: ${error.message}`);
