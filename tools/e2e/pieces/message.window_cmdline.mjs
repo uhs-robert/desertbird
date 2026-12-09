@@ -18,7 +18,7 @@ const MAIN_CORNER = "0,500 200x180";
 // The spacing of the keys typed right after a confirmed move. This is a smoke check: the key tool is too slow to land inside the load, so it passes without the load wait too. The unit tests carry the proof.
 const AFTER_MOVE_GAP_MS = 50;
 
-const body_state = (state) => state.body ?? { live: false, scroll_y: -1, has_focus: null };
+const body_state = (state) => state.body ?? { scroll_y: -1, has_focus: null };
 
 const body_reports = (what, since, window_ids) => ({ what: `the document of ${what} to report`, until: (state) => state.body !== null && state.body.doc_start >= since && window_ids(state).includes(state.body.window_id), show: (state) => `body of window ${state.body?.window_id}, started ${state.body?.doc_start}`, timeout_ms: 10000 });
 

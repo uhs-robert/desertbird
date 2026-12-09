@@ -41,16 +41,16 @@ async function run_window_step(instance, ctx) {
     return state.body.window_id;
   };
   const shows = (window_id, subject) => ({ what: `the window to show ${subject}`, until: (state) => title_of(state, window_id) === subject, show: (state) => `title ${title_of(state, window_id)}`, timeout_ms: 8000, soft: true });
-  // After a step the window loads a new document, and a key before its body script is live reaches no one. So each step waits for the new document to report live.
-  const live_again = (window_id, since) => ({ what: "the new document to report live", until: (state) => state.body?.window_id === window_id && state.body.doc_start >= since && state.body.live === true, show: (state) => JSON.stringify(state.body), timeout_ms: 10000, soft: true });
-  // Presses each key group in turn and waits for the subject that goes with it, then for the new document to be live.
+  // After a step the window loads a new document. The window handler takes the keys from the chrome, so no wait is needed for them, but the helper reports the new document only once it has laid out, and the checks read that report. So each step waits for it.
+  const reported_again = (window_id, since) => ({ what: "the new document to report", until: (state) => state.body?.window_id === window_id && state.body.doc_start >= since, show: (state) => JSON.stringify(state.body), timeout_ms: 10000, soft: true });
+  // Presses each key group in turn and waits for the subject that goes with it, then for the new document's report.
   const walk = async (window_id, groups, subjects, what) => {
     let state;
     for (const [index, keys] of groups.entries()) {
       const since = Date.now();
       for (const key of keys) await instance.press([key]);
       state = await wait_for_state(instance, shows(window_id, subjects[index]));
-      await wait_for_state(instance, live_again(window_id, since));
+      await wait_for_state(instance, reported_again(window_id, since));
     }
     const subject = subjects.at(-1);
     check(app, kind, `message window: ${what} shows ${subject}`, title_of(state, window_id) === subject, `title ${title_of(state, window_id)}`);
@@ -102,12 +102,12 @@ async function run_window_step(instance, ctx) {
   }
   const starred = await after_keys(["m", "s"], "reading-sandbox", "m s to star the sandbox message", (flags) => flags.flagged === true);
   check(app, kind, "message window: m s stars the shown message", starred.flags["reading-sandbox@fixture.invalid"]?.flagged === true, flags_of("reading-sandbox")(starred));
-  // No pause after the new document reports live: the hold is still open, so the next u must step at once.
+  // No pause after the new document reports: the hold is still open, so the next u must step at once.
   for (const [index, subject] of [SUBJECTS.remote, SUBJECTS.html, SUBJECTS.plain].entries()) {
     const since = Date.now();
     for (const key of index === 0 ? [["["], ["-k", "space"], ["u"]] : [["u"]]) await instance.press(key);
     const state = await wait_for_state(instance, shows(window_id, subject));
-    await wait_for_state(instance, live_again(window_id, since));
+    await wait_for_state(instance, reported_again(window_id, since));
     check(app, kind, `message window: held [ step ${index + 1} shows ${subject}`, title_of(state, window_id) === subject, `title ${title_of(state, window_id)}`);
   }
   await shot("held_step_panel", "the message window after [ Space u u u: the plain message shows, with the held [ panel");
@@ -118,19 +118,19 @@ async function run_window_step(instance, ctx) {
   const after_undo = await instance.ask("state");
   check(app, kind, "message window: Escape ends the held [, so u undoes the star and steps no message", undone.flags["reading-sandbox@fixture.invalid"]?.flagged === false && title_of(after_undo, window_id) === SUBJECTS.plain && message_windows(after_undo).length === 1, `${flags_of("reading-sandbox")(undone)}, title ${title_of(after_undo, window_id)}, ${message_windows(after_undo).length} windows`);
 
-  // Keys typed while the window loads the next message, with no wait for the new document. A key GAP_MS after a step key often lands in the span from the new document's start to its keys going live (measured in the note), where a key was once dropped or ran at the root. The timing is not fixed, so each check holds wherever a key lands, and it fails only when a key in the gap runs at the root.
+  // Keys typed while the window loads the next message, with no wait for the new document. A key GAP_MS after a step key often lands in the load (measured in the note), where a key was once dropped or ran at the root. The timing is not fixed, so each check holds wherever a key lands, and it fails only when a key in the gap runs at the root.
   const GAP_MS = 50;
   const measure_since = Date.now();
   await instance.press(["J"]);
-  const { body: measured } = await wait_for_state(instance, live_again(window_id, measure_since));
-  note(app, kind, "message window: the load gap after J", `document start ${measured?.doc_start - measure_since} ms after the press began, helper script at ${measured?.script_ms} ms, live at ${measured?.live_ms} ms`);
+  const { body: measured } = await wait_for_state(instance, reported_again(window_id, measure_since));
+  note(app, kind, "message window: the load gap after J", `document start ${measured?.doc_start - measure_since} ms after the press began, helper script at ${measured?.script_ms} ms`);
   // An Escape after a held step must never close the window: pages.js cancels it under a pending hold, and in the load wait it keeps it for the new message. The run cannot tell where it landed, so this check fails only when it lands in the gap and closes the window.
   await after_keys(["m", "u"], "reading-html", "m u to mark the html message unread", (flags) => flags.read === false);
   await step_to(window_id, ["K"], SUBJECTS.plain, "K before the gap Escape");
   await after_keys(["m", "s"], "reading-plain", "m s to star the plain message", (flags) => flags.flagged === true);
   const escape_since = Date.now();
   for (const key of [["]"], ["-k", "space"], ["u"], ["-k", "Escape"]]) (await instance.press(key), await sleep(GAP_MS));
-  await wait_for_state(instance, live_again(window_id, escape_since));
+  await wait_for_state(instance, reported_again(window_id, escape_since));
   await sleep(1500);
   const after_escape = await instance.ask("state");
   const escape_kept_window = message_windows(after_escape).length === 1;
@@ -152,7 +152,7 @@ async function run_window_step(instance, ctx) {
   const gap_since = Date.now();
   for (const key of [["]"], ["-k", "space"], ["u"], ["u"], ["u"]]) (await instance.press(key), await sleep(GAP_MS));
   await sleep(2000);
-  await wait_for_state(instance, live_again(gap_window_id, gap_since));
+  await wait_for_state(instance, reported_again(gap_window_id, gap_since));
   await sleep(1500);
   const after_gap = await instance.ask("state");
   const gap_title = title_of(after_gap, gap_window_id);
@@ -196,7 +196,7 @@ async function run_window_step(instance, ctx) {
     const since = Date.now();
     for (const key of keys) await instance.press([key]);
     const state = await wait_for_state(instance, shows_body(id));
-    await wait_for_state(instance, live_again(threaded_id, since));
+    await wait_for_state(instance, reported_again(threaded_id, since));
     check(app, kind, `message window, threaded Inbox: ${what} shows ${id}`, shown_body(state).startsWith(`Body of ${id}.`), JSON.stringify(shown_body(state).slice(0, 40)));
   };
   await wait_for_state(instance, shows_body("inbox-t0-m1"));

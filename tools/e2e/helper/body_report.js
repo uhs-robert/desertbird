@@ -1,12 +1,6 @@
-// Test-only content script, injected into each message document beside DesertBird's own. It tells the helper add-on where the document is scrolled and whether DesertBird marked it as live.
-// The marker name is written out here, not imported, so a rename in src/ fails the e2e run.
-const LIVE_ATTRIBUTE = "data-desertbird-keys";
-// Milliseconds from the document start to this script and to the live marker, which measure the gap after a message load where no body script takes the keys yet.
+// Test-only content script, injected into each message document. DesertBird injects none: its window handler takes the keys of a message from the chrome. This one tells the helper add-on where the document is scrolled, what it selects and whether it has the focus.
+// Milliseconds from the document start to this script, which measure the load of the next message.
 const script_ms = Math.round(performance.now());
-let live_ms = document.documentElement.hasAttribute(LIVE_ATTRIBUTE) ? script_ms : null;
-new MutationObserver(() => {
-  if (live_ms === null && document.documentElement.hasAttribute(LIVE_ATTRIBUTE)) live_ms = Math.round(performance.now());
-}).observe(document.documentElement, { attributes: true, attributeFilter: [LIVE_ATTRIBUTE] });
 
 function report() {
   const root = document.documentElement;
@@ -17,9 +11,7 @@ function report() {
       // When this document began, so a wait can tell a new document from the one it replaces.
       doc_start: Math.round(performance.timeOrigin),
       is_top: window === window.top,
-      live: root.hasAttribute(LIVE_ATTRIBUTE),
       script_ms,
-      live_ms,
       scroll_y: Math.round(window.scrollY),
       scroll_x: Math.round(window.scrollX),
       scroll_height: root.scrollHeight,
@@ -46,10 +38,10 @@ window.addEventListener("scroll", () => {
   }, 100);
 });
 for (const type of ["focus", "blur"]) window.addEventListener(type, () => setTimeout(report, 100));
-// The marker lands after DesertBird reads its keymap, so the first report waits for it.
+// The first report waits for the message to lay out, so its scroll height is final.
 setTimeout(report, 1500);
 
-// Probe for the hint pick: a scripted click() on the link whose text contains the given text, as the body script would run it. The answer says whether the document moved on, so the e2e run can compare it with a real Enter.
+// Probe for the hint pick: a scripted click() on the link whose text contains the given text, as a page script would run it. The answer says whether the document moved on, so the e2e run can compare it with a real Enter.
 browser.runtime.onMessage.addListener((message) => {
   // A fresh report on request, for a check that must read this document after a key that moves nothing it listens to (a key in the header, a zoom).
   if (message?.kind === "report_now") return Promise.resolve(report());

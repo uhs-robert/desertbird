@@ -45,12 +45,13 @@ export const area_rules = [
   { globs: ["src/popup/**", "src/icons/**", "src/background/popup_requests.ts"], areas: [] },
   // No piece clicks Grant: a headless run cannot answer the permission prompt.
   { globs: ["src/grant/**", "src/background/{commands,handlers}/{permissions,grant}.ts"], areas: [] },
-  { globs: ["src/content/body_hints.ts"], areas: ["hints", "message_body"] },
-  // The own pages (the help site) run these same body scripts for j, q and /.
-  { globs: ["src/{shared/find,content/body_keys,content/shared_key_matcher}.ts"], areas: ["message_body", "own_pages"] },
-  { globs: ["src/content/page_keys.ts"], areas: ["own_pages"] },
+  // The own pages (the help site and the start page) run the page script for j, q, f and /.
+  { globs: ["src/content/{body_hints,body_keys,page_keys,shared_key_matcher}.ts"], areas: ["own_pages", "start_page"] },
+  // The window handler finds in a message, and the page script on an own page.
+  { globs: ["src/shared/find.ts"], areas: ["message_body", "own_pages"] },
   { globs: ["src/chrome/{hint_pick,hint_targets,parent_hints,page_hints_child}.ts", "src/shared/{hint_hold,hint_labels,hint_view}.ts", "src/background/commands/hints.ts", "src/background/handlers/hint_window.ts", "src/experiment/hints.schema.json"], areas: ["hints", "pages"] },
-  { globs: ["src/content/message_display.ts", "src/background/{body_requests,handlers/message_find}.ts", "src/background/commands/reading.ts"], areas: ["message_body"] },
+  { globs: ["src/background/handlers/message_find.ts", "src/background/commands/reading.ts"], areas: ["message_body", "own_pages"] },
+  { globs: ["src/background/body_requests.ts"], areas: ["own_pages", "start_page"] },
   { globs: ["src/background/search/**", "src/background/{commands,handlers}/search.ts"], areas: ["search"] },
   { globs: ["src/background/handlers/{folder_collapse,folder_marks,folder_open,folder_state,special_folder,displayed_folder,jump_history}.ts", "src/background/commands/folders.ts", "src/chrome/parent_folderpane.ts", "src/experiment/folderpane.schema.json"], areas: ["folders", "panes"] },
   { globs: ["src/background/{commands,handlers}/view.ts", "src/chrome/view_verbs.ts"], areas: ["views"] },
@@ -65,14 +66,17 @@ export const area_rules = [
   { globs: ["src/chrome/{context_menu,context_actor_child,parent_context}.ts", "src/background/{commands,handlers}/context.ts", "src/experiment/context.schema.json"], areas: ["context_menu"] },
   // The start page, its lists and the prefs that hold it. start_page.ts is shared because parent_overlay.ts imports its restore.
   { globs: ["src/start/**", "src/chrome/parent_start.ts", "src/experiment/startpage.schema.json"], areas: ["start_page"] },
-  { globs: ["src/chrome/{pane_resize,readable_focus}.ts"], areas: ["panes"] },
+  { globs: ["src/chrome/pane_resize.ts"], areas: ["panes"] },
+  // The window handler takes the keys of the mail tab's reading pane too.
+  { globs: ["src/chrome/readable_focus.ts"], areas: ["panes", "pages", "message_body"] },
   { globs: ["src/background/commands/motion.ts"], areas: ["motions", "visual"] },
   { globs: ["src/background/{commands,handlers}/step.ts", "src/chrome/flag_scan.ts"], areas: ["motions", "views", "panes"] },
   { globs: ["src/background/{commands,handlers}/tabs.ts"], areas: ["tabs", "popup"] },
   // The window keys (Wn, Wc, Wo) open and close main, message and compose windows.
   { globs: ["src/background/{commands,handlers}/window.ts"], areas: ["tabs"] },
   { globs: ["src/background/{commands,handlers}/zoom.ts", "src/chrome/parent_zoom.ts", "src/experiment/zoom.schema.json"], areas: ["zoom"] },
-  { globs: ["src/chrome/{page_actions,page_actor_child,page_actor_parent,page_focus,page_runtime,parent_pages}.ts", "src/background/commands/page.ts", "src/experiment/pages.schema.json"], areas: ["pages", "web"] },
+  { globs: ["src/chrome/{page_actor_child,page_actor_parent,page_focus}.ts", "src/background/commands/page.ts"], areas: ["pages", "web"] },
+  { globs: ["src/chrome/{page_actions,page_runtime,parent_pages}.ts", "src/experiment/pages.schema.json"], areas: ["pages", "web", "message_body"] },
   { globs: ["src/background/{commands,handlers}/followup.ts", "src/background/{followup_presets,followup_store}.ts"], areas: ["followup"] },
   { globs: ["src/background/{commands,handlers}/quick_reply.ts", "src/background/quick_reply_store.ts"], areas: ["quick_reply", "compose"] },
   { globs: ["src/background/{commands,handlers}/compose.ts", "src/background/{compose_markdown,external_editor,native_permission}.ts", "src/content/compose_{edit_key,keys}.ts", "src/background/commands/account_param.ts", "src/background/handlers/{account_choice,identity}.ts"], areas: ["compose"] },

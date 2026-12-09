@@ -1,4 +1,4 @@
-// The message body scripts: the reading pane, find, hints, mail keys, tabs and windows. The remote piece runs the same checks with remote content allowed by the profile kind.
+// The message keys: the reading pane, find, hints, mail keys, tabs and windows. The remote piece runs the same checks with remote content allowed by the profile kind.
 
 import { sleep, first_selected, selects, flag_becomes, main_window_tabs, active_index, tab_count_is, active_is, ppm_colors, drawn_since, holds_twice } from "../predicates.mjs";
 import { LONG_PIECE_DEADLINE_S } from "../registry.mjs";
@@ -6,12 +6,12 @@ import { insert_label } from "./_insert_label.mjs";
 
 export const areas = ["message_body", "hints", "tabs", "mail_keys", "theme", "panes"];
 
-// The body script: keys while a message is read, in the reading pane, a message tab and a message window. The helper's own content script reports the scroll position and whether DesertBird marked the document.
+// The keys while a message is read, in the reading pane, a message tab and a message window. The window handler (`pages.js`) takes them from the chrome, and the helper's own content script reports the scroll position, the selection and the focus of the document.
 const LINE_STEP_PX = 40;
 
 const READING_FOLDER_MESSAGES = ["reading-plain", "reading-html", "reading-remote", "reading-sandbox"];
 
-const body_state = (state) => state.body ?? { live: false, scroll_y: -1, scroll_height: 0, inner_height: 0, selection: "" };
+const body_state = (state) => state.body ?? { scroll_y: -1, scroll_height: 0, inner_height: 0, selection: "" };
 
 const near = (value, expected) => Math.abs(value - expected) <= 2;
 
@@ -67,8 +67,7 @@ async function run_message_scripts(instance, ctx, part) {
   const scroll_keys = async (where, { measure_only = false, escape = true } = {}) => {
     let state = await instance.ask("state");
     const start = body_state(state);
-    note(app, kind, `${where}: body document`, `live ${start.live}, top frame ${start.is_top}, scrollHeight ${start.scroll_height}, innerHeight ${start.inner_height}, ${start.href}`);
-    check(app, kind, `${where}: the body script marked the document live`, start.live === true, JSON.stringify(start));
+    note(app, kind, `${where}: body document`, `top frame ${start.is_top}, scrollHeight ${start.scroll_height}, innerHeight ${start.inner_height}, ${start.href}`);
     check(app, kind, `${where}: the message is taller than a screen`, start.scroll_height > 3 * start.inner_height, `scrollHeight ${start.scroll_height}, innerHeight ${start.inner_height}`);
     const keys = async (args, wait) => body_state(await key_and_state(instance, args, wait));
     let body = await keys(["j"], scrolls_near(LINE_STEP_PX));
@@ -113,8 +112,8 @@ async function run_message_scripts(instance, ctx, part) {
     await keys(["g"], scrolls_near(0));
   };
 
-  // `refocus_body` is for the reading pane, where the line returns the focus to the thread list and not to the message: the run then notes whether n moves, and presses F6 to put the focus in the body.
-  const find_checks = async (where, { refocus_body = false } = {}) => {
+  // The find puts the focus in the body it searched, in the reading pane too, so n works right after the line closes.
+  const find_checks = async (where) => {
     const body_after = async (args, wait) => body_state(await key_and_state(instance, args, wait));
     await instance.press(["/"]);
     await sleep(1500);
@@ -123,13 +122,6 @@ async function run_message_scripts(instance, ctx, part) {
     let body = await body_after(["-k", "Return"], scroll_is("find to select the first marker and scroll to it", (current) => current.selection === "marker" && current.scroll_y > current.inner_height));
     const first = body.scroll_y;
     check(app, kind, `${where}: find selects the first match and scrolls to it`, body.selection === "marker" && first > body.inner_height, `selection ${JSON.stringify(body.selection)}, scrollY ${first}, innerHeight ${body.inner_height}`);
-    if (refocus_body) {
-      // Whether n moves here is a measurement with no expected answer, so the wait stays fixed.
-      body = await body_after(["n"], 1200);
-      note(app, kind, `${where}: n right after the line closed`, `${body.scroll_y === first ? "did not move" : "moved"}: scrollY ${first} then ${body.scroll_y}`);
-      await instance.press(["-k", "F6"]);
-      await sleep(800);
-    }
     body = await body_after(["n"], scroll_is("n to scroll to the second marker", (current) => current.selection === "marker" && current.scroll_y > first));
     const second = body.scroll_y;
     check(app, kind, `${where}: n goes to the next match`, body.selection === "marker" && second > first, `scrollY ${first} then ${second}`);
@@ -169,21 +161,39 @@ async function run_message_scripts(instance, ctx, part) {
     check(app, kind, "a message shows in the pane", pane_message === "reading-plain@fixture.invalid", `selected ${pane_message}`);
     await shot("pane_plain", "reading pane with the plain text message, body focused");
     await scroll_keys("pane plain text");
-    // Thunderbird's own single-key shortcuts must not fire while the body script is live. `s` stars the message and `m` toggles its read state, and the helper reports both. A bare `r` would prove nothing: the message is already read. `f` is the hint key now, so it no longer proves the swallow.
+    // Thunderbird's own single-key shortcuts must not fire while the reading pane has the focus. `s` stars the message and `m` toggles its read state, and the helper reports both. A bare `r` would prove nothing: the message is already read. `f` is the hint key now, so it no longer proves the swallow.
     const starred_before = state.flags[pane_message]?.flagged;
     const read_before = state.flags[pane_message]?.read;
     state = await key_and_state(instance, ["s"], 1500);
-    check(app, kind, "pane: s stars nothing, the body script swallows Thunderbird's single-key shortcuts", state.flags[pane_message]?.flagged === starred_before, `flagged ${starred_before} then ${state.flags[pane_message]?.flagged}`);
+    check(app, kind, "pane: s stars nothing, the window handler swallows Thunderbird's single-key shortcuts", state.flags[pane_message]?.flagged === starred_before, `flagged ${starred_before} then ${state.flags[pane_message]?.flagged}`);
     state = await key_and_state(instance, ["m"], 1500);
     check(app, kind, "pane: m does not toggle the read state", state.flags[pane_message]?.read === read_before && first_selected(state) === pane_message, `read ${read_before} then ${state.flags[pane_message]?.read}, selected ${first_selected(state)}`);
-    // Find: `/` opens the command line over the window, the typed text runs `find`, and the body script selects the match. n and N step with wrap, which also proves the focus went back into the message after the line closed.
-    await find_checks("pane plain text", { refocus_body: true });
+    // Find: `/` opens the command line over the window, the typed text runs `find`, and the window handler selects the match. n and N step with wrap, which also proves the focus went back into the message after the line closed.
+    await find_checks("pane plain text");
+    // The last pattern carries over to the next message the list selects: n finds in it with no new find. Only the plain message holds the word, so the list goes to another message and back, and the body is a new document.
+    await instance.press(["-M", "shift", "-k", "F6", "-m", "shift"]);
+    await show_in_pane("reading-html");
+    await instance.press(["-M", "shift", "-k", "F6", "-m", "shift"]);
+    state = await show_in_pane("reading-plain");
+    let carried = body_state(await key_and_state(instance, ["n"], { ...scroll_is("n to find the last pattern in the next message", (current) => current.selection === "marker"), soft: true }));
+    note(app, kind, "pane: n after a find, in a message the list selects later", `selection ${JSON.stringify(carried.selection)}, scrollY ${carried.scroll_y}`);
+    check(app, kind, "pane: the last find pattern carries over to the next message", carried.selection === "marker", `selection ${JSON.stringify(carried.selection)}`);
+    // Insert mode in the pane ends when the focus moves to the thread list with no Escape: the key runtime of the list owns the label there and repaints it only on a change of its own.
+    {
+      const label = insert_label(instance, ctx);
+      const normal = await label.normal();
+      const insert = await label.enter(normal);
+      check(app, kind, "pane: i changes the label to insert", insert !== normal, `normal ${normal.slice(0, 8)}, insert ${insert.slice(0, 8)}`);
+      check(app, kind, "pane: Shift+F6 to the thread list ends insert mode and the label returns", (await label.leave(normal, ["-M", "shift", "-k", "F6", "-m", "shift"])) === normal);
+      await shot("pane_insert_left", "thread list after i in the pane and Shift+F6: the label reads NORMAL");
+    }
+    state = await show_in_pane("reading-plain");
     state = await instance.ask("state");
     await instance.press(["-M", "shift", "-k", "F6", "-m", "shift"]);
     state = await key_and_state(instance, ["j"], { what: "j to move the list selection off the shown message", until: (current) => first_selected(current) !== pane_message && first_selected(current) !== null, show: (current) => `selected ${first_selected(current)}` });
     check(app, kind, "pane: after focus returns to the list, j moves the list again", first_selected(state) !== pane_message && first_selected(state) !== null, `selected ${first_selected(state)}`);
 
-    // The body script takes every key while the message pane has the focus, so g e and g f there ask the background to move the focus. Native Down tells which pane has it.
+    // The window handler takes every key while the message pane has the focus, so g e and g f there ask the background to move the focus. Native Down tells which pane has it.
     state = await show_in_pane("reading-plain");
     await instance.press(["g"]);
     await instance.press(["e"]);
@@ -204,7 +214,7 @@ async function run_message_scripts(instance, ctx, part) {
     await instance.press(["e"]);
     await sleep(FOCUS_MOVE_MARGIN_MS);
 
-    // HTML mail, remote content and a sandboxed frame. The measurement the design asked for: does the script run there?
+    // HTML mail, remote content and a sandboxed frame: the keys scroll each of them.
     for (const id of READING_FOLDER_MESSAGES.slice(1)) {
       await show_in_pane(id);
       await shot(`pane_${id}`, `reading pane with ${id}, body focused`);
@@ -252,7 +262,7 @@ async function run_message_scripts(instance, ctx, part) {
     check(app, kind, "hints: the one-step pick of the external link leaves the message in place", hint_body.href === href_before && hint_body.scroll_y < hint_body.inner_height, `document ${hint_body.href}, scrollY ${hint_body.scroll_y}`);
     await instance.press(["-k", "Escape"]);
     await sleep(800);
-    // The probe behind the one-step pick: the same external link, clicked by a script (the helper's content script runs click() as the body script does). A dialog in this shot, as in hint_external_pick, means click() keeps Thunderbird's link-mismatch check.
+    // The probe behind the one-step pick: the same external link, clicked by a script (the helper's content script runs click(), as a page script does). A dialog in this shot, as in hint_external_pick, means click() keeps Thunderbird's link-mismatch check.
     const click_answer = await instance.ask("click_link", 20000, { text: "bank.example" });
     await sleep(2500);
     await shot("hint_external_click", "reading pane after a scripted click() on the external link");
