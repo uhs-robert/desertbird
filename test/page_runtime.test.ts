@@ -1394,6 +1394,23 @@ test("insert mode ends when the focus leaves the reading pane for the thread lis
     assert.deepEqual(press(window, "G"), { cancelled: true, stopped: true }, "back in the pane, G is a key of this runtime again");
 });
 
+test("a focus move from the reading pane to the thread list ends a half-typed sequence and a held group, so d, the list, the pane and d delete nothing", () => {
+    const { window, commands, pending, events } = message_setup(false);
+    window.situation = "pane";
+    press(window, "d");
+    window.move_focus("pass");
+    assert.deepEqual(pending().at(-1), { command: "pending", keys: [], windowId: 7 }, "the panel of the d closes");
+    window.move_focus("pane");
+    press(window, "d");
+    assert.deepEqual(commands(), []);
+    for (const key of ["]", " "]) press(window, key);
+    window.move_focus("pass");
+    assert.equal(held_reports(events).at(-1), "", "the held group closes");
+    window.move_focus("pane");
+    press(window, "u");
+    assert.equal(commands().at(-1), "msg.undo 42", "u undoes, the step group is gone");
+});
+
 test("a window that unhooks stops listening for focus moves", () => {
     const { window, unload } = message_setup(false);
     unload(window);

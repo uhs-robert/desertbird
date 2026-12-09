@@ -2104,6 +2104,18 @@ test("focus moving into the reading pane with no key ends insert mode and visual
     }
 });
 
+// The window handler takes every key in the reading pane before this runtime sees it, so no key there ends the list's sequence.
+test("focus moving into the reading pane ends a half-typed sequence in the list, so d, the pane, the list and d delete nothing", () => {
+    const { windows, emitted, runtime } = setup();
+    runtime.install(tree());
+    const window = windows[0]!;
+    press(window, "d");
+    window.move_focus(true);
+    window.move_focus(false);
+    press(window, "d");
+    assert.deepEqual(emitted, []);
+});
+
 test("focus moving into the reading pane ends a pick, so the first Escape there belongs to Thunderbird", () => {
     const { windows, runtime } = setup();
     runtime.install(tree());

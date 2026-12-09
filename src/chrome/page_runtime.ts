@@ -273,8 +273,12 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
             key_list_shown = false;
         };
         // A click on the tab bar sends no key, so no key handler can end the sequence. `g`, a click away and back, then `g` would run `gg`.
-        // A click or a command can move the focus out of the reading pane to the thread list, where the key bundle owns the mode label and repaints it only on a change of its own.
-        const on_focus_in = () => insert.has(window) && deps.situation_of(window, { target: null }) === "pass" && set_insert(window, false);
+        // A click or a command can move the focus out of the reading pane to the thread list, where the key bundle owns the mode label and repaints it only on a change of its own. No key of this runtime ends the sequence there either: `d`, the list, the pane and `d` would delete.
+        const on_focus_in = () => {
+            if (deps.situation_of(window, { target: null }) !== "pass") return;
+            if (insert.has(window)) set_insert(window, false);
+            if (sequence_window === window) (end_key_list(window), reset_matchers());
+        };
         const stop_listening = [deps.on_tab_select(window, () => (last_shown.delete(window), reset_typing())), deps.on_window_blur(window, reset_typing), deps.on_message_loaded(window, () => on_message_loaded(window)), deps.on_focus_in(window, on_focus_in)];
         const target = deps.key_target_of(window);
         hooked.set(window, { target, handler, settle, reset_typing, stop_listening });
