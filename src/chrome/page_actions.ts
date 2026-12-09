@@ -23,7 +23,7 @@ export interface ScrollDocument {
     defaultView?: { getComputedStyle(node: unknown): { overflowY: string; overflowX?: string } } | null;
 }
 
-// Pixels of one `j`. The body script of a message reads this from a setting. The chrome bundle has no storage, so a page tab takes the default.
+// Pixels of one `j` in a page tab. A message takes the `message_scroll_step_px` setting instead, which the caller passes.
 const LINE_PX = 40;
 
 const SCROLLING_OVERFLOW = new Set(["auto", "scroll"]);
@@ -61,11 +61,12 @@ export function scroll_focus(chain: FocusNode[], tab_document: ScrollDocument | 
     return { focused: outside_the_tab ? undefined : end, document: inner_document ?? (outside_the_tab ? tab_document : null) ?? window_document };
 }
 
-type ScrollAction = (target: ScrollNode, count: number) => void;
+type ScrollAction = (target: ScrollNode, count: number, line_px: number) => void;
+type Pixels = (target: ScrollNode, line_px: number) => number;
 
-const scroll_by = (side: "top" | "left", pixels_of: (target: ScrollNode) => number): ScrollAction => (target, count) => target.scrollBy({ [side]: pixels_of(target) * count, behavior: "instant" });
-const opposite = (pixels_of: (target: ScrollNode) => number) => (target: ScrollNode) => -pixels_of(target);
-const line = () => LINE_PX;
+const scroll_by = (side: "top" | "left", pixels_of: Pixels): ScrollAction => (target, count, line_px) => target.scrollBy({ [side]: pixels_of(target, line_px) * count, behavior: "instant" });
+const opposite = (pixels_of: Pixels): Pixels => (target, line_px) => -pixels_of(target, line_px);
+const line: Pixels = (_target, line_px) => line_px;
 const half_page = (target: ScrollNode) => target.clientHeight / 2;
 const whole_page = (target: ScrollNode) => target.clientHeight;
 const sideways = () => SIDEWAYS_PX;
@@ -101,9 +102,9 @@ const SCROLL_ACTIONS: Record<string, ScrollAction> = Object.fromEntries(SCROLLS.
 /** The axis an id scrolls along, so the caller finds a target that scrolls that way. */
 export const scroll_axis_of = (id: string): ScrollAxis => (/_(left|right)$/.test(id) ? "x" : "y");
 
-/** Runs the scroll the id names on the target. An id outside the table does nothing and returns false, so a newer keymap cannot make an older bundle run an action it does not have. */
-export function run_scroll(id: string, target: ScrollNode | null, count: number | undefined): boolean {
+/** Runs the scroll the id names on the target. An id outside the table does nothing and returns false, so a newer keymap cannot make an older bundle run an action it does not have. `line_px` is one `j`. */
+export function run_scroll(id: string, target: ScrollNode | null, count: number | undefined, line_px = LINE_PX): boolean {
     if (!Object.hasOwn(SCROLL_ACTIONS, id)) return false;
-    if (target) SCROLL_ACTIONS[id]!(target, count === undefined || count < 1 ? 1 : count);
+    if (target) SCROLL_ACTIONS[id]!(target, count === undefined || count < 1 ? 1 : count, line_px);
     return true;
 }

@@ -111,6 +111,14 @@ test("each page action scrolls the target by its own amount, with a count", () =
     assert.deepEqual(target.calls, ["by 120", "by -40", "by 400", "by -200", "to 0", "to 1000"]);
 });
 
+test("a message scroll takes the step its caller passes, and a page scroll with none takes 40 pixels", () => {
+    const target = node({ scroll_height: 1000, client_height: 400 });
+    run_scroll("message.scroll_down", target, 2, 90);
+    run_scroll("message.scroll_up", target, undefined, 90);
+    run_scroll("page.scroll_down", target, undefined);
+    assert.deepEqual(target.calls, ["by 180", "by -90", "by 40"]);
+});
+
 test("page down and up move by the height of the target, h and l by 50 pixels, each times the count", () => {
     const target = node({ scroll_height: 1000, client_height: 400 });
     run_scroll("page.page_down", target, 2);

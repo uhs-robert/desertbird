@@ -207,11 +207,11 @@ async function install_keymap(): Promise<void> {
     if (keys === undefined) throw new Error("the DesertBird Experiment is not loaded");
     const { tree, page_tree, message_tree, window_tree, typing_tree, compose_tree } = await load_record();
     const config = await config_store.read();
-    const { compose_send: allow_send, mode_indicator_style: label_style, theme } = config.settings;
+    const { compose_send: allow_send, mode_indicator_style: label_style, theme, message_scroll_step_px } = config.settings;
     const menu_keys = menu_key_table(config.user_keymap.menu);
     const label_colors = mode_label_colors(resolve_theme(theme));
     const label_look = mode_look(ui_style_folder(config.settings.ui_style));
-    const tree_json = JSON.stringify([tree, page_tree, message_tree, window_tree, typing_tree, compose_tree, allow_send, label_style, label_colors, label_look, menu_keys]);
+    const tree_json = JSON.stringify([tree, page_tree, message_tree, window_tree, typing_tree, compose_tree, allow_send, label_style, label_colors, label_look, menu_keys, message_scroll_step_px]);
     if (tree_json === installed_tree_json) return;
     // First, so the menu keys listener is the first on each window root and takes a key before the runtimes of the keys below.
     // The menu keys are optional: a missing or failing Experiment must not stop the other runtimes. keys.js then swallows j, k, h and l under an open menu.
@@ -221,7 +221,7 @@ async function install_keymap(): Promise<void> {
         console.error("desertbird: the menu keys did not install:", error);
     }
     await keys.install({ tree, settings: {}, holdCommands: HOLD_COMMANDS });
-    await messenger.pages?.install({ pageTree: page_tree, messageTree: page_message_tree(message_tree), windowTree: page_message_tree(window_tree), typingTree: typing_tree, holdCommands: HOLD_COMMANDS });
+    await messenger.pages?.install({ pageTree: page_tree, messageTree: page_message_tree(message_tree), windowTree: page_message_tree(window_tree), typingTree: typing_tree, holdCommands: HOLD_COMMANDS, messageScrollStepPx: message_scroll_step_px });
     await messenger.composewin?.install({ composeTree: compose_tree, allowSend: allow_send, labelStyle: label_style, labelColors: label_colors, labelLook: label_look });
     installed_tree_json = tree_json;
     // A new matcher forgets the half-typed sequence without a report, so a panel that shows would list keys that no longer follow.
