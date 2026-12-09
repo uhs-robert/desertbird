@@ -455,6 +455,8 @@ async function run_message_scripts(instance, ctx) {
     check(app, kind, "message window header: N goes to the other match", body.selection === "marker" && !near(after_N, after_n), `scrollY ${after_n} then ${after_N}`);
     const [first, second] = [Math.min(after_n, after_N), Math.max(after_n, after_N)];
     if (near(after_N, first)) await header_keys(["n"], scrolls_near(second));
+    // The find above moved the focus to the match, so `/` is tested from the header only after F6.
+    await header_focus("message window before /", message_window_id);
     await instance.press(["/"]);
     await sleep(1500);
     await shot("message_window_header_find_line", "message window header after /: the command line shows find");
