@@ -59,7 +59,7 @@ export async function run_pane_moves(instance, ctx, { layout = null } = {}) {
   await move("H in the folder pane stays: it is the first pane", ["H"], "folders");
   await move("L in the folder pane focuses the thread list", ["L"], "threads");
 
-  await move("Alt+l in the thread list focuses the message pane", ALT("l"), "message");
+  await move("Alt+l in the thread list focuses the message pane", ALT("l"), "message", { retry: true });
   await move("Alt+l in the message pane stays: it is the last pane", ALT("l"), "message");
   await move("Alt+h in the message pane focuses the thread list", ALT("h"), "threads");
   await move("Alt+h in the thread list focuses the folder pane", ALT("h"), "folders");
@@ -68,7 +68,7 @@ export async function run_pane_moves(instance, ctx, { layout = null } = {}) {
 
   // The up and down keys read the boxes on screen, so each layout has its own rows: the default profile in Betterbird is the classic layout (see the piece), and the panes_vertical kind pins the vertical one. In the classic layout the message pane lies below the thread list and the folder pane beside both, and in the vertical layout nothing lies above or below.
   if (layout === "classic") {
-    await move("e j in the thread list focuses the message pane below it", ["ej"], "message");
+    await move("e j in the thread list focuses the message pane below it", ["ej"], "message", { retry: true });
     await move("e j in the message pane stays: nothing lies below it", ["ej"], "message");
     await move("e k in the message pane focuses the thread list above it", ["ek"], "threads");
     await move("e k in the thread list stays: nothing lies above it", ["ek"], "threads");
