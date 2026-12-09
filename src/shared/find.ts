@@ -85,7 +85,7 @@ export function create_finder(window_of: () => FindWindow): Finder {
             whole_word = reversed = false;
             const window = window_of();
             window.getSelection()?.removeAllRanges();
-            // The command line took the focus. Moving it back into the page is what lets n and N reach the page script of an own page.
+            // The command line took the focus. Moving it back into the page is what lets n and N reach the page script of an own page. In a message view it only moves the focus into the body.
             window.focus();
             return find_once(false);
         },

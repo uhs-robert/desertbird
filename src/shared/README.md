@@ -12,6 +12,7 @@ Code that the background page, the chrome runtime, the body script and the overl
 - `ui_style_names.ts`: the looks (`reticle`, `neovim`, `terminal`, `modern`), the default, and the folder lookup that maps an unknown name to the default.
 - `ui_style_fonts.ts`: the font files each look has the hud load, under private family names.
 - `hint_labels.ts`: the hint alphabet and the generator of equal-length labels, so no label starts another.
+- `find.ts`: the finder of the message body (`window.find`, and `n` and `N` with a wrap done by the script). It reads no global. The body script and the `pages` bundle share it, one finder per window in `pages.js`.
 - `hint_hold.ts`: the rule of the hold after a hint typo: what counts as a plain key, and the key sequences of a compiled tree that start a pick. The pick, the page keys of `pages.js` and the background share it.
 - `label_font.ts`: registers Share Tech Mono (the Reticle font, shipped under `overlay/ui_style/reticle/fonts/`) in the document of a label, once per document, through `label_font_loader`. The mode label, the compose label and the hint labels of chrome documents use it. A web page or a message body cannot load the file, so labels there use the system monospace face.
 - `hint_view.ts`: the document shapes the hint modes need, and the check that a target is on screen. The body script and the `hints` Experiment share it.
