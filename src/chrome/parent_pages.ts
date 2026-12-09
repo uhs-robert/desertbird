@@ -177,7 +177,12 @@ function ensure_runtime(context: ExtensionContext): PageRuntime {
 export function get_pages_api(context: ExtensionContext) {
     return {
         pages: {
-            install: guard("pages.install", ({ pageTree, messageTree, windowTree, typingTree, holdCommands, messageScrollStepPx }: PagesInstallArgs): void => ((message_line_px = messageScrollStepPx), ensure_runtime(context).install({ page: pageTree, message: messageTree, window: windowTree, typing: typingTree }, holdCommands), (actor ??= start_actor(context)).set_keys(pageTree, typingTree))),
+            install: guard("pages.install", ({ pageTree, messageTree, windowTree, typingTree, holdCommands, messageScrollStepPx }: PagesInstallArgs): void => {
+                const trees = { page: pageTree, message: messageTree, window: windowTree, typing: typingTree };
+                message_line_px = messageScrollStepPx;
+                ensure_runtime(context).install(trees, holdCommands);
+                (actor ??= start_actor(context)).set_keys(trees);
+            }),
             waitForLoad: guard("pages.waitForLoad", ({ windowId, command }: PagesWaitForLoadArgs): void => runtime?.wait_for_load(windowId, command)),
             find: guard("pages.find", ({ windowId, pattern, backwards }: PagesFindArgs): BodyFindReply | null => {
                 const window = open_label_windows().find((each) => context.extension.windowManager.getWrapper(each)?.id === windowId) as PagesWindow | undefined;

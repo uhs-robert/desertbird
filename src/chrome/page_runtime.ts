@@ -48,9 +48,10 @@ export interface PageDeps<Window> {
     emit(event: KeysEvent): void;
 }
 
-/** A key the page actor's child took in a web page or another add-on's page, as an event that cancels nothing: the child already did. `field` tells whether a text field had the focus, and `defaultPrevented` whether the page used an Escape. */
+/** A key the page actor's child took in a web page or another add-on's page, as an event that cancels nothing: the child already did. `field` tells whether a text field had the focus, and `defaultPrevented` whether the page used an Escape. `message` tells that the page is a message body's (a feed item's web page), so the key runs as a message key. */
 export interface ChildKey extends KeydownEvent {
     field: boolean;
+    message: boolean;
 }
 
 /** The page actor as the runtime sees it. Each call names the window and acts on the page of its front tab. */
@@ -65,7 +66,7 @@ export interface ChildPort {
 }
 
 export interface PageRuntime {
-    /** Runs a key from the page actor's child as the front tab's own. Null tells that the front tab's child said hello (a new page, or a key typed in the page's field), which ends insert mode, the half-typed sequence and its key list, as a tab change does. */
+    /** Runs a key from the page actor's child as the front tab's own, as a message key when the child sits in a message body. It never runs a command that takes the message away. Null tells that the front tab's child said hello (a new page, or a key typed in the page's field), which ends insert mode, the half-typed sequence and its key list, as a tab change does. */
     on_child_key(window: unknown, key: ChildKey | null): void;
     install(trees: { page: { version: number; root: unknown }; message: { version: number; root: unknown }; window: { version: number; root: unknown }; typing: { version: number; root: unknown } }, hold_commands?: readonly string[]): void;
     /** Opens the load wait of the window with that id for a command a command line starts, as the key path does for a key. Does nothing for a command that loads no other message, an unknown window or a front tab that is not a message. */
@@ -76,8 +77,10 @@ export interface PageRuntime {
 // How long plain keys are dropped after a command that opens the overlay. The same wait as the mail runtime, which shares no state with this bundle.
 const HOLD_MS = 1500;
 
+// The commands that take the message out of its folder. A key of the page actor's child never runs one, not even after a load wait: the child runs in the web page's process, and a compromised process could send any key.
+const TAKES_MESSAGE_AWAY = ["msg.delete", "msg.archive", "msg.move", "msg.snooze"];
 // The wait after a command that loads another message: the keys typed while it loads run once it shows, so none acts on the message the command left. A step moves on, and Thunderbird shows the next message after a delete, an archive or a move takes the shown one away. A command that loads nothing (a step at the last message) ends the wait by the cap: the next key or load after it drops the waiting keys and the sequence.
-const LOADS_ANOTHER_MESSAGE = ["step.message", "msg.delete", "msg.archive", "msg.move", "msg.snooze"];
+const LOADS_ANOTHER_MESSAGE = ["step.message", ...TAKES_MESSAGE_AWAY];
 const LOAD_WAIT_MS = 1000;
 const MAX_WAITING_KEYS = 16;
 // The named keys of a sequence or a hold (`] Space u`, a Backspace, the Escape that ends a hold) wait with the plain keys. A replay cannot give a cancelled key back to Thunderbird, so every other named key and every chord runs at once: Delete, the arrows and Ctrl+W still reach it.
@@ -120,8 +123,8 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
     let key_list_shown = false;
     // Whether the last key left a hold open. A message that shows with no key ends every other sequence.
     let held_open = false;
-    // The windows waiting for the message a command loads, with the keys typed since, the message shown at the command and the end of the cap. A key waits as its `key` and `repeat` only: a key typed in the body is an event of a window the load destroys, and reading it after the load throws.
-    const waits = new Map<Window, { keys: { key: string; repeat: boolean }[]; shown: string; ends_at: number }>();
+    // The windows waiting for the message a command loads, with the keys typed since, the message shown at the command and the end of the cap. A key waits as its `key`, `repeat` and whether the page actor's child sent it: a key typed in the body is an event of a window the load destroys, and reading it after the load throws.
+    const waits = new Map<Window, { keys: { key: string; repeat: boolean; child: boolean }[]; shown: string; ends_at: number }>();
     // The message each window's last `MsgLoaded` showed. A tab change drops it: another tab shows another message, so the old id means nothing there.
     const last_shown = new Map<Window, string>();
 
@@ -147,9 +150,9 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
         if (sequence_window === window && !held_open) (end_key_list(window), reset_matchers());
         waits.delete(window);
         // The waiting keys are plain or named keys with no modifier, so a stand-in with the same `key` gives the same token. Nothing dispatches it, so its cancel calls do nothing, and no bubble listener sees it: a waiting Escape that leaves insert mode ends it here. It was cancelled, so no Thunderbird handler used it.
-        for (const { key, repeat } of wait?.keys ?? []) {
+        for (const { key, repeat, child } of wait?.keys ?? []) {
             const stand_in: KeydownEvent = { key, repeat, code: "", ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, target: null, preventDefault() {}, stopPropagation() {} };
-            on_keydown(window, stand_in, "message");
+            on_keydown(window, stand_in, child ? "message" : undefined, true);
             if (escaped === stand_in) set_insert(window, false);
         }
     }
@@ -159,16 +162,22 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
         key_list_shown = false;
     }
 
-    // `from_child` is set for a key of the page actor's child: the child read the focus, where the chrome sees only the remote browser. It is `message` for a key that waited for a load.
-    function on_keydown(window: Window, event: KeydownEvent, from_child?: Situation): void {
+    // The chrome sees each key of a page whose child takes the keys before the page does. In a message body it acts on two of them. A plain key skips the key bundle, whose reading pane rule would cancel it before the page sees it. And Thunderbird closes a message window on an Escape the page leaves, so in insert mode or under a half-typed sequence the chrome takes that Escape, which the page then never sees.
+    function leave_to_child(window: Window, event: KeydownEvent, token: string): void {
+        if (!deps.shows_message(window)) return;
+        if (is_plain_printable(token)) event.stopPropagation();
+        else if (token === "<Escape>" && deps.is_message_window(window) && (insert.has(window) || (sequence_window === window && key_list_shown))) (event.preventDefault(), event.stopPropagation(), set_insert(window, false), end_key_list(window), reset_matchers());
+    }
+
+    // `from_child` is set for a key of the page actor's child, the situation the child saw: it read the focus, where the chrome sees only the remote browser. `replayed` is set for a key that waited for a load: its stand-in has no target, so it reads no focus and runs as a message key.
+    function on_keydown(window: Window, event: KeydownEvent, from_child?: Situation, replayed = false): void {
         if (!matcher || !message_matcher || !window_matcher || !typing_matcher) return;
         // A chord takes the named-key path: it runs and is cancelled only when the keymap binds it, so Thunderbird keeps every chord the keymap leaves free.
         const token = event_to_token(event);
         if (token === null) return;
-        // A waiting key reads no focus: its stand-in has no target.
-        let situation = from_child === "message" ? from_child : deps.situation_of(window, event);
+        let situation: Situation = replayed ? "message" : deps.situation_of(window, event);
         // The child sends the keys it takes after the chrome saw them, so the chrome leaves them alone: a reset here would break the sequence the child is typing.
-        if (from_child ? situation === "pass" : situation === "remote" && deps.child()?.takes_keys(window)) return;
+        if (from_child ? situation === "pass" : situation === "remote" && deps.child()?.takes_keys(window)) return void (from_child || leave_to_child(window, event, token));
         situation = from_child ?? situation;
         const in_pane = situation === "pane";
         if (in_pane) situation = "message";
@@ -190,7 +199,7 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
         if (situation === "pass" || situation === "typing") return (end_key_list(window), reset_matchers());
         const wait = wait_of(window);
         if (wait && situation === "message" && (is_plain_printable(token) || WAITING_NAMED_KEYS.includes(token))) {
-            if (wait.keys.length < MAX_WAITING_KEYS) wait.keys.push({ key: event.key, repeat: event.repeat === true });
+            if (wait.keys.length < MAX_WAITING_KEYS) wait.keys.push({ key: event.key, repeat: event.repeat === true, child: !!from_child });
             return void (event.preventDefault(), event.stopPropagation());
         }
         const in_field = situation === "field";
@@ -206,8 +215,8 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
         sequence_window = window;
         const sequence_open = key_list_shown;
         let result = active.feed(NORMAL_MODE, token, event.repeat);
-        // The page actor's child walks its own copy of the page keys, which knows no hold, so the keys after the Space would never come: a web page opens none.
-        if (from_child && from_child !== "message" && result.kind_ !== "no_match" && result.held_) (active.reset(), (result = { kind_: "no_match" }));
+        // The page actor's child walks its own copy of the keys, which knows no hold, so the keys after the Space would never come: a web page opens none.
+        if (from_child && result.kind_ !== "no_match" && result.held_) (active.reset(), (result = { kind_: "no_match" }));
         // After a hint typo the pick drops the same keys, but it listens on the window root after this bundle, so it would see them too late.
         if (is_typed_character(event) && deps.hint_hold_ends_at(window) > deps.now() && !reaches_hint(result)) return void (active.reset(), end_key_list(window), event.preventDefault(), event.stopPropagation());
         const source = situation !== "message" ? "page" : in_window ? "window" : "message";
@@ -228,6 +237,8 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
             const steps = result.leaf.steps;
             // In a remote page only the close chord runs. The chrome cannot see a text field there, so any other chord (Ctrl+K in a web form) stays the page's own.
             if (situation === "remote" && steps.some((step) => step.runs_in !== "background" || step.invocation.args || step.invocation.id !== CLOSE_TAB)) return;
+            // The whole leaf is barred, so a binding that moves and then steps does not run half.
+            if (from_child && steps.some((step) => TAKES_MESSAGE_AWAY.includes(step.invocation.id))) return;
             for (const step of steps) {
                 const count = result.count ?? step.invocation.count;
                 if (step.invocation.id === "mode.insert") set_insert(window, true);
@@ -301,7 +312,7 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
 
     return {
         on_child_key(window, key) {
-            if (key) (on_keydown(window as Window, key, key.field ? "field" : "page"), hooked.get(window as Window)?.settle(key));
+            if (key) (on_keydown(window as Window, key, key.field ? "field" : key.message ? "message" : "page"), hooked.get(window as Window)?.settle(key));
             else (end_key_list(window as Window), hooked.get(window as Window)?.reset_typing());
         },
         install(trees, hold = []) {

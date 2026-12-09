@@ -1,4 +1,4 @@
-// The parent half of the page actor, shipped as `experiment/page_actor_parent.sys.mjs`. The actor system loads it by URL for each page, and `parent_pages.ts` imports the same URL, so both share this one module instance and its state. It registers the actor, answers each child's hello with the keys to take and the insert flag, pushes both again when they change, and hands each key the child took to the page runtime.
+// The parent half of the page actor, shipped as `experiment/page_actor_parent.sys.mjs`. The actor system loads it by URL for each page, and `parent_pages.ts` imports the same URL, so both share this one module instance and its state. It registers the actor, answers each child's hello with the keys to take and the insert flag, pushes both again when they change, and hands each key the child took to the page runtime. Besides the page tabs it serves the web page a feed item loads into a message body, with the message keys of that view.
 
 import type { ChildKey, ChildPort } from "./page_runtime.ts";
 
@@ -25,17 +25,22 @@ export interface ActorHooks {
 interface ActorWindow {
     location?: { href?: string };
     document: { getElementById(id: string): unknown; activeElement?: unknown };
+    /** The `about:message` browser of a message window. */
+    messageBrowser?: { contentDocument?: { getElementById(id: string): unknown } | null } | null;
 }
 
 interface ActorBrowser {
-    ownerDocument?: { defaultView: ActorWindow | null } | null;
+    id?: string;
     closest?(selector: string): unknown;
     browsingContext?: ActorContext | null;
+    contentDocument?: { activeElement?: unknown } | null;
 }
 
 interface ActorContext {
     top: ActorContext;
     embedderElement: ActorBrowser | null;
+    /** The main window or message window that holds the page, through every nested chrome browser (`about:3pane`, `about:message`). */
+    topChromeWindow?: ActorWindow | null;
     currentWindowGlobal?: { getExistingActor(name: string): unknown; getActor(name: string): unknown } | null;
 }
 
@@ -63,10 +68,13 @@ declare class JSWindowActorParent {
 
 const ACTOR_NAME = "DesertBirdPage";
 const MAIN_WINDOW_URL = "chrome://messenger/content/messenger.xhtml";
+const MESSAGE_WINDOW_URL = "chrome://messenger/content/messageWindow.xhtml";
+
+/** The trees a child can take, by name: `page` in a page tab, `message` in a message tab or the mail tab's reading pane, `window` in a message window, and `typing` in a text field or insert mode. */
+export type KeyTrees = Record<"page" | "message" | "window" | "typing", KeyTree>;
 
 let hooks: ActorHooks | null = null;
-let page_skeleton: Skeleton = {};
-let typing_skeleton: Skeleton = {};
+let skeletons: Partial<Record<keyof KeyTrees, Skeleton>> = {};
 // The windows in insert mode, as the page runtime last pushed them.
 const insert_windows = new Set<unknown>();
 // The actors whose child said hello or got a push. Each leaves on `didDestroy`, so a push never reaches a page that is gone.
@@ -88,35 +96,45 @@ export function skeleton_of(node: unknown): Skeleton {
     return Object.fromEntries(Object.entries(children).map(([token, child]) => [token, child.kind === "branch" ? skeleton_of(child) : leaf_effect(child)]));
 }
 
-// The child's message is rebuilt field by field: a page process is not trusted with more than a key and two flags. The event cancels nothing, since the child already did.
-function untrusted_key(data: Record<string, unknown>): ChildKey {
-    return { key: String(data.key), code: String(data.code), ctrlKey: data.ctrlKey === true, altKey: data.altKey === true, metaKey: data.metaKey === true, shiftKey: data.shiftKey === true, field: data.field === true, defaultPrevented: data.prevented === true, target: null, preventDefault() {}, stopPropagation() {} };
+// The child's message is rebuilt field by field: a page process is not trusted with more than a key and two flags. `message` comes from the parent's own admission, never from the child. The event cancels nothing, since the child already did.
+function untrusted_key(data: Record<string, unknown>, message: boolean): ChildKey {
+    return { key: String(data.key), code: String(data.code), ctrlKey: data.ctrlKey === true, altKey: data.altKey === true, metaKey: data.metaKey === true, shiftKey: data.shiftKey === true, field: data.field === true, message, defaultPrevented: data.prevented === true, target: null, preventDefault() {}, stopPropagation() {} };
 }
 
 const tabmail_of = (window: ActorWindow | null | undefined) => window?.document.getElementById("tabmail") as TabmailLike | null | undefined;
 
-const front_browser_of = (window: unknown) => tabmail_of(window as ActorWindow)?.currentTabInfo?.browser ?? null;
+// The front tab's browser is its message body in a message tab and in the mail tab while the reading pane shows a message. A message window has no tabmail, and its body sits in its `about:message`.
+const front_browser_of = (window: unknown) => {
+    const tabmail = tabmail_of(window as ActorWindow);
+    return tabmail ? (tabmail.currentTabInfo?.browser ?? null) : (((window as ActorWindow | null)?.messageBrowser?.contentDocument?.getElementById("messagepane") as ActorBrowser | null | undefined) ?? null);
+};
 
 export class DesertBirdPageParent extends JSWindowActorParent {
     on = false;
+    /** The tree whose keys the child takes, set on each hello. */
+    tree: Exclude<keyof KeyTrees, "typing"> = "page";
 
     get browser(): ActorBrowser | null {
         return this.browsingContext.embedderElement;
     }
 
-    // `ownerGlobal` reads undefined on the embedder from this module on 153, so the window comes from the document.
+    // A message body sits in `about:message`, itself inside `about:3pane` in the mail tab, so the window that holds the browser is not the one the runtime hooks.
     get window(): ActorWindow | null | undefined {
-        return this.browser?.ownerDocument?.defaultView;
+        return this.browsingContext.topChromeWindow;
     }
 
-    // A child takes keys only in a tab of a main window, and never on the add-on's own pages. A browser outside the tab panels (an add-on's popup) or in another window keeps every key.
+    // A child takes keys in a tab of a main window and in the message body (`#messagepane`) of a main window or a message window, where a feed item can load its web page. Never on the add-on's own pages. A browser outside the tab panels (an add-on's popup) or in another window keeps every key.
     attach(): void {
-        this.on = hooks !== null && this.window?.location?.href === MAIN_WINDOW_URL && !!this.browser?.closest?.("#tabpanelcontainer") && this.manager.documentPrincipal?.addonId !== hooks.own_id;
+        const href = this.window?.location?.href;
+        const in_main = href === MAIN_WINDOW_URL;
+        const in_message_body = this.browser?.id === "messagepane";
+        this.tree = in_message_body ? (in_main ? "message" : "window") : "page";
+        this.on = hooks !== null && (in_message_body ? in_main || href === MESSAGE_WINDOW_URL : in_main && !!this.browser?.closest?.("#tabpanelcontainer")) && this.manager.documentPrincipal?.addonId !== hooks.own_id;
         live.add(this);
     }
 
     state(): ActorState {
-        return { on: this.on, insert: insert_windows.has(this.window), page: page_skeleton, typing: typing_skeleton };
+        return { on: this.on, insert: insert_windows.has(this.window), page: skeletons[this.tree] ?? {}, typing: skeletons.typing ?? {} };
     }
 
     push(): void {
@@ -133,7 +151,7 @@ export class DesertBirdPageParent extends JSWindowActorParent {
         const window = this.window;
         if (this.on && front_browser_of(window) === this.browser) {
             if (name === "DesertBird:Hello") hooks?.on_key(window, null);
-            else if (name === "DesertBird:Key" && data) hooks?.on_key(window, untrusted_key(data as Record<string, unknown>));
+            else if (name === "DesertBird:Key" && data) hooks?.on_key(window, untrusted_key(data as Record<string, unknown>, this.tree !== "page"));
         }
         return name === "DesertBird:Hello" ? this.state() : undefined;
     }
@@ -182,8 +200,7 @@ export function stop(): void {
     push_all();
     live.clear();
     insert_windows.clear();
-    page_skeleton = {};
-    typing_skeleton = {};
+    skeletons = {};
     try {
         ChromeUtils.unregisterWindowActor(ACTOR_NAME);
     } catch {
@@ -192,10 +209,9 @@ export function stop(): void {
     Services.io.getProtocolHandler("resource").QueryInterface(Ci.nsIResProtocolHandler).setSubstitution(new URL(import.meta.url).host, null);
 }
 
-/** Takes the skeletons of the page tree and the typing tree and pushes them to every child. */
-export function set_keys(page: KeyTree, typing: KeyTree): void {
-    page_skeleton = skeleton_of(page.root);
-    typing_skeleton = skeleton_of(typing.root);
+/** Takes the skeletons of the trees and pushes them to every child. */
+export function set_keys(trees: KeyTrees): void {
+    skeletons = Object.fromEntries(Object.entries(trees).map(([name, tree]) => [name, skeleton_of(tree.root)]));
     push_all();
 }
 
@@ -217,10 +233,12 @@ export const scroll: ChildPort["scroll"] = (window, id, count) => {
     return actor !== null;
 };
 
-// Only when the page has the focus: an Escape in a field of the window itself is the chrome's to blur.
+// Only when the page has the focus: an Escape in a field of the window itself is the chrome's to blur. A message body has it through the chrome browsers it sits in.
 export const blur: ChildPort["blur"] = (window) => {
     const browser = front_browser_of(window);
-    const actor = (window as ActorWindow).document.activeElement === browser ? actor_of(browser) : null;
+    let focused = (window as ActorWindow).document.activeElement as ActorBrowser | null | undefined;
+    while (focused !== browser && focused?.contentDocument) focused = focused.contentDocument.activeElement as ActorBrowser | null | undefined;
+    const actor = focused === browser ? actor_of(browser) : null;
     actor?.sendAsyncMessage("DesertBird:Blur");
     return actor !== null;
 };
