@@ -52,10 +52,10 @@ export const CMDLINE_STYLE = `
       .desertfox-cmdline-container-dot::before { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--desertfox-container-color); }
       .desertfox-cmdline-favicon::before { content: ""; position: absolute; inset: 2px; box-sizing: border-box; }
       .desertfox-cmdline-favicon:has(img:not([hidden]))::before { display: none; }
-      .desertfox-cmdline-name { flex: 0 0 var(--desertfox-name-width); box-sizing: border-box; max-width: 85%; overflow: hidden; text-overflow: ellipsis; }
+      .desertfox-cmdline-name { flex: 0 1 var(--desertfox-name-width); box-sizing: border-box; min-width: min(var(--desertfox-name-width), 9ch); max-width: var(--desertfox-name-share, 60%); overflow: hidden; text-overflow: ellipsis; }
       .desertfox-cmdline-link:hover { cursor: pointer; }
-      /* The description takes the space that is left, so it is the first to shrink. */
-      .desertfox-cmdline-description { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+      /* The description takes the space that is left, down to a quarter of the row. */
+      .desertfox-cmdline-description { flex: 1 1 0; min-width: 25%; overflow: hidden; text-overflow: ellipsis; }
       .desertfox-cmdline-args { flex: 0 1 auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
       .desertfox-cmdline-tag { flex: 0 0 auto; }
       .desertfox-cmdline-args-short { display: none; }
