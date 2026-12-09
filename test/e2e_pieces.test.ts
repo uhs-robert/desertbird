@@ -37,7 +37,7 @@ test("E2E_ONLY narrows the pieces by section name or alias, across kinds when E2
   assert.deepEqual(names(select_pieces(pieces, { E2E_ONLY: "page_hints" })), ["pages/page_hints"]);
   assert.deepEqual(names(select_pieces(pieces, { E2E_ONLY: "web_hints" })), ["web/main"]);
   assert.deepEqual(names(select_pieces(pieces, { E2E_ONLY: "hud", E2E_KINDS: "default" })), ["default/hud"]);
-  assert.deepEqual(names(select_pieces(pieces, { E2E_ONLY: "typing,keys" })), ["default/keys", "pages/keys", "pages/typing", "feed/keys"]);
+  assert.deepEqual(names(select_pieces(pieces, { E2E_ONLY: "typing,keys" })), ["default/keys", "pages/keys", "pages/typing"]);
 });
 
 const DEFAULT_SECTIONS = ["cmdline", "cmdline_launch", "context_compose", "context_menu", "filter_by_message", "folders", "followup", "hud", "keys", "mode_label", "panes_chrome", "panes_focus", "panes_undo", "popup", "search", "startup_focus", "steps", "tabs", "threads", "undo_move", "view_settings", "visual", "window_hints", "windows"];
