@@ -78,7 +78,7 @@ test("the page tree holds no command that needs a list, a message or a body, and
 
 test("the page tree labels the tab with the window hint command, and its actions and command line come with it. A message document and an own page keep their own hints", () => {
     const root = root_of();
-    assert.deepEqual([["f"], [";", "f"], [";", "c"], [";", "y"]].map((keys) => [leaf_at(root, ...keys)?.id, leaf_at(root, ...keys)?.args]), [["hint.window", undefined], ["hint.window", { action: "focus" }], ["hint.window", { action: "activate" }], ["hint.window", { action: "yank" }]]);
+    assert.deepEqual([["f"], [";", "f"], [";", "C"], [";", "y"]].map((keys) => [leaf_at(root, ...keys)?.id, leaf_at(root, ...keys)?.args]), [["hint.window", undefined], ["hint.window", { action: "focus" }], ["hint.window", { action: "activate" }], ["hint.window", { action: "yank" }]]);
     assert.deepEqual(leaf_at(root, ";", ";")?.args, { text: "hint " });
     for (const other of [own_root(), message_root()]) assert.ok(!ids_under(other).includes("hint.window"));
 });
@@ -109,7 +109,7 @@ test("the own page tree is the page tree plus find and hints, with the reading k
     const root = own_root();
     assert.deepEqual(["j", "k", "<C-d>", "gg"].map((key) => (key === "gg" ? leaf_at(root, "g", "g") : leaf_at(root, key))?.id), ["message.scroll_down", "message.scroll_up", "message.half_page_down", "message.top"]);
     assert.deepEqual(["/", "n", "N", "f"].map((key) => leaf_at(root, key)?.id), ["cmdline.open", "message.find_next", "message.find_prev", "hint.pick"]);
-    assert.deepEqual([[";", "f"], [";", "c"], [";", "y"]].map((keys) => leaf_at(root, ...keys)?.id), ["hint.pick", "hint.pick", "hint.pick"]);
+    assert.deepEqual([[";", "f"], [";", "C"], [";", "y"]].map((keys) => leaf_at(root, ...keys)?.id), ["hint.pick", "hint.pick", "hint.pick"]);
     for (const keys of [["T"], ["q"], [":"], ["c"], [",", "h"], ["g", "p", "a"]]) assert.ok(leaf_at(root, ...keys), keys.join(" "));
     for (const keys of [["a"], ["d", "d"], ["r"], ["m", "t"], ["u"], ["g", "C"], ["y", "y"]]) assert.equal(leaf_at(root, ...keys)?.id, undefined, keys.join(" "));
     assert.deepEqual([["g", "f"], ["H"], ["<A-l>"]].map((keys) => leaf_at(root, ...keys)?.id), ["pane.focus", "pane.left", "pane.right"]);
@@ -171,7 +171,7 @@ test("the message tree for a message tab sends every hint pick to the background
         return node?.kind === "leaf" ? node.steps : undefined;
     };
     const kept = tree_with({ b: { id: "hint.pick", args: { action: "yank" } } });
-    assert.deepEqual([["f"], [";", "f"], [";", "c"], [";", "y"], ["b"]].map((tokens) => step_at(kept, ...tokens)?.map((step) => [step.invocation.id, step.invocation.args, step.runs_in])), [
+    assert.deepEqual([["f"], [";", "f"], [";", "C"], [";", "y"], ["b"]].map((tokens) => step_at(kept, ...tokens)?.map((step) => [step.invocation.id, step.invocation.args, step.runs_in])), [
         [["hint.window", undefined, "background"]],
         [["hint.window", { action: "focus" }, "background"]],
         [["hint.window", { action: "activate" }, "background"]],

@@ -279,7 +279,7 @@ The thread list and the folder pane.
 | --- | --- |
 | `;;` | `cmdline.open 'hint '` |
 | `;f` | `hint --focus` |
-| `;c` | `hint` |
+| `;C` | `hint` |
 | `;y` | `hint --yank` |
 
 #### Next
@@ -519,7 +519,7 @@ A message in a tab or the message pane.
 | Key | Command |
 | --- | --- |
 | `;f` | `hint.pick --focus` |
-| `;c` | `hint.pick` |
+| `;C` | `hint.pick` |
 | `;y` | `hint.pick --yank` |
 
 #### Next
@@ -705,7 +705,7 @@ A message in a window of its own (message mode), in the body and in the header. 
 | Key | Command |
 | --- | --- |
 | `;f` | `hint.pick --focus` |
-| `;c` | `hint.pick` |
+| `;C` | `hint.pick` |
 | `;y` | `hint.pick --yank` |
 
 #### Next
@@ -919,7 +919,7 @@ DesertBird's Settings page and the help page.
 | Key | Command |
 | --- | --- |
 | `;f` | `hint.pick --focus` |
-| `;c` | `hint.pick` |
+| `;C` | `hint.pick` |
 | `;y` | `hint.pick --yank` |
 
 #### Next
@@ -1054,7 +1054,7 @@ Calendar, tasks, chat, the address book, settings and `about:` pages.
 | --- | --- |
 | `;;` | `cmdline.open 'hint '` |
 | `;f` | `hint --focus` |
-| `;c` | `hint` |
+| `;C` | `hint` |
 | `;y` | `hint --yank` |
 
 #### Next
