@@ -120,7 +120,7 @@ function body_requests(window_type: string, displayed = [{ id: 11 }, { id: 12 }]
         windows: { get: async (window_id) => (calls.push(`windows.get ${window_id}`), { type: window_type }) },
         notifications: { create: async (_id, notification) => (calls.push(`notify ${notification.message}`), "n1") },
     };
-    const handle = create_body_requests({ registry, api, allowed: async () => message_background_commands(), run: async (invocation) => (ran.push(invocation), true) });
+    const handle = create_body_requests({ api, allowed: async () => message_background_commands(), run: async (invocation) => (ran.push(invocation), true) });
     return { handle, calls, ran };
 }
 
@@ -152,7 +152,7 @@ test("body.invoke runs a mail command on the displayed message of the sender's w
 test("a mail key with no displayed message refuses with a notification and acts on nothing", async () => {
     const base = fake_api();
     const router = create_router(registry, base.api);
-    const refusing = create_body_requests({ registry, api: { messageDisplay: { getDisplayedMessages: async () => [] }, windows: { get: async () => ({ type: "normal" }) }, notifications: { create: async (_id, notification) => (base.calls.push(`notify ${notification.message}`), "n1") } }, allowed: async () => message_background_commands(), run: (invocation) => router.run(invocation) });
+    const refusing = create_body_requests({ api: { messageDisplay: { getDisplayedMessages: async () => [] }, windows: { get: async () => ({ type: "normal" }) }, notifications: { create: async (_id, notification) => (base.calls.push(`notify ${notification.message}`), "n1") } }, allowed: async () => message_background_commands(), run: (invocation) => router.run(invocation) });
     for (const command of ["msg.delete", "msg.archive"]) await refusing({ type: "body.invoke", command, args: {}, count: 1 }, sender);
     assert.equal(notifications(base.calls).length, 2);
     assert.equal(base.calls.some((call) => /messages\.(delete|archive)/.test(call)), false);
@@ -161,7 +161,7 @@ test("a mail key with no displayed message refuses with a notification and acts 
 test("body.invoke from a page of the add-on runs the key with no messages when the tab shows none", async () => {
     const ran: KeysInvocation[] = [];
     const api: BodyRequestApi = { messageDisplay: { getDisplayedMessages: async () => Promise.reject(new Error("not a message tab")) }, windows: { get: async () => ({ type: "normal" }) }, notifications: { create: async () => "n1" } };
-    const handle = create_body_requests({ registry, api, allowed: async () => message_background_commands(), run: async (invocation) => (ran.push(invocation), true) });
+    const handle = create_body_requests({ api, allowed: async () => message_background_commands(), run: async (invocation) => (ran.push(invocation), true) });
     await handle({ type: "body.invoke", command: "tab.close", args: {}, count: 1 }, sender);
     assert.deepEqual(ran, [{ command: "tab.close", args: {}, count: 1, windowId: 9, messageIds: [] }]);
 });
@@ -171,14 +171,6 @@ test("body.invoke in a message window opens the command line on the window and i
     await handle({ ...open_line, args: { text: "tag " } }, sender);
     assert.deepEqual(ran, [{ command: "cmdline.open", args: { text: "tag " }, count: 1, windowId: 9, messageIds: [11, 12] }]);
     assert.deepEqual(notifications(calls), []);
-});
-
-test("body.tree answers the window tree to a message window and the message tree to a tab, a sender with no window or a window that is gone", async () => {
-    assert.deepEqual(await body_requests("messageDisplay").handle({ type: "body.tree" }, sender), { tree: "window_tree" });
-    assert.deepEqual(await body_requests("normal").handle({ type: "body.tree" }, sender), { tree: "message_tree" });
-    assert.deepEqual(await body_requests("messageDisplay").handle({ type: "body.tree" }, {}), { tree: "message_tree" });
-    const gone = create_body_requests({ registry, api: { messageDisplay: { getDisplayedMessages: async () => [] }, windows: { get: async () => Promise.reject(new Error("no window")) }, notifications: { create: async () => "n1" } }, allowed: async () => new Set(), run: async () => true });
-    assert.deepEqual(await gone(({ type: "body.tree" }), sender), { tree: "message_tree" });
 });
 
 test("body.invoke drops a command no message key binds, a request with no tab and a malformed request", async () => {

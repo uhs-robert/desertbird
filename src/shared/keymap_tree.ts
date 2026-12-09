@@ -1,4 +1,4 @@
-// Turns the keymap tree as data into the input of the vendored key matcher. The chrome runtime and the body script both walk a tree the background compiled, so they share this.
+// Turns the keymap tree as data into the input of the vendored key matcher. The chrome runtimes and the own page script all walk a tree the background compiled, so they share this.
 
 import { COMPILED_KEYMAP_VERSION } from "../../vendor/desertfox/prefix_tree.ts";
 import type { CompiledKeymap, TreeBranch } from "../../vendor/desertfox/prefix_tree.ts";

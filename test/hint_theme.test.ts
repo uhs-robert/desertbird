@@ -30,9 +30,6 @@ test("the themed hints fill in the colors of the setting at each pick, and pass 
     await hints!.sendEnter({ windowId: 4 });
     await hints!.pick({ windowId: 4, action: "yank" });
     assert.deepEqual(calls, [["pick", { windowId: 4, colors: hint_label_colors(resolve_theme("oasis_sol"), "reticle"), hintKeys: [] }], ["pick", { windowId: 4, colors: hint_label_colors(resolve_theme("oasis_moonlight"), "reticle"), hintKeys: [] }], ["enter", { windowId: 4 }], ["pick", { windowId: 4, action: "yank", colors: hint_label_colors(resolve_theme("oasis_moonlight"), "reticle"), hintKeys: [] }]]);
-    calls.length = 0;
-    await hints!.pick({ windowId: 4, tabId: 7, place: "message" });
-    assert.deepEqual(calls, [["pick", { windowId: 4, place: "message", tabId: 7, colors: hint_label_colors(resolve_theme("oasis_moonlight"), "reticle"), hintKeys: [] }]], "a message pick carries the tab of the body that asked, or the parent answers 0");
     const keyed: HintsPickArgs[] = [];
     await themed_hints({ sendEnter: async () => {}, pick: async (args) => (keyed.push(args), 1) }, async () => name, async () => [["f"], [";", "f"]])!.pick({ windowId: 4 });
     assert.deepEqual(keyed[0]?.hintKeys, [["f"], [";", "f"]], "each pick carries the keys that start one");
@@ -72,7 +69,7 @@ test("every argument the background passes to hints.pick is declared in the Expe
     const declared = Object.keys(pick!.parameters[0]!.properties);
     const passed: string[] = [];
     const hints = themed_hints({ sendEnter: async () => {}, pick: async (args) => (passed.push(...Object.keys(args)), 1) }, async () => "oasis_sol", async () => [["f"]], async () => "jfkd")!;
-    await hints.pick({ windowId: 4, tabId: 7, action: "yank", place: "message" });
+    await hints.pick({ windowId: 4, action: "yank" });
     assert.ok(passed.includes("hintLetters") && passed.includes("hintKeys"));
     for (const name of passed) assert.ok(declared.includes(name), `${name} is passed to hints.pick but not declared in hints.schema.json`);
 });
@@ -89,9 +86,6 @@ test("a pick hides the held panel of its window first, and shows it again itself
     calls.length = 0;
     await assert.rejects(picking(async () => Promise.reject(new Error("no window 4"))).pick({ windowId: 4 }), /no window 4/);
     assert.deepEqual(calls, ["suspend 4", "pick", "resume 4"], "a failed call brings the panel back and still fails");
-    calls.length = 0;
-    assert.equal(await picking(async () => -1).pick({ windowId: 4, tabId: 2, place: "message" }), -1);
-    assert.deepEqual(calls, ["suspend 4", "pick"], "the body labels itself: the next key brings the panel back");
     calls.length = 0;
     const failing_theme = themed_hints({ sendEnter: async () => {}, pick: async () => 3 }, async () => Promise.reject(new Error("storage is gone")), async () => [], undefined, panel)!;
     await assert.rejects(failing_theme.pick({ windowId: 5 }), /storage is gone/);

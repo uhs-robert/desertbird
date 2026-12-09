@@ -76,7 +76,7 @@ export function focused_pane(document: FocusDocument): number {
 /** Whether focus sits in the reading pane, whatever the element inside it, or on the start page. */
 export const in_reading_pane = (document: FocusDocument): boolean => focused_pane(document) === 2;
 
-/** Whether the document that holds the focus is a message body that runs the body script, or the start page, which runs the page script. Only the innermost document counts: the script runs in the top frame only, so a key from a frame in the mail never reaches it. Focus in the message header or the thread list is in another document. */
+/** Whether the document that holds the focus is an own page that runs the page script, the start page among them. Only the innermost document counts: the script runs in the top frame only, so a key from a frame never reaches it. */
 export const body_script_is_live = (document: FocusDocument): boolean => focus_chain(document).some(is_start_page) || focus_chain(document).findLast((node) => node.contentDocument)?.contentDocument?.documentElement?.hasAttribute(BODY_SCRIPT_LIVE_ATTRIBUTE) === true;
 
 // A menu or panel shows from the moment it opens until it closes. Its `open` attribute stays unset, so only `state` tells.
@@ -99,7 +99,7 @@ export interface KeyEventTargets {
     originalTarget?: unknown;
 }
 
-/** Whether focus sits in a text field of the window: insert mode. The body script counts as typing for a key and not here, since it runs commands of its own. */
+/** Whether focus sits in a text field of the window: insert mode. The page script counts as typing for a key and not here, since it runs commands of its own. */
 export const in_text_field = (document: FocusDocument): boolean => is_typing_element(innermost_focus(document));
 
 /** How many hint picks have ended in the window, from `HINTS_DONE_ATTRIBUTE`. */
@@ -111,10 +111,10 @@ export const overlay_is_loading = (document: FocusDocument): boolean => innermos
 // A key is typing when the event target, the original target or the focused element is a text field. The composed path is not asked: seen from the top window it starts at the browser that holds about:3pane, whatever has focus inside.
 const typed_into = (event: KeyEventTargets, document: FocusDocument): boolean => [event.target, event.originalTarget, innermost_focus(document)].some((candidate) => is_typing_element(candidate as FocusNode | null));
 
-/** A key is typing when it goes to a text field, to the overlay's browser or to a message body that runs the body script. */
+/** A key is typing when it goes to a text field, to the overlay's browser or to an own page that runs the page script. */
 export const is_typing = (event: KeyEventTargets, document: FocusDocument): boolean => typed_into(event, document) || body_script_is_live(document);
 
-/** Whether a key goes to a text field. Unlike `is_typing`, a message body that runs the body script does not count, since it has keys of its own, and neither does the overlay's browser, whose page takes its own keys. The page bundle uses it, and the key bundle does not carry it. */
+/** Whether a key goes to a text field. Unlike `is_typing`, an own page that runs the page script does not count, since it has keys of its own, and neither does the overlay's browser, whose page takes its own keys. The page bundle uses it, and the key bundle does not carry it. */
 export const is_text_field = (event: KeyEventTargets, document: FocusDocument): boolean => innermost_focus(document)?.id !== OVERLAY_BROWSER_ID && typed_into(event, document);
 
 /** Takes the focus out of the text field that has it. The innermost element is the one to blur: a `search-textbox` holds its input in a shadow root. Focus that has already left the field stays: Escape in an empty quick filter moves it to the thread list before this runs. */

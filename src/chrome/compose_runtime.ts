@@ -32,7 +32,7 @@ export interface ComposeDeps<Window> {
     register_window_listener(listener: WindowListener<Window>): void;
     unregister_window_listener(): void;
     open_windows(): Window[];
-    /** Where the key listener goes: above the window, so it sees a key before Thunderbird's handlers and the body script do. */
+    /** Where the key listener goes: above the window, so it sees a key before Thunderbird's handlers do. */
     key_target_of(window: Window): KeyTarget;
     target_of(window: Window): ComposeTarget;
     /** Whether the focused field uses Escape itself: an open address popup closes, a pill being edited goes back to its address. */

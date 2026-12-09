@@ -79,13 +79,11 @@ interface PickMainWindow extends ListenerTarget, HintWindow {
 /** `about:message`: the header of a message, and the `#messagepane` browser that holds its body. */
 type MessageDocument = HintWindow & ListenerTarget & { document: HintWindow["document"] & { getElementById(id: string): unknown } };
 
-/** The `#messagepane` browser of the message that holds the focus. Its document is `about:message`, in the reading pane and in a message tab alike. */
+/** The `#messagepane` browser of a message, inside its `about:message`. */
 interface MessagePane {
-    id: "messagepane";
     isRemoteBrowser?: boolean;
     contentDocument?: unknown;
     contentWindow: HintWindow & ListenerTarget;
-    ownerDocument: { defaultView: MessageDocument };
 }
 
 /** The browser of a tab that is not the mail tab. A remote page has no `contentDocument` the parent can read. */
@@ -140,10 +138,12 @@ function pick_host(main: PickMainWindow, window_id: number, documents: ListenerT
     };
 }
 
-/** The `about:message` in front: a message tab's, or a message window's. Null for any other tab. */
+/** The `about:message` in front: a message tab's, a message window's, or the mail tab's reading pane's while the focus is in it. Null for any other tab, and for the mail tab with the focus elsewhere. */
 function message_document_of(main: PickMainWindow, tab: FrontTab | null | undefined): MessageDocument | null {
     if (!tab) return main.messageBrowser?.contentWindow ?? null;
-    return tab.mode.name === MESSAGE_TAB_MODE ? ((tab.chromeBrowser?.contentWindow as MessageDocument | null | undefined) ?? null) : null;
+    if (tab.mode.name === MESSAGE_TAB_MODE) return (tab.chromeBrowser?.contentWindow as MessageDocument | null | undefined) ?? null;
+    const reading = focus_chain(main.document as unknown as FocusDocument).find((node) => node.id === "messageBrowser") as { contentWindow?: MessageDocument | null } | undefined;
+    return reading?.contentWindow ?? null;
 }
 
 /** Labels the header of `message` and its body, or the header alone when the body is remote (a feed shown as a web page) or not loaded. */
@@ -155,8 +155,8 @@ function pick_in_message(main: PickMainWindow, window_id: number, message: Messa
     return start_pick(pick_host(main, window_id, [main, message, ...(body ? [body] : [])], message), collect_message_targets(message, body, open), scheme, action, hint_keys, hint_letters);
 }
 
-/** The tab manager maps a tab of `tabmail` to its MailExtension tab id. */
-type HintsContext = ExtensionContext & { extension: { baseURI: { resolve(path: string): string }; tabManager: { getWrapper(tab: unknown): { id: number } | null } } };
+/** The base URI resolves the label font. */
+type HintsContext = ExtensionContext & { extension: { baseURI: { resolve(path: string): string } } };
 
 export function get_hints_api(context: HintsContext) {
     return {
@@ -167,19 +167,12 @@ export function get_hints_api(context: HintsContext) {
                 if (!focus_is_picked_target(window)) throw new Error("the focus is not on a link or button of the message");
                 press_enter(window);
             }),
-            pick: guard("hints.pick", async ({ windowId, tabId, colors, action, place, hintKeys = [], hintLetters }: HintsPickArgs): Promise<number> => {
+            pick: guard("hints.pick", async ({ windowId, colors, action, hintKeys = [], hintLetters }: HintsPickArgs): Promise<number> => {
                 const main = window_with_id(context, windowId) as unknown as PickMainWindow | null;
                 const tabmail = (main?.document.getElementById("tabmail") ?? null) as TabmailLike | null;
                 const tab = tabmail?.currentTabInfo as FrontTab | null | undefined;
                 if (!main) throw new Error(`no window ${windowId}`);
                 const scheme: LabelPaint = { ...(main.matchMedia("(prefers-color-scheme: light)").matches ? colors.light : colors.dark), fontUrl: context.extension.baseURI.resolve(LABEL_FONT_PATH) };
-                if (place) {
-                    const pane = focus_chain(main.document as unknown as FocusDocument).find((node) => node.id === "messagepane") as MessagePane | undefined;
-                    // The focus left the body during the trip from the body script, or the body that asked lost the front to another tab on the way (a message window has one message and no tabs), so the key is stale.
-                    if (!pane || (tabmail && context.extension.tabManager.getWrapper(tab)?.id !== tabId)) return 0;
-                    // The body script labels a body the parent cannot read itself.
-                    return pane.isRemoteBrowser || !pane.contentDocument ? -1 : pick_in_message(main, windowId, pane.ownerDocument.defaultView, scheme, action, hintKeys, hintLetters);
-                }
                 const message = message_document_of(main, tab);
                 if (message) return pick_in_message(main, windowId, message, scheme, action, hintKeys, hintLetters);
                 if (!tab) throw new Error(`no tab in window ${windowId}`);

@@ -12,13 +12,13 @@ export interface MessageFindApi {
     };
 }
 
-/** Finds in the front tab of the window. The window handler (`pages.find`) finds in a message tab or a message window. Any other tab, the mail tab's reading pane and DesertBird's own pages among them, gets the request through its body script. The finder highlights and scrolls. */
+/** Finds in the front tab of the window. The window handler (`pages.find`) finds in a message tab, a message window and the mail tab's reading pane. DesertBird's own pages get the request through their page script. The finder highlights and scrolls. */
 async function find_in_front_tab(scope: HandlerScope<MessageFindApi>, request: { pattern: string } | { backwards: boolean }): Promise<BodyFindReply> {
     const chrome_reply = await scope.api.pages?.find({ windowId: scope.window_id, ...request });
     if (chrome_reply) return chrome_reply;
     const [tab] = await scope.api.tabs.query({ windowId: scope.window_id, active: true });
     if (tab?.id === undefined) throw new RuntimeRefusal("This window has no message to search.");
-    // A tab with no message has no body script, and the send then fails because nothing receives it.
+    // A tab that is no own page runs no page script, and the send then fails because nothing receives it.
     const reply = await ignore_refusal(scope.api.tabs.sendMessage(tab.id, "pattern" in request ? { type: "body.find", ...request } : { type: "body.find", source: "word", ...request }));
     if (reply === undefined) throw new RuntimeRefusal("No message is shown to search.");
     return reply;

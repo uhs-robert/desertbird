@@ -1,4 +1,4 @@
-// What `message_display.js` and `page_keys.js` get in place of `keymap_tree.ts` and `keys/token.ts`: the build swaps the imports (tools/build.mjs), so the source and its tests keep the real files. The names come from the global that `content/key_matcher.js` sets, which the manifest and the own pages load first.
+// What `page_keys.js` gets in place of `keymap_tree.ts` and `keys/token.ts`: the build swaps the imports (tools/build.mjs), so the source and its tests keep the real files. The names come from the global that `content/key_matcher.js` sets, which the own pages load first.
 import type * as KeyMatcher from "../shared/key_matcher.ts";
 
 declare const desertbird_key_matcher: typeof KeyMatcher | undefined;

@@ -47,10 +47,6 @@ const ZOOM_CEILING_BYTES = 3072;
 const STARTPAGE_MAX_BYTES = 2560;
 const STARTPAGE_CEILING_BYTES = 4096;
 
-// `content/message_display.js`, the body script that runs in every message document.
-const CONTENT_MAX_BYTES = 9728;
-const CONTENT_CEILING_BYTES = 12288;
-
 // `experiment/hints.js`, its own bundle and not chrome runtime code.
 const HINTS_MAX_BYTES = 10752;
 const HINTS_CEILING_BYTES = 16384;
@@ -79,7 +75,7 @@ const PAGE_KEYS_CEILING_BYTES = 12288;
 const KEY_MATCHER_MAX_BYTES = 3584;
 const KEY_MATCHER_CEILING_BYTES = 6144;
 
-// `content/key_matcher.js`, the one copy of the key matcher that `message_display.js` and `page_keys.js` read from the global it sets.
+// `content/key_matcher.js`, the one copy of the key matcher that `page_keys.js` reads from the global it sets.
 const CONTENT_KEY_MATCHER_MAX_BYTES = 4096;
 const CONTENT_KEY_MATCHER_CEILING_BYTES = 6144;
 
@@ -159,7 +155,7 @@ const ACTORS = [
     { name: "key_matcher", entry: "src/shared/key_matcher.ts", max_bytes: KEY_MATCHER_MAX_BYTES },
 ];
 
-// The bundles that run keys take the matcher from one shared copy and not from a copy of their own: their imports of the matcher files resolve to a stand-in. `keys.js` and `pages.js` get the stand-in that loads `experiment/key_matcher.sys.mjs`. `message_display.js` and `page_keys.js` get the one that reads the global of `content/key_matcher.js`.
+// The bundles that run keys take the matcher from one shared copy and not from a copy of their own: their imports of the matcher files resolve to a stand-in. `keys.js` and `pages.js` get the stand-in that loads `experiment/key_matcher.sys.mjs`. `page_keys.js` gets the one that reads the global of `content/key_matcher.js`.
 const SHARED_KEY_MATCHER_FILES = /(shared\/keymap_tree|keys\/token)\.ts$/;
 const SHARED_KEY_MATCHER_PARENTS = new Set(["keys", "pages"]);
 const shared_key_matcher_plugin = (stand_in) => ({
@@ -211,20 +207,14 @@ for (const actor of ACTORS) {
     actor_sizes.push([actor, await minified_bytes(options)]);
 }
 writeFileSync(join(out_dir, "meta", "background.json"), JSON.stringify(background.metafile));
-// The manifest and the own pages load this before `message_display.js` and `page_keys.js`. Its `var` global is how they reach it: the scripts of one message document share a sandbox, and the scripts of a page share its window.
+// The own pages load this before `page_keys.js`. Its `var` global is how that reaches it: the scripts of a page share its window.
 const content_key_matcher_file = join(out_dir, "content", "key_matcher.js");
 const content_key_matcher_options = { ...shared_options, entryPoints: ["src/shared/key_matcher.ts"], outfile: content_key_matcher_file, globalName: "desertbird_key_matcher" };
 const content_key_matcher = await build(content_key_matcher_options);
 writeFileSync(join(out_dir, "meta", "content_key_matcher.json"), JSON.stringify(content_key_matcher.metafile));
 const content_key_matcher_bytes = await minified_bytes(content_key_matcher_options);
 
-const message_display_file = join(out_dir, "content", "message_display.js");
-const message_display_options = { ...shared_options, entryPoints: ["src/content/message_display.ts"], outfile: message_display_file, plugins: [CONTENT_MATCHER_SWAP] };
-const message_display = await build(message_display_options);
-writeFileSync(join(out_dir, "meta", "message_display.json"), JSON.stringify(message_display.metafile));
-const message_display_bytes = await minified_bytes(message_display_options);
-
-// The own pages (the help site) run the message key script from one shared bundle, since a content tab gets no script from the manifest.
+// The own pages (the help site and the start page) run the page key script from one shared bundle, since a content tab gets no script from the manifest.
 const page_keys_file = join(out_dir, "content", "page_keys.js");
 const page_keys_options = { ...shared_options, entryPoints: ["src/content/page_keys.ts"], outfile: page_keys_file, plugins: [CONTENT_MATCHER_SWAP] };
 const page_keys = await build(page_keys_options);
@@ -295,7 +285,6 @@ writeFileSync(join(out_dir, "meta", "sizes.json"), JSON.stringify(Object.fromEnt
     ...parent_sizes.map(([name, bytes]) => [`experiment/${name}.js`, bytes]),
     ...actor_sizes.map(([actor, bytes]) => [`experiment/${actor.name}.sys.mjs`, bytes]),
     ["content/key_matcher.js", content_key_matcher_bytes],
-    ["content/message_display.js", message_display_bytes],
     ["content/page_keys.js", page_keys_bytes],
     ["content/compose_keys.js", compose_keys_bytes],
 ])));
@@ -320,11 +309,6 @@ if (content_key_matcher_bytes > CONTENT_KEY_MATCHER_MAX_BYTES) {
     process.exit(1);
 }
 
-if (message_display_bytes > CONTENT_MAX_BYTES) {
-    console.error(`build: content/message_display.js is ${message_display_bytes} bytes, over the ${CONTENT_MAX_BYTES} byte message script budget`);
-    process.exit(1);
-}
-
 if (page_keys_bytes > PAGE_KEYS_MAX_BYTES) {
     console.error(`build: content/page_keys.js is ${page_keys_bytes} bytes, over the ${PAGE_KEYS_MAX_BYTES} byte own page script budget`);
     process.exit(1);
@@ -336,4 +320,4 @@ if (compose_keys_bytes > COMPOSE_MAX_BYTES) {
 }
 
 execFileSync("zip", ["-q", "-X", "-D", "-r", "desertbird.xpi", "manifest.json", "background.js", "experiment", "content", "overlay", "help", "popup", "grant", "start", "icons", "vendor"], { cwd: out_dir });
-console.log(`build: ${out_dir} (${[...parent_sizes.map(([name, bytes]) => `${name}.js ${bytes} bytes`), ...actor_sizes.map(([actor, bytes]) => `${actor.name}.sys.mjs ${bytes} bytes`), `content/key_matcher.js ${content_key_matcher_bytes} bytes`, `message_display.js ${message_display_bytes} bytes`, `page_keys.js ${page_keys_bytes} bytes`, `compose_keys.js ${compose_keys_bytes} bytes`].join(", ")})`);
+console.log(`build: ${out_dir} (${[...parent_sizes.map(([name, bytes]) => `${name}.js ${bytes} bytes`), ...actor_sizes.map(([actor, bytes]) => `${actor.name}.sys.mjs ${bytes} bytes`), `content/key_matcher.js ${content_key_matcher_bytes} bytes`, `page_keys.js ${page_keys_bytes} bytes`, `compose_keys.js ${compose_keys_bytes} bytes`].join(", ")})`);

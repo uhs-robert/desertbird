@@ -12,7 +12,7 @@ import type { CommandGroup, TabNeed } from "./define.ts";
 import type { KeymapTree, MenuDirection } from "../../shared/protocol.ts";
 
 /**
- * What each kind of tab offers. A message document is the message pane, a message tab and a message window. An own page is the Settings or help page, which runs the body script and shows no message. A page tab is any other tab with a chrome page: calendar, tasks, chat, settings, the address book, `about:` pages and search results. A remote page (web content) takes the page tree too, and its runtime lets only `tab.close` run.
+ * What each kind of tab offers. A message document is the message pane, a message tab and a message window. An own page is the Settings or help page or the start page, which runs the page script and shows no message. A page tab is any other tab with a chrome page: calendar, tasks, chat, settings, the address book, `about:` pages and search results. A remote page (web content) takes the page tree too, and its runtime lets only `tab.close` run.
  * A message tab or a message window runs the message tree with the hint picks sent to the background by `page_message_tree`.
  * A message window (`window`, message mode) is a message document with no tab bar and no panes around it: it takes the message commands, the command line (`:`, `/`, `m t`, `m m`, `m c`), `q` and the `main` keys (zoom, new message, help, options and the Thunderbird pages), and the tab and pane keys stay unbound there. Its `/`, `n` and `N` find in the body from the body and the header alike, as in a message tab. The body and the header of the window run its one tree.
  * A compose window (`compose`) is a message being written: its body and its address and subject fields. It takes only the commands of `COMPOSE_COMMANDS`, and no other, so `COMPOSE_COMMANDS` is what keeps its keys safe, and the offered needs only filter among them.
@@ -30,7 +30,7 @@ export type TabKind = keyof typeof TAB_KINDS;
 /** The only commands a key of a compose window runs, by default or by a user key. Save and edit leave the window open, help opens a page in the main window, the key list shows the compose keys in the hud, and zoom acts on the window. Close and send go through Thunderbird's own commands, so a changed draft asks to save and a send runs Thunderbird's checks. */
 export const COMPOSE_COMMANDS: ReadonlySet<string> = new Set(["compose.edit_external", "compose.save", "compose.focus", "compose.close", "compose.send", "help.open", "help.whichkey", "context.menu", "zoom.by", "zoom.set"]);
 
-// Where a key comes from, in the order that decides a clash: the first layer with a key the tab can serve wins. The reading keys (`message_keys`) belong to the body script, so only a tab with a body takes them. The page keys come last, so a tab with a thread list keeps `j` for the list and the body script keeps `j` for scrolling.
+// Where a key comes from, in the order that decides a clash: the first layer with a key the tab can serve wins. The reading keys (`message_keys`) need a body, so only a tab with a body takes them. The page keys come last, so a tab with a thread list keeps `j` for the list and a message keeps `j` for scrolling.
 const LAYERS: { keys_of: (group: CommandGroup) => CommandGroup["normal_keys"] | undefined; needs: readonly TabNeed[]; only?: TabKind }[] = [
     { keys_of: (group) => group.compose_keys, needs: [], only: "compose" },
     { keys_of: (group) => group.window_keys, needs: [], only: "window" },
@@ -96,7 +96,7 @@ function close_shared_prefixes(root: TreeBranch): void {
 
 /**
  * The tree of a tab kind. The default keys are the default layer, so a user key that extends a default key (`gfz` over `gf`) drops that key as it does in the mail tab.
- * A kind with a body script also ends the mail sequences it lacks in a leaf that runs nothing, so the tail of a list sequence never runs as a key of its own. `mail_root` is the mail tree with the user's keys, which the user's sequences are in.
+ * A kind with a body also ends the mail sequences it lacks in a leaf that runs nothing, so the tail of a list sequence never runs as a key of its own. `mail_root` is the mail tree with the user's keys, which the user's sequences are in.
  */
 export function compile_tab_keymap(kind: TabKind, user: KeymapConfig["normal"] = {}, mail_root = compile_default_keymap().compiled.modes.normal as TreeBranch): CompileResult {
     const result = compile_bindings(keymap_of(kind, user), {}, default_keymap_of(kind));
@@ -152,12 +152,12 @@ export function menu_key_table(user: KeymapConfig["normal"] = {}): Record<string
 /** Whether a window kind offers every need of the command. The command line of a kind lists and runs only such commands. */
 export const offered_in = (kind: TabKind, command: { needs?: readonly string[] | undefined }): boolean => tab_needs_of(command).every((need) => (TAB_KINDS[kind] as readonly TabNeed[]).includes(need));
 
-/** The ids of the background commands a key of a message document may run, by default or by a user key. The background runs a request of the body script only for these. */
+/** The ids of the background commands a key of a message document may run, by default or by a user key. A key of a message runs in the window handler, which sends only commands its tree binds. */
 export function message_background_commands(): Set<string> {
     return new Set(registry.list().filter((command) => command.runs_in === "background" && tab_needs_of(command).every((need) => (TAB_KINDS.message as readonly TabNeed[]).includes(need))).map((command) => command.id));
 }
 
-/** The ids of the background commands that the stored message, window and own-page trees bind. Those are the trees a body script runs, so this is what a body request may name: a command a message tab can serve but no key binds stays out. */
+/** The ids of the background commands that the stored message, window and own-page trees bind. The own page script runs `own_tree`, so this is what its request may name: a command a message tab can serve but no key binds stays out. */
 export function bound_message_commands(trees: { message_tree: KeymapTree; window_tree: KeymapTree; own_tree: KeymapTree }): Set<string> {
     const servable = message_background_commands();
     const bound = new Set<string>();

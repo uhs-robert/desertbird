@@ -3,7 +3,7 @@ import type { MessageFindApi } from "../handlers/message_find.ts";
 import { needing, scoped } from "./define.ts";
 import type { CommandGroup } from "./define.ts";
 
-// Most of these commands run in the body script of the message document (`runs_in: "message"`), so they carry no handler here. `search.message` runs here and sends its pattern to the body script. Their keys live in their own keymap, `message_keys`, because `j` and `k` mean the thread list in the mail tab and scrolling in a message.
+// Most of these commands run in the window handler of a message, or the page script of an own page (`runs_in: "message"`), so they carry no handler here. `search.message` runs here and sends its pattern to the window handler, or to the page script of an own page. Their keys live in their own keymap, `message_keys`, because `j` and `k` mean the thread list in the mail tab and scrolling in a message.
 export const reading: CommandGroup = {
     commands: needing("body", {
         "message.scroll_down": { runs_in: "message", bridge: true, label: "Scroll down", intent: "Scroll the message down by a line.", count: "repeat" },

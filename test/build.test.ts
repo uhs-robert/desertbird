@@ -16,7 +16,6 @@ const KEYS_MAX_BYTES = Number(/KEYS_MAX_BYTES = (\d+);/.exec(readFileSync(join(r
 const APP_MAX_BYTES = Number(/APP_MAX_BYTES = (\d+);/.exec(readFileSync(join(root, "tools/build.mjs"), "utf8"))?.[1]);
 const HINTS_MAX_BYTES = Number(/HINTS_MAX_BYTES = (\d+);/.exec(readFileSync(join(root, "tools/build.mjs"), "utf8"))?.[1]);
 const FOLDERPANE_MAX_BYTES = Number(/FOLDERPANE_MAX_BYTES = (\d+);/.exec(readFileSync(join(root, "tools/build.mjs"), "utf8"))?.[1]);
-const CONTENT_MAX_BYTES = Number(/CONTENT_MAX_BYTES = (\d+);/.exec(readFileSync(join(root, "tools/build.mjs"), "utf8"))?.[1]);
 const PAGES_MAX_BYTES = Number(/PAGES_MAX_BYTES = (\d+);/.exec(readFileSync(join(root, "tools/build.mjs"), "utf8"))?.[1]);
 const PAGE_KEYS_MAX_BYTES = Number(/PAGE_KEYS_MAX_BYTES = (\d+);/.exec(readFileSync(join(root, "tools/build.mjs"), "utf8"))?.[1]);
 const ZOOM_MAX_BYTES = Number(/ZOOM_MAX_BYTES = (\d+);/.exec(readFileSync(join(root, "tools/build.mjs"), "utf8"))?.[1]);
@@ -36,16 +35,16 @@ const PARENT_ALLOWED_INPUTS = [
     /^src\/chrome\/[a-z_]+\.ts$/,
     // The tree reader both sides share, and the handoff names. Neither reaches the registry.
     /^src\/shared\/(keymap_tree|protocol)\.ts$/,
-    // The finder, which the body script and the pages bundle share. It reads no global and imports nothing.
+    // The finder, which the own page script and the pages bundle share. It reads no global and imports nothing.
     /^src\/shared\/find\.ts$/,
-    // The hint labels and the on-screen check, which the body script and the hints bundle share, and the rule of the hold after a hint typo, which the hints and pages bundles share.
+    // The hint labels and the on-screen check, which the own page script and the hints bundle share, and the rule of the hold after a hint typo, which the hints and pages bundles share.
     /^src\/shared\/hint_(labels|view|hold)\.ts$/,
     // The face of the Reticle look, which the label drawers (the mode label, the compose label and the hint labels) register in their document.
     /^src\/shared\/label_font\.ts$/,
 ];
 
-// The body script bundle may take the same matcher side and the shared files, plus its own folder and the typing check of the chrome runtime. It never takes the registry or the background.
-// `swallow.ts` is the one helper the body script takes from the dropped-error lint rule.
+// The own page script bundle may take the same matcher side and the shared files, plus its own folder and the typing check of the chrome runtime. It never takes the registry or the background.
+// `swallow.ts` is the one helper the own page script takes from the dropped-error lint rule.
 const CONTENT_ALLOWED_INPUTS = [...PARENT_ALLOWED_INPUTS, /^src\/content\/[a-z_]+\.ts$/, /^src\/shared\/swallow\.ts$/];
 
 const BANNED_IN_PARENT: [string, RegExp][] = [
@@ -151,17 +150,11 @@ test("AGENTS.md records each size guard with its ceiling", () => {
     }
 });
 
-test("the body script bundle takes only the matcher side, the shared files and its own folder", () => {
-    const bundle_inputs = Object.keys((JSON.parse(readFileSync(join(out_dir, "meta/message_display.json"), "utf8")) as { inputs: object }).inputs);
+test("the own page script bundle takes only the matcher side, the shared files and its own folder", () => {
+    const bundle_inputs = Object.keys((JSON.parse(readFileSync(join(out_dir, "meta/page_keys.json"), "utf8")) as { inputs: object }).inputs);
     assert.ok(bundle_inputs.length > 0);
-    for (const input of bundle_inputs) assert.ok(CONTENT_ALLOWED_INPUTS.some((allowed) => allowed.test(input)), `${input} is not allowed in the body script bundle`);
+    for (const input of bundle_inputs) assert.ok(CONTENT_ALLOWED_INPUTS.some((allowed) => allowed.test(input)), `${input} is not allowed in the own page script bundle`);
     assert.deepEqual(bundle_inputs.filter((input) => /registry/.test(input) || input.startsWith("src/background/")), []);
-});
-
-test("the body script bundle stays within its size guard", () => {
-    assert.ok(CONTENT_MAX_BYTES > 0 && CONTENT_MAX_BYTES < 100000);
-    const size = minified_size("content/message_display.js");
-    assert.ok(size <= CONTENT_MAX_BYTES, `message_display.js is ${size} bytes, over ${CONTENT_MAX_BYTES}`);
 });
 
 test("the pages bundle holds no code of the mail tab's key runtime, the hints or the folder pane", () => {
@@ -189,12 +182,11 @@ test("the compose script bundle takes only its own files, the shared protocol an
     assert.ok(listing.includes("content/compose_keys.js"));
 });
 
-test("the manifest injects the body script into message documents and the xpi holds it", () => {
-    const manifest = JSON.parse(readFileSync(join(out_dir, "manifest.json"), "utf8")) as { message_display_scripts: { js: string[] }[] };
-    const files = manifest.message_display_scripts.flatMap((entry) => entry.js);
-    assert.deepEqual(files, ["content/key_matcher.js", "content/message_display.js"]);
+test("the manifest injects no script into message documents, since the window handler takes their keys", () => {
+    const manifest = JSON.parse(readFileSync(join(out_dir, "manifest.json"), "utf8")) as { message_display_scripts?: unknown };
+    assert.equal(manifest.message_display_scripts, undefined);
     const listing = execFileSync("unzip", ["-Z1", join(out_dir, "desertbird.xpi")], { encoding: "utf8" }).split("\n");
-    for (const file of files) assert.ok(listing.includes(file), file);
+    assert.ok(!listing.includes("content/message_display.js"));
 });
 
 test("the command line script holds no setting text", () => {
@@ -315,14 +307,14 @@ test("the shared key matcher is an ES module of the matcher files alone, within 
     }
 });
 
-test("the content key matcher is a script of the matcher files alone that sets its global, within its guard, and the body script and the own page script hold no copy", () => {
+test("the content key matcher is a script of the matcher files alone that sets its global, within its guard, and the own page script holds no copy", () => {
     const file = "content/key_matcher.js";
     const source = readFileSync(join(out_dir, file), "utf8");
     assert.match(source, /^var desertbird_key_matcher = \(\(\) => \{/m);
     for (const input of bytes_by_input("content_key_matcher")) assert.ok(KEY_MATCHER_INPUTS.some((allowed) => allowed.test(input)), `${input} is not allowed in ${file}`);
     assert.ok(minified_size(file) <= number_of("CONTENT_KEY_MATCHER_MAX_BYTES"), `${file} is ${minified_size(file)} minified bytes, over ${number_of("CONTENT_KEY_MATCHER_MAX_BYTES")}`);
     assert.ok(execFileSync("unzip", ["-Z1", join(out_dir, "desertbird.xpi")], { encoding: "utf8" }).split("\n").includes(file));
-    for (const name of ["message_display", "page_keys"]) {
+    for (const name of ["page_keys"]) {
         assert.deepEqual(bytes_by_input(name).filter((input) => KEY_MATCHER_INPUTS.some((matcher) => matcher.test(input))), [], `${name}.js holds matcher code`);
         assert.ok(bytes_by_input(name).includes("src/content/shared_key_matcher.ts"), `${name}.js reads the shared matcher`);
     }
@@ -336,10 +328,10 @@ test("the own pages load the content key matcher before the own page script", ()
     }
 });
 
-// A script with no global matcher must stop before it takes a key and say why in the console, since Thunderbird drops the throw of a message document's script unreported. Run after the matcher in one global, as the manifest and the pages run them, it says nothing.
-test("the body script and the own page script stop at load and log the missing content key matcher", () => {
+// A script with no global matcher must stop before it takes a key and say why in the console. Run after the matcher in one global, as the pages run them, it says nothing.
+test("the own page script stops at load and logs the missing content key matcher", () => {
     const matcher_missing = "desertbird: content/key_matcher.js did not load before this script";
-    for (const name of ["message_display", "page_keys"]) {
+    for (const name of ["page_keys"]) {
         const script = readFileSync(join(out_dir, `content/${name}.js`), "utf8");
         const logged: unknown[] = [];
         const console_stub = { error: (...args: unknown[]) => logged.push(...args) };

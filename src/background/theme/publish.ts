@@ -15,7 +15,7 @@ export async function publish_theme(storage: ThemeStorage, theme_name: string, u
     const theme: StoredTheme = { ...resolve_theme(theme_name), ui_style };
     const stored = (await storage.get(THEME_STORAGE_KEY))[THEME_STORAGE_KEY];
     if (JSON.stringify(stored) !== JSON.stringify(theme)) await storage.set({ [THEME_STORAGE_KEY]: theme });
-    // The body script reads this one: it is a few bytes there where the whole theme and the look table would not be. It holds the colors and the shape of the look.
+    // The own page script reads this one: it is a few bytes there where the whole theme and the look table would not be. It holds the colors and the shape of the look.
     const look = ui_style_folder(ui_style);
     const hint_style = hint_label_style(hint_label_colors(theme, look), look);
     if ((await storage.get(HINT_STYLE_STORAGE_KEY))[HINT_STYLE_STORAGE_KEY] !== hint_style) await storage.set({ [HINT_STYLE_STORAGE_KEY]: hint_style });

@@ -75,7 +75,6 @@ test("g r 1 pressed in a message tab replies to the displayed message and not to
     const router = create_router(registry, api);
     // The mail tab selects message 5. The message tab shows message 9, and the body request reads its own tab.
     const handle = create_body_requests({
-        registry,
         api: { messageDisplay: { getDisplayedMessages: async (tab_id: number) => (tab_id === 40 ? [{ id: 9 }] : [{ id: 5 }]) }, windows: { get: async () => ({ type: "normal" }) }, notifications: api.notifications } as unknown as BodyRequestApi,
         allowed: async () => message_background_commands(),
         run: (request) => router.run(request),
