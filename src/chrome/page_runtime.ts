@@ -69,8 +69,8 @@ export interface PageRuntime {
 // How long plain keys are dropped after a command that opens the overlay. The same wait as the mail runtime, which shares no state with this bundle.
 const HOLD_MS = 1500;
 
-// The wait after a step: the keys typed while the next message loads run once it shows, so none acts on the message the step left. A step that loads nothing (at the last message) ends the wait by the cap: the next key or load after it drops the waiting keys and the sequence.
-const LOADS_NEXT_MESSAGE = "step.message";
+// The wait after a command that loads another message: the keys typed while it loads run once it shows, so none acts on the message the command left. A step moves on, and Thunderbird shows the next message after a delete, an archive or a move takes the shown one away. A command that loads nothing (a step at the last message) ends the wait by the cap: the next key or load after it drops the waiting keys and the sequence.
+const LOADS_ANOTHER_MESSAGE = ["step.message", "msg.delete", "msg.archive", "msg.move"];
 const LOAD_WAIT_MS = 1000;
 const MAX_WAITING_KEYS = 16;
 // The named keys of a sequence or a hold (`] Space u`, a Backspace, the Escape that ends a hold) wait with the plain keys. A replay cannot give a cancelled key back to Thunderbird, so every other named key and every chord runs at once: Delete, the arrows and Ctrl+W still reach it.
@@ -240,7 +240,7 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
                         // The command line takes the keys from here, so a hold must not wait behind it. A hint pick keeps the hold: its labels take the keys, and the group is back when they end.
                         if (hints_done_at_hold === null) (active.reset(), (held_open = false), end_key_list(window));
                     }
-                    if (step.invocation.id === LOADS_NEXT_MESSAGE && situation === "message") waits.set(window, { keys: [], shown: String(deps.message_ids_of(window)), ends_at: deps.now() + LOAD_WAIT_MS });
+                    if (LOADS_ANOTHER_MESSAGE.includes(step.invocation.id) && situation === "message") waits.set(window, { keys: [], shown: String(deps.message_ids_of(window)), ends_at: deps.now() + LOAD_WAIT_MS });
                     deps.emit({ command: step.invocation.id, args: (step.invocation.args ?? {}) as Record<string, JsonValue>, count: count ?? 1, windowId: deps.window_id_of(window), messageIds: situation === "message" ? deps.message_ids_of(window) : [] });
                 }
             }
