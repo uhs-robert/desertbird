@@ -90,7 +90,7 @@ async function run_window_step(instance, ctx) {
   await step_to(window_id, ["[", "u"], SUBJECTS.plain, "[ u");
   await refused(window_id, ["[", "u"], SUBJECTS.plain, "[ u at the first unread message");
 
-  // A held [ across message loads. Each step loads a new document, which takes the hold over from the background, so [ Space u u u walks back over three unread messages. Plain, html and remote are marked unread on the way to sandbox, and sandbox gets a star, so the u after Escape has a visible undo.
+  // A held [ across message loads. The window handler's matcher outlives each load, so [ Space u u u walks back over three unread messages. Plain, html and remote are marked unread on the way to sandbox, and sandbox gets a star, so the u after Escape has a visible undo.
   const flags_of = (id) => (state) => JSON.stringify(state.flags[`${id}@fixture.invalid`]);
   const after_keys = async (keys, id, what, until) => {
     for (const key of keys) await instance.press([key]);
@@ -102,7 +102,7 @@ async function run_window_step(instance, ctx) {
   }
   const starred = await after_keys(["m", "s"], "reading-sandbox", "m s to star the sandbox message", (flags) => flags.flagged === true);
   check(app, kind, "message window: m s stars the shown message", starred.flags["reading-sandbox@fixture.invalid"]?.flagged === true, flags_of("reading-sandbox")(starred));
-  // No pause after the new document reports live: its keys go live with the hold already open, so the next u must step at once.
+  // No pause after the new document reports live: the hold is still open, so the next u must step at once.
   for (const [index, subject] of [SUBJECTS.remote, SUBJECTS.html, SUBJECTS.plain].entries()) {
     const since = Date.now();
     for (const key of index === 0 ? [["["], ["-k", "space"], ["u"]] : [["u"]]) await instance.press(key);
@@ -118,13 +118,13 @@ async function run_window_step(instance, ctx) {
   const after_undo = await instance.ask("state");
   check(app, kind, "message window: Escape ends the held [, so u undoes the star and steps no message", undone.flags["reading-sandbox@fixture.invalid"]?.flagged === false && title_of(after_undo, window_id) === SUBJECTS.plain && message_windows(after_undo).length === 1, `${flags_of("reading-sandbox")(undone)}, title ${title_of(after_undo, window_id)}, ${message_windows(after_undo).length} windows`);
 
-  // Keys typed while the window loads the next message, with no wait for the new document. A key GAP_MS after a step key often lands in the span from the new document's start to its keys going live (measured in the note), where the window root ran it before the fix. The timing is not fixed, so each check holds wherever a key lands, and it fails only when a key in the gap runs at the root.
+  // Keys typed while the window loads the next message, with no wait for the new document. A key GAP_MS after a step key often lands in the span from the new document's start to its keys going live (measured in the note), where a key was once dropped or ran at the root. The timing is not fixed, so each check holds wherever a key lands, and it fails only when a key in the gap runs at the root.
   const GAP_MS = 50;
   const measure_since = Date.now();
   await instance.press(["J"]);
   const { body: measured } = await wait_for_state(instance, live_again(window_id, measure_since));
   note(app, kind, "message window: the load gap after J", `document start ${measured?.doc_start - measure_since} ms after the press began, helper script at ${measured?.script_ms} ms, live at ${measured?.live_ms} ms`);
-  // An Escape after a held step must never close the window: in the old document and in the new one a pending hold takes it, and in the gap the body queues it or pages.js drops it. The run cannot tell where it landed, so this check fails only when it lands in the gap and closes the window.
+  // An Escape after a held step must never close the window: pages.js cancels it under a pending hold, and in the load wait it keeps it for the new message. The run cannot tell where it landed, so this check fails only when it lands in the gap and closes the window.
   await after_keys(["m", "u"], "reading-html", "m u to mark the html message unread", (flags) => flags.read === false);
   await step_to(window_id, ["K"], SUBJECTS.plain, "K before the gap Escape");
   await after_keys(["m", "s"], "reading-plain", "m s to star the plain message", (flags) => flags.flagged === true);
@@ -136,10 +136,10 @@ async function run_window_step(instance, ctx) {
   const escape_kept_window = message_windows(after_escape).length === 1;
   check(app, kind, "message window: an Escape typed while the next message loads leaves the window open", escape_kept_window && title_of(after_escape, window_id) === SUBJECTS.html, `${message_windows(after_escape).length} windows, title ${title_of(after_escape, window_id)}`);
   let gap_window_id = window_id;
-  // An Escape dropped before the body script's first line leaves the hold to the new document, so k, a key outside the group, ends any hold left before the next keys. The unit tests show that a queued Escape ends the hold.
+  // k, a key outside the group, ends any hold left before the next keys. The unit tests show that an Escape kept in the load wait ends the hold.
   if (escape_kept_window) (await instance.press(["k"]), await sleep(500));
   else gap_window_id = await open_window_of("reading-html");
-  // Three unread messages ahead of plain, and plain gets a star, so a gap u that ran undo shows as a lost star. A u dropped before the body script's first line steps nothing, so the walk may stop short of sandbox with no fault: the check asks only that it moved and ran no undo, and the note says where it stopped.
+  // Three unread messages ahead of plain, and plain gets a star, so a gap u that ran undo shows as a lost star. Each u waits in the load wait for the message the step before it loads, so the walk reaches sandbox. The check asks only that it moved and ran no undo, and the note says where it stopped.
   // The undo log must read: the star clear, m u three times, the star. Then the first undo a gap u runs takes the star off, and so do a second and a third, which undo the m u marks. Plain keeps its star from the Escape section, so it is cleared here, before the marks.
   await step_to(gap_window_id, ["K"], SUBJECTS.plain, "K to plain to clear its star");
   if ((await instance.ask("state")).flags["reading-plain@fixture.invalid"]?.flagged === true) await after_keys(["m", "s"], "reading-plain", "m s to clear the star of the plain message", (flags) => flags.flagged === false);
