@@ -15,7 +15,7 @@ const WINDOW_HUD_REGION = "600,300 660x420";
 // Longer than the refusal toast lasts, so the next step starts with no toast up.
 const TOAST_WAIT_MS = 8000;
 const MAIN_CORNER = "0,500 200x180";
-// The spacing of the keys typed right after a confirmed move. The line closes and the move starts after the Enter, so these keys land while the next message loads.
+// The spacing of the keys typed right after a confirmed move. This is a smoke check: the key tool is too slow to land inside the load, so it passes without the load wait too. The unit tests carry the proof.
 const AFTER_MOVE_GAP_MS = 50;
 
 const body_state = (state) => state.body ?? { live: false, scroll_y: -1, has_focus: null };

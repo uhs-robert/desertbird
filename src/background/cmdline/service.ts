@@ -155,7 +155,13 @@ export function create_cmdline_service(deps: CmdlineDeps): CmdlineService {
             close(window_id)
                 .catch((error: unknown) => console.error("desertbird:", error))
                 // After the unmount, which may blur and refocus the window and so drop a wait. A failure only costs the wait.
-                .then(() => deps.pages?.waitForLoad({ windowId: window_id, command: checked.id }).catch((error: unknown) => console.error("desertbird:", error)))
+                .then(async () => {
+                    try {
+                        await deps.pages?.waitForLoad({ windowId: window_id, command: checked.id });
+                    } catch (error) {
+                        console.error("desertbird:", error);
+                    }
+                })
                 .then(() => deps.run({ command: checked.id, args: checked.args, count: 1, windowId: window_id, messageIds: session.message_ids }))
                 .catch(console.error);
         }, 0);
