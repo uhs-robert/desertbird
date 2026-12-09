@@ -71,7 +71,6 @@ function setup(window_count = 1) {
     const events: KeysEvent[] = [];
     const scrolls: [string, number | undefined][] = [];
     let time = 0;
-    let timers: { at: number; run: () => void }[] = [];
     let window_listener: WindowListener<FakeWindow> | null = null;
     let registers = 0;
     let unregisters = 0;
@@ -96,7 +95,8 @@ function setup(window_count = 1) {
             blur: () => false,
         }),
         message_ids_of: (window) => [window.message_id],
-        scroll: (_window, id, count) => (scrolls.push([id, count]), true),
+        // The real `run_scroll` has no action for the find steps (page_actions test).
+        scroll: (_window, id, count) => (scrolls.push([id, count]), !id.startsWith("message.find_")),
         on_tab_select(window, listener) {
             window.tab_listeners.add(listener);
             return () => void window.tab_listeners.delete(listener);
@@ -109,23 +109,13 @@ function setup(window_count = 1) {
             window.loaded_listeners.add(listener);
             return () => void window.loaded_listeners.delete(listener);
         },
-        set_timer(_window, run, ms) {
-            const timer = { at: time + ms, run };
-            timers.push(timer);
-            return () => void (timers = timers.filter((each) => each !== timer));
-        },
         window_id_of: (window) => 7 + windows.indexOf(window),
         now: () => time,
         emit: (event) => void events.push(event),
     };
     const invocations = () => events.filter((event): event is KeysInvocation => "args" in event);
     const pending = () => events.filter((event) => "keys" in event);
-    return { windows, events, invocations, pending, scrolls, advance(ms: number) {
-            time += ms;
-            const due = timers.filter((timer) => timer.at <= time);
-            timers = timers.filter((timer) => timer.at > time);
-            for (const timer of due) timer.run();
-        }, runtime: create_page_runtime(deps), counts: () => ({ registers, unregisters }), load: (window: FakeWindow) => window_listener!.on_load_window(window), unload: (window: FakeWindow) => window_listener!.on_unload_window(window) };
+    return { windows, events, invocations, pending, scrolls, advance: (ms: number) => void (time += ms), runtime: create_page_runtime(deps), counts: () => ({ registers, unregisters }), load: (window: FakeWindow) => window_listener!.on_load_window(window), unload: (window: FakeWindow) => window_listener!.on_unload_window(window) };
 }
 
 test("j, k, the half page keys and gg and G scroll the page, take the key and report only the half-typed g", () => {
@@ -417,60 +407,6 @@ test("in a message tab a plain key with no binding is cancelled, so Thunderbird'
     assert.equal(invocations().length, 0);
 });
 
-test("a loading message body in a message window drops plain keys, Space, Backspace and Escape and runs nothing, so u undoes nothing and Escape keeps the window", () => {
-    const { windows, runtime, invocations, pending, scrolls } = setup();
-    runtime.install(tree());
-    const window = windows[0]!;
-    window.message_window = true;
-    window.situation = "loading";
-    for (const key of ["u", "a", "Escape", " ", "Backspace", "j"]) assert.deepEqual(press(window, key), { cancelled: true, stopped: true }, key);
-    assert.deepEqual([invocations(), pending(), scrolls], [[], [], []]);
-    window.situation = "message";
-    press(window, "u");
-    assert.deepEqual(invocations().map((event) => event.command), ["msg.undo"], "no half-typed key waits from the load");
-});
-
-test("in a starting or loading body the other named keys reach Thunderbird and a chord runs on the window tree, as in a body with no script", () => {
-    for (const situation of ["starting", "loading"] as const) {
-        const { windows, runtime, invocations, scrolls } = setup();
-        runtime.install(tree());
-        const window = windows[0]!;
-        window.message_window = true;
-        window.situation = situation;
-        for (const key of ["Delete", "ArrowDown", "PageDown", "Home", "End", "Tab", "Enter"]) assert.deepEqual(press(window, key), { cancelled: false, stopped: false }, `${situation} ${key}`);
-        assert.equal(press(window, "c", { ctrlKey: true }).cancelled, false, "an unbound chord still reaches Thunderbird");
-        assert.equal(press(window, "d", { ctrlKey: true }).cancelled, true, `${situation}: a bound chord runs and never reaches Thunderbird`);
-        assert.deepEqual(scrolls.map(([id]) => id), ["message.half_page_down"], situation);
-        assert.deepEqual(invocations(), []);
-    }
-});
-
-test("a starting body takes its plain keys, Space, Backspace and Escape: pages.js leaves them uncancelled and runs nothing", () => {
-    const { windows, runtime, invocations, scrolls } = setup();
-    runtime.install(tree());
-    const window = windows[0]!;
-    window.message_window = true;
-    window.situation = "starting";
-    for (const key of ["u", " ", "Backspace", "Escape"]) assert.deepEqual(press(window, key), { cancelled: false, stopped: false }, key);
-    assert.deepEqual([invocations(), scrolls], [[], []]);
-});
-
-test("a header d does not wait across a key dropped in a loading body: header d, body Escape, header d deletes nothing", () => {
-    const { windows, runtime, invocations, pending } = setup();
-    runtime.install(tree());
-    const window = windows[0]!;
-    window.message_window = true;
-    window.situation = "message";
-    press(window, "d");
-    assert.deepEqual(pending().at(-1), { command: "pending", keys: ["d"], windowId: 7, source: "window" });
-    window.situation = "loading";
-    press(window, "Escape");
-    assert.deepEqual(pending().at(-1), { command: "pending", keys: [], windowId: 7 }, "the panel of the d closes");
-    window.situation = "message";
-    press(window, "d");
-    assert.deepEqual(invocations(), [], "no d d");
-});
-
 test("in a message tab the find key opens no line, and f sends hint.window with the tab's message and holds the plain keys", () => {
     const { windows, runtime, invocations } = setup();
     runtime.install(tree(), ["hint.window"]);
@@ -505,7 +441,8 @@ test("a message window header takes the message mode tree: j scrolls, m s flags,
     window.message_window = true;
     press(window, "j");
     for (const key of ["m", "s", "q"]) press(window, key);
-    for (const key of ["J", "K", ":", "/", "H", "n", "N"]) assert.equal(press(window, key).cancelled, true, `${key} is swallowed`);
+    // Each step waits for its message. The fake shows the next one and goes back to the id the checks below read.
+    for (const key of ["J", "K", ":", "/", "H", "n", "N"]) (assert.equal(press(window, key).cancelled, true, `${key} is swallowed`), window.show_message(43), (window.message_id = 42));
     for (const key of ["t", "0", "g", "f", "z", "a", "z", "i"]) press(window, key);
     press(window, "f");
     // `n` and `N` reach the scroll dep, and the real `run_scroll` has no action for them (page_actions test), so the header finds nothing.
@@ -1133,7 +1070,9 @@ test("a message window header holds `]`: the header runtime outlives the load, s
     const window = windows[0]!;
     window.situation = "message";
     window.message_window = true;
-    for (const key of ["]", " ", "u", "u"]) press(window, key);
+    for (const key of ["]", " ", "u"]) press(window, key);
+    window.show_message();
+    press(window, "u");
     assert.deepEqual(held_reports(events), ["]", "] held", "] held", "] held"]);
     assert.deepEqual(invocations().filter((event) => event.command === "step.message").length, 2);
 });
@@ -1202,9 +1141,9 @@ test("d d typed right after J in a message window waits for the next message and
     assert.deepEqual(commands(), ["step.message 42", "msg.delete 43"]);
 });
 
-test("m s typed right after J in a message tab stars the next message", () => {
-    const { window, commands } = message_setup(false);
-    for (const key of ["J", "m", "s"]) press(window, key);
+test("m s typed right after ] u stars the message the step loads", () => {
+    const { window, commands } = message_setup();
+    for (const key of ["]", "u", "m", "s"]) press(window, key);
     window.show_message(43);
     assert.deepEqual(commands(), ["step.message 42", "msg.flag 43"]);
 });
@@ -1274,7 +1213,7 @@ test("a key typed in a text field while the next message loads is text and never
 
 test("a tab change and a window blur drop the waiting keys", () => {
     for (const end of ["tab", "blur"] as const) {
-        const { window, commands } = message_setup(false);
+        const { window, commands } = message_setup();
         for (const key of ["J", "d", "d"]) press(window, key);
         for (const listener of end === "tab" ? window.tab_listeners : window.blur_listeners) listener();
         window.show_message(43);

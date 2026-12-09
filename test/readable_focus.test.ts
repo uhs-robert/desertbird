@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { FocusNode } from "../src/chrome/focus.ts";
 import { situation_of } from "../src/chrome/readable_focus.ts";
-import { BODY_SCRIPT_STARTING_ATTRIBUTE, BODY_SCRIPT_STARTING_MS } from "../src/shared/protocol.ts";
 import type { FrontTab } from "../src/chrome/readable_focus.ts";
 
 const READABLE_TAB: FrontTab = { mode: "calendar", browser_is_remote: false };
@@ -67,12 +66,12 @@ test("a remote page whose browser holds the overlay is no typing target until th
     assert.equal(situation_of(document_with(loading), REMOTE_TAB, event()), "remote");
 });
 
-test("a message tab with the focus outside the body is a message, and a message body that runs the body script is typing", () => {
+test("a message tab with the focus outside the body is a message, and a message body that runs the body script is the body", () => {
     const tab: FrontTab = { mode: "mailMessageTab", browser_is_remote: false };
     assert.equal(situation_of(document_with({ localName: "button" }), tab, event()), "message");
     assert.equal(situation_of(document_with(null), tab, event()), "message");
     const body = { localName: "browser", id: "messagepane", contentDocument: { activeElement: null, documentElement: { hasAttribute: () => true } } };
-    assert.equal(situation_of(document_with(body), tab, event()), "typing");
+    assert.equal(situation_of(document_with(body), tab, event()), "body");
 });
 
 test("a text field of the mail tab is a field, and the rest of the mail tab passes", () => {
@@ -82,7 +81,7 @@ test("a text field of the mail tab is a field, and the rest of the mail tab pass
     assert.equal(situation_of(document_with({ localName: "input" }, "open"), mail, event()), "pass", "an open menu comes first");
 });
 
-test("the overlay's browser and a message body that runs the body script are typing and no field", () => {
+test("the overlay's browser is typing, and a message body that runs the body script is the body, and neither is a field", () => {
     const overlay = { localName: "browser", id: "desertbird-overlay-browser", contentDocument: null };
     assert.equal(situation_of(document_with(overlay), READABLE_TAB, event(overlay)), "typing");
     const body = { localName: "body" };
@@ -90,32 +89,18 @@ test("the overlay's browser and a message body that runs the body script are typ
     const message_pane = { localName: "browser", id: "messagepane", contentDocument: { activeElement: null, body, documentElement: live } };
     const message_browser = { localName: "browser", id: "messageBrowser", contentDocument: { activeElement: message_pane } };
     const message_tab: FrontTab = { mode: "mailMessageTab", browser_is_remote: false };
-    assert.equal(situation_of(document_with({ localName: "browser", contentDocument: { activeElement: message_browser } }), message_tab, event()), "typing");
+    assert.equal(situation_of(document_with({ localName: "browser", contentDocument: { activeElement: message_browser } }), message_tab, event()), "body");
 });
 
-// The focus chain of a message tab or window: about:message holds the `messagepane` browser, whose document is the body. `age_ms` is the body's `performance.now()`, and `starting` the value of its starting marker.
-function message_document(age_ms: number, starting?: string) {
-    const root = { hasAttribute: () => false, getAttribute: (name: string) => (name === BODY_SCRIPT_STARTING_ATTRIBUTE ? (starting ?? null) : null) };
-    const body = { localName: "browser", id: "messagepane", contentDocument: { activeElement: null, body: { localName: "body" }, documentElement: root, defaultView: { performance: { now: () => age_ms } } } };
-    const about_message = { localName: "browser", id: "messageBrowser", contentDocument: { activeElement: body, documentElement: root, defaultView: { performance: { now: () => 10 } } } };
+// The focus chain of a message tab or window: about:message holds the `messagepane` browser, whose document is the body. Its script is not live yet.
+function loading_message_document() {
+    const root = { hasAttribute: () => false };
+    const body = { localName: "browser", id: "messagepane", contentDocument: { activeElement: null, body: { localName: "body" }, documentElement: root } };
+    const about_message = { localName: "browser", id: "messageBrowser", contentDocument: { activeElement: body, documentElement: root } };
     return document_with(about_message);
 }
 
-test("a message body whose body script is starting is starting for 1 s from the marker, so its keys reach the script's queue", () => {
-    const tab: FrontTab = { mode: "mailMessageTab", browser_is_remote: false };
-    assert.equal(situation_of(message_document(50, String(Date.now())), tab, event()), "starting");
-    assert.equal(situation_of(message_document(50, String(Date.now() - BODY_SCRIPT_STARTING_MS + 100)), tab, event()), "starting");
-    assert.equal(situation_of(message_document(5000, String(Date.now() - BODY_SCRIPT_STARTING_MS)), tab, event()), "message", "a script that died while starting holds no key");
-});
-
-test("a message body under 1 s old with no marker is loading, and an older one is a message as before", () => {
-    const tab: FrontTab = { mode: "mailMessageTab", browser_is_remote: false };
-    assert.equal(situation_of(message_document(20), tab, event()), "loading");
-    assert.equal(situation_of(message_document(BODY_SCRIPT_STARTING_MS), tab, event()), "message");
-});
-
-test("the starting and loading rules leave the mail tab and a young header alone", () => {
-    assert.equal(situation_of(message_document(20, String(Date.now())), { mode: "mail3PaneTab", browser_is_remote: false }, event()), "pass", "the mail tab reading pane keeps the rule of keys.js");
-    const header = { localName: "browser", id: "messageBrowser", contentDocument: { activeElement: { localName: "button" }, documentElement: { hasAttribute: () => false }, defaultView: { performance: { now: () => 10 } } } };
-    assert.equal(situation_of(document_with(header), { mode: "mailMessageTab", browser_is_remote: false }, event()), "message", "only the body counts, not the about:message document around it");
+test("a message body whose script is not live yet is a message, so the window handler takes its keys while it loads, and the mail tab still passes", () => {
+    assert.equal(situation_of(loading_message_document(), { mode: "mailMessageTab", browser_is_remote: false }, event()), "message");
+    assert.equal(situation_of(loading_message_document(), { mode: "mail3PaneTab", browser_is_remote: false }, event()), "pass", "the mail tab reading pane keeps the rule of keys.js");
 });
