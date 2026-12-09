@@ -13,8 +13,8 @@ import type { KeymapTree, MenuDirection } from "../../shared/protocol.ts";
 
 /**
  * What each kind of tab offers. A message document is the message pane, a message tab and a message window. An own page is the Settings or help page, which runs the body script and shows no message. A page tab is any other tab with a chrome page: calendar, tasks, chat, settings, the address book, `about:` pages and search results. A remote page (web content) takes the page tree too, and its runtime lets only `tab.close` run.
- * A message tab whose focus is outside the body is a message document with the find line cut out and the hint picks sent to the background by `page_message_tree`.
- * A message window (`window`, message mode) is a message document with no tab bar and no panes around it: it takes the message commands, the command line (`:`, `/`, `m t`, `m m`, `m c`), `q` and the `main` keys (zoom, new message, help, options and the Thunderbird pages), and the tab and pane keys stay unbound there. Its `/`, `n` and `N` find in the body, and do nothing from the header, as in a message tab. The body and the header of the window run its one tree.
+ * A message tab or a message window runs the message tree with the hint picks sent to the background by `page_message_tree`.
+ * A message window (`window`, message mode) is a message document with no tab bar and no panes around it: it takes the message commands, the command line (`:`, `/`, `m t`, `m m`, `m c`), `q` and the `main` keys (zoom, new message, help, options and the Thunderbird pages), and the tab and pane keys stay unbound there. Its `/`, `n` and `N` find in the body from the body and the header alike, as in a message tab. The body and the header of the window run its one tree.
  * A compose window (`compose`) is a message being written: its body and its address and subject fields. It takes only the commands of `COMPOSE_COMMANDS`, and no other, so `COMPOSE_COMMANDS` is what keeps its keys safe, and the offered needs only filter among them.
  */
 export const TAB_KINDS = {
@@ -172,20 +172,14 @@ export function bound_message_commands(trees: { message_tree: KeymapTree; window
 type TreeStep = { invocation: { id: string; args?: Record<string, unknown> }; runs_in?: string };
 type TreeNode = { children?: Record<string, TreeNode>; steps?: TreeStep[] };
 
-// Find in the message needs the body script, which a message tab with the focus outside the body does not run. `message.find_next` does nothing in the chrome, and the key that opens the line on `find ` is dropped here, so no line opens for a find that cannot run.
-const is_find_line = (step: TreeStep) => step.invocation.id === "cmdline.open" && String(step.invocation.args?.["text"] ?? "").startsWith("find ");
-
 // A pick from the header goes to the background as `hint.window`, with the action of the key, and labels the header and body of the message in front as one set, as a pick from the body does.
 const header_pick = (step: TreeStep): TreeStep => (step.invocation.id === "hint.pick" ? { ...step, invocation: { ...step.invocation, id: "hint.window" }, runs_in: "background" } : step);
 
-/** The message tree for a message tab or a message window with the focus outside the body: the message keys without the key that opens the find line, and with every hint pick sent to the background. */
+/** The message tree for a message tab or a message window, which `pages.js` runs: the message keys, with every hint pick sent to the background. */
 export function page_message_tree(message_tree: KeymapTree): KeymapTree {
     const root: TreeNode = JSON.parse(JSON.stringify(message_tree.root));
     const rewrite = (node: TreeNode): void => {
-        for (const [token, child] of Object.entries(node.children ?? {})) {
-            if (child.steps?.some(is_find_line)) delete node.children![token];
-            else (child.steps &&= child.steps.map(header_pick), rewrite(child));
-        }
+        for (const child of Object.values(node.children ?? {})) (child.steps &&= child.steps.map(header_pick), rewrite(child));
     };
     rewrite(root);
     return { version: message_tree.version, root: root as KeymapTree["root"] };

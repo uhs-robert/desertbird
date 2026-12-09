@@ -23,8 +23,8 @@ export interface PageDeps<Window> {
     message_ids_of(window: Window): number[];
     /** Whether the front tab is a message tab or a message window, never the mail tab. */
     shows_message(window: Window): boolean;
-    /** Runs a reading action of the front tab's document: a scroll, or in a message a find step. Returns false for an id it has no action for. */
-    scroll(window: Window, id: string, count: number | undefined): boolean;
+    /** Runs a reading action of the front tab's document: a scroll, or in a message a find step. An id it has no action for does nothing. */
+    scroll(window: Window, id: string, count: number | undefined): void;
     on_tab_select(window: Window, listener: () => void): () => void;
     on_window_blur(window: Window, listener: () => void): () => void;
     /** Whether the focus sits in the overlay's browser while its page is not ready. Plain keys are dropped then, whatever the hold timer says. */
@@ -167,7 +167,7 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
         // The child sends the keys it takes after the chrome saw them, so the chrome leaves them alone: a reset here would break the sequence the child is typing.
         if (from_child ? situation === "pass" : situation === "remote" && deps.child()?.takes_keys(window)) return;
         situation = from_child ?? situation;
-        // A body that runs the body script takes the message keys of this runtime too. Only the keys this runtime cannot serve go on to it.
+        // A body that runs the body script takes the message keys of this runtime too, and none goes on to the script.
         const in_body = situation === "body";
         if (in_body) situation = "message";
         const in_text_field = situation === "field";
@@ -218,14 +218,10 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
         } else if (!(result.kind_ === "match" && result.leaf.steps.some((step) => step.invocation.id === KEY_LIST))) end_key_list(window);
         // Thunderbird binds single keys of its own in a message tab (`j` is junk), so a plain key stops here whether or not it matched.
         if (result.kind_ === "no_match") {
-            // A plain key that ends no sequence goes on to the body script, whose tree binds the key that opens the find line.
-            const left_to_body = in_body && !sequence_open && is_plain_printable(token);
             // Escape under an open sequence in a message window is cancelled: Thunderbird would close the window. The Space that ended a hold is spent.
-            if (result.ended_ || (situation === "message" && !left_to_body && (is_plain_printable(token) || (in_window && sequence_open && token === "<Escape>")))) (event.preventDefault(), event.stopPropagation());
+            if (result.ended_ || (situation === "message" && (is_plain_printable(token) || (in_window && sequence_open && token === "<Escape>")))) (event.preventDefault(), event.stopPropagation());
             return skip_body_script();
         }
-        // A step this runtime has no action for (find) goes on to the body script.
-        let step_left_to_body = false;
         if (result.kind_ === "match") {
             const steps = result.leaf.steps;
             // In a remote page only the close chord runs. The chrome cannot see a text field there, so any other chord (Ctrl+K in a web form) stays the page's own.
@@ -234,7 +230,7 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
                 const count = result.count ?? step.invocation.count;
                 if (step.invocation.id === "mode.insert") set_insert(window, true);
                 else if (step.invocation.id === "mode.escape") (escaped = event, (escaped_in_field = in_text_field));
-                else if (step.runs_in !== "background") step_left_to_body = !deps.scroll(window, step.invocation.id, count) && in_body;
+                else if (step.runs_in !== "background") deps.scroll(window, step.invocation.id, count);
                 else if (step.invocation.id === KEY_LIST) {
                     // The background cannot tell which tree this tab runs, so the event names it.
                     key_list_shown = true;
@@ -251,7 +247,7 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
                 }
             }
         }
-        if (event === escaped || step_left_to_body) return;
+        if (event === escaped) return;
         event.preventDefault();
         event.stopPropagation();
     }
