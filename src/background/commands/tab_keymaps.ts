@@ -18,10 +18,10 @@ import type { KeymapTree, MenuDirection } from "../../shared/protocol.ts";
  * A compose window (`compose`) is a message being written: its body and its address and subject fields. It takes only the commands of `COMPOSE_COMMANDS`, and no other, so `COMPOSE_COMMANDS` is what keeps its keys safe, and the offered needs only filter among them.
  */
 export const TAB_KINDS = {
-    message: ["message", "tab", "line", "body", "close", "pane", "main", "typing"],
-    own: ["tab", "line", "body", "close", "pane", "main", "typing"],
-    page: ["tab", "page", "typing", "line", "close", "main"],
-    window: ["message", "line", "body", "close", "main", "typing"],
+    message: ["message", "tab", "line", "body", "close", "pane", "main", "typing", "find"],
+    own: ["tab", "line", "body", "close", "pane", "main", "typing", "find"],
+    page: ["tab", "page", "typing", "line", "close", "main", "find"],
+    window: ["message", "line", "body", "close", "main", "typing", "find"],
     compose: ["compose", "main", "tab"],
 } as const satisfies Record<string, readonly TabNeed[]>;
 
@@ -36,6 +36,7 @@ const LAYERS: { keys_of: (group: CommandGroup) => CommandGroup["normal_keys"] | 
     { keys_of: (group) => group.window_keys, needs: [], only: "window" },
     { keys_of: (group) => group.message_keys, needs: ["body"] },
     { keys_of: (group) => group.hosted_message_keys, needs: ["body"], except: "own" },
+    { keys_of: (group) => group.find_keys, needs: [] },
     { keys_of: (group) => group.normal_keys, needs: [] },
     { keys_of: (group) => group.page_keys, needs: [] },
 ];

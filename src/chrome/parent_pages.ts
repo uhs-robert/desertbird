@@ -38,12 +38,6 @@ interface FeedWindow {
     FeedMessageHandler?: { gShowFeedSummary?: boolean };
 }
 
-/** The event the load wait listens for, which the shared window type leaves out. */
-interface LoadWaitWindow {
-    addEventListener(type: "MsgLoaded", listener: (event: { target: unknown }) => void, capture: boolean): void;
-    removeEventListener(type: "MsgLoaded", listener: (event: { target: unknown }) => void, capture: boolean): void;
-}
-
 /** Gecko's finder of a body of another process (`FinderParent`). A find answers through the result listeners and not through a return value. */
 interface RemoteFinder {
     caseSensitive: boolean;
@@ -67,6 +61,7 @@ interface MessagePane {
     finder?: RemoteFinder;
     contentDocument?: { scrollingElement?: ScrollNode | null } | null;
     contentWindow?: FindWindow | null;
+    browsingContext?: { currentWindowGlobal?: { innerWindowId?: number } | null } | null;
 }
 
 interface FrontTabInfo {
@@ -102,6 +97,8 @@ const front_tab_of = (window: PagesWindow): FrontTabInfo | null => {
     return tabmail ? ((tabmail.currentTabInfo as FrontTabInfo | null | undefined) ?? null) : { mode: { name: MESSAGE_TAB_MODE }, chromeBrowser: window.messageBrowser ?? null };
 };
 
+const shows_message = (window: PagesWindow): boolean => [MESSAGE_TAB_MODE, MAIL_TAB_MODE].includes(front_tab_of(window)?.mode.name as string);
+
 // The `message_scroll_step_px` setting, from the last install. Undefined takes the page step.
 let message_line_px: number | undefined;
 
@@ -115,6 +112,16 @@ const message_pane_of = (window: PagesWindow): MessagePane | null | undefined =>
 // One finder per window, so the last pattern carries over to the next message the window shows. Memory only: it dies with the window or the runtime. Its getter assumes a readable body, so each caller checks `contentWindow` first.
 let finders = new WeakMap<PagesWindow, Finder>();
 const finder_of = (window: PagesWindow): Finder => finders.get(window) ?? (finders.set(window, create_finder(() => message_pane_of(window)!.contentWindow!)), finders.get(window)!);
+
+/** The window's listener methods with any event type, which the shared window type narrows to the events it knows. */
+interface AnyEventTarget {
+    addEventListener(type: string, listener: (event: never) => void, capture: boolean): void;
+    removeEventListener(type: string, listener: (event: never) => void, capture: boolean): void;
+}
+
+const listen = (window: PagesWindow, type: string, listener: (event: never) => void): (() => void) => (
+    (window as unknown as AnyEventTarget).addEventListener(type, listener, true), () => (window as unknown as AnyEventTarget).removeEventListener(type, listener, true)
+);
 
 function ensure_runtime(context: ExtensionContext): PageRuntime {
     load_shared_key_matcher(context);
@@ -145,7 +152,7 @@ function ensure_runtime(context: ExtensionContext): PageRuntime {
             const id = header ? context.extension.messageManager.convert(header, { skipFolder: true })?.id : undefined;
             return id === undefined ? [] : [id];
         },
-        shows_message: (window) => [MESSAGE_TAB_MODE, MAIL_TAB_MODE].includes(front_tab_of(window)?.mode.name as string),
+        shows_message,
         scroll(window, id, count) {
             const tab = front_tab_of(window);
             const pane = message_pane_of(window);
@@ -163,34 +170,24 @@ function ensure_runtime(context: ExtensionContext): PageRuntime {
             const target_document = (focused as ScrollNode | undefined)?.ownerDocument ?? document;
             run_scroll(id, scroll_target(focused, document, target_document === (window.document as unknown) ? (tab?.panel ?? undefined) : undefined, scroll_axis_of(id)), count);
         },
-        on_tab_select(window, listener) {
-            // On the window and not on the tab strip, as the key runtime does: the strip does not exist yet when the window is hooked at startup.
-            window.addEventListener("TabSelect", listener, true);
-            return () => window.removeEventListener("TabSelect", listener, true);
-        },
+        // On the window and not on the tab strip, as the key runtime does: the strip does not exist yet when the window is hooked at startup.
+        on_tab_select: (window, listener) => listen(window, "TabSelect", listener),
         on_window_blur(window, listener) {
             // The blur lands on the focused element when the whole window deactivates, so only the focus tells a window blur from a focus move inside it.
             const on_blur = () => {
                 if (!window.document.hasFocus()) listener();
             };
-            window.addEventListener("blur", on_blur, true);
-            return () => window.removeEventListener("blur", on_blur, true);
+            return listen(window, "blur", on_blur);
         },
-        on_focus_in(window, listener) {
-            window.addEventListener("focusin", listener, true);
-            return () => window.removeEventListener("focusin", listener, true);
-        },
+        on_focus_in: (window, listener) => listen(window, "focusin", listener),
         on_message_loaded(window, listener) {
             // `MsgLoaded` bubbles from the `about:message` window of each message the window shows, in every tab. Only the front tab's counts: a message tab's or a message window's own, or the one in the mail tab's reading pane. Thunderbird's feed handler there has already chosen between the item's summary and its web page, which it loads after this event.
             const on_loaded = (event: { target: unknown }) => {
                 const about_message = front_tab_of(window)?.chromeBrowser?.contentWindow;
                 if (event.target !== about_message && event.target !== about_message?.messageBrowser?.contentWindow) return;
-                loaded_since_find.add(message_pane_of(window) ?? window);
                 listener((event.target as FeedWindow).FeedMessageHandler?.gShowFeedSummary === false);
             };
-            const target = window as unknown as LoadWaitWindow;
-            target.addEventListener("MsgLoaded", on_loaded, true);
-            return () => target.removeEventListener("MsgLoaded", on_loaded, true);
+            return listen(window, "MsgLoaded", on_loaded as never);
         },
         hints_done_of: (window) => hints_done(window.document),
         hint_hold_ends_at: (window) => Number(window.document.documentElement?.getAttribute?.(HINTS_HOLD_ATTRIBUTE)),
@@ -205,21 +202,20 @@ function ensure_runtime(context: ExtensionContext): PageRuntime {
 
 const REMOTE_NOT_FOUND = 1;
 
-/** What a feed page's browser keeps between find keys: the last pattern and the direction of a word search. It hangs on the browser, which stays when a feed item's page changes, so `n` after a step searches the next page. */
+/** What a browser keeps between find keys: the last pattern, the direction of a word search and the window global it searched. It hangs on the browser, which stays when a feed item's page or a tab's page changes. A step on a new window global (any new document, but not a hash or pushState jump) starts from the top. */
 interface RemoteSearch {
     pattern: string;
     reversed: boolean;
+    page?: unknown;
 }
 let remote_searches = new WeakMap<object, RemoteSearch>();
-/** The browsers that loaded a message since their last find: a step there starts from the top, since the new page holds no search to go on from. */
-let loaded_since_find = new WeakSet<object>();
 
 const remote_pane_of = (window: PagesWindow): (MessagePane & { finder: RemoteFinder }) | undefined => {
-    const pane = message_pane_of(window);
+    const pane = shows_message(window) ? message_pane_of(window) : front_tab_of(window)?.browser;
     return pane?.isRemoteBrowser ? (pane as MessagePane & { finder: RemoteFinder }) : undefined;
 };
 
-/** One find of the remote finder, which answers through its result listener. `/` and `?` (`pattern`) search from the top, `*` and `#` (no pattern) search the word of the selection, and `n` and `N` (`step`) repeat the last search. The wait has a cap, since a page that never answers would withhold the reply. */
+/** One find of the remote finder, which answers through its result listener. `/` (`pattern`) searches from the top, `*` and `#` (no pattern) search the word of the selection, and `n` and `N` (`step`) repeat the last search. The wait has a cap, since a page that never answers would withhold the reply. */
 async function find_remote(window: PagesWindow, pane: MessagePane & { finder: RemoteFinder }, pattern: string | null | undefined, backwards: boolean, step = false): Promise<BodyFindReply> {
     const { finder } = pane;
     const state = remote_searches.get(pane) ?? remote_searches.set(pane, { pattern: "", reversed: false }).get(pane)!;
@@ -233,15 +229,20 @@ async function find_remote(window: PagesWindow, pane: MessagePane & { finder: Re
         finder.caseSensitive = state.pattern !== state.pattern.toLowerCase();
         finder.entireWord = !!word;
     }
-    const from_top = loaded_since_find.delete(pane) && step || text;
-    const result = await new Promise<RemoteFindResult | null>((resolve) => {
-        const end = (found: RemoteFindResult | null) => (window.clearTimeout(timer), finder.removeResultListener(listener), resolve(found));
-        const listener = { onFindResult: end };
-        const timer = window.setTimeout(() => end(null), 2000 /* ms: a page that never answers would withhold the reply */);
-        finder.addResultListener(listener);
-        if (from_top) finder.fastFind(text ? pattern : state.pattern);
-        else finder.findAgain(state.pattern, backwards !== (step && state.reversed));
-    });
+    const page = pane.browsingContext?.currentWindowGlobal?.innerWindowId;
+    const from_top = text || step && state.page !== page;
+    state.page = page;
+    const ask = (run: () => void) =>
+        new Promise<RemoteFindResult | null>((resolve) => {
+            const end = (found: RemoteFindResult | null) => (window.clearTimeout(timer), finder.removeResultListener(listener), resolve(found));
+            const listener = { onFindResult: end };
+            const timer = window.setTimeout(() => end(null), 2000 /* ms: a page that never answers would withhold the reply */);
+            finder.addResultListener(listener);
+            run();
+        });
+    // A word of the selection starts a search of its own first: `findAgain` alone repeats the buffer of the last search, which may be another word.
+    if (word) await ask(() => finder.fastFind(word));
+    const result = await ask(() => (from_top ? finder.fastFind(text ? pattern : state.pattern) : finder.findAgain(state.pattern, backwards !== (step && state.reversed))));
     const found = !!result && result.result !== REMOTE_NOT_FOUND;
     return { word, found } as BodyFindReply;
 }
@@ -286,6 +287,5 @@ export function shutdown(): void {
     actor = null;
     finders = new WeakMap();
     remote_searches = new WeakMap();
-    loaded_since_find = new WeakSet();
     invocation_listeners.clear();
 }

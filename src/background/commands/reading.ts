@@ -3,7 +3,7 @@ import type { MessageFindApi } from "../handlers/message_find.ts";
 import { needing, scoped } from "./define.ts";
 import type { CommandGroup } from "./define.ts";
 
-// Most of these commands run in the window handler of a message, or the page script of an own page (`runs_in: "message"`), so they carry no handler here. `search.message` runs here and sends its pattern to the window handler, or to the page script of an own page. Their keys live in their own keymap, `message_keys`, because `j` and `k` mean the thread list in the mail tab and scrolling in a message.
+// Most of these commands run in the window handler of a message, or the page script of an own page (`runs_in: "message"`), so they carry no handler here. `search.message` runs here and sends its pattern to the window handler, or to the page script of an own page. The reading keys live in their own keymap, `message_keys`, and the find keys in `find_keys`, which a web page tab takes too, because `j` and `k` mean the thread list in the mail tab and scrolling in a message.
 export const reading: CommandGroup = {
     commands: needing("body", {
         "message.scroll_down": { runs_in: "message", bridge: true, label: "Scroll down", intent: "Scroll the message down by a line.", count: "repeat" },
@@ -19,8 +19,8 @@ export const reading: CommandGroup = {
         "message.top": { runs_in: "message", bridge: true, label: "Go to top", intent: "Scroll to the top of the message." },
         "message.bottom": { runs_in: "message", bridge: true, label: "Go to bottom", intent: "Scroll to the bottom of the message." },
         // `n` and `N` follow the find line, so they need `line` as `find` does.
-        "message.find_next": { runs_in: "message", bridge: true, needs: ["body", "line"], label: "Next match", intent: "Go to the next match of the last find, wrapping.", count: "ignore" },
-        "message.find_prev": { runs_in: "message", bridge: true, needs: ["body", "line"], label: "Previous match", intent: "Go to the previous match of the last find, wrapping.", count: "ignore" },
+        "message.find_next": { runs_in: "message", bridge: true, needs: ["find", "line"], label: "Next match", intent: "Go to the next match of the last find, wrapping.", count: "ignore" },
+        "message.find_prev": { runs_in: "message", bridge: true, needs: ["find", "line"], label: "Previous match", intent: "Go to the previous match of the last find, wrapping.", count: "ignore" },
         "hint.pick": {
             runs_in: "message",
             bridge: true,
@@ -34,7 +34,7 @@ export const reading: CommandGroup = {
             runs_in: "background",
             name: "find",
             // `line` and not `tab`: a message window finds in the body of its one message too.
-            needs: ["body", "line"],
+            needs: ["find", "line"],
             label: "Find in the message",
             intent: "Highlight text in the message and go to the first match.",
             params: [{ name: "pattern", type: "string", description: "Find this text, case sensitive if it has a capital.", main: true, rest: true, pattern: "\\S" }],
@@ -44,7 +44,7 @@ export const reading: CommandGroup = {
             bridge: false,
             runs_in: "background",
             name: "find_word",
-            needs: ["body", "line"],
+            needs: ["find", "line"],
             label: "Find the word",
             intent: "Find the next or previous match of the selected word.",
             params: [{ name: "direction", type: "enum", values: ["forward", "backward"], default: "forward", short: { backward: "b" }, description: { backward: "Search backward." } }],
@@ -62,21 +62,23 @@ export const reading: CommandGroup = {
         "0": { id: "message.edge_left" },
         "^": { id: "message.edge_left" },
         $: { id: "message.edge_right" },
-        "*": { id: "search.word", label: "Find word" },
-        "#": { id: "search.word", args: { direction: "backward" }, label: "Find word backward" },
         h: { id: "message.scroll_left" },
         l: { id: "message.scroll_right" },
         gg: { id: "message.top" },
         G: { id: "message.bottom" },
-        "/": { id: "cmdline.open", args: { text: "find " }, label: "Find in message" },
-        n: { id: "message.find_next" },
-        N: { id: "message.find_prev" },
-        "<C-g>": { id: "message.find_next" },
-        "<CS-g>": { id: "message.find_prev" },
         f: { id: "hint.pick", label: "Click link" },
         ";f": { id: "hint.pick", args: { action: "focus" }, label: "Focus link" },
         ";C": { id: "hint.pick", args: { action: "activate" }, label: "Click link" },
         ";y": { id: "hint.pick", args: { action: "yank" }, label: "Copy link" },
+    },
+    find_keys: {
+        "*": { id: "search.word", label: "Find word" },
+        "#": { id: "search.word", args: { direction: "backward" }, label: "Find word backward" },
+        "/": { id: "cmdline.open", args: { text: "find " }, label: "Find" },
+        n: { id: "message.find_next" },
+        N: { id: "message.find_prev" },
+        "<C-g>": { id: "message.find_next" },
+        "<CS-g>": { id: "message.find_prev" },
     },
     // An own page has no context menu pick: its script draws its own labels and has no way to open a native menu.
     hosted_message_keys: {

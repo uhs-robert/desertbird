@@ -8,7 +8,7 @@ A command shows in the long form the command line takes. A note "(prompts)" mean
 
 <!-- BEGIN generated -->
 
-bound: 662 (Mail tab 199, Message 140, Message window 108, Compose window 25, Own pages 100, Other tabs 82, Text fields 4, Open menus 4)
+bound: 669 (Mail tab 199, Message 140, Message window 108, Compose window 25, Own pages 100, Other tabs 89, Text fields 4, Open menus 4)
 
 ### Mail tab
 
@@ -330,18 +330,18 @@ A message in a tab or the message pane.
 | `<C-b>` | `message.page_up` |
 | `^` | `message.edge_left` |
 | `$` | `message.edge_right` |
-| `*` | `find_word` |
-| `#` | `find_word --backward` |
 | `h` | `message.scroll_left` |
 | `l` | `message.scroll_right` |
 | `G` | `message.bottom` |
+| `f` | `hint.pick` |
+| `<A-?>` | `help` |
+| `*` | `find_word` |
+| `#` | `find_word --backward` |
 | `/` | `cmdline.open 'find '` |
 | `n` | `message.find_next` |
 | `N` | `message.find_prev` |
 | `<C-g>` | `message.find_next` |
 | `<CS-g>` | `message.find_prev` |
-| `f` | `hint.pick` |
-| `<A-?>` | `help` |
 | `a` | `msg.archive` |
 | `r` | `msg.reply` |
 | `R` | `msg.reply --all` |
@@ -561,18 +561,18 @@ A message in a window of its own (message mode), in the body and in the header. 
 | `<C-b>` | `message.page_up` |
 | `^` | `message.edge_left` |
 | `$` | `message.edge_right` |
-| `*` | `find_word` |
-| `#` | `find_word --backward` |
 | `h` | `message.scroll_left` |
 | `l` | `message.scroll_right` |
 | `G` | `message.bottom` |
+| `f` | `hint.pick` |
+| `<A-?>` | `help` |
+| `*` | `find_word` |
+| `#` | `find_word --backward` |
 | `/` | `cmdline.open 'find '` |
 | `n` | `message.find_next` |
 | `N` | `message.find_prev` |
 | `<C-g>` | `message.find_next` |
 | `<CS-g>` | `message.find_prev` |
-| `f` | `hint.pick` |
-| `<A-?>` | `help` |
 | `a` | `msg.archive` |
 | `r` | `msg.reply` |
 | `R` | `msg.reply --all` |
@@ -795,18 +795,18 @@ DesertBird's Settings page and the help page.
 | `<C-b>` | `message.page_up` |
 | `^` | `message.edge_left` |
 | `$` | `message.edge_right` |
-| `*` | `find_word` |
-| `#` | `find_word --backward` |
 | `h` | `message.scroll_left` |
 | `l` | `message.scroll_right` |
 | `G` | `message.bottom` |
+| `f` | `hint.pick` |
+| `<A-?>` | `help` |
+| `*` | `find_word` |
+| `#` | `find_word --backward` |
 | `/` | `cmdline.open 'find '` |
 | `n` | `message.find_next` |
 | `N` | `message.find_prev` |
 | `<C-g>` | `message.find_next` |
 | `<CS-g>` | `message.find_prev` |
-| `f` | `hint.pick` |
-| `<A-?>` | `help` |
 | `c` | `msg.new` |
 | `J` | `tab.next` |
 | `K` | `tab.prev` |
@@ -939,13 +939,20 @@ DesertBird's Settings page and the help page.
 
 ### Other tabs
 
-Calendar, tasks, chat, the address book, settings and `about:` pages.
+Web pages and other add-ons' pages (which also take the find keys), and Thunderbird's calendar, tasks, chat, address book, settings and `about:` pages.
 
 #### Single keys
 
 | Key | Command |
 | --- | --- |
 | `0` | `page.edge_left` |
+| `*` | `find_word` |
+| `#` | `find_word --backward` |
+| `/` | `cmdline.open 'find '` |
+| `n` | `message.find_next` |
+| `N` | `message.find_prev` |
+| `<C-g>` | `message.find_next` |
+| `<CS-g>` | `message.find_prev` |
 | `c` | `msg.new` |
 | `J` | `tab.next` |
 | `K` | `tab.prev` |

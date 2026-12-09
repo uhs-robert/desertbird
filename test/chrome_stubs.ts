@@ -8,7 +8,7 @@ export interface PlatformStub {
     /** The style sheets registered through the style sheet service, by URI spec. */
     sheets: string[];
     /** The page actor's parent, which scrolls nothing. A test sets `scroll` to make it take a key. */
-    page_actor: { scroll(...args: unknown[]): boolean };
+    page_actor: { scroll(...args: unknown[]): boolean; hooks?: { on_key(window: unknown, key: unknown): void } };
     restore(): void;
 }
 
@@ -18,7 +18,7 @@ export class StubExtensionError extends Error {}
 export const add_on_load = () => ({ rootURI: "jar:file:///desertbird.xpi!/", callOnClose() {} });
 
 export function stub_platform(main_windows: unknown[] = []): PlatformStub {
-    const page_actor = { start() {}, stop() {}, set_keys() {}, set_insert() {}, takes_keys: () => false, scroll: (..._args: unknown[]) => false, blur: () => false };
+    const page_actor: PlatformStub["page_actor"] & Record<string, unknown> = { start(hooks: never) { page_actor.hooks = hooks; }, stop() {}, set_keys() {}, set_insert() {}, takes_keys: () => false, scroll: (..._args: unknown[]) => false, blur: () => false };
     const stub: PlatformStub = { window_listeners: new Map(), register_calls: 0, sheets: [], page_actor, restore: () => {} };
     const modules: Record<string, Record<string, unknown>> = {
         "resource://gre/modules/ExtensionCommon.sys.mjs": {

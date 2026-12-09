@@ -65,12 +65,13 @@ test("the page tree reads the same command table: the keys that gain a place are
 });
 
 test("the page tree holds no command that needs a list, a message or a body, and no group left empty", () => {
-    for (const id of ids_under(root_of())) assert.ok(["tab", "line", "page", "typing", "close", "main"].includes(registry.get(id)?.needs?.find((need) => (TAB_NEEDS as readonly string[]).includes(need)) ?? ""), id);
-    for (const token of ["m", "d", "s", "b", "y", "o", "a", "r", "R", "u", "n", "N", "/", "?", "H", "L", "M", "'", "v", "."]) assert.equal(root_of().children[token], undefined, token);
+    for (const id of ids_under(root_of())) assert.ok(["tab", "line", "page", "typing", "close", "main", "find"].includes(registry.get(id)?.needs?.find((need) => (TAB_NEEDS as readonly string[]).includes(need)) ?? ""), id);
+    for (const token of ["m", "d", "s", "b", "y", "o", "a", "r", "R", "u", "?", "H", "L", "M", "'", "v", "."]) assert.equal(root_of().children[token], undefined, token);
     const tabs_group = root_of().children["t"] as TreeBranch;
     assert.equal(tabs_group.label, "Tabs");
     assert.deepEqual(Object.keys(tabs_group.children).sort(), ["$", "0", "M", "T", "l", "m", "n", "p", "t"]);
     assert.equal(root_of().children["w"], undefined);
+    assert.deepEqual(["/", "n", "N", "<C-g>", "<CS-g>", "*", "#"].map((key) => leaf_at(root_of(), key)?.id), ["cmdline.open", "message.find_next", "message.find_prev", "message.find_next", "message.find_prev", "search.word", "search.word"], "the find keys bind in a page tab, and ? stays unbound");
     const zoom_group = root_of().children["z"] as TreeBranch;
     assert.equal(zoom_group.label, "Zoom and scroll");
     assert.deepEqual(Object.keys(zoom_group.children).sort(), ["+", "-", "=", "I", "O", "i", "m", "o", "r"]);
@@ -355,10 +356,10 @@ test("a stray key after W in a message document runs nothing, so a mail key neve
     }
 });
 
-test("the edge scroll keys bind in the page, message, window and own trees, and the find word keys in the three message trees, but neither in the mail tab", () => {
+test("the edge scroll keys bind in the page, message, window and own trees, and the find word keys in the page and the three message trees, but neither in the mail tab", () => {
     const page = compile_tab_keymap("page").compiled.modes.normal as TreeBranch;
     assert.deepEqual(["0", "^", "$"].map((key) => leaf_at(page, key)?.id), ["page.edge_left", "page.edge_left", "page.edge_right"]);
-    assert.equal(leaf_at(page, "*"), undefined);
+    assert.deepEqual(["*", "#"].map((key) => leaf_at(page, key)?.id), ["search.word", "search.word"]);
     for (const root of [message_root(), window_root(), own_root()]) {
         assert.deepEqual(["0", "^", "$", "*", "#"].map((key) => leaf_at(root, key)?.id), ["message.edge_left", "message.edge_left", "message.edge_right", "search.word", "search.word"]);
         assert.deepEqual(leaf_at(root, "#")?.args, { direction: "backward" });
