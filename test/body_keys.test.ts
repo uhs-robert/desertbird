@@ -1354,6 +1354,21 @@ function starting_window(stored: Record<string, unknown> = { [KEYMAP_STORAGE_KEY
     return { window, change, sent, held_reports, commands, started, answer: async (value: unknown) => (answer(value), await started) };
 }
 
+test("a keymap change before the first tree answer keeps the keys off, and the answer still opens its hold", async () => {
+    const early = starting_window();
+    early.change(window_record());
+    assert.equal(early.window.attributes.has(BODY_SCRIPT_LIVE_ATTRIBUTE), false);
+    early.window.press("u");
+    assert.deepEqual(early.commands(), [], "a key before the answer runs nothing");
+    const { window, held_reports, commands, change, answer } = starting_window();
+    change(window_record());
+    await answer({ tree: "window_tree", held: ["]"] });
+    assert.equal(window.attributes.has(BODY_SCRIPT_LIVE_ATTRIBUTE), true);
+    assert.deepEqual(held_reports, ["] held"]);
+    window.press("u");
+    assert.deepEqual(commands(), ["step.message"]);
+});
+
 test("a blur before the first tree answer drops the hold to come, so u then runs undo", async () => {
     const { window, held_reports, commands, answer } = starting_window();
     window.fire("blur");

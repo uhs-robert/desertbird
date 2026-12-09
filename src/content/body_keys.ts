@@ -236,6 +236,8 @@ export async function start_body_script(window: BodyWindow, storage: BodyStorage
     }
 
     let last_record: unknown;
+    // The keymaps `storage.onChanged` brings before the first tree answer, undefined once it is in. Until then the keys stay off: the answer picks the tree and opens the hold it hands over.
+    let early_records: unknown[] | undefined = [];
     function install(record: unknown): void {
         last_record = record;
         const tree = tree_of_record(record, tree_field);
@@ -277,7 +279,7 @@ export async function start_body_script(window: BodyWindow, storage: BodyStorage
     storage.onChanged.addListener((changes, area) => {
         if (area !== "local") return;
         if (changes[SETTINGS_STORAGE_KEY]) context.step_px = scroll_step_of(changes[SETTINGS_STORAGE_KEY].newValue);
-        if (changes[KEYMAP_STORAGE_KEY]) install(changes[KEYMAP_STORAGE_KEY].newValue);
+        if (changes[KEYMAP_STORAGE_KEY]) early_records ? early_records.push(changes[KEYMAP_STORAGE_KEY].newValue) : install(changes[KEYMAP_STORAGE_KEY].newValue);
     });
     const [stored, answer] = await Promise.all([storage.get([KEYMAP_STORAGE_KEY, SETTINGS_STORAGE_KEY, HINT_STYLE_STORAGE_KEY]), first_tree]);
     hint_colors = (stored[HINT_STYLE_STORAGE_KEY] as string | undefined) ?? hint_colors;
@@ -296,7 +298,8 @@ export async function start_body_script(window: BodyWindow, storage: BodyStorage
 
     const { tree, held } = (answer ?? {}) as Partial<BodyTreeReply>;
     if (tree) tree_field = tree;
-    install(stored[KEYMAP_STORAGE_KEY]);
+    install(early_records.length ? early_records.at(-1) : stored[KEYMAP_STORAGE_KEY]);
+    early_records = undefined;
     take_hold(held);
     // A later answer comes for a message window whose background could not answer within the first wait. It switches the tree, and opens a hold it hands over only if no key came first.
     return (later) => {
