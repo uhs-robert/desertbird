@@ -30,6 +30,12 @@ interface PagesWindow extends MainWindow {
     messageBrowser?: FrontTabInfo["chromeBrowser"];
 }
 
+/** The event the load wait listens for, which the shared window type leaves out. */
+interface LoadWaitWindow {
+    addEventListener(type: "MsgLoaded", listener: (event: { target: unknown }) => void, capture: boolean): void;
+    removeEventListener(type: "MsgLoaded", listener: (event: { target: unknown }) => void, capture: boolean): void;
+}
+
 interface FrontTabInfo {
     mode: { name: string };
     browser?: { isRemoteBrowser?: boolean; contentDocument?: { scrollingElement?: ScrollNode | null } | null } | null;
@@ -111,6 +117,16 @@ function ensure_runtime(context: ExtensionContext): PageRuntime {
             };
             window.addEventListener("blur", on_blur, true);
             return () => window.removeEventListener("blur", on_blur, true);
+        },
+        on_message_loaded(window, listener) {
+            // `MsgLoaded` bubbles from the `about:message` window of each message the window shows, the mail tab's pane among them. Only the front message tab or message window counts.
+            const on_loaded = (event: { target: unknown }) => {
+                const tab = front_tab_of(window);
+                if (tab?.mode.name === MESSAGE_TAB_MODE && event.target === tab.chromeBrowser?.contentWindow) listener();
+            };
+            const target = window as unknown as LoadWaitWindow;
+            target.addEventListener("MsgLoaded", on_loaded, true);
+            return () => target.removeEventListener("MsgLoaded", on_loaded, true);
         },
         hints_done_of: (window) => hints_done(window.document),
         hint_hold_ends_at: (window) => Number(window.document.documentElement?.getAttribute?.(HINTS_HOLD_ATTRIBUTE)),

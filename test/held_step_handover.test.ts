@@ -14,7 +14,7 @@ type Sender = { tab?: { id?: number; windowId?: number } };
 
 function setup(ran: (command: string) => boolean = () => true) {
     const loaded: number[] = [];
-    let displayed: (tab: { id?: number; windowId?: number }) => void = () => {};
+    let displayed: (tab: { id?: number; windowId?: number; type?: string }) => void = () => {};
     let window_type = MESSAGE_WINDOW_TYPE;
     const api = {
         messageDisplay: { getDisplayedMessages: async () => [{ id: 1 }], onMessageDisplayed: { addListener: (listener: typeof displayed) => void (displayed = listener) } },
@@ -32,7 +32,7 @@ function setup(ran: (command: string) => boolean = () => true) {
     // The held group of a new document's `body.tree` answer, or null with none.
     const resume = async (sender: Sender = in_window) => ((await tree_answer(sender)) as { held?: string[] }).held ?? null;
     const report = (held: boolean, sender = in_window) => handle({ type: "body.pending", keys: held ? ["]"] : [], ...(held && { held }) }, sender);
-    return { step, tree_answer, resume, report, loaded, display: (tab = in_window.tab) => displayed(tab), set_window_type: (type: string) => void (window_type = type) };
+    return { step, tree_answer, resume, report, loaded, display: (tab: { id?: number; windowId?: number; type?: string } = in_window.tab) => displayed(tab), set_window_type: (type: string) => void (window_type = type) };
 }
 
 test("a held step leaves its group for the next document of the tab, which gets it with its tree", async () => {
@@ -189,4 +189,12 @@ test("a step that never runs (a gone window, a command not bound) or that Thunde
         const held_of = async () => ((await handle({ type: "body.tree" }, in_window)) as { held?: string[] }).held;
         assert.deepEqual([await held_of(), await held_of()], [["]"], undefined], what);
     }
+});
+
+test("a load in a message tab or a message window ends no panel: the window handler that takes their keys ends its own", () => {
+    const { loaded, display } = setup();
+    display({ id: TAB, windowId: WINDOW, type: "messageDisplay" });
+    assert.deepEqual(loaded, []);
+    display({ id: TAB, windowId: WINDOW, type: "mail" });
+    assert.deepEqual(loaded, [WINDOW], "the mail tab's pane still ends the panel of its body script");
 });

@@ -9,7 +9,7 @@ import { MESSAGE_WINDOW_TYPE } from "./window_types.ts";
 import type { NotificationsApi } from "./notify.ts";
 
 export interface BodyRequestApi extends NotificationsApi {
-    messageDisplay: { getDisplayedMessages(tab_id: number): Promise<{ id: number }[]>; onMessageDisplayed?: { addListener(listener: (tab: { id?: number; windowId?: number }) => void): void } };
+    messageDisplay: { getDisplayedMessages(tab_id: number): Promise<{ id: number }[]>; onMessageDisplayed?: { addListener(listener: (tab: { id?: number; windowId?: number; type?: string }) => void): void } };
     windows: { get(window_id: number): Promise<{ type?: string }> };
 }
 
@@ -31,6 +31,8 @@ export interface BodyRequestDeps {
 }
 
 const COMPOSE_WINDOW_TYPE = "messageCompose";
+// The tab type of a message tab and of the one tab of a message window.
+const MESSAGE_DISPLAY_TAB_TYPE = "messageDisplay";
 
 // The one command whose key loads another message into the document that sent it, so a hold it ran in must pass to the next document.
 const LOADS_NEXT_MESSAGE = "step.message";
@@ -87,9 +89,9 @@ export function create_body_requests(deps: BodyRequestDeps): (message: unknown, 
         const step = held_steps.get(tab_id);
         return step && step.expires_at > Date.now() ? step : undefined;
     };
-    deps.api.messageDisplay?.onMessageDisplayed?.addListener(({ id, windowId }) => {
-        // The held panel stays up for the document that takes the hold over.
-        if (windowId !== undefined && !(id !== undefined && live_held_step(id))) deps.which_key?.message_loaded?.(windowId);
+    deps.api.messageDisplay?.onMessageDisplayed?.addListener(({ id, windowId, type }) => {
+        // The held panel stays up for the document that takes the hold over. A message tab or message window takes its keys in the window handler, which ends its own panel on the load and keeps a held one.
+        if (windowId !== undefined && type !== MESSAGE_DISPLAY_TAB_TYPE && !(id !== undefined && live_held_step(id))) deps.which_key?.message_loaded?.(windowId);
         const window_id = id === undefined ? undefined : inserting.get(id);
         if (id === undefined || window_id === undefined) return;
         inserting.delete(id);
