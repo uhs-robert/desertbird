@@ -113,8 +113,8 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
     let key_list_shown = false;
     // Whether the last key left a hold open. A message that shows with no key ends every other sequence.
     let held_open = false;
-    // The windows whose step waits for the next message, with the keys typed since, the message shown at the step and the end of the cap. A key waits as its event, read again when it runs: nothing dispatches it again, and its cancel calls do nothing by then.
-    const waits = new Map<Window, { events: KeydownEvent[]; shown: string; ends_at: number }>();
+    // The windows whose step waits for the next message, with the keys typed since, the message shown at the step and the end of the cap. A key waits as its `key` and `repeat` only: a key typed in the body is an event of a window the load destroys, and reading it after the load throws.
+    const waits = new Map<Window, { keys: { key: string; repeat: boolean }[]; shown: string; ends_at: number }>();
 
     const reset_matchers = () => ((held_open = false), [matcher, message_matcher, window_matcher, typing_matcher].forEach((each) => each?.reset()));
 
@@ -133,7 +133,8 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
         if (wait && String(deps.message_ids_of(window)) === wait.shown) return;
         if (sequence_window === window && !held_open) (end_key_list(window), reset_matchers());
         waits.delete(window);
-        for (const event of wait?.events ?? []) on_keydown(window, event, "message");
+        // The waiting keys are plain or named keys with no modifier, so a stand-in with the same `key` gives the same token. Nothing dispatches it, so its cancel calls do nothing.
+        for (const { key, repeat } of wait?.keys ?? []) on_keydown(window, { key, repeat, code: "", ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, target: null, preventDefault() {}, stopPropagation() {} }, "message");
     }
 
     function end_key_list(window: Window): void {
@@ -147,7 +148,8 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
         // A chord takes the named-key path: it runs and is cancelled only when the keymap binds it, so Thunderbird keeps every chord the keymap leaves free.
         const token = event_to_token(event);
         if (token === null) return;
-        let situation = deps.situation_of(window, event);
+        // A waiting key reads no focus: its stand-in has no target.
+        let situation = from_child === "message" ? from_child : deps.situation_of(window, event);
         // The child sends the keys it takes after the chrome saw them, so the chrome leaves them alone: a reset here would break the sequence the child is typing.
         if (from_child ? situation === "pass" : situation === "remote" && deps.child()?.takes_keys(window)) return;
         situation = from_child ?? situation;
@@ -172,7 +174,7 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
         if (situation === "pass" || situation === "typing") return (end_key_list(window), reset_matchers());
         const wait = wait_of(window);
         if (wait && situation === "message" && (is_plain_printable(token) || WAITING_NAMED_KEYS.includes(token))) {
-            if (wait.events.length < MAX_WAITING_KEYS) wait.events.push(event);
+            if (wait.keys.length < MAX_WAITING_KEYS) wait.keys.push({ key: event.key, repeat: event.repeat === true });
             return void (event.preventDefault(), event.stopPropagation());
         }
         const in_field = situation === "field";
@@ -230,7 +232,7 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
                         // The command line takes the keys from here, so a hold must not wait behind it. A hint pick keeps the hold: its labels take the keys, and the group is back when they end.
                         if (hints_done_at_hold === null) (active.reset(), (held_open = false), end_key_list(window));
                     }
-                    if (step.invocation.id === LOADS_NEXT_MESSAGE && situation === "message") waits.set(window, { events: [], shown: String(deps.message_ids_of(window)), ends_at: deps.now() + LOAD_WAIT_MS });
+                    if (step.invocation.id === LOADS_NEXT_MESSAGE && situation === "message") waits.set(window, { keys: [], shown: String(deps.message_ids_of(window)), ends_at: deps.now() + LOAD_WAIT_MS });
                     deps.emit({ command: step.invocation.id, args: (step.invocation.args ?? {}) as Record<string, JsonValue>, count: count ?? 1, windowId: deps.window_id_of(window), messageIds: situation === "message" ? deps.message_ids_of(window) : [] });
                 }
             }

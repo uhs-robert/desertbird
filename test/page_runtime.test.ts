@@ -1148,6 +1148,22 @@ test("m s typed right after ] u stars the message the step loads", () => {
     assert.deepEqual(commands(), ["step.message 42", "msg.flag 43"]);
 });
 
+test("keys typed in the body before the load still run once their document is gone: the wait keeps no event", () => {
+    const { window, commands } = message_setup();
+    press(window, "J");
+    window.situation = "body";
+    // Gecko cuts the wrappers of a destroyed window's objects, so any read of an event of the old body throws after the load.
+    const revokes: (() => void)[] = [];
+    for (const key of ["m", "s"]) {
+        const { proxy, revoke } = Proxy.revocable<KeydownEvent>({ key, code: "", ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, target: { localName: "body" }, preventDefault() {}, stopPropagation() {} }, {});
+        for (const listener of [...window.key_listeners]) listener(proxy);
+        revokes.push(revoke);
+    }
+    for (const revoke of revokes) revoke();
+    window.show_message(43);
+    assert.deepEqual(commands(), ["step.message 42", "msg.flag 43"]);
+});
+
 test("a key in the body while the next message loads waits too, whatever the focus held at the step", () => {
     const { window, commands } = message_setup();
     press(window, "J");
