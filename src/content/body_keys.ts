@@ -133,7 +133,7 @@ export async function start_body_script(window: BodyWindow, storage: BodyStorage
         void parent_pick(action).then(answered, () => answered(-1));
     }
 
-    const context: BodyContext = { window, step_px: MESSAGE_SCROLL_STEP_PX, finder: create_finder(window), hints, pick };
+    const context: BodyContext = { window, step_px: MESSAGE_SCROLL_STEP_PX, finder: create_finder(() => window), hints, pick };
 
     // No `hints.onDone` follows labels the body draws itself, so the body hides a held panel while they show and shows it again when they end. It keeps the report from before the labels, held or not: a plain one sends nothing again.
     let hidden_hold: ReturnType<typeof report_of> | undefined;
