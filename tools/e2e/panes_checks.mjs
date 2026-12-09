@@ -37,7 +37,7 @@ export async function run_pane_moves(instance, ctx, { layout = null } = {}) {
     return "message";
   };
   // The helper state shows no pane focus, and the pane command lands after the key is injected, so one probe right after the key can see the old pane. The move polls the probe until it shows the expected pane, which a late command satisfies, and one more probe then confirms the focus held, which a late move past an edge would break.
-  // With `retry`, the keys go again on each probe that misses. `state.displayed` shows the message before its body script is live, and the pane takes no focus until then, so the first L can land too early. Only a key that is a no-op at its target may retry.
+  // With `retry`, the keys go again on each probe that misses. `state.displayed` shows the message before its body script is live, and the pane takes no focus until then, so a move into the message pane right after a thread-list probe can land too early. Only a key that is a no-op at its target may retry.
   const move = async (name, keys, expected, { retry = false } = {}) => {
     await instance.press(keys);
     let pane = await probe();
@@ -59,7 +59,7 @@ export async function run_pane_moves(instance, ctx, { layout = null } = {}) {
   await move("H in the folder pane stays: it is the first pane", ["H"], "folders");
   await move("L in the folder pane focuses the thread list", ["L"], "threads");
 
-  await move("Alt+l in the thread list focuses the message pane", ALT("l"), "message");
+  await move("Alt+l in the thread list focuses the message pane", ALT("l"), "message", { retry: true });
   await move("Alt+l in the message pane stays: it is the last pane", ALT("l"), "message");
   await move("Alt+h in the message pane focuses the thread list", ALT("h"), "threads");
   await move("Alt+h in the thread list focuses the folder pane", ALT("h"), "folders");
@@ -68,7 +68,7 @@ export async function run_pane_moves(instance, ctx, { layout = null } = {}) {
 
   // The up and down keys read the boxes on screen, so each layout has its own rows: the default profile in Betterbird is the classic layout (see the piece), and the panes_vertical kind pins the vertical one. In the classic layout the message pane lies below the thread list and the folder pane beside both, and in the vertical layout nothing lies above or below.
   if (layout === "classic") {
-    await move("e j in the thread list focuses the message pane below it", ["ej"], "message");
+    await move("e j in the thread list focuses the message pane below it", ["ej"], "message", { retry: true });
     await move("e j in the message pane stays: nothing lies below it", ["ej"], "message");
     await move("e k in the message pane focuses the thread list above it", ["ek"], "threads");
     await move("e k in the thread list stays: nothing lies above it", ["ek"], "threads");
@@ -76,7 +76,7 @@ export async function run_pane_moves(instance, ctx, { layout = null } = {}) {
   if (layout === "vertical") {
     await move("e j in the thread list stays in the vertical layout", ["ej"], "threads");
     await move("e k in the thread list stays in the vertical layout", ["ek"], "threads");
-    await move("L in the thread list focuses the message pane", ["L"], "message");
+    await move("L in the thread list focuses the message pane", ["L"], "message", { retry: true });
     await move("e j in the message pane stays in the vertical layout", ["ej"], "message");
     await move("e k in the message pane stays in the vertical layout", ["ek"], "message");
     await move("H in the message pane focuses the thread list", ["H"], "threads");
