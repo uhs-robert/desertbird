@@ -131,7 +131,12 @@ async function run_window_hints(instance, ctx) {
   await instance.press(["-k", "Escape"]);
   const escaped = await window_pixels("Escape to end the labels of the second f", drawn_since(settled), { timeout_ms: 3000 });
   check(app, kind, "window hints: f typed at once after a pick shows labels again", escaped !== settled, `Escape ${escaped === settled ? "changed nothing, so no labels were up" : "ended the labels"}`);
-  // A folder row: the menu of the folder, which `; c` also shows after it.
+  // A folder row: the menu of the folder. Reading is shown first, by `; C`, so the baseline already holds the folder change and a pixel difference after `; c` can only be the menu.
+  await hold_over();
+  await show_labels([";", "C"]);
+  for (const letter of labels.folder_reading) await instance.press([letter]);
+  await wait_for_state(instance, folder_shown("/Reading"));
+  await sleep(1500);
   await hold_over();
   const closed_tree = await region_pixels(instance, `${app}_hints_context_folder_closed`);
   await show_labels([";", "c"]);

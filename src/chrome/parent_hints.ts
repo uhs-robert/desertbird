@@ -118,7 +118,12 @@ function pick_host(main: PickMainWindow, window_id: number, documents: ListenerT
     let menu_picked = false;
     return {
         copy: copy_to_clipboard,
-        open_menu: () => void (menu_picked = true),
+        // Only a target that took the focus gets its menu. `context.open` opens the menu of the focused element, so a toolbar button, a tab or a `li` that `focus()` left alone would show the menu of the old focus. A row hands the focus to its list, which holds the row.
+        open_menu: ({ element }) => {
+            const focused = focus_chain(main.document as unknown as FocusDocument).at(-1) as unknown as { contains?(node: unknown): boolean } | undefined;
+            const inside = (outer: { contains?(node: unknown): boolean } | undefined, inner: unknown) => outer?.contains?.(inner) === true;
+            menu_picked = focused !== undefined && ((focused as unknown) === element || inside(element as never, focused) || inside(focused, element));
+        },
         on_key(listener) {
             // The page keys listen on the same window root and were there first, so the marker tells them to leave the keys to the labels.
             const root = main.document.documentElement;
