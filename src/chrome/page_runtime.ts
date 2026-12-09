@@ -113,7 +113,7 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
     let key_list_shown = false;
     // Whether the last key left a hold open. A message that shows with no key ends every other sequence.
     let held_open = false;
-    // The windows whose step waits for the next message, with the keys typed since, the message shown at the step and the end of the cap. A key waits as its `key` and `repeat` only: a key typed in the body is an event of a window the load destroys, and reading it after the load throws.
+    // The windows waiting for the message a command loads, with the keys typed since, the message shown at the command and the end of the cap. A key waits as its `key` and `repeat` only: a key typed in the body is an event of a window the load destroys, and reading it after the load throws.
     const waits = new Map<Window, { keys: { key: string; repeat: boolean }[]; shown: string; ends_at: number }>();
     // The message each window's last `MsgLoaded` showed.
     const last_shown = new Map<Window, string>();
