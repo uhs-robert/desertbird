@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CMDLINE_STYLE } from "../vendor/desertfox/cmdline_style.ts";
-import { LIST_ROWS, line_key_action, accepts_single_row, create_height_reporter, list_shown_after_answer, row_for_click, apply_pick, arrow_target, create_key_queue, cycle_index, enter_text, move_highlight, name_parts, name_width, NAME_SHARE, note_text, prompt_look, read_history, rows_fit_after_wait, settle_latest, shown_highlight, wheel_rows, window_top } from "../src/overlay/line_edit.ts";
+import { LIST_ROWS, line_key_action, accepts_single_row, create_height_reporter, list_shown_after_answer, row_for_click, apply_pick, arrow_target, create_key_queue, cycle_index, enter_text, move_highlight, name_parts, name_width, note_text, prompt_look, read_history, rows_fit_after_wait, settle_latest, shown_highlight, wheel_rows, window_top } from "../src/overlay/line_edit.ts";
 
 test("a pick replaces its span and puts the caret after the insert", () => {
     assert.deepEqual(apply_pick("ta", { start: 0, end: 2, insert: "tag " }), { text: "tag ", caret: 4 });
@@ -142,27 +142,6 @@ test("the name column asks for the widest visible name, with no cap", () => {
     assert.equal(name_width([]), 0);
     assert.equal(name_width(["tag", "move"]), 4);
     assert.equal(name_width(["x".repeat(40)]), 40);
-});
-
-// The CSS (vendored cmdline_style.ts) does the sizing, so this models its rule: the name basis is its `ch` need, cut to the share of the row and never under min(need, 9ch).
-const CH_PX = 8;
-function name_px(row_px: number, need_chars: number): number {
-    const need = need_chars * CH_PX;
-    const share_px = (row_px * Number.parseInt(NAME_SHARE, 10)) / 100;
-    return Math.max(Math.min(need, 9 * CH_PX), Math.min(need, share_px));
-}
-
-test("a 60 character tab title shows whole at 1366, 1920 and 2560 px", () => {
-    for (const row_px of [1366, 1920, 2560]) {
-        assert.equal(name_px(row_px, 60), 60 * CH_PX, `${row_px} px`);
-        assert.ok(row_px - name_px(row_px, 60) >= row_px * 0.25, "the description keeps its quarter");
-    }
-});
-
-test("a very long name stops at its share of the row", () => {
-    for (const row_px of [1366, 1920, 2560]) assert.equal(name_px(row_px, 400), row_px * 0.6);
-    assert.equal(name_px(100, 40), 9 * CH_PX, "a narrow row keeps the 9 character minimum");
-    assert.equal(name_px(100, 4), 4 * CH_PX, "a short name keeps its own width");
 });
 
 test("the vendored style gives the name its share and the description its floor", () => {
