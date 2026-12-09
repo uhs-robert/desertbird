@@ -12,6 +12,7 @@ export const APPS = ["betterbird", "thunderbird"] as const;
 export type App = (typeof APPS)[number];
 
 const BACKUPS_KEPT = 5;
+const APP_NAMES = ["betterbird", "thunderbird"];
 
 export class Refusal extends Error {}
 
@@ -23,6 +24,7 @@ export interface InstallDeps {
   exists: (path: string) => boolean;
   read_lock: (profile_dir: string) => string | null;
   pid_alive: (pid: number) => boolean;
+  read_comm: (pid: number) => string | null;
   gecko_id: (xpi: string) => string;
   replace_file: (from: string, to: string) => void;
   copy_file: (from: string, to: string) => void;
@@ -48,10 +50,14 @@ export function default_profile_dirs(installs_ini: string, root: string): string
   return [...new Set(dirs)];
 }
 
-// The app holds a `lock` symlink in the profile whose target is `<ip>:+<pid>`, and a crash leaves it behind. Like the app, count the profile as in use only while that pid lives. Other apps on other profiles never matter.
+// The app holds a `lock` symlink in the profile whose target is `<ip>:+<pid>`, and a crash leaves it behind. Count the profile as in use only while that pid lives and is a Thunderbird family app, because a later unrelated process can reuse the pid of a crashed app. Other apps on other profiles never matter.
 export function lock_holder_pid(lock_target: string | null): number | null {
   const match = lock_target === null ? null : /:\+(\d+)$/.exec(lock_target.trim());
   return match?.[1] === undefined ? null : Number(match[1]);
+}
+
+export function is_app_name(comm: string | null): boolean {
+  return comm !== null && APP_NAMES.some((app_name) => comm.toLowerCase().includes(app_name));
 }
 
 // The hash of the full path keeps two profiles with one folder name apart, so one never prunes the other's backups.
@@ -91,7 +97,7 @@ export async function install_profile(argv: string[], deps: InstallDeps): Promis
   }
   if (!deps.exists(profile_dir)) throw new Refusal(`the profile ${profile_dir} does not exist`);
   const holder = lock_holder_pid(deps.read_lock(profile_dir));
-  if (holder !== null && deps.pid_alive(holder)) throw new Refusal(`the profile ${profile_dir} is in use by pid ${holder}. Close that app first, then run this again.`);
+  if (holder !== null && deps.pid_alive(holder) && is_app_name(deps.read_comm(holder))) throw new Refusal(`the profile ${profile_dir} is in use by pid ${holder}. Close that app first, then run this again.`);
   const xpi = resolve(values.xpi);
   if (!deps.exists(xpi)) throw new Refusal(`${xpi} does not exist. Run the build first.`);
 
@@ -142,6 +148,13 @@ async function real_deps(): Promise<InstallDeps> {
       }
     },
     pid_alive,
+    read_comm: (pid) => {
+      try {
+        return readFileSync(`/proc/${pid}/comm`, "utf8").trim();
+      } catch {
+        return null;
+      }
+    },
     gecko_id: xpi_gecko_id,
     // The copy goes to a temp name beside the target and renames over it, so a failed copy leaves the installed xpi whole. The temp name does not end in .xpi, so the app never loads it.
     replace_file: (from, to) => {
