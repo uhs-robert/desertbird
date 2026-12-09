@@ -27,6 +27,14 @@ class FakeWindow {
     /** Whether the page actor's child of the front tab takes the keys. */
     child_takes = false;
     pushed_insert: boolean[] = [];
+    /** The MailExtension id of the message the front tab shows, read through `message_ids_of`. */
+    message_id = 42;
+    loaded_listeners = new Set<() => void>();
+    /** Shows the next message: Thunderbird's `MsgLoaded` in the front message tab or message window. */
+    show_message(id = this.message_id + 1) {
+        this.message_id = id;
+        for (const listener of [...this.loaded_listeners]) listener();
+    }
     /** The target the runtime listens on, a stand-in for the window root. */
     root: KeyTarget = {
         addEventListener: (_type, listener, capture) => void (capture ? this.key_listeners : this.bubble_listeners).add(listener),
@@ -63,6 +71,7 @@ function setup(window_count = 1) {
     const events: KeysEvent[] = [];
     const scrolls: [string, number | undefined][] = [];
     let time = 0;
+    let timers: { at: number; run: () => void }[] = [];
     let window_listener: WindowListener<FakeWindow> | null = null;
     let registers = 0;
     let unregisters = 0;
@@ -86,7 +95,7 @@ function setup(window_count = 1) {
             scroll: () => false,
             blur: () => false,
         }),
-        message_ids_of: () => [42],
+        message_ids_of: (window) => [window.message_id],
         scroll: (_window, id, count) => (scrolls.push([id, count]), true),
         on_tab_select(window, listener) {
             window.tab_listeners.add(listener);
@@ -96,13 +105,27 @@ function setup(window_count = 1) {
             window.blur_listeners.add(listener);
             return () => void window.blur_listeners.delete(listener);
         },
+        on_message_loaded(window, listener) {
+            window.loaded_listeners.add(listener);
+            return () => void window.loaded_listeners.delete(listener);
+        },
+        set_timer(_window, run, ms) {
+            const timer = { at: time + ms, run };
+            timers.push(timer);
+            return () => void (timers = timers.filter((each) => each !== timer));
+        },
         window_id_of: (window) => 7 + windows.indexOf(window),
         now: () => time,
         emit: (event) => void events.push(event),
     };
     const invocations = () => events.filter((event): event is KeysInvocation => "args" in event);
     const pending = () => events.filter((event) => "keys" in event);
-    return { windows, events, invocations, pending, scrolls, advance: (ms: number) => void (time += ms), runtime: create_page_runtime(deps), counts: () => ({ registers, unregisters }), load: (window: FakeWindow) => window_listener!.on_load_window(window), unload: (window: FakeWindow) => window_listener!.on_unload_window(window) };
+    return { windows, events, invocations, pending, scrolls, advance(ms: number) {
+            time += ms;
+            const due = timers.filter((timer) => timer.at <= time);
+            timers = timers.filter((timer) => timer.at > time);
+            for (const timer of due) timer.run();
+        }, runtime: create_page_runtime(deps), counts: () => ({ registers, unregisters }), load: (window: FakeWindow) => window_listener!.on_load_window(window), unload: (window: FakeWindow) => window_listener!.on_unload_window(window) };
 }
 
 test("j, k, the half page keys and gg and G scroll the page, take the key and report only the half-typed g", () => {
@@ -1157,4 +1180,172 @@ test("a key of the page actor's child opens no hold, since the child knows none"
     assert.ok(!held_reports(events).some((report) => report.endsWith("held")));
     assert.deepEqual(held_reports(events), ["z", ""]);
     assert.ok(!invocations().some((event) => event.command === "zoom.by"));
+});
+
+// The wait after a step: the keys typed while the next message loads run once it shows.
+function message_setup(in_window = true) {
+    const context = setup();
+    context.runtime.install(tree());
+    const window = context.windows[0]!;
+    window.situation = "message";
+    window.message_window = in_window;
+    const commands = () => context.invocations().map((event) => `${event.command} ${event.messageIds.join(",")}`);
+    return { ...context, window, commands };
+}
+
+test("d d typed right after J in a message window waits for the next message and deletes it, never the one before", () => {
+    const { window, commands } = message_setup();
+    press(window, "J");
+    for (const key of ["d", "d"]) assert.deepEqual(press(window, key), { cancelled: true, stopped: true }, key);
+    assert.deepEqual(commands(), ["step.message 42"], "nothing runs while the next message loads");
+    window.show_message(43);
+    assert.deepEqual(commands(), ["step.message 42", "msg.delete 43"]);
+});
+
+test("m s typed right after J in a message tab stars the next message", () => {
+    const { window, commands } = message_setup(false);
+    for (const key of ["J", "m", "s"]) press(window, key);
+    window.show_message(43);
+    assert.deepEqual(commands(), ["step.message 42", "msg.flag 43"]);
+});
+
+test("a key in the body while the next message loads waits too, whatever the focus held at the step", () => {
+    const { window, commands } = message_setup();
+    press(window, "J");
+    window.situation = "body";
+    assert.deepEqual(press(window, "u"), { cancelled: true, stopped: true });
+    window.show_message(43);
+    assert.deepEqual(commands(), ["step.message 42", "msg.undo 43"]);
+});
+
+test("a load of the message shown at the step ends no wait: the keys wait for the message the step loads", () => {
+    const { window, commands } = message_setup();
+    for (const key of ["J", "d", "d"]) press(window, key);
+    window.show_message(42);
+    assert.deepEqual(commands(), ["step.message 42"]);
+    window.show_message(43);
+    assert.deepEqual(commands(), ["step.message 42", "msg.delete 43"]);
+});
+
+test("with no new message within 1 s the waiting keys drop and the sequence starts over", () => {
+    const { window, commands, advance, pending } = message_setup();
+    for (const key of ["J", "d"]) press(window, key);
+    advance(999);
+    assert.deepEqual(commands(), ["step.message 42"]);
+    advance(1);
+    press(window, "d");
+    assert.deepEqual(commands(), ["step.message 42"], "the d of the wait is gone, so one d deletes nothing");
+    assert.deepEqual(pending().at(-1)?.keys, ["d"]);
+    window.show_message(43);
+    assert.deepEqual(commands(), ["step.message 42"], "a late load runs nothing that waited");
+});
+
+test("the wait takes 16 keys and drops the 17th, still cancelled", () => {
+    const { window, scrolls } = message_setup();
+    press(window, "J");
+    for (let index = 0; index < 17; index++) assert.deepEqual(press(window, "j"), { cancelled: true, stopped: true });
+    window.show_message(43);
+    assert.equal(scrolls.length, 16);
+});
+
+test("an Escape typed while the next message loads is cancelled, so a message window stays open", () => {
+    const { window } = message_setup();
+    for (const key of ["]", " ", "u"]) press(window, key);
+    assert.deepEqual(press(window, "Escape"), { cancelled: true, stopped: true });
+});
+
+test("the named keys outside a sequence and the chords run at once while the next message loads", () => {
+    const { window, scrolls } = message_setup();
+    press(window, "J");
+    assert.deepEqual(press(window, "Delete"), { cancelled: false, stopped: false });
+    assert.equal(press(window, "c", { ctrlKey: true }).cancelled, false, "an unbound chord reaches Thunderbird");
+    assert.equal(press(window, "d", { ctrlKey: true }).cancelled, true);
+    assert.deepEqual(scrolls.map(([id]) => id), ["message.half_page_down"]);
+});
+
+test("a key typed in a text field while the next message loads is text and never waits", () => {
+    const { window, commands } = message_setup();
+    press(window, "J");
+    window.situation = "field";
+    assert.deepEqual(press(window, "d"), { cancelled: false, stopped: false });
+    window.show_message(43);
+    assert.deepEqual(commands(), ["step.message 42"]);
+});
+
+test("a tab change and a window blur drop the waiting keys", () => {
+    for (const end of ["tab", "blur"] as const) {
+        const { window, commands } = message_setup(false);
+        for (const key of ["J", "d", "d"]) press(window, key);
+        for (const listener of end === "tab" ? window.tab_listeners : window.blur_listeners) listener();
+        window.show_message(43);
+        assert.deepEqual(commands(), ["step.message 42"], end);
+    }
+});
+
+test("a held [ survives each load: [ Space u u u steps three times, each u after the message before it shows", () => {
+    const { window, commands, events } = message_setup();
+    for (const key of ["[", " ", "u", "u", "u"]) press(window, key);
+    assert.deepEqual(commands(), ["step.message 42"]);
+    window.show_message(43);
+    assert.deepEqual(commands(), ["step.message 42", "step.message 43"]);
+    window.show_message(44);
+    window.show_message(45);
+    assert.deepEqual(commands(), ["step.message 42", "step.message 43", "step.message 44"]);
+    assert.equal(held_reports(events).at(-1), "[ held", "the group stays open");
+    press(window, "Escape");
+    press(window, "u");
+    assert.equal(commands().at(-1), "msg.undo 45", "Escape ends the hold, so u undoes");
+});
+
+test("a message that shows with no key ends a half-typed sequence, so d, a new message, then d deletes nothing", () => {
+    const { window, commands, pending } = message_setup(false);
+    press(window, "d");
+    window.show_message(43);
+    assert.deepEqual(pending().at(-1), { command: "pending", keys: [], windowId: 7 }, "the panel of the d closes");
+    press(window, "d");
+    assert.deepEqual(commands(), []);
+});
+
+test("a held group stays open when a message shows with no key", () => {
+    const { window, commands, events } = message_setup();
+    for (const key of ["]", " "]) press(window, key);
+    window.show_message(43);
+    press(window, "u");
+    assert.deepEqual(commands(), ["step.message 43"]);
+    assert.equal(held_reports(events).at(-1), "] held");
+});
+
+test("a message that shows in another window keeps this window's sequence", () => {
+    const context = setup(2);
+    context.runtime.install(tree());
+    const [first, second] = context.windows as [FakeWindow, FakeWindow];
+    for (const window of [first, second]) (window.situation = "message", (window.message_window = true));
+    press(first, "d");
+    second.show_message(50);
+    press(first, "d");
+    assert.deepEqual(context.invocations().map((event) => event.command), ["msg.delete"]);
+});
+
+test("with the focus in a body that runs the body script, the find keys and a plain key no sequence takes go on to it", () => {
+    const { window, scrolls, commands } = message_setup();
+    window.situation = "body";
+    for (const key of ["n", "N", "/"]) assert.deepEqual(press(window, key), { cancelled: false, stopped: false }, key);
+    assert.deepEqual(press(window, "j"), { cancelled: true, stopped: true }, "the scroll keys stay this runtime's");
+    press(window, "u");
+    assert.deepEqual(commands(), ["msg.undo 42"]);
+    press(window, "d");
+    assert.equal(press(window, "/").cancelled, true, "a plain key that ends a sequence is cancelled");
+    assert.deepEqual(scrolls.map(([id]) => id), ["message.find_next", "message.find_prev", "message.scroll_down"]);
+});
+
+test("insert mode in a body that runs the body script keeps every key from that script but leaves it to Thunderbird, and Escape still ends it", () => {
+    const { window, events, scrolls } = message_setup();
+    window.situation = "body";
+    press(window, "i");
+    assert.deepEqual(modes(events), ["insert"]);
+    assert.deepEqual(press(window, "G"), { cancelled: false, stopped: true });
+    assert.deepEqual(press(window, "f", { ctrlKey: true }), { cancelled: false, stopped: true });
+    assert.deepEqual(scrolls, []);
+    assert.equal(press(window, "Escape").stopped, false, "the Escape reaches the bubble listener that leaves the mode");
+    assert.deepEqual(modes(events), ["insert", "normal"]);
 });
