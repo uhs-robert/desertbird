@@ -342,7 +342,7 @@ async function run_message_scripts(instance, ctx) {
     state = await instance.ask("state");
     check(app, kind, "message window: Escape in insert mode leaves the window open", state.windows.some((window) => window.type === "messageDisplay"), JSON.stringify(state.windows.map((window) => window.type)));
   }
-  // Find in a message window: `/` opens the line, the find reaches the window's tab through `tabs.query({windowId, active: true})`, and n and N step with wrap, which also proves the line gave the focus back to the body. The line itself is the piece `message/window_cmdline`.
+  // Find in a message window: `/` opens the line, the find goes through `pages.find`, and n and N step with wrap, which also proves the line gave the focus back to the body. The line itself is the piece `message/window_cmdline`.
   await find_checks("message window");
   state = await flag_keys(plain_id, true);
   check(app, kind, "message window: m s flags the message of the window", flagged_ids(state).includes(plain_id), `flagged ${JSON.stringify(flagged_ids(state))}`);
