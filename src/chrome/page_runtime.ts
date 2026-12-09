@@ -39,8 +39,8 @@ export interface PageDeps<Window> {
     hints_done_of(window: Window): number;
     /** When the hold of a hint pick after a typo ends, in `now` time. NaN or 0 with none. */
     hint_hold_ends_at(window: Window): number;
-    /** Calls `listener` each time the front message tab, the mail tab's reading pane or a message window shows a message (Thunderbird's `MsgLoaded`). Returns the stop. */
-    on_message_loaded(window: Window, listener: () => void): () => void;
+    /** Calls `listener` each time the front message tab, the mail tab's reading pane or a message window shows a message (Thunderbird's `MsgLoaded`), with whether Thunderbird goes on to load the web page of that feed item. Returns the stop. */
+    on_message_loaded(window: Window, listener: (loads_web_page: boolean) => void): () => void;
     /** Calls `listener` after each focus move inside the window. Returns the stop. */
     on_focus_in(window: Window, listener: () => void): () => void;
     /** Milliseconds, for the hold timeout. */
@@ -124,11 +124,12 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
     // Whether the last key left a hold open. A message that shows with no key ends every other sequence.
     let held_open = false;
     // The windows waiting for the message a command loads, with the keys typed since, the message shown at the command and the end of the cap. A key waits as its `key`, `repeat` and whether the page actor's child sent it: a key typed in the body is an event of a window the load destroys, and reading it after the load throws.
-    const waits = new Map<Window, { keys: { key: string; repeat: boolean; child: boolean }[]; shown: string; ends_at: number }>();
+    // `for_page` marks a wait that outlived the load of a feed item whose web page is still to come: the page's child replays its keys. `from_page` marks a wait a key of a page's child opened.
+    const waits = new Map<Window, { keys: { key: string; repeat: boolean; child: boolean }[]; shown: string; ends_at: number; for_page?: boolean; from_page?: boolean }>();
     // The message each window's last `MsgLoaded` showed. A tab change drops it: another tab shows another message, so the old id means nothing there.
     const last_shown = new Map<Window, string>();
 
-    const open_load_wait = (window: Window) => waits.set(window, { keys: [], shown: String(deps.message_ids_of(window)), ends_at: deps.now() + LOAD_WAIT_MS });
+    const open_load_wait = (window: Window, from_page = false) => waits.set(window, { keys: [], shown: String(deps.message_ids_of(window)), ends_at: deps.now() + LOAD_WAIT_MS, from_page });
 
     const reset_matchers = () => ((held_open = false), [matcher, message_matcher, window_matcher, typing_matcher].forEach((each) => each?.reset()));
 
@@ -142,15 +143,21 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
     }
 
     // Thunderbird reports the message it shows. A load of the message the step left (one that was still loading) ends no wait. A second load of the message last shown changes nothing either, so it keeps the half-typed sequence a replay left. The keys run in order, and a step among them opens the next wait, which takes the rest.
-    function on_message_loaded(window: Window): void {
+    function on_message_loaded(window: Window, loads_web_page: boolean): void {
         const wait = wait_of(window);
         const shown = String(deps.message_ids_of(window));
         if (shown === (wait ? wait.shown : last_shown.get(window))) return;
         last_shown.set(window, shown);
         if (sequence_window === window && !held_open) (end_key_list(window), reset_matchers());
+        // A feed item that loads its web page shows its summary first, and its keys need the page. The wait goes on for the page's child, with the same cap from here, and its hello replays the keys.
+        if (wait && loads_web_page) return void Object.assign(wait, { shown, for_page: true, ends_at: deps.now() + LOAD_WAIT_MS });
         waits.delete(window);
+        replay(window, wait?.keys);
+    }
+
+    function replay(window: Window, keys: { key: string; repeat: boolean; child: boolean }[] = []): void {
         // The waiting keys are plain or named keys with no modifier, so a stand-in with the same `key` gives the same token. Nothing dispatches it, so its cancel calls do nothing, and no bubble listener sees it: a waiting Escape that leaves insert mode ends it here. It was cancelled, so no Thunderbird handler used it.
-        for (const { key, repeat, child } of wait?.keys ?? []) {
+        for (const { key, repeat, child } of keys) {
             const stand_in: KeydownEvent = { key, repeat, code: "", ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, target: null, preventDefault() {}, stopPropagation() {} };
             on_keydown(window, stand_in, child ? "message" : undefined, true);
             if (escaped === stand_in) set_insert(window, false);
@@ -198,7 +205,8 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
         }
         if (situation === "pass" || situation === "typing") return (end_key_list(window), reset_matchers());
         const wait = wait_of(window);
-        if (wait && situation === "message" && (is_plain_printable(token) || WAITING_NAMED_KEYS.includes(token))) {
+        // A remote body is a feed item's web page whose child is not up yet (the next page loading, the old one leaving), so its keys wait too.
+        if (wait && (situation === "message" || situation === "remote") && (is_plain_printable(token) || WAITING_NAMED_KEYS.includes(token))) {
             if (wait.keys.length < MAX_WAITING_KEYS) wait.keys.push({ key: event.key, repeat: event.repeat === true, child: !!from_child });
             return void (event.preventDefault(), event.stopPropagation());
         }
@@ -255,7 +263,7 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
                         // The command line takes the keys from here, so a hold must not wait behind it. A hint pick keeps the hold: its labels take the keys, and the group is back when they end.
                         if (hints_done_at_hold === null) (active.reset(), (held_open = false), end_key_list(window));
                     }
-                    if (LOADS_ANOTHER_MESSAGE.includes(step.invocation.id) && situation === "message") open_load_wait(window);
+                    if (LOADS_ANOTHER_MESSAGE.includes(step.invocation.id) && situation === "message") open_load_wait(window, !!from_child);
                     deps.emit({ command: step.invocation.id, args: (step.invocation.args ?? {}) as Record<string, JsonValue>, count: count ?? 1, windowId: deps.window_id_of(window), messageIds: situation === "message" ? deps.message_ids_of(window) : [] });
                 }
             }
@@ -290,7 +298,12 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
             if (insert.has(window)) set_insert(window, false);
             if (sequence_window === window) (end_key_list(window), reset_matchers());
         };
-        const stop_listening = [deps.on_tab_select(window, () => (last_shown.delete(window), reset_typing())), deps.on_window_blur(window, reset_typing), deps.on_message_loaded(window, () => on_message_loaded(window)), deps.on_focus_in(window, on_focus_in)];
+        const stop_listening = [deps.on_tab_select(window, () => (last_shown.delete(window), reset_typing())), deps.on_window_blur(window, () => {
+            // A step from a feed page swaps the focused web page for the item's summary, and the window blurs on the way. The wait for the next page outlives that blur.
+            const wait = waits.get(window);
+            reset_typing();
+            if (wait?.from_page) waits.set(window, wait);
+        }), deps.on_message_loaded(window, (loads_web_page) => on_message_loaded(window, loads_web_page)), deps.on_focus_in(window, on_focus_in)];
         const target = deps.key_target_of(window);
         hooked.set(window, { target, handler, settle, reset_typing, stop_listening });
         target.addEventListener("keydown", handler, true);
@@ -313,7 +326,13 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
     return {
         on_child_key(window, key) {
             if (key) (on_keydown(window as Window, key, key.field ? "field" : key.message ? "message" : "page"), hooked.get(window as Window)?.settle(key));
-            else (end_key_list(window as Window), hooked.get(window as Window)?.reset_typing());
+            else {
+                // A new page starts fresh, then runs the keys that waited for it.
+                const wait = wait_of(window as Window);
+                end_key_list(window as Window);
+                hooked.get(window as Window)?.reset_typing();
+                if (wait?.for_page) replay(window as Window, wait.keys);
+            }
         },
         install(trees, hold = []) {
             matcher = matcher_for_tree(trees.page);
