@@ -11,7 +11,7 @@ import type { ExtensionContext, MainWindow } from "./platform.ts";
 import { MESSAGE_TAB_MODE, situation_of } from "./readable_focus.ts";
 import type { KeyTarget, WindowListener } from "./runtime.ts";
 import { HINTS_HOLD_ATTRIBUTE, HINTS_LIVE_ATTRIBUTE } from "../shared/protocol.ts";
-import type { KeysEvent, PagesInstallArgs } from "../shared/protocol.ts";
+import type { KeysEvent, PagesInstallArgs, PagesWaitForLoadArgs } from "../shared/protocol.ts";
 import type * as PageActor from "./page_actor_parent.ts";
 
 declare const ChromeUtils: { importESModule(url: string): typeof PageActor };
@@ -98,6 +98,7 @@ function ensure_runtime(context: ExtensionContext): PageRuntime {
             const id = header ? context.extension.messageManager.convert(header, { skipFolder: true })?.id : undefined;
             return id === undefined ? [] : [id];
         },
+        shows_message: (window) => front_tab_of(window)?.mode.name === MESSAGE_TAB_MODE,
         scroll(window, id, count) {
             if (actor?.scroll(window, id, count)) return true;
             const tab = front_tab_of(window);
@@ -146,6 +147,7 @@ export function get_pages_api(context: ExtensionContext) {
     return {
         pages: {
             install: guard("pages.install", ({ pageTree, messageTree, windowTree, typingTree, holdCommands, messageScrollStepPx }: PagesInstallArgs): void => ((message_line_px = messageScrollStepPx), ensure_runtime(context).install({ page: pageTree, message: messageTree, window: windowTree, typing: typingTree }, holdCommands), (actor ??= start_actor(context)).set_keys(pageTree, typingTree))),
+            waitForLoad: guard("pages.waitForLoad", ({ windowId, command }: PagesWaitForLoadArgs): void => runtime?.wait_for_load(windowId, command)),
             onInvocation: new (load_platform().ExtensionCommon.EventManager)({
                 context,
                 name: "pages.onInvocation",

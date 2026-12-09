@@ -88,7 +88,7 @@ function stub_messenger(stored: Record<string, unknown> = {}, read_delays_ms: nu
                 if (options.menukeys_fails) throw new Error("schema rejected the keys");
                 menu_installs.push(Object.fromEntries(args.keys.map((each) => [each.key, each.direction])));
             }) },
-        keys: { install: (args: { tree: unknown }) => counted(async () => void (install_log.push("keys"), installs.push(args.tree))), onInvocation: { addListener: () => {} } },
+        keys: { install: (args: { tree: unknown }) => counted(async () => void (install_log.push("keys"), installs.push(args.tree))), waitForLoad: async () => {}, onInvocation: { addListener: () => {} } },
         pages: { install: (args: { pageTree: unknown; messageTree: unknown; windowTree: unknown; typingTree: unknown; messageScrollStepPx?: number }) => counted(async () => void (install_log.push("pages"), step_installs.push(args.messageScrollStepPx), page_installs.push(args.pageTree), message_installs.push(args.messageTree), window_installs.push(args.windowTree), typing_installs.push(args.typingTree))), onInvocation: { addListener: () => {} } },
         permissions: { contains: async () => granted.now, request: async () => granted.now, onAdded: { addListener: (listener: (details: { permissions?: string[] }) => void) => void added_listeners.push(listener) } },
         runtime: {

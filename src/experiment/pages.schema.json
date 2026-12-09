@@ -90,6 +90,27 @@
             }
           }
         ]
+      },
+      {
+        "name": "waitForLoad",
+        "type": "function",
+        "async": true,
+        "description": "Opens the load wait of a message window or message tab before a command line command that loads another message runs, so keys typed after it wait for that message. Does nothing for another command or another front tab.",
+        "parameters": [
+          {
+            "name": "args",
+            "type": "object",
+            "properties": {
+              "windowId": {
+                "type": "integer"
+              },
+              "command": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+              }
+            }
+          }
+        ]
       }
     ],
     "events": [

@@ -319,6 +319,7 @@ const cmdline = create_cmdline_service({
     history: create_cmdline_history(messenger.storage.local),
     search_history: create_cmdline_history(messenger.storage.local, SEARCH_HISTORY_STORAGE_KEY),
     search,
+    pages: messenger.pages,
     run: (invocation) => router.run(invocation),
 });
 // The external editor of a compose window, behind the `external_editor` setting. Its jobs live in session storage, so a restart of this page resumes them. A build without session storage refuses the editor.

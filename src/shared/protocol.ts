@@ -236,7 +236,7 @@ export const EXPERIMENT_VERBS = {
     keys: { functions: ["install"], events: ["onInvocation"] },
     overlay: { functions: ["mount", "unmount", "setModeLabel", "resize", "releaseStartPage"], events: ["onClosed"] },
     hints: { functions: ["sendEnter", "pick"], events: ["onDone"] },
-    pages: { functions: ["install"], events: ["onInvocation"] },
+    pages: { functions: ["install", "waitForLoad"], events: ["onInvocation"] },
     // Loaded on first use, so the folder pane verbs stay out of the key script, which loads at startup.
     folderpane: { functions: ["fold", "focused", "viewRowCount", "viewFindRow", "indexFolder"], events: [] },
     // Loaded on first use, so the thread list, pane focus and app verbs stay out of the key script.
@@ -291,9 +291,17 @@ export interface PagesInstallArgs {
     messageScrollStepPx?: number;
 }
 
+/** Opens the load wait of a message window or message tab for a command the command line runs next. */
+export interface PagesWaitForLoadArgs {
+    windowId: number;
+    /** The command id. Only a command that loads another message opens a wait. */
+    command: string;
+}
+
 /** Call and event shapes as the background sees them on `browser.pages`. Its events carry the same payloads as `keys.onInvocation`. */
 export interface PagesApi {
     install(args: PagesInstallArgs): Promise<void>;
+    waitForLoad(args: PagesWaitForLoadArgs): Promise<void>;
     onInvocation: KeysApi["onInvocation"];
 }
 

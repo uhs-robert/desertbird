@@ -4,7 +4,7 @@ import { RuntimeRefusal } from "../../../vendor/desertfox/command.ts";
 import { check_args } from "../../../vendor/desertfox/registry/check_args.ts";
 import { parse_command_line } from "../../../vendor/desertfox/registry/command_line.ts";
 import type { Registry } from "../../../vendor/desertfox/registry/define.ts";
-import type { CmdlineCompletion, CmdlineHello, CmdlineRequest, CmdlineRunResult, CmdlineSearchNote, CmdlineWidgets, JsonValue, KeysInvocation, OverlayApi, SearchDirection, StatusWidget } from "../../shared/protocol.ts";
+import type { CmdlineCompletion, CmdlineHello, CmdlineRequest, CmdlineRunResult, CmdlineSearchNote, CmdlineWidgets, JsonValue, KeysInvocation, OverlayApi, PagesApi, SearchDirection, StatusWidget } from "../../shared/protocol.ts";
 import { offered_in } from "../commands/tab_keymaps.ts";
 import type { TabKind } from "../commands/tab_keymaps.ts";
 import type { SearchService } from "../search/service.ts";
@@ -44,6 +44,8 @@ export interface CmdlineDeps {
     search_history: CmdlineHistory;
     /** The live search behind a search line. */
     search: Pick<SearchService, "type" | "commit" | "cancel">;
+    /** Absent when the Experiment failed to load. */
+    pages?: Pick<PagesApi, "waitForLoad"> | undefined;
     /** Runs one invocation through the router. It reports its own failures. */
     run(invocation: KeysInvocation): Promise<unknown>;
 }
@@ -152,6 +154,8 @@ export function create_cmdline_service(deps: CmdlineDeps): CmdlineService {
         setTimeout(() => {
             close(window_id)
                 .catch((error: unknown) => console.error("desertbird:", error))
+                // After the unmount, which may blur and refocus the window and so drop a wait. A failure only costs the wait.
+                .then(() => deps.pages?.waitForLoad({ windowId: window_id, command: checked.id }).catch((error: unknown) => console.error("desertbird:", error)))
                 .then(() => deps.run({ command: checked.id, args: checked.args, count: 1, windowId: window_id, messageIds: session.message_ids }))
                 .catch(console.error);
         }, 0);
