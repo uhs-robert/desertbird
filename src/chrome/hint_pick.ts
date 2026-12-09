@@ -25,7 +25,7 @@ export interface PickTarget {
 }
 
 /** What a typed label does to its target. */
-export type PickAction = "focus" | "activate" | "yank";
+export type PickAction = "focus" | "activate" | "yank" | "context_menu";
 
 export interface PickKeyEvent {
     key: string;
@@ -44,6 +44,8 @@ export interface PickHost {
     on_disturb(listener: () => void): () => void;
     /** Puts the text on the system clipboard. */
     copy(text: string): void;
+    /** Called once for a `context_menu` pick, after the target took the focus. */
+    open_menu(target: PickTarget): void;
 }
 
 // The host of the labels. Its own rules are inline and `!important`, so no style sheet of the document can hide, move or fade it.
@@ -140,8 +142,11 @@ export function start_pick(host: PickHost, targets: readonly PickTarget[], schem
         // A message that loaded after the labels drew left the old target out of its document.
         if (target.element.isConnected === false) return;
         if (action === "yank") host.copy(target.text);
-        else if (action === "focus") target.focus();
-        else target.act();
+        else if (action === "activate") target.act();
+        else {
+            target.focus();
+            if (action === "context_menu") host.open_menu(target);
+        }
     });
     const stop_disturb = host.on_disturb(end);
     end_current = end;

@@ -2,6 +2,7 @@
 
 import { sleep, selects, flag_becomes, main_window_tabs, holds_twice, drawn_since, back_to } from "../predicates.mjs";
 import { LONG_PIECE_DEADLINE_S } from "../registry.mjs";
+import { MENU_OPEN_AT_LEAST, share_differing, window_pixels as region_pixels } from "../context_checks.mjs";
 
 export const areas = ["hints", "message_body"];
 
@@ -122,6 +123,33 @@ async function run_header_hints(instance, ctx) {
   await shot("header_hints_address", "after the sender label: the address menu is open");
   await instance.press(["-k", "Escape"]);
   await sleep(800);
+
+  // `; c` focuses the picked target and the unchanged `, m` verb opens the menu of the focused element. The recipient pill of the header is a `li` that `focus()` may not take, so this measures it: the menu must open and sit at the pill, which the shot shows (a pill that kept no focus would open the menu of the body or the list).
+  const closed_before_menu = await region_pixels(instance, `${app}_header_hints_context_closed`);
+  await show_labels([";", "c"]);
+  for (const letter of labels.from) await instance.press([letter]);
+  await sleep(1500);
+  const pill_menu = await region_pixels(instance, `${app}_header_hints_context_pill`);
+  await shot("header_hints_context_pill", "; c and the label of the sender pill: the context menu of the pill is open");
+  const pill_share = share_differing(closed_before_menu, pill_menu);
+  check(app, kind, "header hints: ; c then the label of the sender pill opens a menu", pill_share > MENU_OPEN_AT_LEAST, `window differs by ${pill_share.toFixed(4)}`);
+  note(app, kind, "header hints: the sender pill after ; c", `menu pixels differ from the closed window by ${pill_share.toFixed(4)}, see the shot header_hints_context_pill`);
+  await instance.press(["-k", "Escape"]);
+  await sleep(800);
+  // A link of the body is focused by the pick and the context actor opens the menu on it.
+  const closed_before_link = await region_pixels(instance, `${app}_header_hints_context_link_closed`);
+  await show_labels([";", "c"]);
+  for (const letter of labels.link) await instance.press([letter]);
+  await sleep(1500);
+  const link_share = share_differing(closed_before_link, await region_pixels(instance, `${app}_header_hints_context_link`));
+  await shot("header_hints_context_link", "; c and the label of the body link: the context menu of the link is open");
+  check(app, kind, "header hints: ; c then the label of the body link opens a menu", link_share > MENU_OPEN_AT_LEAST, `window differs by ${link_share.toFixed(4)}`);
+  await instance.press(["-k", "Escape"]);
+  await sleep(800);
+  await hold_over_pick();
+  // The menu's Escape hands the focus to the thread list, so F6 puts it back in the body for the checks that follow.
+  await instance.press(["-k", "F6"]);
+  await wait_for_state(instance, body_focus_is(true));
 
   // ; y labels only the targets with text. On the tag it copies the tag's name.
   await instance.ask("clear_clipboard");
@@ -268,6 +296,9 @@ const MESSAGE_HINT_LABELS = {
 };
 
 const WINDOW_REGION = "0,0 1280x720";
+
+// The pages bundle and the key runtime drop plain keys for 1.5 s after a pick key, so the next pick waits that out.
+const hold_over_pick = () => sleep(1700);
 
 // The box of the second attachment in the open list, inside its selection frame. Read from the shots of each app.
 const SECOND_ATTACHMENT_REGION = { betterbird: "484,668 160x22", thunderbird: "786,668 158x22" };

@@ -24,9 +24,10 @@ function fake_window(name: string): { window: HintWindow; containers: FakeNode[]
 }
 
 function fake_host() {
-    const state = { key: null as null | ((event: PickKeyEvent) => void), disturb: null as null | (() => void), stopped: [] as string[], copied: [] as string[], holds: [] as number[], now: 1000 };
+    const state = { key: null as null | ((event: PickKeyEvent) => void), disturb: null as null | (() => void), stopped: [] as string[], copied: [] as string[], menus: [] as PickTarget[], holds: [] as number[], now: 1000 };
     const host: PickHost = {
         copy: (text) => void state.copied.push(text),
+        open_menu: (target) => void state.menus.push(target),
         on_key: (listener) => ((state.key = listener), { hold: (ends_at) => void state.holds.push(ends_at), stop: () => void state.stopped.push("keys") }),
         now: () => state.now,
         on_disturb: (listener) => ((state.disturb = listener), () => void state.stopped.push("disturb")),
@@ -237,4 +238,36 @@ test("a label carries the colors and the shape of the look, and its document get
     assert.match(spans[0]!.style.cssText, /background: #112233 !important; color: #ffffff !important; border-radius: 3px !important; padding: 1px 3px !important;/);
     assert.ok(!spans[0]!.style.cssText.includes("monospace"), "the font comes from the shape alone");
     assert.equal(faces.length, 1, "one face per document, whatever the number of picks");
+});
+
+test("a context menu pick focuses the picked target first and then asks the host for its menu, once, and an end with no pick asks for none", () => {
+    for (const ending of ["pick", "escape", "typo"]) {
+        const { host, state, press } = fake_host();
+        const log: string[] = [];
+        const targets = targets_in(fake_window("only").window, 3, log);
+        host.open_menu = (target) => void log.push(`menu ${targets.indexOf(target)}`);
+        assert.equal(start_pick(host, targets, SCHEME, "context_menu"), 3);
+        if (ending === "pick") press("s");
+        if (ending === "escape") press("Escape");
+        if (ending === "typo") press("!");
+        assert.deepEqual(log, ending === "pick" ? ["focus t1", "menu 1"] : [], ending);
+    }
+});
+
+test("only a context menu pick asks for a menu: focus, activate and yank never do", () => {
+    for (const action of ["focus", "activate", "yank"] as const) {
+        const { host, state, press } = fake_host();
+        start_pick(host, targets_in(fake_window("only").window, 2, []), SCHEME, action);
+        press("a");
+        assert.deepEqual(state.menus, [], action);
+    }
+});
+
+test("a context menu pick of a target that left its document opens no menu", () => {
+    const { host, state, press } = fake_host();
+    const [target] = targets_in(fake_window("only").window, 1, []);
+    (target!.element as { isConnected?: boolean }).isConnected = false;
+    start_pick(host, [target!], SCHEME, "context_menu");
+    press("a");
+    assert.deepEqual(state.menus, []);
 });

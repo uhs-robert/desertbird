@@ -578,8 +578,8 @@ export interface HintsPickArgs {
     hintLetters?: string;
 }
 
-/** `focus` focuses the target (a row is selected), `activate` clicks it, `yank` copies its address or text. */
-export type HintAction = "focus" | "activate" | "yank";
+/** `focus` focuses the target (a row is selected), `activate` clicks it, `yank` copies its address or text, `context_menu` focuses it and then opens its context menu. */
+export type HintAction = "focus" | "activate" | "yank" | "context_menu";
 
 export interface HintsApi {
     pick(args: HintsPickArgs): Promise<number>;
@@ -589,6 +589,8 @@ export interface HintsApi {
 
 export interface HintsDone {
     windowId: number;
+    /** Set when the pick was a `context_menu` pick that chose a target: the background then opens the menu of the focused element. */
+    context?: true;
 }
 
 /** The page script asks the background to copy the address or text of the link its hint pick chose. */

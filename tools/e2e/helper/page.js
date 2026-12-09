@@ -12,6 +12,7 @@ addEventListener("keydown", (event) => {
 }, true);
 addEventListener("scroll", () => report("scroll"));
 addEventListener("click", (event) => report("click", { target: event.target.id || null }), true);
+addEventListener("contextmenu", (event) => report("contextmenu", { target: event.target.id || null, trusted: event.isTrusted }), true);
 // The hint labels sit in one container appended to the root element, so its child count shows whether labels are up.
 // `focus_after` focuses that element once the labels show, so a test can move the focus while they show.
 let focus_after = query.get("focus_after");

@@ -164,7 +164,7 @@ test("hint_key_sequences lists the keys bound to a pick in the mail tab tree, an
     const { compile_effective_keymap } = await import("../src/background/config/keymap.ts");
     const { hint_key_sequences } = await import("../src/shared/hint_hold.ts");
     const root = compile_effective_keymap({}).compiled.modes.normal as object;
-    assert.deepEqual(hint_key_sequences(root).map((sequence) => sequence.join(" ")).sort(), ["; C", "; f", "; y", "f"]);
+    assert.deepEqual(hint_key_sequences(root).map((sequence) => sequence.join(" ")).sort(), ["; C", "; c", "; f", "; y", "f"]);
 });
 
 test("] and [ hold in the mail list and in every message view, where the next document takes the hold over", async () => {

@@ -8,7 +8,7 @@ A command shows in the long form the command line takes. A note "(prompts)" mean
 
 <!-- BEGIN generated -->
 
-bound: 658 (Mail tab 198, Message 139, Message window 107, Compose window 25, Own pages 100, Other tabs 81, Text fields 4, Open menus 4)
+bound: 662 (Mail tab 199, Message 140, Message window 108, Compose window 25, Own pages 100, Other tabs 82, Text fields 4, Open menus 4)
 
 ### Mail tab
 
@@ -280,6 +280,7 @@ The thread list and the folder pane.
 | `;;` | `cmdline.open 'hint '` |
 | `;f` | `hint --focus` |
 | `;C` | `hint` |
+| `;c` | `hint --context-menu` |
 | `;y` | `hint --yank` |
 
 #### Next
@@ -521,6 +522,7 @@ A message in a tab or the message pane.
 | `;f` | `hint.pick --focus` |
 | `;C` | `hint.pick` |
 | `;y` | `hint.pick --yank` |
+| `;c` | `hint.pick --context-menu` |
 
 #### Next
 
@@ -707,6 +709,7 @@ A message in a window of its own (message mode), in the body and in the header. 
 | `;f` | `hint.pick --focus` |
 | `;C` | `hint.pick` |
 | `;y` | `hint.pick --yank` |
+| `;c` | `hint.pick --context-menu` |
 
 #### Next
 
@@ -1055,6 +1058,7 @@ Calendar, tasks, chat, the address book, settings and `about:` pages.
 | `;;` | `cmdline.open 'hint '` |
 | `;f` | `hint --focus` |
 | `;C` | `hint` |
+| `;c` | `hint --context-menu` |
 | `;y` | `hint --yank` |
 
 #### Next

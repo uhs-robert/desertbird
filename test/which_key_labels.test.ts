@@ -53,8 +53,8 @@ test("the rows carry the short labels", () => {
     assert.deepEqual(rows_of(mail_root, ["g", "r"])["1"], "Slot 1");
     assert.deepEqual(rows_of(mail_root, ["M"]), { "<key>": "Set mark" });
     assert.deepEqual(rows_of(mail_root, ["'"]), { "<key>": "Jump to mark" });
-    assert.deepEqual(rows_of(mail_root, [";"]), { ";": "Hint command line", f: "Focus target", C: "Click target", y: "Copy target" });
-    assert.deepEqual(rows_of(message_root, [";"]), { f: "Focus link", C: "Click link", y: "Copy link" });
+    assert.deepEqual(rows_of(mail_root, [";"]), { ";": "Hint command line", f: "Focus target", C: "Click target", c: "Context menu", y: "Copy target" });
+    assert.deepEqual(rows_of(message_root, [";"]), { f: "Focus link", C: "Click link", c: "Context menu", y: "Copy link" });
     assert.equal(rows_of(mail_root, [])["H"], "Pane left");
     assert.equal(rows_of(message_root, [])["H"], "Pane left");
     assert.equal(rows_of(message_root, [])["/"], "Find in message");
@@ -87,7 +87,7 @@ test("which-key in a message shows no row and no panel for a mail sequence that 
     for (const keys of [["b"], [";", ";"]]) assert.equal(which_key_panel(message_root, keys, settings_with({})), null, keys.join(" "));
     for (const key of ["b", "s"]) assert.equal(rows_of(message_root, [])[key], undefined, key);
     assert.deepEqual(rows_of(message_root, ["g", "p"]), { a: "Add-ons", t: "Themes", c: "Config", m: "Mail", b: "Address book", l: "Calendar", k: "Tasks", h: "Chat", s: "Settings", n: "Account settings", d: "Saved files", y: "Activity manager", i: "Troubleshooting" });
-    assert.deepEqual(rows_of(message_root, [";"]), { f: "Focus link", C: "Click link", y: "Copy link" });
+    assert.deepEqual(rows_of(message_root, [";"]), { f: "Focus link", C: "Click link", c: "Context menu", y: "Copy link" });
 });
 
 test("the leader opens help, the Settings page and the key list in the mail tree and keeps them in a message", () => {

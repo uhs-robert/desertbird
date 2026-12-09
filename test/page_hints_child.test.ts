@@ -32,6 +32,8 @@ interface FakeControl {
 function fake_page(controls: FakeControl[]) {
     const listeners = new Map<string, Set<(event: { type: string; target: unknown }) => void>>();
     const containers: { removed: boolean }[] = [];
+    // Every `contextmenu` event of the page: the control it went to, and the init the page's own MouseEvent got.
+    const events: { id: string; type: string; init: Record<string, unknown>; focused_before: number }[] = [];
     const elements = controls.map((control) => ({
         ...control,
         getBoundingClientRect: () => ({ top: 10, left: 10, width: 20, height: 10 }),
@@ -41,6 +43,7 @@ function fake_page(controls: FakeControl[]) {
         closest: () => null,
         click: () => void control.clicked++,
         focus: () => void control.focused++,
+        dispatchEvent: (event: { type: string; init: Record<string, unknown> }) => (events.push({ id: control.id, type: event.type, init: event.init, focused_before: control.focused }), true),
     }));
     const make = (tag: string) => {
         const node = { textContent: null, style: { cssText: "" }, removed: false, remove: () => void (node.removed = true), append() {}, attachShadow: () => ({ append() {} }) };
@@ -50,6 +53,12 @@ function fake_page(controls: FakeControl[]) {
     const page = {
         innerHeight: 600,
         innerWidth: 800,
+        mozInnerScreenX: 100,
+        mozInnerScreenY: 50,
+        MouseEvent: function (this: { type: string; init: Record<string, unknown> }, type: string, init: Record<string, unknown>) {
+            this.type = type;
+            this.init = init;
+        } as unknown as new (type: string, init: object) => unknown,
         getComputedStyle: () => ({ display: "block", visibility: "visible", opacity: "1" }),
         document: { querySelectorAll: () => elements, elementFromPoint: () => null, createElement: make, documentElement: { append() {} } },
         addEventListener: (type: string, listener: (event: { type: string; target: unknown }) => void) => void (listeners.get(type) ?? listeners.set(type, new Set()).get(type)!).add(listener),
@@ -57,7 +66,7 @@ function fake_page(controls: FakeControl[]) {
     };
     const fire = (type: string, target: unknown = page) => [...(listeners.get(type) ?? [])].forEach((listener) => listener({ type, target }));
     const listening = () => [...listeners.entries()].filter(([, set]) => set.size > 0).map(([type]) => type);
-    return { page, containers, fire, listening };
+    return { page, containers, fire, listening, events };
 }
 
 const control = (id: string, text = "", href?: string): FakeControl => ({ id, textContent: text, href, clicked: 0, focused: 0 });
@@ -175,4 +184,32 @@ test("a page with nothing on screen gets no labels and no key reader", () => {
     assert.equal(start(child, { scheme: SCHEME, action: "activate" }), 0);
     assert.equal(child.pick, null);
     assert.equal(containers.length, 0);
+});
+
+test("a context menu pick focuses the picked control and then dispatches a contextmenu event at the middle of its visible part, in the page's own coordinates and screen coordinates", () => {
+    const first = control("first", "First");
+    const second = control("second", "Second");
+    const { page, events } = fake_page([first, second]);
+    const child: HintsChild = { contentWindow: page, pick: null };
+    assert.equal(start(child, { scheme: SCHEME, action: "context_menu" }), 2);
+    child.pick!.key(key("s"));
+    assert.equal(second.focused, 1);
+    assert.equal(first.focused, 0, "the control focused before is not the target");
+    assert.equal(events.length, 1);
+    assert.equal(events[0]!.id, "second");
+    assert.equal(events[0]!.focused_before, 1, "the focus lands before the event");
+    assert.equal(events[0]!.type, "contextmenu");
+    // The box is 20 by 10 at 10, 10: the point is half of it in.
+    assert.deepEqual({ ...events[0]!.init, view: undefined }, { bubbles: true, composed: true, cancelable: true, view: undefined, button: 0, clientX: 20, clientY: 15, screenX: 120, screenY: 65 });
+    assert.equal(child.pick, null);
+});
+
+test("a context menu pick that ends with Escape or a typo dispatches nothing, and a click pick never dispatches", () => {
+    for (const [action, press] of [["context_menu", "Escape"], ["context_menu", "!"], ["activate", "a"], ["focus", "a"]] as const) {
+        const { page, events } = fake_page([control("button", "Button")]);
+        const child: HintsChild = { contentWindow: page, pick: null };
+        start(child, { scheme: SCHEME, action });
+        child.pick!.key(key(press));
+        assert.deepEqual(events, [], `${action} ${press}`);
+    }
 });
