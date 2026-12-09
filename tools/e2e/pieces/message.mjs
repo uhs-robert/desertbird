@@ -189,8 +189,8 @@ async function run_message_scripts(instance, ctx, part) {
       check(app, kind, "pane: Shift+F6 to the thread list ends insert mode and the label returns", (await label.leave(normal, ["-M", "shift", "-k", "F6", "-m", "shift"])) === normal);
       await shot("pane_insert_left", "thread list after i in the pane and Shift+F6: the label reads NORMAL");
     }
-    state = await show_in_pane("reading-plain");
-    state = await instance.ask("state");
+    // The pane still shows the plain message, so a select of it again need not load a new document. F6 alone moves the focus into the body.
+    await instance.press(["-k", "F6"]);
     await instance.press(["-M", "shift", "-k", "F6", "-m", "shift"]);
     state = await key_and_state(instance, ["j"], { what: "j to move the list selection off the shown message", until: (current) => first_selected(current) !== pane_message && first_selected(current) !== null, show: (current) => `selected ${first_selected(current)}` });
     check(app, kind, "pane: after focus returns to the list, j moves the list again", first_selected(state) !== pane_message && first_selected(state) !== null, `selected ${first_selected(state)}`);
