@@ -1618,6 +1618,46 @@ test("after J in a feed page the keys wait through the item's load for the next 
     assert.deepEqual(commands(), ["step.message 42", "msg.flag 43"]);
 });
 
+test("a hello replays the keys of a step from a feed page when the shown message changed and no MsgLoaded came (Thunderbird 153.7 fires none for a web page)", () => {
+    const { window, send, scrolls, commands, runtime } = feed_setup(true);
+    send("J");
+    send("j");
+    send("j");
+    window.message_id = 43;
+    assert.equal(scrolls.length, 0, "the keys wait for the page");
+    runtime.on_child_key(window, null);
+    assert.deepEqual(scrolls.map(([id]) => id), ["message.scroll_down", "message.scroll_down"]);
+    assert.deepEqual(commands(), ["step.message 42"]);
+});
+
+test("with no MsgLoaded, a step among the replayed keys keeps the wait for the page after it, and the next hello runs the rest", () => {
+    const { window, send, scrolls, commands, runtime } = feed_setup(true);
+    send("J");
+    window.child_takes = false;
+    for (const key of ["J", "j"]) press(window, key);
+    window.child_takes = true;
+    window.message_id = 43;
+    runtime.on_child_key(window, null);
+    assert.deepEqual(commands(), ["step.message 42", "step.message 43"], "the first hello replays the chrome J");
+    assert.equal(scrolls.length, 0, "the j waits for the page the second step loads");
+    window.message_id = 44;
+    runtime.on_child_key(window, null);
+    assert.deepEqual(scrolls.map(([id]) => id), ["message.scroll_down"]);
+});
+
+test("with no MsgLoaded, a hello replays nothing when the shown message did not change or the cap has passed", () => {
+    for (const [changes, late_ms] of [[false, 0], [true, 1001]] as const) {
+        const { window, send, scrolls, advance, runtime } = feed_setup(true);
+        send("J");
+        send("j");
+        send("j");
+        if (changes) window.message_id = 43;
+        advance(late_ms);
+        runtime.on_child_key(window, null);
+        assert.deepEqual(scrolls, [], `message changed ${changes}, ${late_ms} ms after J`);
+    }
+});
+
 test("keys of the child that waited for the next feed page never delete when its hello replays them", () => {
     const { window, send, commands, runtime } = feed_setup(true);
     send("J");
