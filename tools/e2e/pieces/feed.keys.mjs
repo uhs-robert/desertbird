@@ -1,7 +1,8 @@
-// DesertBird keys in a feed item that loads its web page (#270), in the mail tab's reading pane, a message tab and a message window. The `feed` profile kind holds 40 feed items whose `Content-Base` is a page of this piece's local server, and the page reports its keys, scroll and field text to the server. Each row runs on a fresh view of a fresh item. A key from the page's process never deletes, archives, moves or snoozes, so `d d` must leave the item in place.
-// Run it alone with `E2E_KINDS=feed`.
+// DesertBird keys in a feed item that loads its web page (#270), in the mail tab's reading pane, a message tab and a message window. The `feed` profile kind holds 40 feed items whose `Content-Base` is a page of this piece's local server, and the page reports its keys, scroll and field text to the server. Each row runs on a fresh view of a fresh item. A key from the page's process never deletes, archives, moves, snoozes or undoes, so `d d` must leave the item in place.
+// Run it alone with `E2E_KINDS=feed`, or one view with `E2E_ONLY=feed_pane` (`feed_tab`, `feed_window`, `feed_step`).
 import http from "node:http";
 import { sleep } from "../predicates.mjs";
+import { LONG_PIECE_DEADLINE_S } from "../registry.mjs";
 
 export const areas = ["message_body", "web", "pages"];
 
@@ -52,7 +53,7 @@ async function start_server() {
 
 const item_id = (item) => `feed-${item}@fixture.invalid`;
 
-async function run_feed(instance, ctx) {
+async function run_feed(instance, ctx, part) {
   const { app, kind, check, note, shot, open_inbox } = ctx;
   const { log } = fixture;
   const wait_log = async (from, wanted, ms = 15000) => {
@@ -123,7 +124,7 @@ async function run_feed(instance, ctx) {
     return { item, window_id };
   }
 
-  for (const view of ["pane", "tab", "window"]) {
+  for (const view of part === "step" ? [] : [part]) {
     {
       const { item } = await open(view);
       const from = log.length;
@@ -151,7 +152,9 @@ async function run_feed(instance, ctx) {
       const state = await instance.ask("state");
       const still_shown = !log.slice(from).some((entry) => entry.kind === "pageshow");
       const window_kept = view !== "window" || message_windows(state).some((window) => window.id === window_id);
-      check(app, kind, `${view}: d d from the feed page deletes nothing`, in_fixture(state, item) && still_shown && window_kept, `in Fixture ${in_fixture(state, item)}, no new page ${still_shown}, window kept ${window_kept}`);
+      // The page never sees d: the child takes it, and the parent runs nothing for it.
+      const seen = keys_since(from);
+      check(app, kind, `${view}: d d from the feed page deletes nothing`, in_fixture(state, item) && still_shown && window_kept && !seen.includes("d"), `in Fixture ${in_fixture(state, item)}, no new page ${still_shown}, window kept ${window_kept}, page saw ${JSON.stringify(seen)}`);
       if (view === "pane") await shot("feed_pane_after_dd", "the mail tab after d d in a feed page: the item still shows and is listed");
     }
     {
@@ -166,7 +169,7 @@ async function run_feed(instance, ctx) {
   }
 
   // A message window only: J steps, J j scrolls the page J loads, and Escape stays DesertBird's in insert mode and under a half-typed sequence.
-  {
+  if (part === "step") {
     const { item, window_id } = await open("window");
     const from = log.length;
     await press_all([["J"]]);
@@ -200,18 +203,25 @@ async function run_feed(instance, ctx) {
   await instance.ask("close_message_windows", 20000);
 }
 
-export const piece = {
+// One piece per view, plus the window's step and Escape rows, so no piece holds a sharded run back. Each starts its own server.
+const piece_of = (part) => ({
   kind: "feed",
-  section: "keys",
-  // Each of its 17 rows opens a fresh view on a fresh item and waits for the page, so it runs about 310 s, past LONG_PIECE_DEADLINE_S.
-  deadline_s: 480,
-  before_start: async () => ((fixture = await start_server()), null),
+  section: `feed_${part}`,
+  deadline_s: LONG_PIECE_DEADLINE_S,
+  before_start: async () => {
+    // A piece whose app failed to start never ran its `finally`, so its server would stay open beside this one.
+    await fixture?.close();
+    fixture = await start_server();
+    return null;
+  },
   run: async (instance, ctx) => {
     try {
-      await run_feed(instance, ctx);
+      await run_feed(instance, ctx, part);
     } finally {
       await fixture?.close();
       fixture = null;
     }
   },
-};
+});
+
+export const pieces = ["pane", "tab", "window", "step"].map(piece_of);
