@@ -1214,8 +1214,15 @@ test("the wait takes 16 keys and drops the 17th, still cancelled", () => {
 
 test("an Escape typed while the next message loads is cancelled, so a message window stays open", () => {
     const { window } = message_setup();
-    for (const key of ["]", " ", "u"]) press(window, key);
+    press(window, "J");
     assert.deepEqual(press(window, "Escape"), { cancelled: true, stopped: true });
+});
+
+test("i then Escape typed while the next message loads leave insert mode off once it shows", () => {
+    const { window, events } = message_setup();
+    for (const key of ["J", "i", "Escape"]) press(window, key);
+    window.show_message(43);
+    assert.deepEqual(modes(events), ["insert", "normal"]);
 });
 
 test("the named keys outside a sequence and the chords run at once while the next message loads", () => {
