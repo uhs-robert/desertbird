@@ -118,16 +118,16 @@ function ensure_runtime(context: ExtensionContext): PageRuntime {
         },
         shows_message: (window) => front_tab_of(window)?.mode.name === MESSAGE_TAB_MODE,
         scroll(window, id, count) {
-            if (actor?.scroll(window, id, count)) return true;
+            if (actor?.scroll(window, id, count)) return;
             const tab = front_tab_of(window);
             const pane = message_pane_of(window);
-            if (id.startsWith("message.find_")) return (pane?.contentWindow && finder_of(window).step(id === "message.find_prev"), true);
+            if (id.startsWith("message.find_")) return void (pane?.contentWindow && finder_of(window).step(id === "message.find_prev"));
             // The focus may sit in the header of the message tab, so the body is scrolled, whatever the header holds.
-            if (tab?.mode.name === MESSAGE_TAB_MODE) return run_scroll(id, scroll_target(undefined, (pane?.contentDocument ?? {}) as ScrollDocument, undefined, scroll_axis_of(id)), count, message_line_px);
+            if (tab?.mode.name === MESSAGE_TAB_MODE) return void run_scroll(id, scroll_target(undefined, (pane?.contentDocument ?? {}) as ScrollDocument, undefined, scroll_axis_of(id)), count, message_line_px);
             const { focused, document } = scroll_focus(focus_chain(window.document), (tab?.browser ?? tab?.chromeBrowser)?.contentDocument as ScrollDocument | null | undefined, window.document as unknown as ScrollDocument);
             // The window document holds every tab, so a search for the largest scrollable element stays in the panel of the front tab.
             const target_document = (focused as ScrollNode | undefined)?.ownerDocument ?? document;
-            return run_scroll(id, scroll_target(focused, document, target_document === (window.document as unknown) ? (tab?.panel ?? undefined) : undefined, scroll_axis_of(id)), count);
+            run_scroll(id, scroll_target(focused, document, target_document === (window.document as unknown) ? (tab?.panel ?? undefined) : undefined, scroll_axis_of(id)), count);
         },
         on_tab_select(window, listener) {
             // On the window and not on the tab strip, as the key runtime does: the strip does not exist yet when the window is hooked at startup.

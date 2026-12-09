@@ -14,7 +14,7 @@ export const MESSAGE_TAB_MODE = "mailMessageTab";
  * - `remote`: a page of another process. Only chords are safe.
  * - `page`: a chrome or parent-process document.
  * - `message`: a message tab or window whose focus is in the header, the tab strip, or a body whose script is not live (still loading).
- * - `body`: a message tab or window whose focus is in a body that runs the body script. Its keys are `message` keys, and only the ones this bundle cannot serve (find) go on to the script.
+ * - `body`: a message tab or window whose focus is in a body that runs the body script. Its keys are `message` keys, and none goes on to the script.
  */
 export type Situation = "pass" | "typing" | "field" | "remote" | "page" | "message" | "body";
 
