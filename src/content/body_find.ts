@@ -1,4 +1,4 @@
-// Find in the message. The browser's own `window.find` does the search, the highlight and the scroll to the match, so the script holds no match list.
+// Find in a document: a message, or an own page. The body script and the window handler (`parent_pages.ts`) share it. The browser's own `window.find` does the search, the highlight and the scroll to the match, so the finder holds no match list.
 
 interface FindRange {
     startContainer: { nodeType: number; textContent: string | null };
@@ -48,18 +48,20 @@ const is_word_char = (char: string | undefined): boolean => /[\p{L}\p{N}_]/u.tes
 const char_at = ({ nodeType, textContent }: FindRange["startContainer"], offset: number): string | undefined => (nodeType === 3 ? textContent?.[offset] : undefined);
 
 // The wrap is done here and not by the `wrap` flag of `window.find`: in a message tab that flag measured as a no-op, so the search stopped at the last match. The whole-word flag of `window.find` is not used either: the skip below does not depend on Gecko honoring it.
-export function create_finder(window: FindWindow): Finder {
+// `window_of` is read on every call: the window handler finds in whichever message the window shows now, so the last pattern carries over to the next message.
+export function create_finder(window_of: () => FindWindow): Finder {
     let pattern = "";
     let whole_word = false;
     // The direction of a word search: `n` goes the way it started and `N` the other way.
     let reversed = false;
-    const range = () => window.getSelection()?.getRangeAt(0);
+    const range = () => window_of().getSelection()?.getRangeAt(0);
 
-    const find_once = (backwards: boolean) => window.find(pattern, is_case_sensitive(pattern), backwards, false);
+    const find_once = (backwards: boolean) => window_of().find(pattern, is_case_sensitive(pattern), backwards, false);
 
     function find_wrapping(backwards: boolean): boolean {
         if (find_once(backwards)) return true;
         // No match beyond the selection. Put the selection at the far end and search again.
+        const window = window_of();
         const selection = window.getSelection();
         if (backwards) {
             selection?.selectAllChildren(window.document.body);
@@ -81,8 +83,9 @@ export function create_finder(window: FindWindow): Finder {
         start(next_pattern) {
             pattern = next_pattern;
             whole_word = reversed = false;
+            const window = window_of();
             window.getSelection()?.removeAllRanges();
-            // The command line took the focus. Moving it back into the message is what lets n and N reach this script.
+            // The command line took the focus. Moving it back into the page is what lets n and N reach the page script of an own page.
             window.focus();
             return find_once(false);
         },
@@ -91,7 +94,7 @@ export function create_finder(window: FindWindow): Finder {
         },
         start_word(backwards) {
             // The word around the start of the selection, which a text node holds. After a find that is the current match.
-            const start = window.getSelection()?.rangeCount ? range()! : undefined;
+            const start = window_of().getSelection()?.rangeCount ? range()! : undefined;
             const text = (start && start.startContainer.nodeType === 3 && start.startContainer.textContent) || "";
             let from = start?.startOffset ?? 0;
             let to = from;
