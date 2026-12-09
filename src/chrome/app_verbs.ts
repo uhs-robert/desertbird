@@ -32,11 +32,13 @@ interface PagesTabmail {
 declare const Services: { prefs: { getBoolPref(name: string): boolean }; wm: { getEnumerator(type: null): Iterable<{ location: { href: string } }> } };
 declare const ChromeUtils: { importESModule(url: string): { setTimeout(run: () => void, ms: number): unknown } };
 
-/** `requestWindowClose` comes from `mailCore.js`, which both the main window and the message window load. */
+/** Betterbird's `requestWindowClose` in `mailCore.js` does the close of `appCloseWindow`, but Thunderbird has no such function, so the verb does it inline. */
 interface ClosingWindow extends MainWindow {
     closed: boolean;
     focus(): void;
-    requestWindowClose(): void;
+    close(): void;
+    dispatchEvent(event: unknown): boolean;
+    CustomEvent: new (type: string, init: { bubbles: boolean; cancelable: boolean }) => unknown;
 }
 
 interface MessageBodyBrowser {
@@ -203,7 +205,8 @@ export function app_verbs(context: ExtensionContext) {
             const window = open_label_windows().find((candidate) => context.extension.windowManager.getWrapper(candidate)?.id === windowId) as ClosingWindow | undefined;
             if (!window) throw new Error("no such window");
             window.focus();
-            window.requestWindowClose();
+            // `dispatchEvent` answers false when a listener cancelled the event, and then the window stays open.
+            if (window.dispatchEvent(new window.CustomEvent("close", { bubbles: true, cancelable: true }))) window.close();
             return closed_after_prompts(window);
         }),
     };

@@ -187,10 +187,22 @@ test("an inherited property name is no command and no page", async () => {
 const PROMPT = { location: { href: "chrome://global/content/commonDialog.xhtml" } };
 
 /** One main window with a close guard: `on_close` gets the window and the list of open prompts, and decides when the window closes and which prompts show. The verb's timer is the real one. */
-function closing_window(on_close: (window: { closed: boolean }, prompts: unknown[]) => void, extra_types: Record<string, unknown[]> = {}) {
+function closing_window(on_close: (window: { closed: boolean }, prompts: unknown[]) => unknown, extra_types: Record<string, unknown[]> = {}) {
     const log: string[] = [];
     const prompts: unknown[] = [];
-    const window = { closed: false, focus: () => void log.push("focus"), requestWindowClose: () => (log.push("requestWindowClose"), on_close(window, prompts)) };
+    const window = {
+        closed: false,
+        focus: () => void log.push("focus"),
+        CustomEvent: class {
+            type: string;
+            constructor(type: string) {
+                this.type = type;
+            }
+        },
+        // A listener cancels the close by returning false, as `preventDefault` does for the real event.
+        dispatchEvent: (event: { type: string }) => (log.push(`dispatch ${event.type}`), on_close(window, prompts) !== false),
+        close: () => void log.push("close"),
+    };
     const platform = with_windows({ "mail:3pane": [window], ...extra_types });
     const globals = globalThis as unknown as { Services: { wm: { getEnumerator(type: string | null): unknown[] } }; ChromeUtils: { importESModule(url: string): unknown } };
     const by_type = globals.Services.wm.getEnumerator;
@@ -203,7 +215,7 @@ function closing_window(on_close: (window: { closed: boolean }, prompts: unknown
 test("appCloseWindow runs the window's own close after giving it the focus, and answers true once it closed", async () => {
     const { log, platform } = closing_window((window) => setTimeout(() => (window.closed = true), 50));
     assert.equal(await verbs().appCloseWindow({ windowId: 1 }), true);
-    assert.deepEqual(log, ["focus", "requestWindowClose"]);
+    assert.deepEqual(log, ["focus", "dispatch close", "close"]);
     platform.restore();
 });
 
@@ -227,8 +239,23 @@ test("appCloseWindow answers false when Cancel ends the prompt and the window st
     platform.restore();
 });
 
+test("appCloseWindow does not close a window whose close event a listener cancelled, and answers false after the settle time", async () => {
+    const { log, platform } = closing_window(() => false);
+    assert.equal(await verbs().appCloseWindow({ windowId: 1 }), false);
+    assert.deepEqual(log, ["focus", "dispatch close"]);
+    platform.restore();
+});
+
+test("appCloseWindow called twice in a row runs the full close each time, so a cancelled window cannot stop the next call", async () => {
+    const { log, platform } = closing_window((window) => setTimeout(() => (window.closed = true), 20));
+    assert.equal(await verbs().appCloseWindow({ windowId: 1 }), true);
+    assert.equal(await verbs().appCloseWindow({ windowId: 1 }), true);
+    assert.deepEqual(log, ["focus", "dispatch close", "close", "focus", "dispatch close", "close"]);
+    platform.restore();
+});
+
 test("appCloseWindow reaches no compose window and no unknown id", async () => {
-    const compose = { closed: false, focus() {}, requestWindowClose: () => assert.fail("a compose window closed") };
+    const compose = { closed: false, focus() {}, dispatchEvent: () => assert.fail("a compose window closed") };
     const { platform } = closing_window(() => assert.fail("the main window closed"), { msgcompose: [compose] });
     const verbs_for = (id: number) => app_verbs({ extension: { windowManager: { getWrapper: (window: unknown) => ({ id: window === compose ? 7 : 1 }) }, messageManager: { convert: () => null } } } as never);
     await assert.rejects(verbs_for(7).appCloseWindow({ windowId: 7 }), /no such window/);
