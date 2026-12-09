@@ -45,7 +45,8 @@ const MESSAGE_WINDOW_LABEL_STRIP = "214,696 96x22";
 
 const window_of_type = (type, present) => ({ what: `a ${type} window to ${present ? "open" : "close"}`, until: (state) => state.windows.some((window) => window.type === type) === present, show: (state) => JSON.stringify(state.windows.map((window) => window.type)), timeout_ms: 10000 });
 
-async function run_message_scripts(instance, ctx) {
+// `part` splits the run in two pieces: "main" takes the pane and the message tab, "window_keys" takes the message window.
+async function run_message_scripts(instance, ctx, part) {
   const { report, check, note, open_inbox, wait_for, wait_for_state, key_and_state, wait_pixels } = ctx;
   const app = instance.app;
   const kind = instance.kind;
@@ -152,105 +153,6 @@ async function run_message_scripts(instance, ctx) {
     await key_and_state(instance, ["g"], scrolls_near(0));
   };
 
-  // The reading pane. j in the body scrolls and moves no row, r opens no compose window, and the list keeps its keys once focus returns.
-  let state = await show_in_pane("reading-plain");
-  const pane_message = first_selected(state);
-  check(app, kind, "a message shows in the pane", pane_message === "reading-plain@fixture.invalid", `selected ${pane_message}`);
-  await shot("pane_plain", "reading pane with the plain text message, body focused");
-  await scroll_keys("pane plain text");
-  // Thunderbird's own single-key shortcuts must not fire while the body script is live. `s` stars the message and `m` toggles its read state, and the helper reports both. A bare `r` would prove nothing: the message is already read. `f` is the hint key now, so it no longer proves the swallow.
-  const starred_before = state.flags[pane_message]?.flagged;
-  const read_before = state.flags[pane_message]?.read;
-  state = await key_and_state(instance, ["s"], 1500);
-  check(app, kind, "pane: s stars nothing, the body script swallows Thunderbird's single-key shortcuts", state.flags[pane_message]?.flagged === starred_before, `flagged ${starred_before} then ${state.flags[pane_message]?.flagged}`);
-  state = await key_and_state(instance, ["m"], 1500);
-  check(app, kind, "pane: m does not toggle the read state", state.flags[pane_message]?.read === read_before && first_selected(state) === pane_message, `read ${read_before} then ${state.flags[pane_message]?.read}, selected ${first_selected(state)}`);
-  // Find: `/` opens the command line over the window, the typed text runs `find`, and the body script selects the match. n and N step with wrap, which also proves the focus went back into the message after the line closed.
-  await find_checks("pane plain text", { refocus_body: true });
-  state = await instance.ask("state");
-  await instance.press(["-M", "shift", "-k", "F6", "-m", "shift"]);
-  state = await key_and_state(instance, ["j"], { what: "j to move the list selection off the shown message", until: (current) => first_selected(current) !== pane_message && first_selected(current) !== null, show: (current) => `selected ${first_selected(current)}` });
-  check(app, kind, "pane: after focus returns to the list, j moves the list again", first_selected(state) !== pane_message && first_selected(state) !== null, `selected ${first_selected(state)}`);
-
-  // The body script takes every key while the message pane has the focus, so g e and g f there ask the background to move the focus. Native Down tells which pane has it.
-  state = await show_in_pane("reading-plain");
-  await instance.press(["g"]);
-  await instance.press(["e"]);
-  await sleep(FOCUS_MOVE_MARGIN_MS);
-  const list_row = first_selected(await instance.ask("state"));
-  state = await key_and_state(instance, ["-k", "Down"], { what: "Down to move the list selection", until: (current) => first_selected(current) !== list_row && first_selected(current) !== null, show: (current) => `selected ${first_selected(current)}` });
-  check(app, kind, "pane: g e in the message body focuses the thread list, so Down moves the selection", first_selected(state) !== list_row && first_selected(state) !== null, `selected ${list_row} then ${first_selected(state)}`);
-  state = await show_in_pane("reading-plain");
-  const folder_before = state.mail_tab?.folder;
-  await instance.press(["g"]);
-  await instance.press(["f"]);
-  await sleep(FOCUS_MOVE_MARGIN_MS);
-  state = await key_and_state(instance, ["-k", "Down"], { what: "Down to move the folder selection", until: (current) => current.mail_tab?.folder !== folder_before, show: (current) => `folder ${current.mail_tab?.folder}` });
-  check(app, kind, "pane: g f in the message body focuses the folder pane, so Down moves the folder", state.mail_tab?.folder !== folder_before, `folder ${folder_before} then ${state.mail_tab?.folder}`);
-  await key_and_state(instance, ["-k", "Up"], { what: "Up to move the folder selection back", until: (current) => current.mail_tab?.folder === folder_before, show: (current) => `folder ${current.mail_tab?.folder}` });
-  // The checks below press F6 from the list, so put the focus back there.
-  await instance.press(["g"]);
-  await instance.press(["e"]);
-  await sleep(FOCUS_MOVE_MARGIN_MS);
-
-  // HTML mail, remote content and a sandboxed frame. The measurement the design asked for: does the script run there?
-  for (const id of READING_FOLDER_MESSAGES.slice(1)) {
-    await show_in_pane(id);
-    await shot(`pane_${id}`, `reading pane with ${id}, body focused`);
-    await scroll_keys(`pane ${id}`, { measure_only: true });
-    await instance.press(["-M", "shift", "-k", "F6", "-m", "shift"]);
-  }
-
-  // Hints: f labels the header and the links on screen in one set, the typed label opens a link in one step (the Experiment sends a trusted Enter), and the link target at the bottom of the mail scrolls into view.
-  const body_links = BODY_LINK_LABELS[app];
-  await show_in_pane("reading-html");
-  let hint_body = body_state(await instance.ask("state"));
-  check(app, kind, "hints: the html message starts at the top", hint_body.scroll_y === 0, `scrollY ${hint_body.scroll_y}`);
-  // Edge scroll: the html message carries a block 3000 px wide, so `$` scrolls to the right edge and `0` back to the left edge.
-  const edge_x = async (key, until) => body_state(await key_and_state(instance, [key], { what: `${key} to scroll sideways`, until: (state) => until(body_state(state)), show: (state) => `scrollX ${body_state(state).scroll_x}` }));
-  hint_body = await edge_x("$", (current) => current.scroll_x > 0);
-  check(app, kind, "edge scroll: $ scrolls to the right edge", hint_body.scroll_x > 0, `scrollX ${hint_body.scroll_x}`);
-  hint_body = await edge_x("0", (current) => current.scroll_x === 0);
-  check(app, kind, "edge scroll: 0 scrolls back to the left edge", hint_body.scroll_x === 0, `scrollX ${hint_body.scroll_x}`);
-  await instance.press(["f"]);
-  await sleep(800);
-  await shot("hint_labels", "reading pane with the hint labels on the header and the links");
-  // The label wears the theme: the box is the brand color of the scheme the message shows, and the fixed yellow of the fallback is gone.
-  const { resolve_theme: message_theme } = await import("../../../src/background/theme/palette.ts");
-  const { DEFAULT_THEME } = await import("../../../src/shared/theme_choice.ts");
-  const message_colors = ppm_colors(await instance.shot_region(`${app}_${kind}_hint_labels_raw`, "0,0 1280x720", "ppm"));
-  const default_theme = message_theme(DEFAULT_THEME);
-  check(app, kind, "hints: the message label is drawn in the theme color and not the fallback yellow", (message_colors.has(default_theme.dark.primary) || message_colors.has(default_theme.light.primary)) && !message_colors.has("#ffd33d"), `dark ${default_theme.dark.primary} ${message_colors.get(default_theme.dark.primary) ?? 0} px, light ${default_theme.light.primary} ${message_colors.get(default_theme.light.primary) ?? 0} px`);
-  await instance.press([body_links.jump[0]]);
-  hint_body = body_state(await key_and_state(instance, [body_links.jump[1]], scroll_is("the link label to scroll the page to the link target", (current) => current.scroll_y > 2 * current.inner_height)));
-  check(app, kind, "hints: f then the link label opens the link in one step, so the page scrolls to its target", hint_body.scroll_y > 2 * hint_body.inner_height, `scrollY ${hint_body.scroll_y}, innerHeight ${hint_body.inner_height}`);
-  // An external link whose text names another address. The pick sends a trusted Enter, so Thunderbird's own click handling runs and warns about such a link. The shot hint_external_pick shows the Link Mismatch dialog when it works, and the pane stays on the message. A script click skips the warning (see the probe below).
-  const href_before = hint_body.href;
-  const windows_before = (await instance.ask("state")).windows.length;
-  await instance.press(["g"]);
-  await key_and_state(instance, ["g"], scrolls_near(0));
-  await instance.press(["f"]);
-  await sleep(800);
-  await shot("hint_labels_two", "reading pane with the header labels and one label on each link");
-  for (const letter of body_links.external) await instance.press([letter]);
-  await sleep(2500);
-  await shot("hint_external_pick", "reading pane after the one-step pick of the external link: the Link Mismatch dialog shows");
-  state = await instance.ask("state");
-  hint_body = body_state(state);
-  note(app, kind, "hints: one-step pick of the external link", `windows ${windows_before} then ${state.windows.length}, ${JSON.stringify(state.windows.map((window) => window.type))}, document ${hint_body.href === href_before ? "unchanged" : hint_body.href}; read the shot: the Link Mismatch dialog must show`);
-  check(app, kind, "hints: the one-step pick of the external link leaves the message in place", hint_body.href === href_before && hint_body.scroll_y < hint_body.inner_height, `document ${hint_body.href}, scrollY ${hint_body.scroll_y}`);
-  await instance.press(["-k", "Escape"]);
-  await sleep(800);
-  // The probe behind the one-step pick: the same external link, clicked by a script (the helper's content script runs click() as the body script does). A dialog in this shot, as in hint_external_pick, means click() keeps Thunderbird's link-mismatch check.
-  const click_answer = await instance.ask("click_link", 20000, { text: "bank.example" });
-  await sleep(2500);
-  await shot("hint_external_click", "reading pane after a scripted click() on the external link");
-  state = await instance.ask("state");
-  note(app, kind, "hints: click() on the external link", `clicked ${click_answer.clicked}, windows ${JSON.stringify(state.windows.map((window) => window.type))}; read the shot: a Link Mismatch dialog means the check ran`);
-  await instance.press(["-k", "Escape"]);
-  await sleep(800);
-  await instance.press(["-M", "shift", "-k", "F6", "-m", "shift"]);
-
   // The mail keys run on the shown message while the body has the focus. m s flags it, and q hands the focus back to the thread list.
   const plain_id = "reading-plain@fixture.invalid";
   // wtype drops the second key of a pair typed in one call, so m and s go in two presses.
@@ -259,67 +161,170 @@ async function run_message_scripts(instance, ctx) {
     return key_and_state(instance, ["s"], flag_becomes(id, "flagged", flagged));
   };
   const flagged_ids = (snapshot) => Object.entries(snapshot.flags).filter(([, flags]) => flags.flagged).map(([id]) => id);
-  await show_in_pane("reading-plain");
-  state = await flag_keys(plain_id, true);
-  check(app, kind, "pane: m s flags the shown message", flagged_ids(state).includes(plain_id), `flagged ${JSON.stringify(flagged_ids(state))}`);
-  await flag_keys(plain_id, false);
-  const tabs_in_pane = main_window_tabs(state).length;
-  state = await key_and_state(instance, ["q"], 1500);
-  check(app, kind, "pane: q closes no tab", main_window_tabs(state).length === tabs_in_pane, `tabs ${main_window_tabs(state).length}`);
-  const selected_before_j = first_selected(state);
-  state = await key_and_state(instance, ["j"], { what: "j to move the list selection", until: (current) => first_selected(current) !== selected_before_j && first_selected(current) !== null, show: (current) => `selected ${first_selected(current)}` });
-  check(app, kind, "pane: after q the thread list has the focus, so j moves the selection", first_selected(state) !== selected_before_j, `selected ${selected_before_j} then ${first_selected(state)}`);
-  await instance.press(["g"]);
-  await instance.press(["e"]);
-  await sleep(FOCUS_MOVE_MARGIN_MS);
+  let state;
+  if (part === "main") {
+    // The reading pane. j in the body scrolls and moves no row, r opens no compose window, and the list keeps its keys once focus returns.
+    state = await show_in_pane("reading-plain");
+    const pane_message = first_selected(state);
+    check(app, kind, "a message shows in the pane", pane_message === "reading-plain@fixture.invalid", `selected ${pane_message}`);
+    await shot("pane_plain", "reading pane with the plain text message, body focused");
+    await scroll_keys("pane plain text");
+    // Thunderbird's own single-key shortcuts must not fire while the body script is live. `s` stars the message and `m` toggles its read state, and the helper reports both. A bare `r` would prove nothing: the message is already read. `f` is the hint key now, so it no longer proves the swallow.
+    const starred_before = state.flags[pane_message]?.flagged;
+    const read_before = state.flags[pane_message]?.read;
+    state = await key_and_state(instance, ["s"], 1500);
+    check(app, kind, "pane: s stars nothing, the body script swallows Thunderbird's single-key shortcuts", state.flags[pane_message]?.flagged === starred_before, `flagged ${starred_before} then ${state.flags[pane_message]?.flagged}`);
+    state = await key_and_state(instance, ["m"], 1500);
+    check(app, kind, "pane: m does not toggle the read state", state.flags[pane_message]?.read === read_before && first_selected(state) === pane_message, `read ${read_before} then ${state.flags[pane_message]?.read}, selected ${first_selected(state)}`);
+    // Find: `/` opens the command line over the window, the typed text runs `find`, and the body script selects the match. n and N step with wrap, which also proves the focus went back into the message after the line closed.
+    await find_checks("pane plain text", { refocus_body: true });
+    state = await instance.ask("state");
+    await instance.press(["-M", "shift", "-k", "F6", "-m", "shift"]);
+    state = await key_and_state(instance, ["j"], { what: "j to move the list selection off the shown message", until: (current) => first_selected(current) !== pane_message && first_selected(current) !== null, show: (current) => `selected ${first_selected(current)}` });
+    check(app, kind, "pane: after focus returns to the list, j moves the list again", first_selected(state) !== pane_message && first_selected(state) !== null, `selected ${first_selected(state)}`);
 
-  // A message tab: the message opens in a new tab and the keys go to it.
-  await show_in_pane("reading-plain");
-  const tab_requested = Date.now();
-  await instance.ask("open_message_tab");
-  state = await wait_for_state(instance, body_reports("the message tab", tab_requested, tab_document));
-  check(app, kind, "a message tab opened", main_window_tabs(state).some((tab) => tab.type === "messageDisplay"), JSON.stringify(main_window_tabs(state).map((tab) => tab.type)));
-  await shot("message_tab", "message in its own tab");
-  await scroll_keys("message tab");
-  await find_checks("message tab");
-  // The tab shows reading-plain while the list selects another message, so a key that read the list would flag the wrong one.
-  await instance.ask("select_tab", 20000, { index: 0 });
-  await wait_for_state(instance, active_is(0));
-  await instance.ask("select:reading-html@fixture.invalid", 30000);
-  await wait_for_state(instance, selects("reading-html@fixture.invalid"));
-  await instance.ask("select_tab", 20000, { index: 1 });
-  await wait_for_state(instance, active_is(1));
-  state = await flag_keys(plain_id, true);
-  check(app, kind, "message tab: m s flags the message of the tab, not the list selection", flagged_ids(state).includes(plain_id) && !flagged_ids(state).includes("reading-html@fixture.invalid"), `flagged ${JSON.stringify(flagged_ids(state))}`);
-  // u in the tab undoes the star it just set. g C opens the conversation of the displayed message: it needs the message in Thunderbird's search index, so the result is a note.
-  state = await key_and_state(instance, ["u"], flag_becomes(plain_id, "flagged", false));
-  check(app, kind, "message tab: u undoes the star", !flagged_ids(state).includes(plain_id), `flagged ${JSON.stringify(flagged_ids(state))}`);
-  const tabs_before_conversation = main_window_tabs(state).length;
-  await instance.press(["g"]);
-  state = await key_and_state(instance, ["C"], 2500);
-  note(app, kind, "message tab: g C", `tabs ${tabs_before_conversation} then ${main_window_tabs(state).length}; a new tab means the conversation opened, none means Thunderbird has the command disabled for this message`);
-  await shot("message_tab_gC", "message tab after g C: no error notification about a missing mail tab");
-  if (main_window_tabs(state).length > tabs_before_conversation) {
-    // The conversation tab opened after the message tab. Close it so the tab count below stays one.
-    await instance.ask("select_tab", 20000, { index: tabs_before_conversation });
-    await wait_for_state(instance, active_is(tabs_before_conversation));
-    await key_and_state(instance, ["q"], tab_count_is(tabs_before_conversation));
+    // The body script takes every key while the message pane has the focus, so g e and g f there ask the background to move the focus. Native Down tells which pane has it.
+    state = await show_in_pane("reading-plain");
+    await instance.press(["g"]);
+    await instance.press(["e"]);
+    await sleep(FOCUS_MOVE_MARGIN_MS);
+    const list_row = first_selected(await instance.ask("state"));
+    state = await key_and_state(instance, ["-k", "Down"], { what: "Down to move the list selection", until: (current) => first_selected(current) !== list_row && first_selected(current) !== null, show: (current) => `selected ${first_selected(current)}` });
+    check(app, kind, "pane: g e in the message body focuses the thread list, so Down moves the selection", first_selected(state) !== list_row && first_selected(state) !== null, `selected ${list_row} then ${first_selected(state)}`);
+    state = await show_in_pane("reading-plain");
+    const folder_before = state.mail_tab?.folder;
+    await instance.press(["g"]);
+    await instance.press(["f"]);
+    await sleep(FOCUS_MOVE_MARGIN_MS);
+    state = await key_and_state(instance, ["-k", "Down"], { what: "Down to move the folder selection", until: (current) => current.mail_tab?.folder !== folder_before, show: (current) => `folder ${current.mail_tab?.folder}` });
+    check(app, kind, "pane: g f in the message body focuses the folder pane, so Down moves the folder", state.mail_tab?.folder !== folder_before, `folder ${folder_before} then ${state.mail_tab?.folder}`);
+    await key_and_state(instance, ["-k", "Up"], { what: "Up to move the folder selection back", until: (current) => current.mail_tab?.folder === folder_before, show: (current) => `folder ${current.mail_tab?.folder}` });
+    // The checks below press F6 from the list, so put the focus back there.
+    await instance.press(["g"]);
+    await instance.press(["e"]);
+    await sleep(FOCUS_MOVE_MARGIN_MS);
+
+    // HTML mail, remote content and a sandboxed frame. The measurement the design asked for: does the script run there?
+    for (const id of READING_FOLDER_MESSAGES.slice(1)) {
+      await show_in_pane(id);
+      await shot(`pane_${id}`, `reading pane with ${id}, body focused`);
+      await scroll_keys(`pane ${id}`, { measure_only: true });
+      await instance.press(["-M", "shift", "-k", "F6", "-m", "shift"]);
+    }
+
+    // Hints: f labels the header and the links on screen in one set, the typed label opens a link in one step (the Experiment sends a trusted Enter), and the link target at the bottom of the mail scrolls into view.
+    const body_links = BODY_LINK_LABELS[app];
+    await show_in_pane("reading-html");
+    let hint_body = body_state(await instance.ask("state"));
+    check(app, kind, "hints: the html message starts at the top", hint_body.scroll_y === 0, `scrollY ${hint_body.scroll_y}`);
+    // Edge scroll: the html message carries a block 3000 px wide, so `$` scrolls to the right edge and `0` back to the left edge.
+    const edge_x = async (key, until) => body_state(await key_and_state(instance, [key], { what: `${key} to scroll sideways`, until: (state) => until(body_state(state)), show: (state) => `scrollX ${body_state(state).scroll_x}` }));
+    hint_body = await edge_x("$", (current) => current.scroll_x > 0);
+    check(app, kind, "edge scroll: $ scrolls to the right edge", hint_body.scroll_x > 0, `scrollX ${hint_body.scroll_x}`);
+    hint_body = await edge_x("0", (current) => current.scroll_x === 0);
+    check(app, kind, "edge scroll: 0 scrolls back to the left edge", hint_body.scroll_x === 0, `scrollX ${hint_body.scroll_x}`);
+    await instance.press(["f"]);
+    await sleep(800);
+    await shot("hint_labels", "reading pane with the hint labels on the header and the links");
+    // The label wears the theme: the box is the brand color of the scheme the message shows, and the fixed yellow of the fallback is gone.
+    const { resolve_theme: message_theme } = await import("../../../src/background/theme/palette.ts");
+    const { DEFAULT_THEME } = await import("../../../src/shared/theme_choice.ts");
+    const message_colors = ppm_colors(await instance.shot_region(`${app}_${kind}_hint_labels_raw`, "0,0 1280x720", "ppm"));
+    const default_theme = message_theme(DEFAULT_THEME);
+    check(app, kind, "hints: the message label is drawn in the theme color and not the fallback yellow", (message_colors.has(default_theme.dark.primary) || message_colors.has(default_theme.light.primary)) && !message_colors.has("#ffd33d"), `dark ${default_theme.dark.primary} ${message_colors.get(default_theme.dark.primary) ?? 0} px, light ${default_theme.light.primary} ${message_colors.get(default_theme.light.primary) ?? 0} px`);
+    await instance.press([body_links.jump[0]]);
+    hint_body = body_state(await key_and_state(instance, [body_links.jump[1]], scroll_is("the link label to scroll the page to the link target", (current) => current.scroll_y > 2 * current.inner_height)));
+    check(app, kind, "hints: f then the link label opens the link in one step, so the page scrolls to its target", hint_body.scroll_y > 2 * hint_body.inner_height, `scrollY ${hint_body.scroll_y}, innerHeight ${hint_body.inner_height}`);
+    // An external link whose text names another address. The pick sends a trusted Enter, so Thunderbird's own click handling runs and warns about such a link. The shot hint_external_pick shows the Link Mismatch dialog when it works, and the pane stays on the message. A script click skips the warning (see the probe below).
+    const href_before = hint_body.href;
+    const windows_before = (await instance.ask("state")).windows.length;
+    await instance.press(["g"]);
+    await key_and_state(instance, ["g"], scrolls_near(0));
+    await instance.press(["f"]);
+    await sleep(800);
+    await shot("hint_labels_two", "reading pane with the header labels and one label on each link");
+    for (const letter of body_links.external) await instance.press([letter]);
+    await sleep(2500);
+    await shot("hint_external_pick", "reading pane after the one-step pick of the external link: the Link Mismatch dialog shows");
+    state = await instance.ask("state");
+    hint_body = body_state(state);
+    note(app, kind, "hints: one-step pick of the external link", `windows ${windows_before} then ${state.windows.length}, ${JSON.stringify(state.windows.map((window) => window.type))}, document ${hint_body.href === href_before ? "unchanged" : hint_body.href}; read the shot: the Link Mismatch dialog must show`);
+    check(app, kind, "hints: the one-step pick of the external link leaves the message in place", hint_body.href === href_before && hint_body.scroll_y < hint_body.inner_height, `document ${hint_body.href}, scrollY ${hint_body.scroll_y}`);
+    await instance.press(["-k", "Escape"]);
+    await sleep(800);
+    // The probe behind the one-step pick: the same external link, clicked by a script (the helper's content script runs click() as the body script does). A dialog in this shot, as in hint_external_pick, means click() keeps Thunderbird's link-mismatch check.
+    const click_answer = await instance.ask("click_link", 20000, { text: "bank.example" });
+    await sleep(2500);
+    await shot("hint_external_click", "reading pane after a scripted click() on the external link");
+    state = await instance.ask("state");
+    note(app, kind, "hints: click() on the external link", `clicked ${click_answer.clicked}, windows ${JSON.stringify(state.windows.map((window) => window.type))}; read the shot: a Link Mismatch dialog means the check ran`);
+    await instance.press(["-k", "Escape"]);
+    await sleep(800);
+    await instance.press(["-M", "shift", "-k", "F6", "-m", "shift"]);
+
+    await show_in_pane("reading-plain");
+    state = await flag_keys(plain_id, true);
+    check(app, kind, "pane: m s flags the shown message", flagged_ids(state).includes(plain_id), `flagged ${JSON.stringify(flagged_ids(state))}`);
+    await flag_keys(plain_id, false);
+    const tabs_in_pane = main_window_tabs(state).length;
+    state = await key_and_state(instance, ["q"], 1500);
+    check(app, kind, "pane: q closes no tab", main_window_tabs(state).length === tabs_in_pane, `tabs ${main_window_tabs(state).length}`);
+    const selected_before_j = first_selected(state);
+    state = await key_and_state(instance, ["j"], { what: "j to move the list selection", until: (current) => first_selected(current) !== selected_before_j && first_selected(current) !== null, show: (current) => `selected ${first_selected(current)}` });
+    check(app, kind, "pane: after q the thread list has the focus, so j moves the selection", first_selected(state) !== selected_before_j, `selected ${selected_before_j} then ${first_selected(state)}`);
+    await instance.press(["g"]);
+    await instance.press(["e"]);
+    await sleep(FOCUS_MOVE_MARGIN_MS);
+
+    // A message tab: the message opens in a new tab and the keys go to it.
+    await show_in_pane("reading-plain");
+    const tab_requested = Date.now();
+    await instance.ask("open_message_tab");
+    state = await wait_for_state(instance, body_reports("the message tab", tab_requested, tab_document));
+    check(app, kind, "a message tab opened", main_window_tabs(state).some((tab) => tab.type === "messageDisplay"), JSON.stringify(main_window_tabs(state).map((tab) => tab.type)));
+    await shot("message_tab", "message in its own tab");
+    await scroll_keys("message tab");
+    await find_checks("message tab");
+    // The tab shows reading-plain while the list selects another message, so a key that read the list would flag the wrong one.
+    await instance.ask("select_tab", 20000, { index: 0 });
+    await wait_for_state(instance, active_is(0));
+    await instance.ask("select:reading-html@fixture.invalid", 30000);
+    await wait_for_state(instance, selects("reading-html@fixture.invalid"));
+    await instance.ask("select_tab", 20000, { index: 1 });
+    await wait_for_state(instance, active_is(1));
+    state = await flag_keys(plain_id, true);
+    check(app, kind, "message tab: m s flags the message of the tab, not the list selection", flagged_ids(state).includes(plain_id) && !flagged_ids(state).includes("reading-html@fixture.invalid"), `flagged ${JSON.stringify(flagged_ids(state))}`);
+    // u in the tab undoes the star it just set. g C opens the conversation of the displayed message: it needs the message in Thunderbird's search index, so the result is a note.
+    state = await key_and_state(instance, ["u"], flag_becomes(plain_id, "flagged", false));
+    check(app, kind, "message tab: u undoes the star", !flagged_ids(state).includes(plain_id), `flagged ${JSON.stringify(flagged_ids(state))}`);
+    const tabs_before_conversation = main_window_tabs(state).length;
+    await instance.press(["g"]);
+    state = await key_and_state(instance, ["C"], 2500);
+    note(app, kind, "message tab: g C", `tabs ${tabs_before_conversation} then ${main_window_tabs(state).length}; a new tab means the conversation opened, none means Thunderbird has the command disabled for this message`);
+    await shot("message_tab_gC", "message tab after g C: no error notification about a missing mail tab");
+    if (main_window_tabs(state).length > tabs_before_conversation) {
+      // The conversation tab opened after the message tab. Close it so the tab count below stays one.
+      await instance.ask("select_tab", 20000, { index: tabs_before_conversation });
+      await wait_for_state(instance, active_is(tabs_before_conversation));
+      await key_and_state(instance, ["q"], tab_count_is(tabs_before_conversation));
+    }
+    await instance.ask("select_tab", 20000, { index: 1 });
+    await wait_for_state(instance, active_is(1));
+    state = await key_and_state(instance, ["K"], active_is(0));
+    check(app, kind, "message tab: K switches to the mail tab", active_index(state) === 0, `active ${active_index(state)}`);
+    await instance.ask("select_tab", 20000, { index: 1 });
+    await wait_for_state(instance, active_is(1));
+    await instance.press(["t"]);
+    state = await key_and_state(instance, ["0"], active_is(0));
+    check(app, kind, "message tab: t 0 goes to the first tab", active_index(state) === 0, `active ${active_index(state)}`);
+    await instance.ask("select_tab", 20000, { index: 1 });
+    await wait_for_state(instance, active_is(1));
+    state = await key_and_state(instance, ["q"], tab_count_is(1));
+    check(app, kind, "message tab: q closes the tab", main_window_tabs(state).length === 1, `tabs left ${main_window_tabs(state).length}`);
+    await instance.ask("reset_tabs");
+    await wait_for_state(instance, { ...tab_count_is(1), until: (current) => main_window_tabs(current).length === 1 && active_index(current) === 0 });
   }
-  await instance.ask("select_tab", 20000, { index: 1 });
-  await wait_for_state(instance, active_is(1));
-  state = await key_and_state(instance, ["K"], active_is(0));
-  check(app, kind, "message tab: K switches to the mail tab", active_index(state) === 0, `active ${active_index(state)}`);
-  await instance.ask("select_tab", 20000, { index: 1 });
-  await wait_for_state(instance, active_is(1));
-  await instance.press(["t"]);
-  state = await key_and_state(instance, ["0"], active_is(0));
-  check(app, kind, "message tab: t 0 goes to the first tab", active_index(state) === 0, `active ${active_index(state)}`);
-  await instance.ask("select_tab", 20000, { index: 1 });
-  await wait_for_state(instance, active_is(1));
-  state = await key_and_state(instance, ["q"], tab_count_is(1));
-  check(app, kind, "message tab: q closes the tab", main_window_tabs(state).length === 1, `tabs left ${main_window_tabs(state).length}`);
-  await instance.ask("reset_tabs");
-  await wait_for_state(instance, { ...tab_count_is(1), until: (current) => main_window_tabs(current).length === 1 && active_index(current) === 0 });
+  if (part !== "window_keys") return;
 
   // A message window.
   await instance.ask("select:reading-plain@fixture.invalid", 30000);
@@ -481,7 +486,7 @@ async function run_message_scripts(instance, ctx) {
   check(app, kind, "two message windows open", state.windows.filter((window) => window.type === "messageDisplay").length === 2, JSON.stringify(state.windows.map((window) => window.type)));
   await header_focus("second message window", second_window_id);
   for (const _ of [1, 2, 3]) await instance.press(["j"]);
-  state = await wait_for_state(instance, scroll_is("j j j to scroll the second window", (body) => body.window_id === second_window_id && body.scroll_y > 0));
+  state = await wait_for_state(instance, scroll_is("j j j to scroll the second window", (body) => body.window_id === second_window_id && near(body.scroll_y, 3 * LINE_STEP_PX)));
   const second_scroll = body_state(state).scroll_y;
   await instance.ask("focus_window", 20000, { windowId: first_window_id });
   await sleep(800);
@@ -525,9 +530,11 @@ async function run_message_scripts(instance, ctx) {
 
 const BODY_LINK_LABELS = { betterbird: { jump: "sd", external: "sf" }, thunderbird: { jump: "ss", external: "sd" } };
 
-export const pieces = ["message", "message_remote"].map((kind) => ({
-  kind,
-  section: "main",
-  deadline_s: LONG_PIECE_DEADLINE_S,
-  run: (instance, ctx) => run_message_scripts(instance, ctx),
-}));
+export const pieces = ["message", "message_remote"].flatMap((kind) =>
+  ["main", "window_keys"].map((section) => ({
+    kind,
+    section,
+    deadline_s: LONG_PIECE_DEADLINE_S,
+    run: (instance, ctx) => run_message_scripts(instance, ctx, section),
+  })),
+);
