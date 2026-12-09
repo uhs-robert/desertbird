@@ -83,13 +83,13 @@ interface KeymapRecord {
     /** The hash of the effective keymap (defaults plus user bindings), the message keys and the setting overrides the tree was compiled from. Other default bindings or an edit of the user bindings or settings rebuild the tree. */
     source_hash: string;
     tree: KeymapTree;
-    /** The keys of the message document. The Experiment never sees it: the body script reads it from storage. */
+    /** The keys of a message tab and the reading pane. The `pages` Experiment installs them, cut by `page_message_tree`. */
     message_tree: KeymapTree;
-    /** The keys of a message window (message mode): the message keys without the tab, pane and command line keys. Its body script reads it from storage, and the `pages` Experiment installs it for the header. */
+    /** The keys of a message window (message mode): the message keys without the tab, pane and command line keys. The `pages` Experiment installs it, cut by `page_message_tree`. */
     window_tree: KeymapTree;
     /** The keys of the tabs that are not the mail tab. The `pages` Experiment installs it. */
     page_tree: KeymapTree;
-    /** The keys of DesertBird's own pages (the help site): the page keys with find and hints. Their body script reads it from storage. */
+    /** The keys of DesertBird's own pages (the help site and the start page): the page keys with find and hints. Their page script reads it from storage. */
     own_tree: KeymapTree;
     /** The keys of a compose window in normal mode. The `composewin` Experiment installs it. */
     compose_tree: KeymapTree;
@@ -387,7 +387,7 @@ const bridge = create_bridge_port({
 });
 
 const compose_requests = create_compose_requests((window_id) => router.run({ command: "compose.edit_external", args: {}, count: 1, windowId: window_id, messageIds: [] }));
-const body_requests = create_body_requests({ registry, api: messenger, allowed: async () => bound_message_commands(await load_record()), which_key: hud, on_mode: (event) => on_key_event(event), run: (invocation) => router.run(invocation), hints: handler_api.hints, write_text: write_to_clipboard });
+const body_requests = create_body_requests({ api: messenger, allowed: async () => bound_message_commands(await load_record()), which_key: hud, on_mode: (event) => on_key_event(event), run: (invocation) => router.run(invocation), write_text: write_to_clipboard });
 
 const popup_requests = create_popup_requests({ popup_url: () => messenger.runtime.getURL(POPUP_PAGE), target_window: last_focused_main_window, run: (invocation) => router.run(invocation) });
 const options_requests = create_options_requests({

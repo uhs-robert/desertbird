@@ -92,7 +92,7 @@ export function create_confirm_service(deps: ConfirmDeps): ConfirmService {
         if (unmount && entry.window_id !== undefined) deps.overlay?.unmount({ windowId: entry.window_id, surface: "cmdline" }).catch((error: unknown) => console.error("desertbird:", error));
     }
 
-    // A body script's sender carries the message's address, and another extension page has another path, so only the prompt page of the prompt's window passes.
+    // A content script's sender carries its page's address, and another extension page has another path, so only the prompt page of the prompt's window passes.
     function from_prompt_page(sender: ConfirmSender, window_id: number): boolean {
         if (typeof sender.url !== "string") return false;
         // The page address is compared as text: a URL parser gives a moz-extension address no origin outside Firefox.

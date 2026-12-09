@@ -40,7 +40,7 @@ export interface RuntimeDeps<Window extends KeyTarget> {
     tab_kind_of(window: Window): 0 | 1;
     /** The folder tree while the folder pane has the focus, or null. The motions then move the folder selection instead of the thread list. */
     folder_port_of(window: Window): ViewPort | null;
-    /** Whether the key is meant for someone else: a text field, or a message body that runs the body script. The event target is not enough: see `focus.ts`. */
+    /** Whether the key is meant for someone else: a text field, or a page that runs the own page script. The event target is not enough: see `focus.ts`. */
     is_typing_target(window: Window, event: KeydownEvent): boolean;
     /** Whether an open menu or panel takes the plain key, or null when none is open. Plain keys then belong to the menu: one it takes passes to it and the rest are swallowed. */
     menu_takes_key(window: Window, key: string): boolean | null;
@@ -48,7 +48,7 @@ export interface RuntimeDeps<Window extends KeyTarget> {
     overlay_is_loading(window: Window): boolean;
     /** Whether focus sits in the reading pane. Plain printable keys are swallowed there, so no motion runs and Thunderbird's own single-key shortcuts do not fire. */
     in_reading_pane(window: Window): boolean;
-    /** Whether the focus sits in a text field or in the overlay's browser. Unlike `is_typing_target`, a message body that runs the body script does not count: resize mode keeps its keys there. */
+    /** Whether the focus sits in a text field or in the overlay's browser. Unlike `is_typing_target`, a page that runs the own page script does not count: resize mode keeps its keys there. */
     in_text_field(window: Window): boolean;
     /** Calls `listener` when the front tab of the window changes, whatever caused it: a click, Ctrl+Tab or a command. Returns the way to stop listening. */
     on_tab_select(window: Window, listener: () => void): () => void;
@@ -229,7 +229,7 @@ export function create_runtime<Window extends KeyTarget>(deps: RuntimeDeps<Windo
             // A menu opened by a click leaves the focus in the list, so Thunderbird's single-key shortcuts (`j` marks junk) would act under the menu.
             if (is_plain_printable(token) && (port || menu_takes === false)) {
                 swallow(event);
-                // The message header takes `i` here, since the keys of the reading pane are not run by the tree.
+                // The window handler takes the reading pane's keys first, `i` among them, so this runs only when it leaves the key here.
                 if (token === "i" && port) insert_window = window;
             }
             return;

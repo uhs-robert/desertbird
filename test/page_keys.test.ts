@@ -7,7 +7,7 @@ import type { BodyKeyEvent, BodyWindow } from "../src/content/body_keys.ts";
 import { default_keymap_of, compile_tab_keymap } from "../src/background/commands/tab_keymaps.ts";
 import { KEYMAP_STORAGE_KEY } from "../src/shared/protocol.ts";
 
-// The own pages run the message key script as it is, so these tests drive it the way a help site tab does.
+// These tests drive the own page script the way a help site tab does.
 
 async function page_started() {
     const listeners: ((event: BodyKeyEvent) => void)[] = [];
@@ -19,8 +19,8 @@ async function page_started() {
         scrollTo() {},
     } as unknown as BodyWindow;
     const sent: unknown[] = [];
-    const root = JSON.parse(JSON.stringify(compile_tab_keymap("message").compiled.modes.normal)) as unknown;
-    const stored = { [KEYMAP_STORAGE_KEY]: { message_tree: { version: COMPILED_KEYMAP_VERSION, root } } };
+    const root = JSON.parse(JSON.stringify(compile_tab_keymap("own").compiled.modes.normal)) as unknown;
+    const stored = { [KEYMAP_STORAGE_KEY]: { own_tree: { version: COMPILED_KEYMAP_VERSION, root } } };
     await start_body_script(window, { get: async () => stored, onChanged: { addListener() {} } }, { sendMessage: async (message) => void sent.push(message), onMessage: { addListener() {} } });
     const press = (key: string, local_name: string) => {
         let cancelled = false;

@@ -13,12 +13,12 @@ export interface KeymapTree {
     root: JsonValue;
 }
 
-/** The storage key of the record the background keeps: the compiled keymaps and the hash of the bindings they came from. The body script reads its tree from here. */
+/** The storage key of the record the background keeps: the compiled keymaps and the hash of the bindings they came from. The page script of the own pages reads its tree from here. */
 export const KEYMAP_STORAGE_KEY = "desertbird_compiled_keymap";
 
 /**
- * The handoff between the body script and the chrome runtime. The body script sets this attribute on the root element of the message document once it holds its keymap and listens for keys.
- * The runtime reads it through the document of the `messagepane` browser. While it is set, the runtime leaves the reading-pane keys to the body script and no longer swallows them.
+ * The handoff between the page script of an own page and the chrome runtimes. The page script sets this attribute on the root element of the page once it holds its keymap and listens for keys.
+ * While the runtimes see it on the innermost focused document they can read, they leave the keys to the page script.
  * The handoff is a marker and not an Experiment verb, so the verb table stays fixed. A mail can carry the same attribute in its own markup. That costs nothing but Thunderbird's single-key shortcuts firing in that mail.
  */
 export const BODY_SCRIPT_LIVE_ATTRIBUTE = "data-desertbird-keys";
@@ -32,7 +32,7 @@ export const HINTS_DONE_ATTRIBUTE = "data-desertbird-hints-done";
 /** Set on the main window's root element while a hint pick holds the keys after a typo, to the time in milliseconds the hold ends. The page keys see a key before the pick, so they read it and drop the same plain keys the pick drops. The pick removes it when it ends. A marker whose time has passed holds nothing, so one left behind is harmless. */
 export const HINTS_HOLD_ATTRIBUTE = "data-desertbird-hints-hold";
 
-/** The storage key of the settings the user changed. The body script reads its scroll step from here. */
+/** The storage key of the settings the user changed. The page script of the own pages reads its scroll step from here. */
 export const SETTINGS_STORAGE_KEY = "desertbird_settings";
 /** The command line history: a list of lines, oldest first. The background writes it and the command line page reads it. */
 export const CMDLINE_HISTORY_STORAGE_KEY = "desertbird_cmdline_history";
@@ -50,19 +50,17 @@ export const START_PAGE_PATH = "start/start.html";
 export const MESSAGE_SCROLL_STEP_PX = 40;
 
 /**
- * A key of the message document whose command runs in the background (`/` opens the command line). The body script sends the leaf it matched. The background takes the window and the displayed messages from the sender, never from this message, and runs the command through the router and its one validator.
- * Only a command that a message key binds is accepted.
+ * A key of an own page whose command runs in the background (`:` opens the command line). The page script sends the leaf it matched. The background takes the window and the displayed messages from the sender, never from this message, and runs the command through the router and its one validator.
+ * Only a command that a key of a message or an own page binds is accepted.
  */
 export interface BodyInvokeRequest {
     type: "body.invoke";
     command: string;
     args: Record<string, JsonValue>;
     count: number;
-    /** The group a hold kept open when the leaf ran (`["]"]`). A held step that loads the next message in a message window hands it to the new document (see `BodyTreeReply`). */
-    held?: string[] | undefined;
 }
 
-/** The keys typed so far in a half-typed sequence in a message document, counts left out. No keys means no sequence is pending. The background takes the window from the sender. `tree` names the keys the panel lists: a message document leaves it out and gets the message keys, an own page sends `own` and gets the page keys, and a message window sends `window`. */
+/** The keys typed so far in a half-typed sequence on an own page, counts left out. No keys means no sequence is pending. The background takes the window from the sender. `tree` names the keys the panel lists: the page script sends `own` and gets the page keys. */
 export interface BodyPendingRequest {
     type: "body.pending";
     keys: string[];
@@ -71,7 +69,7 @@ export interface BodyPendingRequest {
     held?: true | undefined;
 }
 
-/** Insert mode started or ended in a message document, for the mode label. The background takes the window from the sender. */
+/** Insert mode started or ended on an own page, for the mode label. The background takes the window from the sender. */
 export interface BodyModeRequest {
     type: "body.mode";
     mode: "insert" | "normal";
@@ -82,13 +80,13 @@ export interface ComposeEditRequest {
     type: "compose.edit";
 }
 
-/** The background asks the body script of a tab to find text and highlight it. The pattern is literal text, never a regular expression. */
+/** The background asks the page script of an own page to find text and highlight it. The pattern is literal text, never a regular expression. */
 export interface BodyFindRequest {
     type: "body.find";
     pattern: string;
 }
 
-/** The background asks the body script to find the whole word the selection holds, which after a find is the current match. `backwards` is the direction of the search, and `n` then follows it. */
+/** The background asks the page script to find the whole word the selection holds, which after a find is the current match. `backwards` is the direction of the search, and `n` then follows it. */
 export interface BodyFindWordRequest {
     type: "body.find";
     source: "word";
@@ -279,9 +277,9 @@ export interface AppApi {
 /** Installs the page keymap: the keys of the tabs that are not the mail tab. */
 export interface PagesInstallArgs {
     pageTree: KeymapTree;
-    /** The keys of a message tab with the focus outside the body. The body script takes the keys while the body has the focus. */
+    /** The keys of a message tab and of the mail tab's reading pane, header and body. */
     messageTree: KeymapTree;
-    /** The keys of a message window with the focus outside the body, cut from the message window tree as `messageTree` is cut from the message tree. */
+    /** The keys of a message window, cut from the message window tree as `messageTree` is cut from the message tree. */
     windowTree: KeymapTree;
     /** The keys that run while a text field has the focus (in the mail tab too) or manual insert mode is on. */
     typingTree: KeymapTree;
@@ -310,7 +308,7 @@ export interface PagesFindArgs {
 export interface PagesApi {
     install(args: PagesInstallArgs): Promise<void>;
     waitForLoad(args: PagesWaitForLoadArgs): Promise<void>;
-    /** Answers as the body script answers `body.find`, or null when the front tab of the window shows no message body that `pages.js` can read: the mail tab, any other tab, a body of another process. */
+    /** Answers as the page script answers `body.find`, or null when the front tab of the window shows no message body that `pages.js` can read: a mail tab with no message shown, any other tab, a body of another process. */
     find(args: PagesFindArgs): Promise<BodyFindReply | null>;
     onInvocation: KeysApi["onInvocation"];
 }
@@ -554,7 +552,7 @@ export interface HintsSendEnterArgs {
     windowId: number;
 }
 
-/** The key in `storage.local` that holds the CSS declarations of a message hint label: its colors as literal values for both color schemes. The body script puts them in the inline style of each label, which no style sheet of a mail can override. */
+/** The key in `storage.local` that holds the CSS declarations of a message hint label: its colors as literal values for both color schemes. The page script of the own pages puts them in the inline style of each label, which no style sheet of the page can override. */
 export const HINT_STYLE_STORAGE_KEY = "desertbird_hint_style";
 
 /** The two colors of a hint label, each as `#rrggbb`: the box and the letters. `shape` is the rest of the look as inline declarations (font, case, border, corners, shadow), built from the same colors. */
@@ -570,16 +568,12 @@ export interface HintLabelColors {
     light: HintLabelScheme;
 }
 
-/** Labels the targets of the front tab of the window: the mail tab, or the window and the readable page of any other tab. The answer is how many it labelled, and with none no hint mode starts. The typed label, Escape and the end of the labels are the parent's own, so no further call is needed. */
+/** Labels the targets of the front tab of the window: the mail tab, the header and body of the message in a message tab or a message window or of the mail tab's reading pane that holds the focus, or the window and the readable page of any other tab. The answer is how many it labelled, and with none no hint mode starts. The typed label, Escape and the end of the labels are the parent's own, so no further call is needed. */
 export interface HintsPickArgs {
     windowId: number;
-    /** With `place`: the tab of the body that asked. A pick finds another tab in front (the user switched while the request was on its way) and answers 0. */
-    tabId?: number;
     colors: HintLabelColors;
     /** What a typed label does. Absent means `activate`. */
     action?: HintAction;
-    /** `message`: label the header and body of the message that holds the focus, in the mail tab's reading pane, a message tab or a message window. The answer is then 0 when the focus is no longer in a message body, and -1 when the parent cannot read the body, so the body script labels the body itself. */
-    place?: "message";
     /** The key sequences bound to a pick, as tokens. After a typo ends the labels, they pass the hold that drops the other plain keys. */
     hintKeys?: string[][];
     /** The `hint_letters` setting: the alphabet of the labels. Absent means the default alphabet. */
@@ -600,32 +594,7 @@ export interface HintsDone {
     windowId: number;
 }
 
-/** The body script asks for the Enter that opens the link its hint pick focused. The window comes from the sender, never from this message. */
-export interface BodyOpenLinkRequest {
-    type: "body.open_link";
-}
-
-/** The body script asks the background for one label set over the message header and body. The background checks the action against the command's params, which fill in the default, and takes the window from the sender. The answer is the count of `hints.pick`, or -1 when the body script must label the body itself. */
-export interface BodyHintsRequest {
-    type: "body.hints";
-    /** Absent means the command's default, `activate`. */
-    action?: HintAction | undefined;
-}
-
-/** The body script asks which tree of the keymap record its document runs, before it takes a key. Only the background can tell a message window from a tab. */
-export interface BodyTreeRequest {
-    type: "body.tree";
-}
-
-/** The answer to `body.tree`. `tree` is a field name of the record: `window_tree` in a message window, else `message_tree`. `held` is the group of a hold that the step which loaded this document ran in (`["]"]`), to open again before the first key. The background takes the tab, window and tree from the sender and hands each step's group to one document. */
-export interface BodyTreeReply {
-    tree: BodyTreeField;
-    held?: string[];
-}
-
-export type BodyTreeField = "message_tree" | "window_tree";
-
-/** The body script asks the background to copy the address or text of the link its hint pick chose. */
+/** The page script asks the background to copy the address or text of the link its hint pick chose. */
 export interface BodyYankRequest {
     type: "body.yank";
     text: string;

@@ -1,4 +1,4 @@
-// Find in a document: a message, or an own page. The body script and the window handler (`parent_pages.ts`) share it. The browser's own `window.find` does the search, the highlight and the scroll to the match, so the finder holds no match list.
+// Find in a document: a message, or an own page. The own page script and the window handler (`parent_pages.ts`) share it. The browser's own `window.find` does the search, the highlight and the scroll to the match, so the finder holds no match list.
 
 interface FindRange {
     startContainer: { nodeType: number; textContent: string | null };

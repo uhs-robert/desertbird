@@ -1,4 +1,4 @@
-// The document shapes of the hint modes and the check that a target is on screen, which the body script and the `hints` Experiment share. The body script draws its own labels: its bundle has no room for a general drawing.
+// The document shapes of the hint modes and the check that a target is on screen, which the own page script and the `hints` Experiment share. The page script draws its own labels: its bundle has no room for a general drawing.
 
 export interface HintElement {
     getBoundingClientRect(): { top: number; left: number; width: number; height: number };

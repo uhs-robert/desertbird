@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { create_body_requests } from "../src/background/body_requests.ts";
 import type { BodyRequestApi } from "../src/background/body_requests.ts";
-import { registry } from "../src/background/commands/index.ts";
 import { add_on_load, stub_platform, StubExtensionError } from "./chrome_stubs.ts";
 
 const api: BodyRequestApi = {
@@ -13,40 +12,16 @@ const api: BodyRequestApi = {
 
 test("the body yank request writes its text through the clipboard writer, and an empty one or another shape writes nothing", async () => {
     const written: string[] = [];
-    const handle = create_body_requests({ registry, api, allowed: async () => new Set(), run: async () => true, write_text: async (text) => void written.push(text) });
+    const handle = create_body_requests({ api, allowed: async () => new Set(), run: async () => true, write_text: async (text) => void written.push(text) });
     await handle({ type: "body.yank", text: "https://example.org/x" }, { tab: { id: 5, windowId: 9 } });
     await handle({ type: "body.yank", text: "  " }, { tab: { id: 5, windowId: 9 } });
     assert.equal(handle({ type: "body.yank", text: 5 }, {}), undefined);
     assert.deepEqual(written, ["https://example.org/x"]);
 });
 
-test("the body open_link request presses Enter in the window of the sender and in no other", async () => {
-    const sent: unknown[] = [];
-    const handle = create_body_requests({ registry, api, allowed: async () => new Set(), run: async () => true, hints: { sendEnter: async (args) => void sent.push(args) } });
-    await handle({ type: "body.open_link", windowId: 99 }, { tab: { id: 5, windowId: 9 } });
-    assert.deepEqual(sent, [{ windowId: 9 }]);
-    await handle({ type: "body.open_link" }, {});
-    assert.equal(sent.length, 1, "a sender with no window gets no key press");
-});
-
-test("the request does nothing when the hints Experiment is not loaded", async () => {
-    const handle = create_body_requests({ registry, api, allowed: async () => new Set(), run: async () => true });
-    assert.deepEqual(await handle({ type: "body.open_link" }, { tab: { id: 5, windowId: 9 } }), {});
-});
-
-test("the body hints request checks the action with the command's validator, names the sender's window and the message place, and answers -1 when it cannot ask", async () => {
-    const asked: unknown[] = [];
-    const hints = { sendEnter: async () => {}, pick: async (args: unknown) => (asked.push(args), 4) };
-    const handle = create_body_requests({ registry, api, allowed: async () => new Set(), run: async () => true, hints });
-    assert.equal(await handle({ type: "body.hints", windowId: 99 }, { tab: { id: 5, windowId: 9 } }), 4);
-    assert.equal(await handle({ type: "body.hints", action: "yank" }, { tab: { id: 5, windowId: 9 } }), 4);
-    assert.deepEqual(asked, [{ windowId: 9, tabId: 5, action: "activate", place: "message" }, { windowId: 9, tabId: 5, action: "yank", place: "message" }], "the default action comes from the params, and the window and tab from the sender");
-    assert.equal(await handle({ type: "body.hints", action: "run" }, { tab: { id: 5, windowId: 9 } }), -1, "an action outside the enum asks nothing");
-    assert.equal(await handle({ type: "body.hints" }, {}), -1, "a sender with no window asks nothing");
-    assert.equal(await handle({ type: "body.hints" }, { tab: { windowId: 9 } }), -1, "a sender with no tab asks nothing");
-    assert.equal(asked.length, 2);
-    const without = create_body_requests({ registry, api, allowed: async () => new Set(), run: async () => true });
-    assert.equal(await without({ type: "body.hints" }, { tab: { id: 5, windowId: 9 } }), -1, "no hints Experiment: the body labels itself");
+test("the page script's open_link, hints and tree requests are no requests: nothing answers them", () => {
+    const handle = create_body_requests({ api, allowed: async () => new Set(), run: async () => true });
+    for (const type of ["body.open_link", "body.hints", "body.tree"]) assert.equal(handle({ type }, { tab: { id: 5, windowId: 9 } }), undefined, type);
 });
 
 test("hints.sendEnter presses Enter through the text input processor in the named window", async () => {
@@ -190,7 +165,7 @@ test("hints.pick in a page tab labels the window and the tab's own page, and mar
     }
 });
 
-// The reading pane or a message tab with the focus in the body: the main window holds the about:message browser, which holds `#messagepane`, which holds the mail.
+// The reading pane with the focus in the body: the main window holds the about:message browser, which holds `#messagepane`, which holds the mail.
 function message_setup() {
     const heard = new Map<string, (event?: unknown) => void>();
     // Every listener of each target and type in the order added, capture first, as a key reaches them on the window root.
@@ -225,8 +200,8 @@ function message_setup() {
     const message_like = window_like("message", [reply]);
     const message = { ...message_like, document: { ...message_like.document, getElementById: (id: string) => (id === "messagepane" ? messagepane : null) } };
     const body = window_like("body", [link]);
-    Object.assign(messagepane, { contentWindow: body, ownerDocument: { defaultView: message } });
-    const message_browser = { id: "messageBrowser", contentDocument: { activeElement: messagepane } };
+    Object.assign(messagepane, { contentWindow: body });
+    const message_browser = { id: "messageBrowser", contentWindow: message, contentDocument: { activeElement: messagepane } };
     const queued: (() => void)[] = [];
     let has_focus = true;
     const tab: { mode: { name: string }; chromeBrowser?: unknown } = { mode: { name: "mail3PaneTab" } };
@@ -236,7 +211,7 @@ function message_setup() {
     return { attributes, attributes_of, heard, dispatch, added, drawn_in, removed, log, reply, link, message, messagepane, main, message_window, queued, tab, set_focus: (value: boolean) => void (has_focus = value) };
 }
 
-test("hints.pick at the message labels the header and the body in one set, and the Enter of a body link waits for the end of the key and for the focus", async () => {
+test("hints.pick in the reading pane labels the header and the body in one set, and the Enter of a body link waits for the end of the key and for the focus", async () => {
     const setup = message_setup();
     const events: string[] = [];
     const platform = stub_platform([setup.main, setup.message_window]);
@@ -245,10 +220,10 @@ test("hints.pick at the message labels the header and the body in one set, and t
     globals["Ci"] = { nsITextInputProcessor: {} };
     try {
         const { get_hints_api, shutdown } = await import("../src/chrome/parent_hints.ts");
-        const context = { extension: { windowManager: { getWrapper: (candidate: unknown) => (candidate === setup.main ? { id: 7 } : candidate === setup.message_window ? { id: 9 } : null) }, messageManager: { convert: () => null }, baseURI: { resolve: (path: string) => `moz-extension://x/${path}` }, tabManager: { getWrapper: (candidate: unknown) => (candidate === setup.tab ? { id: 5 } : null) } } };
+        const context = { extension: { windowManager: { getWrapper: (candidate: unknown) => (candidate === setup.main ? { id: 7 } : candidate === setup.message_window ? { id: 9 } : null) }, messageManager: { convert: () => null }, baseURI: { resolve: (path: string) => `moz-extension://x/${path}` } } };
         const colors = { dark: { fill: "#000001", text: "#000002", shape: "" }, light: { fill: "#000003", text: "#000004", shape: "" } };
         const { pick } = get_hints_api(context).hints;
-        assert.equal(await pick({ windowId: 7, tabId: 5, colors, place: "message" }), 2);
+        assert.equal(await pick({ windowId: 7, colors }), 2);
         assert.deepEqual(setup.drawn_in, ["message", "body"], "the header labels sit in about:message and the link label in the mail");
         for (const heard of ["root keydown", "message MsgLoading", "body scroll", "body pointerdown", "message scroll", "main TabSelect"]) assert.ok(setup.added.includes(heard), heard);
         // The link has the second label. The pick focuses it at once and queues the Enter out of the key's own handling.
@@ -259,20 +234,20 @@ test("hints.pick at the message labels the header and the body in one set, and t
         setup.queued.shift()!();
         assert.deepEqual(events, ["down Enter"]);
         // The focus left the link before the queued Enter ran: no key.
-        await pick({ windowId: 7, tabId: 5, colors, place: "message" });
+        await pick({ windowId: 7, colors });
         press("s");
         setup.messagepane["contentDocument"] = { activeElement: { matches: () => false } };
         setup.queued.shift()!();
         assert.deepEqual(events, ["down Enter"], "the Enter goes only where the pick put the focus");
         // The focus moved to another link of the mail: no key either, the Enter belongs to the picked link.
-        await pick({ windowId: 7, tabId: 5, colors, place: "message" });
+        await pick({ windowId: 7, colors });
         press("s");
         setup.messagepane["contentDocument"] = { activeElement: { matches: (selector: string) => selector === "a[href], button" } };
         setup.queued.shift()!();
         assert.deepEqual(events, ["down Enter"], "the Enter goes only to the picked link");
         setup.messagepane["contentDocument"] = { activeElement: setup.link };
         // A header control is clicked.
-        await pick({ windowId: 7, tabId: 5, colors, place: "message" });
+        await pick({ windowId: 7, colors });
         press("a");
         assert.deepEqual(setup.log.at(-1), "click reply");
         shutdown();
@@ -283,12 +258,12 @@ test("hints.pick at the message labels the header and the body in one set, and t
     }
 });
 
-test("hints.pick at the message removes every listener it added on each way it ends, and a window blur ends it only when the window lost the focus", async () => {
+test("hints.pick in the reading pane removes every listener it added on each way it ends, and a window blur ends it only when the window lost the focus", async () => {
     const setup = message_setup();
     const platform = stub_platform([setup.main]);
     try {
         const { get_hints_api, shutdown } = await import("../src/chrome/parent_hints.ts");
-        const context = { extension: { windowManager: { getWrapper: (candidate: unknown) => (candidate === setup.main ? { id: 7 } : null) }, messageManager: { convert: () => null }, baseURI: { resolve: (path: string) => `moz-extension://x/${path}` }, tabManager: { getWrapper: (candidate: unknown) => (candidate === setup.tab ? { id: 5 } : null) } } };
+        const context = { extension: { windowManager: { getWrapper: (candidate: unknown) => (candidate === setup.main ? { id: 7 } : null) }, messageManager: { convert: () => null }, baseURI: { resolve: (path: string) => `moz-extension://x/${path}` } } };
         const colors = { dark: { fill: "#000001", text: "#000002", shape: "" }, light: { fill: "#000003", text: "#000004", shape: "" } };
         const { pick } = get_hints_api(context).hints;
         // Counts each listener's adds against its removes, so a listener added twice or left behind shows.
@@ -309,7 +284,7 @@ test("hints.pick at the message removes every listener it added on each way it e
             ["a window that lost the focus", () => (setup.set_focus(false), setup.heard.get("main blur")!(), setup.set_focus(true))],
         ];
         for (const [name, end] of ends) {
-            await pick({ windowId: 7, tabId: 5, colors, place: "message" });
+            await pick({ windowId: 7, colors });
             assert.deepEqual(live(), one_set, name);
             end();
             assert.deepEqual([...new Set(setup.removed)].sort(), ["body", "message"], name);
@@ -319,10 +294,10 @@ test("hints.pick at the message removes every listener it added on each way it e
         // The key runtimes drop their f hold when this mark moves, so a cancel must move it as a pick does.
         const done = () => Number(setup.attributes.get("data-desertbird-hints-done") ?? 0);
         const done_before = done();
-        await pick({ windowId: 7, tabId: 5, colors, place: "message" });
+        await pick({ windowId: 7, colors });
         press("Escape");
         assert.equal(done(), done_before + 1, "a cancel bumps the labels-done mark");
-        await pick({ windowId: 7, tabId: 5, colors, place: "message" });
+        await pick({ windowId: 7, colors });
         press("a");
         assert.equal(done(), done_before + 2, "a pick bumps it again");
         // f c c from the message body at a human pace: the body's own hold ended with the parent's answer, so only the pick can drop the second c.
@@ -331,7 +306,7 @@ test("hints.pick at the message removes every listener it added on each way it e
             setup.heard.get("root keydown")!({ key, ctrlKey: false, altKey: false, metaKey: false, preventDefault: () => void (prevented = true), stopPropagation() {} } as never);
             return prevented;
         };
-        await pick({ windowId: 7, tabId: 5, colors, place: "message", hintKeys: [["f"], [";", "f"]] });
+        await pick({ windowId: 7, colors, hintKeys: [["f"], [";", "f"]] });
         held("c");
         assert.equal(done(), done_before + 3, "a typo moves the mark, so the key runtimes end their hold and a second f labels again");
         assert.ok(live().includes("root keydown 1"), "the pick keeps its key listener after the typo");
@@ -342,11 +317,11 @@ test("hints.pick at the message removes every listener it added on each way it e
         assert.deepEqual(live(), [], "a disturb ends the hold after a typo");
         assert.ok(!setup.attributes.has("data-desertbird-hints-hold"), "and its marker");
         setup.removed.length = 0;
-        await pick({ windowId: 7, tabId: 5, colors, place: "message" });
+        await pick({ windowId: 7, colors });
         setup.heard.get("main blur")!();
         assert.deepEqual(setup.removed, [], "a blur inside the window (the chrome took the focus) keeps the labels");
         // Two tabs: the second pick ends the first one's labels and listeners.
-        await pick({ windowId: 7, tabId: 5, colors, place: "message" });
+        await pick({ windowId: 7, colors });
         assert.deepEqual(setup.removed, ["message", "body"]);
         assert.deepEqual(live(), one_set, "a second pick");
         shutdown();
@@ -356,39 +331,34 @@ test("hints.pick at the message removes every listener it added on each way it e
     }
 });
 
-test("hints.pick at the message answers 0 when the focus left the body or its tab left the front, and -1 for a body the parent cannot read", async () => {
+test("hints.pick in the reading pane and in a message window labels only the header of a body the parent cannot read", async () => {
     const setup = message_setup();
     const platform = stub_platform([setup.main, setup.message_window]);
     try {
-        const { get_hints_api } = await import("../src/chrome/parent_hints.ts");
-        const context = { extension: { windowManager: { getWrapper: (candidate: unknown) => (candidate === setup.main ? { id: 7 } : candidate === setup.message_window ? { id: 9 } : null) }, messageManager: { convert: () => null }, baseURI: { resolve: (path: string) => `moz-extension://x/${path}` }, tabManager: { getWrapper: (candidate: unknown) => (candidate === setup.tab ? { id: 5 } : null) } } };
+        const { get_hints_api, shutdown } = await import("../src/chrome/parent_hints.ts");
+        const context = { extension: { windowManager: { getWrapper: (candidate: unknown) => (candidate === setup.main ? { id: 7 } : candidate === setup.message_window ? { id: 9 } : null) }, messageManager: { convert: () => null }, baseURI: { resolve: (path: string) => `moz-extension://x/${path}` } } };
         const colors = { dark: { fill: "#000001", text: "#000002", shape: "" }, light: { fill: "#000003", text: "#000004", shape: "" } };
         const { pick } = get_hints_api(context).hints;
-        const focus_before = setup.main.document.activeElement;
-        setup.main.document.activeElement = { id: "threadTree" };
-        assert.equal(await pick({ windowId: 7, tabId: 5, colors, place: "message" }), 0);
-        setup.main.document.activeElement = focus_before;
-        assert.equal(await pick({ windowId: 7, tabId: 6, colors, place: "message" }), 0, "the body that asked is in another tab than the one shown now");
-        setup.messagepane["isRemoteBrowser"] = true;
-        assert.equal(await pick({ windowId: 7, tabId: 5, colors, place: "message" }), -1, "a remote body");
-        setup.messagepane["isRemoteBrowser"] = false;
-        setup.messagepane["contentDocument"] = null;
-        assert.equal(await pick({ windowId: 7, tabId: 5, colors, place: "message" }), -1, "a body with no document the parent can read");
-        assert.equal(await pick({ windowId: 9, tabId: 5, colors, place: "message" }), -1, "a remote body in a message window");
-        assert.deepEqual(setup.drawn_in, []);
-        setup.message_window.document.activeElement = { id: "other" };
-        assert.equal(await pick({ windowId: 9, colors, place: "message" }), 0, "the focus left the body of a message window");
+        for (const unreadable of [{ isRemoteBrowser: true }, { isRemoteBrowser: false, contentDocument: null }]) {
+            Object.assign(setup.messagepane, unreadable);
+            for (const window_id of [7, 9]) {
+                setup.drawn_in.length = 0;
+                assert.equal(await pick({ windowId: window_id, colors }), 1, `${JSON.stringify(unreadable)} in window ${window_id}`);
+                assert.deepEqual(setup.drawn_in, ["message"], "the header alone");
+                shutdown();
+            }
+        }
     } finally {
         platform.restore();
     }
 });
 
-const message_context = (setup: ReturnType<typeof message_setup>) => ({ extension: { ...add_on_load(), windowManager: { getWrapper: (candidate: unknown) => (candidate === setup.main ? { id: 7 } : candidate === setup.message_window ? { id: 9 } : null) }, messageManager: { convert: () => null }, baseURI: { resolve: (path: string) => `moz-extension://x/${path}` }, tabManager: { getWrapper: (candidate: unknown) => (candidate === setup.tab ? { id: 5 } : null) } } });
+const message_context = (setup: ReturnType<typeof message_setup>) => ({ extension: { ...add_on_load(), windowManager: { getWrapper: (candidate: unknown) => (candidate === setup.main ? { id: 7 } : candidate === setup.message_window ? { id: 9 } : null) }, messageManager: { convert: () => null }, baseURI: { resolve: (path: string) => `moz-extension://x/${path}` } } });
 const message_colors = { dark: { fill: "#000001", text: "#000002", shape: "" }, light: { fill: "#000003", text: "#000004", shape: "" } };
 
-test("hints.pick with no place in a message tab labels its header and body in one set, and only the header of a body the parent cannot read", async () => {
+test("hints.pick in a message tab labels its header and body in one set, and only the header of a body the parent cannot read", async () => {
     const setup = message_setup();
-    // The focus sits in the header, outside the body: the header keys send hint.window, which names no place.
+    // The focus sits in the header, outside the body.
     setup.main.document.activeElement = { id: "messageBrowser", contentDocument: { activeElement: setup.reply } };
     Object.assign(setup.tab, { mode: { name: "mailMessageTab" }, chromeBrowser: { contentWindow: setup.message } });
     const platform = stub_platform([setup.main]);
@@ -413,7 +383,7 @@ test("hints.pick with no place in a message tab labels its header and body in on
     }
 });
 
-test("hints.pick in a message window labels the header and the body from the body and from no place, and the Enter of a body link goes to that window", async () => {
+test("hints.pick in a message window labels the header and the body, and the Enter of a body link goes to that window", async () => {
     const setup = message_setup();
     const events: string[] = [];
     const platform = stub_platform([setup.main, setup.message_window]);
@@ -423,8 +393,7 @@ test("hints.pick in a message window labels the header and the body from the bod
     try {
         const { get_hints_api, shutdown } = await import("../src/chrome/parent_hints.ts");
         const { pick } = get_hints_api(message_context(setup)).hints;
-        // The window has no tab the tab manager knows, so the tab check is skipped.
-        assert.equal(await pick({ windowId: 9, tabId: 12, colors: message_colors, place: "message" }), 2);
+        assert.equal(await pick({ windowId: 9, colors: message_colors }), 2);
         assert.deepEqual(setup.drawn_in, ["message", "body"]);
         for (const heard of ["window root keydown", "message MsgLoading", "body scroll", "message window blur"]) assert.ok(setup.added.includes(heard), heard);
         assert.ok(!setup.added.includes("root keydown"), "the main window keeps its keys");
@@ -432,12 +401,10 @@ test("hints.pick in a message window labels the header and the body from the bod
         assert.deepEqual(setup.log, ["focus link"]);
         setup.queued.shift()!();
         assert.deepEqual(events, ["down Enter"], "the Enter goes to the message window");
-        setup.drawn_in.length = 0;
-        assert.equal(await pick({ windowId: 9, colors: message_colors }), 2, "no place: the same set");
-        assert.deepEqual(setup.drawn_in, ["message", "body"]);
         // A pick in the main window ends the labels left up in the message window.
+        await pick({ windowId: 9, colors: message_colors });
         setup.removed.length = 0;
-        await pick({ windowId: 7, tabId: 5, colors: message_colors, place: "message" });
+        await pick({ windowId: 7, colors: message_colors });
         assert.deepEqual(setup.removed, ["message", "body"]);
         assert.ok(setup.added.includes("window root -keydown"));
         shutdown();
@@ -573,7 +540,7 @@ test("the body pending request carries the held flag to the hud, and a message l
     let displayed: ((tab: { id?: number; windowId?: number }) => void) | undefined;
     const loading_api: BodyRequestApi = { ...api, messageDisplay: { getDisplayedMessages: async () => [], onMessageDisplayed: { addListener: (listener) => void (displayed = listener) } } };
     const which_key = { on_body_pending: async (...args: unknown[]) => void heard.push(["pending", ...args]), message_loaded: (window_id: number) => void heard.push(["loaded", window_id]) };
-    const handle = create_body_requests({ registry, api: loading_api, allowed: async () => new Set(), run: async () => true, which_key });
+    const handle = create_body_requests({ api: loading_api, allowed: async () => new Set(), run: async () => true, which_key });
     await handle({ type: "body.pending", keys: [";"], held: true }, { tab: { id: 5, windowId: 9 } });
     await handle({ type: "body.pending", keys: [";"], held: "yes" }, { tab: { id: 5, windowId: 9 } });
     displayed?.({ id: 5, windowId: 9 });
