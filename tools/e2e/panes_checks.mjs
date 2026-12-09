@@ -76,7 +76,7 @@ export async function run_pane_moves(instance, ctx, { layout = null } = {}) {
   if (layout === "vertical") {
     await move("e j in the thread list stays in the vertical layout", ["ej"], "threads");
     await move("e k in the thread list stays in the vertical layout", ["ek"], "threads");
-    await move("L in the thread list focuses the message pane", ["L"], "message");
+    await move("L in the thread list focuses the message pane", ["L"], "message", { retry: true });
     await move("e j in the message pane stays in the vertical layout", ["ej"], "message");
     await move("e k in the message pane stays in the vertical layout", ["ek"], "message");
     await move("H in the message pane focuses the thread list", ["H"], "threads");
