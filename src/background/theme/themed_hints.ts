@@ -13,10 +13,9 @@ export interface PickPanel {
 }
 
 /** `read_theme_name` reads the setting at each pick, so a change of theme shows on the next one. `read_hint_keys` gives the key sequences bound to a pick, which the parent lets through after a typo. `read_hint_letters` gives the `hint_letters` setting for the labels. `read_ui_style` gives the look, which the colors carry as a shape. Every pick passes through here (the mail window, the page tabs, a message tab, a message window and the reading pane), so the panel hides here and in no command. */
-export function themed_hints(hints: Pick<HintsApi, "sendEnter" | "pick"> | undefined, read_theme_name: () => Promise<string>, read_hint_keys: () => Promise<string[][]> = async () => [], read_hint_letters?: () => Promise<string>, panel?: PickPanel, read_ui_style: () => Promise<UiStyleName> = async () => DEFAULT_UI_STYLE): ThemedHints | undefined {
+export function themed_hints(hints: Pick<HintsApi, "pick"> | undefined, read_theme_name: () => Promise<string>, read_hint_keys: () => Promise<string[][]> = async () => [], read_hint_letters?: () => Promise<string>, panel?: PickPanel, read_ui_style: () => Promise<UiStyleName> = async () => DEFAULT_UI_STYLE): ThemedHints | undefined {
     return (
         hints && {
-            sendEnter: (args) => hints.sendEnter(args),
             pick: async ({ windowId, action }) => {
                 panel?.suspend(windowId);
                 let count = 0;

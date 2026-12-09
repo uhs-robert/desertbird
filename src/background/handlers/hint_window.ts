@@ -1,10 +1,12 @@
 import { RuntimeRefusal } from "../../../vendor/desertfox/command.ts";
 import type { CheckedArgs } from "../../../vendor/desertfox/command.ts";
-import type { HintAction, HintsApi } from "../../shared/protocol.ts";
+import type { HintAction } from "../../shared/protocol.ts";
 import type { HandlerScope } from "./message.ts";
 
 /** The hints Experiment as the router hands it on: the colors are filled in from the theme setting, so a command names the window and nothing else. */
-export type ThemedHints = Pick<HintsApi, "sendEnter"> & { pick(args: { windowId: number; action?: HintAction }): Promise<number> };
+export interface ThemedHints {
+    pick(args: { windowId: number; action?: HintAction }): Promise<number>;
+}
 
 export interface HintWindowApi {
     hints: ThemedHints;
