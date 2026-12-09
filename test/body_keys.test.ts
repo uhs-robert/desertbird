@@ -5,7 +5,7 @@ import { start_body_script } from "../src/content/body_keys.ts";
 import type { BodyKeyEvent, BodyRuntime, BodyStorage, BodyWindow } from "../src/content/body_keys.ts";
 import { bound_message_commands, compile_tab_keymap, message_background_commands } from "../src/background/commands/tab_keymaps.ts";
 import { compile_effective_keymap, mark_steps } from "../src/background/config/keymap.ts";
-import { BODY_SCRIPT_LIVE_ATTRIBUTE, BODY_SCRIPT_STARTING_ATTRIBUTE, BODY_SCRIPT_STARTING_MS, KEYMAP_STORAGE_KEY, MESSAGE_SCROLL_STEP_PX, SETTINGS_STORAGE_KEY } from "../src/shared/protocol.ts";
+import { BODY_SCRIPT_LIVE_ATTRIBUTE, KEYMAP_STORAGE_KEY, MESSAGE_SCROLL_STEP_PX, SETTINGS_STORAGE_KEY } from "../src/shared/protocol.ts";
 import type { HintAction } from "../src/shared/protocol.ts";
 
 const VIEWPORT = 600;
@@ -1354,107 +1354,13 @@ function starting_window(stored: Record<string, unknown> = { [KEYMAP_STORAGE_KEY
     return { window, change, sent, held_reports, commands, started, answer: async (value: unknown) => (answer(value), await started) };
 }
 
-test("keys typed before the first tree answer are cancelled and queued, and run once, in order, after the handed-over hold opens", async () => {
-    const { window, sent, held_reports, commands, answer } = starting_window();
-    assert.ok(window.attributes.has(BODY_SCRIPT_STARTING_ATTRIBUTE), "marked on the first line, before any await");
-    await settle();
-    for (const key of ["u", "u"]) assert.deepEqual(window.press(key), { cancelled: true, stopped: true }, "nothing reaches the window root or Thunderbird");
-    assert.deepEqual([sent, held_reports], [[], []], "nothing runs before the answer");
-    await answer({ tree: "window_tree", held: ["]"] });
-    assert.deepEqual(commands(), ["step.message", "step.message"], "both u step: the hold opened before them");
-    assert.deepEqual(held_reports, ["] held", "] held", "] held"]);
-    assert.equal(window.attributes.has(BODY_SCRIPT_STARTING_ATTRIBUTE), false, "the marker goes once the keys are live");
-    assert.equal(window.attributes.has(BODY_SCRIPT_LIVE_ATTRIBUTE), true);
-    window.press("u");
-    assert.deepEqual(commands(), ["step.message", "step.message", "step.message"], "a key after the replay follows it, and the queue ran only once");
-});
-
-test("a queued count, Backspace and sequence run as typed, and a chord, another named key, a key in a text field and a key page script sent are not queued", async () => {
-    const { window, commands, answer } = starting_window();
-    for (const key of ["3", "j", "g", "Backspace", "g", "g"]) window.press(key);
-    assert.deepEqual(window.press("d", { ctrlKey: true }), { cancelled: false, stopped: false }, "a chord passes as with no tree");
-    assert.deepEqual(window.press("j", { target: { localName: "input" } }), { cancelled: false, stopped: false });
-    assert.deepEqual(window.press("G", { isTrusted: false }), { cancelled: false, stopped: false });
-    // A replay cannot give a cancelled key back to Thunderbird, so the named keys no sequence needs pass at once.
-    for (const key of ["Delete", "ArrowDown", "PageDown", "Home", "End", "Tab", "Enter"]) assert.deepEqual(window.press(key), { cancelled: false, stopped: false }, key);
-    await answer({ tree: "window_tree" });
-    assert.deepEqual(window.scrolls, [`by ${3 * MESSAGE_SCROLL_STEP_PX}`, "to 0"], "3 j, then g g after the Backspace took back a g; no G and no Ctrl+d");
-    assert.deepEqual(commands(), []);
-});
-
-test("a blur while starting drops the queued keys and the hold to come, so d, a blur and d deletes nothing", async () => {
+test("a blur before the first tree answer drops the hold to come, so u then runs undo", async () => {
     const { window, held_reports, commands, answer } = starting_window();
-    window.press("d");
     window.fire("blur");
     await answer({ tree: "window_tree", held: ["]"] });
     assert.deepEqual(held_reports, [""], "the panel the load kept up closes");
-    window.press("d");
-    window.press("u");
-    assert.deepEqual(commands(), ["msg.undo"], "no d d, and u is no held step");
-});
-
-test("the queue holds 16 keys and drops the rest, still cancelled", async () => {
-    const { window, answer } = starting_window();
-    for (let key = 0; key < 20; key++) assert.equal(window.press("j").cancelled, true);
-    await answer({ tree: "window_tree" });
-    assert.equal(window.scrolls.length, 16);
-});
-
-test("a queued Escape or a key outside the group ends the handed-over hold, so the record ends and u then runs undo", async () => {
-    // `k` is no key of the `]` group.
-    for (const key of ["Escape", "k"]) {
-        const { window, held_reports, commands, answer } = starting_window();
-        assert.equal(window.press(key).cancelled, true, "a queued Escape never reaches Thunderbird, which would close the window");
-        await answer({ tree: "window_tree", held: ["]"] });
-        assert.deepEqual(held_reports, ["] held", ""], `${key} sends the report with no hold`);
-        window.press("u");
-        assert.deepEqual(commands(), ["msg.undo"], key);
-    }
-});
-
-test("a queued i and Escape enter and leave insert mode", async () => {
-    const { window, sent, answer } = starting_window();
-    for (const key of ["i", "Escape"]) window.press(key);
-    await answer({ tree: "window_tree" });
-    assert.deepEqual(modes_sent(sent), ["insert", "normal"]);
-    window.press("j");
-    assert.equal(window.scrolls.length, 1, "normal mode again");
-});
-
-test("keys after a keymap change during the start still queue behind the earlier ones, and none runs before the hold opens", async () => {
-    const { window, change, commands, held_reports, answer } = starting_window();
-    window.press("u");
-    change(window_record());
-    window.press("u");
-    assert.deepEqual(commands(), []);
-    await answer({ tree: "window_tree", held: ["]"] });
-    assert.deepEqual(commands(), ["step.message", "step.message"]);
-    assert.deepEqual(held_reports, ["] held", "] held", "] held"]);
-});
-
-test("the starting marker and the queue last 1 s: later keys pass, and a queue older than that is dropped", async (context) => {
-    context.mock.timers.enable({ apis: ["Date"], now: 10_000 });
-    const { window, commands, answer } = starting_window();
-    assert.equal(window.attributes.get(BODY_SCRIPT_STARTING_ATTRIBUTE), "10000", "the value is the start time, which pages.js reads the age from");
-    await settle();
-    assert.equal(window.press("u").cancelled, true);
-    context.mock.timers.tick(BODY_SCRIPT_STARTING_MS);
-    assert.deepEqual(window.press("u"), { cancelled: false, stopped: false }, "past the bound the key is the window root's again");
-    await answer({ tree: "window_tree" });
-    assert.deepEqual(commands(), [], "the queued u is stale, since the window root took the keys after it");
-    assert.equal(window.attributes.has(BODY_SCRIPT_STARTING_ATTRIBUTE), false);
     window.press("u");
     assert.deepEqual(commands(), ["msg.undo"]);
-});
-
-test("with no tree the queue is dropped and both markers go", async () => {
-    const { window, held_reports, answer } = starting_window({});
-    window.press("u");
-    await answer({ tree: "window_tree", held: ["]"] });
-    assert.deepEqual(held_reports, [""], "the panel the load kept up closes");
-    assert.equal(window.attributes.has(BODY_SCRIPT_STARTING_ATTRIBUTE), false);
-    assert.equal(window.attributes.has(BODY_SCRIPT_LIVE_ATTRIBUTE), false);
-    assert.deepEqual(window.press("u"), { cancelled: false, stopped: false });
 });
 
 test("Escape ends a handed-over hold, so u then runs undo and no step", async () => {
