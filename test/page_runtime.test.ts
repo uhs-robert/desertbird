@@ -1172,6 +1172,17 @@ test("keys typed right after a bound move wait for the message Thunderbird shows
     assert.deepEqual(context.invocations().map((event) => `${event.command} ${event.messageIds.join(",")}`), ["msg.move 42", "msg.flag 43"]);
 });
 
+test("d d typed right after a bound snooze waits for the next message and deletes it", () => {
+    const context = setup();
+    context.runtime.install(tree({ X: { id: "msg.snooze", args: { until: "tomorrow" } } }));
+    const window = context.windows[0]!;
+    (window.situation = "message"), (window.message_window = true);
+    for (const key of ["X", "d", "d"]) press(window, key);
+    assert.deepEqual(context.invocations().map((event) => `${event.command} ${event.messageIds.join(",")}`), ["msg.snooze 42"]);
+    window.show_message(43);
+    assert.deepEqual(context.invocations().map((event) => `${event.command} ${event.messageIds.join(",")}`), ["msg.snooze 42", "msg.delete 43"]);
+});
+
 test("m s typed right after ] u stars the message the step loads", () => {
     const { window, commands } = message_setup();
     for (const key of ["]", "u", "m", "s"]) press(window, key);
@@ -1430,8 +1441,8 @@ test("a wait opened for a command line move holds d d until the next message sho
     }
 });
 
-test("the wait covers archive, delete and a step by id, and no other command", () => {
-    for (const [command, opens] of [["msg.archive", true], ["msg.delete", true], ["step.message", true], ["msg.flag", false], ["msg.snooze", false]] as const) {
+test("the wait covers archive, delete, snooze and a step by id, and no other command", () => {
+    for (const [command, opens] of [["msg.archive", true], ["msg.delete", true], ["step.message", true], ["msg.snooze", true], ["msg.flag", false]] as const) {
         const { window, runtime, commands } = message_setup();
         runtime.wait_for_load(7, command);
         press(window, "m");
