@@ -1,7 +1,7 @@
 // The parent script of the `pages` API. It hooks the main windows and the message windows. The build wraps it in an IIFE and a footer defines the ExtensionAPI class `pages`: `getAPI(context)` returns `get_pages_api(context)` and `onShutdown` calls `shutdown()`.
 
-import { create_finder } from "../content/body_find.ts";
-import type { FindWindow, Finder } from "../content/body_find.ts";
+import { create_finder } from "../shared/find.ts";
+import type { FindWindow, Finder } from "../shared/find.ts";
 import { blur_text_field, focus_chain, hints_done, overlay_is_loading } from "./focus.ts";
 import { run_scroll, scroll_axis_of, scroll_focus, scroll_target } from "./page_actions.ts";
 import type { ScrollDocument, ScrollNode } from "./page_actions.ts";

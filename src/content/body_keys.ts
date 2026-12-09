@@ -9,8 +9,8 @@ import { NORMAL_MODE, is_plain_printable, matcher_for_tree, report_of } from "..
 import { BODY_SCRIPT_LIVE_ATTRIBUTE, HINT_STYLE_STORAGE_KEY, KEYMAP_STORAGE_KEY, MESSAGE_SCROLL_STEP_PX, SETTINGS_STORAGE_KEY } from "../shared/protocol.ts";
 import type { BodyFindReply, BodyFindRequest, BodyFindWordRequest, BodyHintsRequest, BodyInvokeRequest, BodyModeRequest, BodyOpenLinkRequest, BodyPendingRequest, BodyTreeField, BodyTreeReply, BodyTreeRequest, BodyYankRequest, HintAction, JsonValue } from "../shared/protocol.ts";
 import { leaves_insert } from "../chrome/escape_rule.ts";
-import { create_finder } from "./body_find.ts";
-import type { FindWindow, Finder } from "./body_find.ts";
+import { create_finder } from "../shared/find.ts";
+import type { FindWindow, Finder } from "../shared/find.ts";
 import { create_hint_session } from "./body_hints.ts";
 import type { HintElement, HintSession, HintWindow } from "./body_hints.ts";
 import { best_effort } from "../shared/swallow.ts";

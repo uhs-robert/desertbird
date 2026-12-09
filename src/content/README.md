@@ -8,7 +8,6 @@ The script that runs in each message document: the reading pane, a message tab a
 | `page_keys.ts` | The entry of DesertBird's own pages: the same `start_body_script`, bundled to `content/page_keys.js` and loaded by `help/home.html` and the start page (`start/start.html`) |
 | `shared_key_matcher.ts` | What `message_display.js` and `page_keys.js` get in place of `keymap_tree.ts` and `keys/token.ts` (the build swaps the imports). Reads the global of `content/key_matcher.js`, which loads first. Without it the bundle stops at load and logs which file is missing. See [`../../docs/design.md`](../../docs/design.md), Shared key module |
 | `body_keys.ts` | Key handling and the fixed table of actions. Takes its window, storage and runtime as arguments, so node tests drive it with stubs |
-| `body_find.ts` | Find in the message with `window.find`, and `n` and `N` with a wrap done by the script |
 | `compose_keys.ts` | The entry of the compose script, which the background registers with `composeScripts.register` and `tools/build.mjs` bundles to `content/compose_keys.js` with its own size guard |
 | `compose_edit_key.ts` | Ctrl+E in a compose body: it sends `compose.edit`, in either mode, once per press. Takes its window and runtime as arguments, so node tests drive it with stubs |
 | `body_hints.ts` | Hint labels of the body alone: collects the clickable elements on screen, draws the labels, focuses the one typed. A message uses them when the parent cannot label it, and the own pages always |
