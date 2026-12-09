@@ -133,8 +133,12 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
         if (wait && String(deps.message_ids_of(window)) === wait.shown) return;
         if (sequence_window === window && !held_open) (end_key_list(window), reset_matchers());
         waits.delete(window);
-        // The waiting keys are plain or named keys with no modifier, so a stand-in with the same `key` gives the same token. Nothing dispatches it, so its cancel calls do nothing.
-        for (const { key, repeat } of wait?.keys ?? []) on_keydown(window, { key, repeat, code: "", ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, target: null, preventDefault() {}, stopPropagation() {} }, "message");
+        // The waiting keys are plain or named keys with no modifier, so a stand-in with the same `key` gives the same token. Nothing dispatches it, so its cancel calls do nothing, and no bubble listener sees it: a waiting Escape that leaves insert mode ends it here. It was cancelled, so no Thunderbird handler used it.
+        for (const { key, repeat } of wait?.keys ?? []) {
+            const stand_in: KeydownEvent = { key, repeat, code: "", ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, target: null, preventDefault() {}, stopPropagation() {} };
+            on_keydown(window, stand_in, "message");
+            if (escaped === stand_in) set_insert(window, false);
+        }
     }
 
     function end_key_list(window: Window): void {
