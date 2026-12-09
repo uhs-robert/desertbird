@@ -26,6 +26,8 @@ class FakeWindow {
     hint_hold_ends_at = 0;
     /** Whether the page actor's child of the front tab takes the keys. */
     child_takes = false;
+    /** Whether the front tab shows a message whose body is a remote web page (a feed item's), where the situation reads `remote`. */
+    remote_body = false;
     pushed_insert: boolean[] = [];
     /** The MailExtension id of the message the front tab shows, read through `message_ids_of`. */
     message_id = 42;
@@ -101,7 +103,7 @@ function setup(window_count = 1) {
             blur: () => false,
         }),
         message_ids_of: (window) => [window.message_id],
-        shows_message: (window) => window.situation === "message" || window.situation === "pane",
+        shows_message: (window) => window.remote_body || window.situation === "message" || window.situation === "pane",
         scroll: (_window, id, count) => void scrolls.push([id, count]),
         on_tab_select(window, listener) {
             window.tab_listeners.add(listener);
@@ -782,7 +784,7 @@ test("Escape, Ctrl+[ and the Alt keys follow a user binding of the layer", () =>
 
 /** A key as the page actor's parent hands it on: the child already cancelled it, so the event cancels nothing. */
 function child_key(key: string, options: Partial<ChildKey> = {}): ChildKey {
-    return { key, code: "", ctrlKey: false, altKey: false, metaKey: false, shiftKey: key.length === 1 && key !== key.toLowerCase(), field: false, target: null, preventDefault() {}, stopPropagation() {}, ...options };
+    return { key, code: "", ctrlKey: false, altKey: false, metaKey: false, shiftKey: key.length === 1 && key !== key.toLowerCase(), field: false, message: false, target: null, preventDefault() {}, stopPropagation() {}, ...options };
 }
 
 test("a key of the page actor's child runs as the front tab's own: j scrolls, q closes, gg spans two keys", () => {
@@ -1491,4 +1493,111 @@ test("a window that closes during the wait leaves nothing behind", () => {
     press(window, "m");
     press(window, "s");
     assert.equal(window.loaded_listeners.size, 1);
+});
+
+/** A message tab (or a message window with `in_window`) whose body shows a feed item's web page with a live child: the chrome sees `remote`, and the child's keys come tagged as message keys. */
+function feed_setup(in_window = false, user?: Parameters<typeof compile_tab_keymap>[1]) {
+    const context = setup();
+    context.runtime.install(tree(user));
+    const window = context.windows[0]!;
+    Object.assign(window, { situation: "remote", remote_body: true, child_takes: true, message_window: in_window });
+    const send = (key: string, options: Partial<ChildKey> = {}) => context.runtime.on_child_key(window, child_key(key, { message: true, ...options }));
+    const commands = () => context.invocations().map((event) => `${event.command} ${event.messageIds.join(",")}`);
+    return { ...context, window, send, commands };
+}
+
+test("a key of a feed page's child runs as a message key: j scrolls the message, m s flags it with the message id", () => {
+    const { send, scrolls, commands, pending } = feed_setup();
+    send("j");
+    send("m");
+    send("s");
+    assert.deepEqual(scrolls.map(([id]) => id), ["message.scroll_down"]);
+    assert.deepEqual(commands(), ["msg.flag 42"]);
+    assert.equal(pending().find((event) => event.keys.length > 0)?.source, "message");
+});
+
+test("a key of a feed page's child in a message window runs the window tree: J steps with the message id", () => {
+    const { send, commands, pending } = feed_setup(true);
+    send("m");
+    send("s");
+    send("J");
+    assert.deepEqual(commands(), ["msg.flag 42", "step.message 42"]);
+    assert.equal(pending().find((event) => event.keys.length > 0)?.source, "window");
+});
+
+test("a key of the child never deletes, archives, moves or snoozes, and runs nothing else in their place", () => {
+    for (const [keys, user] of [[["d", "d"]], [["a"]], [["X"], { X: { id: "msg.move", args: { folder: "Archive" } } }], [["X"], { X: { id: "msg.snooze", args: { until: "tomorrow" } } }]] as const) {
+        const { send, commands, scrolls, window } = feed_setup(false, user as never);
+        for (const key of keys) send(key);
+        assert.deepEqual([commands(), scrolls], [[], []], keys.join(" "));
+        // No load wait opened: the next key runs at once.
+        send("j");
+        assert.deepEqual(scrolls.map(([id]) => id), ["message.scroll_down"], `${keys.join(" ")} then j`);
+        // The same keys from the chrome (a mail message) still run.
+        Object.assign(window, { situation: "message", child_takes: false });
+        for (const key of keys) press(window, key);
+        assert.equal(commands().length, 1, `${keys.join(" ")} from the chrome`);
+    }
+});
+
+test("a bound leaf that steps and then moves is barred whole for the child", () => {
+    const { send, commands } = feed_setup(false, { X: [{ id: "step.message", args: { direction: "next" } }, { id: "msg.move", args: { folder: "Archive" } }] } as never);
+    send("X");
+    assert.deepEqual(commands(), []);
+});
+
+test("keys of the child that waited for the next feed page run once it shows, as message keys, and still never delete", () => {
+    const { window, send, scrolls, commands } = feed_setup(true);
+    send("J");
+    for (const key of ["j", "d", "d", "m", "s"]) send(key);
+    assert.deepEqual([commands(), scrolls], [["step.message 42"], []], "the keys wait");
+    window.show_message(43);
+    assert.deepEqual(scrolls.map(([id]) => id), ["message.scroll_down"]);
+    assert.deepEqual(commands(), ["step.message 42", "msg.flag 43"]);
+});
+
+test("a key of the child opens no hold in a message body either", () => {
+    const { send, commands } = feed_setup(true);
+    for (const key of ["]", " ", "u", "u"]) send(key);
+    // The Space ends the group, so each u runs alone from the root.
+    assert.deepEqual(commands().filter((command) => command.startsWith("step.message")), []);
+});
+
+test("in a message body whose child takes the keys, the chrome stops a plain key short of the key bundle but cancels nothing, and leaves a chord alone", () => {
+    const { window } = feed_setup();
+    assert.deepEqual(press(window, "j"), { cancelled: false, stopped: true });
+    assert.deepEqual(press(window, "x"), { cancelled: false, stopped: true }, "an unbound key reaches the page");
+    assert.deepEqual(press(window, "w", { ctrlKey: true }), { cancelled: false, stopped: false });
+    assert.deepEqual(press(window, "Escape"), { cancelled: false, stopped: false });
+    // A page tab keeps every key as before.
+    window.remote_body = false;
+    assert.deepEqual(press(window, "j"), { cancelled: false, stopped: false });
+});
+
+test("Escape in a feed page of a message window is the chrome's in insert mode and under a half-typed sequence, else Thunderbird's", () => {
+    const { window, send, events } = feed_setup(true);
+    send("i");
+    assert.deepEqual(press(window, "Escape"), { cancelled: true, stopped: true }, "insert mode");
+    assert.deepEqual(modes(events), ["insert", "normal"]);
+    assert.equal(window.pushed_insert.at(-1), false, "the child hears the end");
+    send("g");
+    assert.deepEqual(press(window, "Escape"), { cancelled: true, stopped: true }, "half-typed g");
+    assert.equal(reports(events).at(-1), "", "the key list ends");
+    assert.deepEqual(press(window, "Escape"), { cancelled: false, stopped: false }, "nothing open: Thunderbird closes the window");
+});
+
+test("Escape in a feed page of a message tab stays the child's, even in insert mode", () => {
+    const { window, send, events } = feed_setup();
+    send("i");
+    assert.deepEqual(press(window, "Escape"), { cancelled: false, stopped: false });
+    send("Escape");
+    assert.deepEqual(modes(events), ["insert", "normal"]);
+});
+
+test("a key the child sends from a text field of a feed page runs only the typing keys", () => {
+    const { send, scrolls, commands } = feed_setup();
+    send("j", { field: true });
+    send("j", { field: true, altKey: true });
+    assert.deepEqual(scrolls, []);
+    assert.deepEqual(commands(), ["tab.next "]);
 });

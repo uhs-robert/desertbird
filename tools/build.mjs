@@ -64,7 +64,7 @@ const MENUKEYS_MAX_BYTES = 3072;
 const MENUKEYS_CEILING_BYTES = 5120;
 
 // `experiment/pages.js`, the key runtime of the tabs that are not the mail tab.
-const PAGES_MAX_BYTES = 15872;
+const PAGES_MAX_BYTES = 16384;
 const PAGES_CEILING_BYTES = 18432;
 
 // `content/page_keys.js`, the message key script that runs on the own pages (the help site).
@@ -84,7 +84,7 @@ const ACTOR_CHILD_MAX_BYTES = 5120;
 const ACTOR_CHILD_CEILING_BYTES = 8192;
 
 // `experiment/page_actor_parent.sys.mjs`, the page actor's parent, loaded with the pages bundle.
-const ACTOR_PARENT_MAX_BYTES = 3072;
+const ACTOR_PARENT_MAX_BYTES = 3584;
 const ACTOR_PARENT_CEILING_BYTES = 5120;
 
 // `experiment/page_hints_child.sys.mjs`, the page actor's hint labels, which a child loads on the first hint pick in its process.

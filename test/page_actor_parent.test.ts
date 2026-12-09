@@ -7,6 +7,7 @@ import { COMPILED_KEYMAP_VERSION } from "../src/shared/protocol.ts";
 import { stub_platform } from "./chrome_stubs.ts";
 
 const MAIN_WINDOW_URL = "chrome://messenger/content/messenger.xhtml";
+const MESSAGE_WINDOW_URL = "chrome://messenger/content/messageWindow.xhtml";
 
 // The actor system's stand-ins: the base class records what the parent sends, and the globals record registration, substitution and focus.
 class FakeActorParent {
@@ -27,11 +28,12 @@ class FakeActorParent {
 interface FakeContext {
     top: FakeContext;
     embedderElement: FakeBrowser | null;
+    topChromeWindow: FakeWindow;
     currentWindowGlobal: { getExistingActor(name: string): unknown; getActor(name: string): unknown };
 }
 
 interface FakeBrowser {
-    ownerDocument: { defaultView: FakeWindow };
+    id?: string;
     in_tabs: boolean;
     closest(selector: string): unknown;
     browsingContext: FakeContext;
@@ -40,7 +42,8 @@ interface FakeBrowser {
 interface FakeWindow {
     location: { href: string };
     document: { activeElement: unknown; getElementById(id: string): unknown };
-    tabmail: { currentTabInfo: { browser: FakeBrowser | null } | null; tabInfo: { browser: FakeBrowser | null }[] };
+    tabmail: { currentTabInfo: { browser: FakeBrowser | null } | null; tabInfo: { browser: FakeBrowser | null }[] } | null;
+    messageBrowser?: { contentDocument: { activeElement: unknown; getElementById(id: string): unknown } };
 }
 
 const registry = { registered: [] as [string, Record<string, any>][], unregistered: [] as string[], substitutions: [] as [string, unknown][], focused: null as FakeContext | null };
@@ -85,23 +88,51 @@ function make_window(url = MAIN_WINDOW_URL): FakeWindow {
     return window;
 }
 
+/** A browser and the window global of its page, whose actor the actor system makes when the child first talks. `navigate` swaps in a new window global, as a navigation or a process swap does. */
+function make_browser(window: FakeWindow, { in_tabs = true, addon_id = "", id = undefined as string | undefined } = {}) {
+    let actor: InstanceType<typeof Parent> | null = null;
+    const context = { topChromeWindow: window } as unknown as FakeContext;
+    const navigate = () => {
+        actor = null;
+        context.currentWindowGlobal = { getExistingActor: () => actor, getActor: () => (actor ??= new Parent(context, addon_id)) };
+        return context.currentWindowGlobal.getActor("DesertBirdPage") as InstanceType<typeof Parent>;
+    };
+    context.top = context;
+    const browser: FakeBrowser = { ...(id ? { id } : {}), in_tabs, closest: (selector) => (selector === "#tabpanelcontainer" && in_tabs ? {} : null), browsingContext: context };
+    context.embedderElement = browser;
+    return { browser, context, parent: navigate(), navigate };
+}
+
 /** A tab browser with its page's actor. `front` makes it the window's front tab. */
 function make_tab(window: FakeWindow, { front = true, in_tabs = true, addon_id = "" } = {}) {
-    let actor: InstanceType<typeof Parent> | null = null;
-    const context = { currentWindowGlobal: { getExistingActor: () => actor, getActor: () => (actor ??= new Parent(context, addon_id)) } } as unknown as FakeContext;
-    context.top = context;
-    const browser: FakeBrowser = { ownerDocument: { defaultView: window }, in_tabs, closest: (selector) => (selector === "#tabpanelcontainer" && in_tabs ? {} : null), browsingContext: context };
-    context.embedderElement = browser;
-    window.tabmail.tabInfo.push({ browser });
-    if (front) window.tabmail.currentTabInfo = { browser };
-    // The actor system makes the parent when the child first talks.
-    const parent = context.currentWindowGlobal.getActor("DesertBirdPage") as InstanceType<typeof Parent>;
-    return { browser, context, parent };
+    const made = make_browser(window, { in_tabs, addon_id });
+    window.tabmail!.tabInfo.push({ browser: made.browser });
+    if (front) window.tabmail!.currentTabInfo = { browser: made.browser };
+    return made;
+}
+
+/** The message body (`#messagepane`) of a message tab or the mail tab's reading pane, as the front tab's browser, showing a feed item's web page. Its chrome browsers (`about:3pane`, `about:message`) hold the focus on the way to it. */
+function make_message_body(window: FakeWindow) {
+    const made = make_browser(window, { in_tabs: false, id: "messagepane" });
+    window.tabmail!.currentTabInfo = { browser: made.browser };
+    return made;
+}
+
+/** A message window, which has no tabmail: its body sits in the `about:message` of its `messageBrowser`. */
+function make_message_window() {
+    const window = make_window(MESSAGE_WINDOW_URL);
+    window.tabmail = null;
+    const made = make_browser(window, { in_tabs: false, id: "messagepane" });
+    window.messageBrowser = { contentDocument: { activeElement: null, getElementById: (id: string) => (id === "messagepane" ? made.browser : null) } };
+    return { window, ...made };
 }
 
 const tree_of = (result: ReturnType<typeof compile_tab_keymap>) => ({ version: COMPILED_KEYMAP_VERSION, root: JSON.parse(JSON.stringify(result.compiled.modes.normal)) as unknown });
 const page_tree = () => tree_of(compile_tab_keymap("page"));
 const typing_tree = () => tree_of(compile_typing_keymap());
+const message_tree = () => tree_of(compile_tab_keymap("message"));
+const window_tree = () => tree_of(compile_tab_keymap("window"));
+const all_trees = (page: { root: unknown } = page_tree()) => ({ page, message: message_tree(), window: window_tree(), typing: typing_tree() });
 
 function start(own_id = "desertbird@uhs-robert") {
     const keys: [unknown, ChildKey | null][] = [];
@@ -126,7 +157,7 @@ test("start registers the actor from its own URL, for web, file and add-on pages
 
 test("a hello from the front tab's page turns the child on, ends insert mode there and answers the keys to take", () => {
     const keys = start();
-    actor_module.set_keys(page_tree(), typing_tree());
+    actor_module.set_keys(all_trees());
     const window = make_window();
     const { parent } = make_tab(window);
     const state = parent.receiveMessage({ name: "DesertBird:Hello" }) as PageActor.ActorState;
@@ -176,7 +207,7 @@ test("a key reaches the runtime only from the front tab's page, rebuilt with not
     const [seen_window, key] = keys[0]!;
     assert.equal(seen_window, window);
     const { preventDefault: _p, stopPropagation: _s, ...fields } = key!;
-    assert.deepEqual(fields, { key: "j", code: "KeyJ", ctrlKey: false, altKey: false, metaKey: false, shiftKey: false, field: true, defaultPrevented: true, target: null });
+    assert.deepEqual(fields, { key: "j", code: "KeyJ", ctrlKey: false, altKey: false, metaKey: false, shiftKey: false, field: true, message: false, defaultPrevented: true, target: null });
 });
 
 test("a key from a child the parent never answered on is dropped", () => {
@@ -191,9 +222,9 @@ test("a keymap change pushes the new keys to every live child", () => {
     const window = make_window();
     const tabs = [make_tab(window, { front: false }), make_tab(window)];
     for (const { parent } of tabs) parent.receiveMessage({ name: "DesertBird:Hello" });
-    actor_module.set_keys(page_tree(), typing_tree());
+    actor_module.set_keys(all_trees());
     for (const { parent } of tabs) assert.equal(states(parent).at(-1)!.page["j"], "run");
-    actor_module.set_keys({ root: { kind: "branch", children: { x: { kind: "leaf" }, m: { kind: "branch", children: { "": { kind: "leaf" } } } } } }, typing_tree());
+    actor_module.set_keys(all_trees({ root: { kind: "branch", children: { x: { kind: "leaf" }, m: { kind: "branch", children: { "": { kind: "leaf" } } } } } }));
     for (const { parent } of tabs) assert.deepEqual(states(parent).at(-1)!.page, { x: "run", m: { "": "run" } });
 });
 
@@ -317,4 +348,109 @@ test("the pages API loads the actor from a new resource root on each load, after
         now.mock.restore();
         platform.restore();
     }
+});
+
+const page_of = (state: PageActor.ActorState) => state.page;
+
+test("a feed page in the message body of a message tab or the reading pane turns its child on with the message keys, and its keys reach the runtime tagged as message keys", () => {
+    const keys = start();
+    actor_module.set_keys(all_trees());
+    const window = make_window();
+    const { parent } = make_message_body(window);
+    const state = parent.receiveMessage({ name: "DesertBird:Hello" }) as PageActor.ActorState;
+    assert.equal(state.on, true);
+    assert.deepEqual(page_of(state), actor_module.skeleton_of(message_tree().root));
+    assert.notDeepEqual(page_of(state), actor_module.skeleton_of(page_tree().root));
+    assert.deepEqual(state.typing, actor_module.skeleton_of(typing_tree().root));
+    keys.length = 0;
+    // The child cannot claim a tag of its own: the parent sets it from its admission.
+    parent.receiveMessage({ name: "DesertBird:Key", data: { key: "j", message: false } });
+    assert.equal(keys.length, 1);
+    assert.equal(keys[0]![0], window, "the key names the main window, not the about:message window that holds the browser");
+    assert.equal(keys[0]![1]!.message, true);
+});
+
+test("a page tab's key is never tagged as a message key, whatever the child sends", () => {
+    const keys = start();
+    const { parent } = make_tab(make_window());
+    parent.receiveMessage({ name: "DesertBird:Hello" });
+    parent.receiveMessage({ name: "DesertBird:Key", data: { key: "d", message: true } });
+    assert.equal(keys.at(-1)![1]!.message, false);
+});
+
+test("a feed page in a message window turns its child on with the window keys, and takes keys, scrolls and blurs through the window's about:message", () => {
+    const keys = start();
+    actor_module.set_keys(all_trees());
+    const { window, browser, context, parent } = make_message_window();
+    const state = parent.receiveMessage({ name: "DesertBird:Hello" }) as PageActor.ActorState;
+    assert.equal(state.on, true);
+    assert.deepEqual(page_of(state), actor_module.skeleton_of(window_tree().root));
+    parent.receiveMessage({ name: "DesertBird:Key", data: { key: "J" } });
+    assert.deepEqual(keys.map(([seen, key]) => [seen === window, key?.message ?? null]), [[true, null], [true, true]]);
+    registry.focused = context;
+    assert.equal(actor_module.takes_keys(window), true);
+    assert.equal(actor_module.scroll(window, "message.scroll_down", undefined), true);
+    // The window's focus sits on its about:message browser, and that document's on the body.
+    const message_browser = { contentDocument: { activeElement: browser } };
+    window.document.activeElement = message_browser;
+    assert.equal(actor_module.blur(window), true);
+    window.document.activeElement = { contentDocument: { activeElement: { localName: "input" } } };
+    assert.equal(actor_module.blur(window), false, "a field of the window's own chrome is the chrome's to blur");
+    assert.deepEqual(parent.sent.filter(([name]) => name !== "DesertBird:State").map(([name]) => name), ["DesertBird:Scroll", "DesertBird:Blur"]);
+});
+
+test("the insert flag of a message window reaches its feed page's child", () => {
+    start();
+    const { window, parent } = make_message_window();
+    parent.receiveMessage({ name: "DesertBird:Hello" });
+    actor_module.set_insert(window, true);
+    assert.equal(states(parent).at(-1)!.insert, true);
+});
+
+test("a message body in any other window, the add-on's own page in a message body, and a background message body stay off or silent", () => {
+    const keys = start("own@id");
+    const other = make_window("chrome://messenger/content/messengercompose/messengercompose.xhtml");
+    other.tabmail = null;
+    const stray = make_browser(other, { in_tabs: false, id: "messagepane" }).parent;
+    assert.equal((stray.receiveMessage({ name: "DesertBird:Hello" }) as PageActor.ActorState).on, false, "other window");
+    const own = make_browser(make_window(), { in_tabs: false, id: "messagepane", addon_id: "own@id" }).parent;
+    assert.equal((own.receiveMessage({ name: "DesertBird:Hello" }) as PageActor.ActorState).on, false, "own page");
+    // A message body that is not the front tab's (a message tab behind another tab) is on but sends no key.
+    const window = make_window();
+    const behind = make_browser(window, { in_tabs: false, id: "messagepane" }).parent;
+    make_tab(window);
+    keys.length = 0;
+    assert.equal((behind.receiveMessage({ name: "DesertBird:Hello" }) as PageActor.ActorState).on, true);
+    behind.receiveMessage({ name: "DesertBird:Key", data: { key: "j" } });
+    assert.deepEqual(keys, []);
+});
+
+test("a message body that leaves its feed page (a mail message, a new page or a process swap) drops the old child, and the new page's child takes over on its hello", () => {
+    const keys = start();
+    const window = make_window();
+    const { context, parent, navigate } = make_message_body(window);
+    registry.focused = context;
+    parent.receiveMessage({ name: "DesertBird:Hello" });
+    assert.equal(actor_module.takes_keys(window), true);
+    // A mail message matches no actor: the old page's actor is destroyed and the body has none.
+    parent.didDestroy();
+    const fresh = navigate();
+    assert.equal(actor_module.takes_keys(window), false, "no hello yet from the new page");
+    assert.equal(actor_module.scroll(window, "message.scroll_down", undefined), false, "the chrome scrolls a mail message itself");
+    actor_module.set_insert(window, true);
+    assert.deepEqual(states(parent), [], "the gone child gets no push");
+    keys.length = 0;
+    fresh.receiveMessage({ name: "DesertBird:Hello" });
+    assert.equal(actor_module.takes_keys(window), true);
+    assert.deepEqual(keys, [[window, null]], "the new page ends insert mode and the sequence");
+});
+
+test("a message window that closes takes its feed page's child out of every push", () => {
+    start();
+    const { window, parent } = make_message_window();
+    parent.receiveMessage({ name: "DesertBird:Hello" });
+    parent.didDestroy();
+    actor_module.set_insert(window, false);
+    actor_module.set_keys(all_trees());
+    assert.deepEqual(states(parent), []);
 });

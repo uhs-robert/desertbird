@@ -216,10 +216,14 @@ const SHOTS_PREFS = {
 export const OLD_START_PAGE_PREFS = { "mailnews.start_page.url": "about:blank", "mailnews.start_page.enabled": false };
 const SHOTS_FOLDERS = ["Archives", "Sent", "Drafts"];
 
+// The feed piece's items: each loads its web page (`Content-Base`) from the piece's local server.
+const feed_text = (port) => Array.from({ length: 40 }, (_, index) => index + 1).map((n) => [`From feed${n}@fixture.invalid ${new Date(Date.UTC(2026, 1, 1, 0, n)).toUTCString()}`, "X-Mozilla-Status: 0040", "X-Mozilla-Status2: 00000000", `Message-ID: <feed-${n}@fixture.invalid>`, `Date: ${new Date(Date.UTC(2026, 1, 1, 0, n)).toUTCString().replace("GMT", "+0000")}`, "From: Feed <feed@fixture.invalid>", `Subject: Feed item ${n}`, "MIME-Version: 1.0", "Content-Transfer-Encoding: 8bit", `Content-Base: http://127.0.0.1:${port}/page?item=${n}&log=${port}`, `Content-Description: feed-message="RSS_2.0"; feed-url="http://127.0.0.1:${port}/feed.xml"`, "Content-Type: text/html; charset=UTF-8", "", `<p>Summary of feed item ${n}.</p>`, ""].join("\n") + "\n").join("");
+
 // kind "owner" is the default plus the prefs a window a person looks at needs: no first-run policy tab. owner-test uses it.
 // kind "lists" adds the Lists folder (List-Id headers and three days). kind "owner" adds it too.
 // kind "message_header" adds the Header folder (a message with Cc, a tag and an attachment) and the dark scheme.
 // kinds "quick_reply_plain" and "quick_reply_html" have an identity with a signature. kind "default" has an identity. kind "reply_no_identity" has an account with none. kind "mail_account" adds a default mail account with two identities and gives Local Folders none.
+// kind "feed" adds the RSS account Feeds, whose Fixture folder holds 40 items, and shows a feed item's web page, not its summary. The feed piece starts its server first and passes the port in E2E_FEED_PORT.
 export function build_profile(profile_dir, { kind = "default" } = {}) {
   rmSync(profile_dir, { recursive: true, force: true });
   mkdirSync(join(profile_dir, "extensions"), { recursive: true });
@@ -247,6 +251,15 @@ export function build_profile(profile_dir, { kind = "default" } = {}) {
     mkdirSync(mail_dir, { recursive: true });
     writeFileSync(join(mail_dir, "Inbox"), mail_account_inbox());
   }
+  let feed_prefs = {};
+  if (kind === "feed") {
+    const port = process.env.E2E_FEED_PORT;
+    const feeds_dir = join(profile_dir, "Mail", "Feeds");
+    mkdirSync(feeds_dir, { recursive: true });
+    writeFileSync(join(feeds_dir, "Fixture"), feed_text(port));
+    writeFileSync(join(feeds_dir, "feeds.json"), JSON.stringify([{ url: `http://127.0.0.1:${port}/feed.xml`, title: "Fixture feed", destFolder: "mailbox://nobody@Feeds/Fixture", quickMode: false, lastUpdated: 0 }]));
+    feed_prefs = { "mail.accountmanager.accounts": "account1,account3", "mail.account.account3.server": "server3", "mail.server.server3.type": "rss", "mail.server.server3.hostname": "Feeds", "mail.server.server3.userName": "nobody", "mail.server.server3.name": "Feeds", "mail.server.server3.storeContractID": "@mozilla.org/msgstore/berkeleystore;1", "mail.server.server3.directory": feeds_dir, "mail.server.server3.check_new_mail": false, "rss.show.summary": 0 };
+  }
   const quick_reply_prefs = kind === "quick_reply_plain" || kind === "compose_editor" ? QUICK_REPLY_SIGNATURE : kind === "quick_reply_html" || kind === "compose_editor_html" ? { ...QUICK_REPLY_SIGNATURE, "mail.identity.id1.compose_html": true } : kind === "compose_editor_html_top" ? { ...QUICK_REPLY_SIGNATURE, ...REPLY_ON_TOP } : {};
   const identity_prefs = kind === "reply_no_identity" || kind === "mail_account" ? {} : { ...IDENTITY_PREFS, ...quick_reply_prefs };
   const mail_prefs = kind === "mail_account" ? { ...MAIL_ACCOUNT_PREFS, "mail.server.server2.directory": mail_dir } : {};
@@ -261,7 +274,7 @@ export function build_profile(profile_dir, { kind = "default" } = {}) {
   const layout_prefs = kind === "panes_vertical" ? { "mail.pane_config.dynamic": 2 } : {};
   const shots_prefs = kind === "shots" ? SHOTS_PREFS : {};
   const event_tab_prefs = kind === "windows" ? EVENT_TAB_PREFS : {};
-  const prefs = { ...BASE_PREFS, ...(kind === "owner" ? {} : E2E_ONLY_PREFS), ...event_tab_prefs, ...identity_prefs, ...owner_prefs, ...start_page_prefs, ...mail_prefs, ...remote_prefs, ...header_prefs, ...shots_prefs, ...layout_prefs, ...THEME_PREFS[process.env.E2E_THEME ?? ""], ...(process.env.E2E_CONSOLE ? CONSOLE_PREFS : {}), "mail.server.server1.directory": folder_dir };
+  const prefs = { ...BASE_PREFS, ...(kind === "owner" ? {} : E2E_ONLY_PREFS), ...event_tab_prefs, ...identity_prefs, ...owner_prefs, ...start_page_prefs, ...mail_prefs, ...remote_prefs, ...feed_prefs, ...header_prefs, ...shots_prefs, ...layout_prefs, ...THEME_PREFS[process.env.E2E_THEME ?? ""], ...(process.env.E2E_CONSOLE ? CONSOLE_PREFS : {}), "mail.server.server1.directory": folder_dir };
   writeFileSync(join(profile_dir, "user.js"), Object.entries(prefs).map(([name, value]) => `user_pref(${JSON.stringify(name)}, ${JSON.stringify(value)});`).join("\n") + "\n");
   // nativeMessaging is an optional permission that the Settings page asks for with a prompt, and a headless run has no one to allow it. The app keeps granted optional permissions in the profile's extension-preferences.json. The editor kinds need the grant for the native host.
   if (kind.startsWith("compose_editor")) writeFileSync(join(profile_dir, "extension-preferences.json"), JSON.stringify({ "desertbird@uhs-robert": { permissions: ["nativeMessaging"], origins: [] } }));
