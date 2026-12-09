@@ -1195,6 +1195,15 @@ test("with no new message within 1 s the waiting keys drop and the sequence star
     assert.deepEqual(commands(), ["step.message 42"], "a late load runs nothing that waited");
 });
 
+test("a held step that loads nothing within 1 s keeps the hold, so the next u steps again and undoes nothing", () => {
+    const { window, commands, advance, events } = message_setup();
+    for (const key of ["]", " ", "u"]) press(window, key);
+    advance(1500);
+    press(window, "u");
+    assert.deepEqual(commands(), ["step.message 42", "step.message 42"]);
+    assert.equal(held_reports(events).at(-1), "] held");
+});
+
 test("the wait takes 16 keys and drops the 17th, still cancelled", () => {
     const { window, scrolls } = message_setup();
     press(window, "J");
