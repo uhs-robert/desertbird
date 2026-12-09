@@ -9,7 +9,7 @@ import { follow_ui_style_file } from "../shared/follow_ui_style.ts";
 import { ignore_refusal } from "../shared/swallow.ts";
 import { CMDLINE_STYLE } from "../../vendor/desertfox/cmdline_style.ts";
 import { show_confirm } from "./confirm.ts";
-import { LIST_ROWS, line_key_action, accepts_single_row, apply_pick, arrow_target, create_key_queue, create_height_reporter, cycle_index, enter_text, list_shown_after_answer, move_highlight, name_parts, name_width, note_text, prompt_look, read_history, row_for_click, rows_fit_after_wait, settle_latest, shown_highlight, wheel_rows, window_top } from "./line_edit.ts";
+import { LIST_ROWS, line_key_action, accepts_single_row, apply_pick, arrow_target, create_key_queue, create_height_reporter, cycle_index, enter_text, list_shown_after_answer, move_highlight, name_parts, name_width, NAME_SHARE, note_text, prompt_look, read_history, row_for_click, rows_fit_after_wait, settle_latest, shown_highlight, wheel_rows, window_top } from "./line_edit.ts";
 
 declare const messenger: {
     runtime: { sendMessage(message: CmdlineRequest | ConfirmAnswerRequest): Promise<unknown> };
@@ -122,6 +122,7 @@ function draw_rows(scroll_rows = 0): void {
     const window = rows.slice(list_top, list_top + LIST_ROWS);
     list_element.hidden = window.length === 0;
     list_element.style.setProperty("--desertfox-name-width", `${name_width(window.map((row) => row.name))}ch`);
+    list_element.style.setProperty("--desertfox-name-share", NAME_SHARE);
     // The keys column is filled by the background. It has no width while no row carries keys.
     list_element.style.setProperty("--desertfox-keys-width", `${Math.max(0, ...window.map((row) => row.keys?.length ?? 0))}ch`);
     list_element.replaceChildren(

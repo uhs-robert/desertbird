@@ -132,10 +132,13 @@ export function window_top(top: number, selected: number, row_count: number): nu
     return Math.max(0, Math.min(kept, row_count - LIST_ROWS));
 }
 
-/** The width of the name column, in characters: the widest visible name, cut at 28 so one long name cannot take the row. */
+/** The width the name column asks for, in characters: the widest visible name. It is an estimate, since a proportional font can differ. The style bounds it with `NAME_SHARE`. */
 export function name_width(names: readonly string[]): number {
-    return Math.min(28, Math.max(0, ...names.map((name) => name.length)));
+    return Math.max(0, ...names.map((name) => name.length));
 }
+
+/** The share of the row the name column may take. The style reads it from `--desertfox-name-share`. DesertBird draws no heading rows, so it has one share. */
+export const NAME_SHARE = "60%";
 
 /** The prompt the line draws for the `cmdline_prompt` setting. `caret` is `> ` in the secondary color, `colon` is `:` in the primary color, and any other text is drawn as it is in the caret look. */
 export function prompt_look(setting: string): { text: string; colon: boolean } {

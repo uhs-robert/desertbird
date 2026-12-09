@@ -73,7 +73,7 @@ DesertBird never imports `COMPILED_KEYMAP_STORAGE_KEY`. It stores its compiled k
 | --- | --- | --- | --- |
 | `blocks.ts` | copy | `1509946240b28d9638efcde7c82f653ce4ff718de1e0bb237e2cfa3f98a1a65a` | `1509946240b28d9638efcde7c82f653ce4ff718de1e0bb237e2cfa3f98a1a65a` |
 | `bundles.ts` | copy | `fef4e2b577453d30eaa58f7ef31225548e20c3538adac3c9641e0a646ba0198d` | `fef4e2b577453d30eaa58f7ef31225548e20c3538adac3c9641e0a646ba0198d` |
-| `cmdline_style.ts` | copy | `2b34f8d63d9acbc4380f14cb32b2103b631a64cc9c0dad07c30e439495d43c84` | `2b34f8d63d9acbc4380f14cb32b2103b631a64cc9c0dad07c30e439495d43c84` |
+| `cmdline_style.ts` | copy | `8a73d1d6707eeced68dabc0ada21c950b8afe1e871a9a2a9606d976e094999d1` | `8a73d1d6707eeced68dabc0ada21c950b8afe1e871a9a2a9606d976e094999d1` |
 | `command.ts` | edited | `888e53a8409aeadd4e8f51c2920dfd9fa326fd0e332e73a412fa8de4f34c8347` | `9293db0a61ad559a1d8c5602aacf4ebb8f7483baf1d0d50991715d999152a9ba` |
 | `completion/keys.ts` | copy | `5844a5c177682bacb0966aa17064e7211739d3ff7ba0e6ef1207afde1021b4ff` | `5844a5c177682bacb0966aa17064e7211739d3ff7ba0e6ef1207afde1021b4ff` |
 | `completion/tokenize.ts` | copy | `7aecb1d4d90234e56f830cb669288fb2495fee5d26ffb4f6aa56d0d5b59731db` | `7aecb1d4d90234e56f830cb669288fb2495fee5d26ffb4f6aa56d0d5b59731db` |
