@@ -37,7 +37,7 @@ export async function run_pane_moves(instance, ctx, { layout = null } = {}) {
     return "message";
   };
   // The helper state shows no pane focus, and the pane command lands after the key is injected, so one probe right after the key can see the old pane. The move polls the probe until it shows the expected pane, which a late command satisfies, and one more probe then confirms the focus held, which a late move past an edge would break.
-  // With `retry`, the keys go again on each probe that misses. `state.displayed` shows the message before its body script is live, and the pane takes no focus until then, so the first L can land too early. Only a key that is a no-op at its target may retry.
+  // With `retry`, the keys go again on each probe that misses. `state.displayed` shows the message before its body script is live, and the pane takes no focus until then, so a move into the message pane right after a thread-list probe can land too early. Only a key that is a no-op at its target may retry.
   const move = async (name, keys, expected, { retry = false } = {}) => {
     await instance.press(keys);
     let pane = await probe();
