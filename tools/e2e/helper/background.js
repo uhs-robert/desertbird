@@ -53,7 +53,9 @@ async function collect() {
   const [mail_tab] = await browser.mailTabs.query({ active: true, currentWindow: true }).catch(() => []);
   state.mail_tab = mail_tab ? { id: mail_tab.id, folder: mail_tab.displayedFolder?.path ?? null, message_pane_visible: mail_tab.messagePaneVisible, folder_pane_visible: mail_tab.folderPaneVisible, sort_type: mail_tab.sortType, sort_order: mail_tab.sortOrder } : null;
   state.selected = mail_tab ? (await all_messages(await browser.mailTabs.getSelectedMessages(mail_tab.id))).map(describe_message) : [];
-  state.displayed = mail_tab ? (await browser.messageDisplay.getDisplayedMessages(mail_tab.id)).map((message) => ({ header_id: message.headerMessageId, subject: message.subject, date: new Date(message.date).getTime() })) : [];
+  // Thunderbird never fires MsgLoaded for a feed item that loads its web page, so getDisplayedMessages would wait forever.
+  const no_load_end = new Promise((resolve) => setTimeout(() => resolve([]), 500));
+  state.displayed = mail_tab ? (await Promise.race([browser.messageDisplay.getDisplayedMessages(mail_tab.id), no_load_end])).map((message) => ({ header_id: message.headerMessageId, subject: message.subject, date: new Date(message.date).getTime() })) : [];
   state.listed = mail_tab ? (await all_messages(await browser.mailTabs.getListedMessages(mail_tab.id))).map((message) => message.headerMessageId) : [];
   state.folders = {};
   state.flags = {};
@@ -200,7 +202,12 @@ async function tab_command(command) {
   if (command.name === "open_message_tab") {
     const [mail_tab] = await browser.mailTabs.query({ active: true, currentWindow: true });
     const [message] = (await browser.mailTabs.getSelectedMessages(mail_tab.id)).messages;
-    return { opened: (await browser.messageDisplay.open({ location: "tab", messageId: message.id, active: true }))?.id ?? null };
+    const before = new Set((await browser.tabs.query({})).map((tab) => tab.id));
+    const opened = await open_and_wait(
+      () => browser.messageDisplay.open({ location: "tab", messageId: message.id, active: true }),
+      async () => (await browser.tabs.query({ type: "messageDisplay" })).find((tab) => !before.has(tab.id)),
+    );
+    return { opened: opened?.id ?? null };
   }
   if (command.name === "select_tab") return { updated: (await browser.tabs.update(tabs[command.args.index].id, { active: true })).id };
   if (command.name === "reset_tabs") {
@@ -217,11 +224,33 @@ browser.runtime.onMessage.addListener((message, sender) => {
   if (message?.kind === "body_report") latest_body = { ...message, tab_id: sender.tab?.id ?? null, window_id: sender.tab?.windowId ?? null, received: Date.now() };
 });
 
+// messageDisplay.open resolves when the message has loaded, which is the barrier callers rely on. Thunderbird never fires MsgLoaded for a feed item that loads its web page, so open() never settles there. After the limit the container itself is the answer, found by polling.
+async function open_and_wait(open, find_added) {
+  const opening = open();
+  opening.catch(() => {});
+  const limit = new Promise((resolve) => setTimeout(() => resolve(undefined), 4000));
+  const result = await Promise.race([opening, limit]);
+  if (result !== undefined) return result;
+  // A rejection reached the race above and throws to the caller. Here open() is still pending, and the poll stops by 12 s so the whole wait stays under the 20 s ask timeout.
+  const deadline = Date.now() + 8000;
+  while (Date.now() < deadline) {
+    const added = await find_added();
+    if (added) return added;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return null;
+}
+
 // Opens the selected message in its own window, as a key-less double click would.
 async function open_message_window() {
   const [mail_tab] = await browser.mailTabs.query({ active: true, currentWindow: true });
   const [message] = (await browser.mailTabs.getSelectedMessages(mail_tab.id)).messages;
-  return (await browser.messageDisplay.open({ location: "window", messageId: message.id }))?.windowId ?? null;
+  const before = new Set((await browser.windows.getAll()).map((window) => window.id));
+  const opened = await open_and_wait(
+    () => browser.messageDisplay.open({ location: "window", messageId: message.id }),
+    async () => (await browser.windows.getAll({ windowTypes: ["messageDisplay"] })).find((window) => !before.has(window.id)),
+  );
+  return opened ? (opened.windowId ?? opened.id) : null;
 }
 
 // Folder history probe. folder_events_start records every onDisplayedFolderChanged event with a clock stamp, folder_events_read returns them.
