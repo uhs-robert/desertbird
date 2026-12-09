@@ -76,7 +76,7 @@ DesertBird makes no network request of its own. See [docs/privacy.md](docs/priva
 
 Run `just build` (or `npm run build`). It writes an unsigned `dist/desertbird.xpi`. Install that file in Thunderbird or Betterbird. The file is unsigned and uses an Experiment, so set `xpinstall.signatures.required` to false and `extensions.experiments.enabled` to true, as the [measurement setup](docs/thunderbird-behavior.md#setup) does. See [AGENTS.md](AGENTS.md) for the build and check commands and [BUILD.md](BUILD.md) for the steps a store reviewer follows.
 
-To update the build in your everyday Linux profile, close the app and run `just install-profile` (`--app thunderbird` for Thunderbird, `--profile <dir>` for another profile). It builds, keeps a backup of the old xpi, copies the new one and starts the app again with its caches rebuilt.
+To update the build in your everyday Linux profile, close the app on that profile and run `just install-profile` (`--app thunderbird` for Thunderbird, `--profile <dir>` for another profile). It builds, keeps a backup of the old xpi, copies the new one and starts the app again with its caches rebuilt.
 
 ### Native host (optional)
 
