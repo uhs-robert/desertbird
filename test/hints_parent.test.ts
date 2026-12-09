@@ -447,10 +447,9 @@ test("f c c in one burst from a message tab header and from a message window hea
 });
 
 // A page tab whose window root takes the label keys, with a real attribute store, so the live marker a new pick sets is there when the end of the old one is told.
-function done_setup(count = 1, focus_works = true) {
+function done_setup(count = 1, focus_works = true, old_focus: { id: string; localName?: string } = { id: "old" }) {
     const focused: number[] = [];
     // The element the window reports as focused: the old focus, until a control takes it.
-    const old_focus = { id: "old" };
     let active: unknown = old_focus;
     const attributes = new Map<string, string>();
     let key_listener: ((event: unknown) => void) | null = null;
@@ -585,6 +584,29 @@ test("a context menu pick of a target whose focus() does nothing sends no contex
         await new Promise((resolve) => setImmediate(resolve));
         assert.deepEqual(focused, [0], "the pick did call focus()");
         assert.deepEqual(done, [{ windowId: 7 }], "the event carries no context flag");
+        shutdown();
+        stop();
+    } finally {
+        platform.restore();
+    }
+});
+
+test("a context menu pick whose focus chain ends at the document body, which contains every target, sends no context flag", async () => {
+    // The body contains the control, as a real body contains every element of its page, so only the body check can refuse it.
+    const body = { id: "body", localName: "body", contains: () => true };
+    const { main, press } = done_setup(1, false, body);
+    const platform = stub_platform([main]);
+    try {
+        const { get_hints_api, shutdown } = await import("../src/chrome/parent_hints.ts");
+        const context = { extension: { windowManager: { getWrapper: (candidate: unknown) => (candidate === main ? { id: 7 } : null) }, messageManager: { convert: () => null }, tabManager: { getWrapper: () => null }, baseURI: { resolve: (path: string) => `moz-extension://x/${path}` } } };
+        const colors = { dark: { fill: "#000001", text: "#000002", shape: "" }, light: { fill: "#000003", text: "#000004", shape: "" } };
+        const api = get_hints_api(context).hints;
+        const done: unknown[] = [];
+        const stop = (api.onDone as unknown as { subscribe(listener: (value: unknown) => void): () => void }).subscribe((value) => void done.push(value));
+        await api.pick({ windowId: 7, colors, action: "context_menu" });
+        press(hint_labels(1)[0]!);
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.deepEqual(done, [{ windowId: 7 }]);
         shutdown();
         stop();
     } finally {
