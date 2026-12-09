@@ -115,6 +115,8 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
     let held_open = false;
     // The windows whose step waits for the next message, with the keys typed since, the message shown at the step and the end of the cap. A key waits as its `key` and `repeat` only: a key typed in the body is an event of a window the load destroys, and reading it after the load throws.
     const waits = new Map<Window, { keys: { key: string; repeat: boolean }[]; shown: string; ends_at: number }>();
+    // The message each window's last `MsgLoaded` showed.
+    const last_shown = new Map<Window, string>();
 
     const reset_matchers = () => ((held_open = false), [matcher, message_matcher, window_matcher, typing_matcher].forEach((each) => each?.reset()));
 
@@ -127,10 +129,12 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
         return undefined;
     }
 
-    // Thunderbird reports the message it shows. A load of the message the step left (one that was still loading) ends no wait. The keys run in order, and a step among them opens the next wait, which takes the rest.
+    // Thunderbird reports the message it shows. A load of the message the step left (one that was still loading) ends no wait. A second load of the message last shown changes nothing either, so it keeps the half-typed sequence a replay left. The keys run in order, and a step among them opens the next wait, which takes the rest.
     function on_message_loaded(window: Window): void {
         const wait = wait_of(window);
-        if (wait && String(deps.message_ids_of(window)) === wait.shown) return;
+        const shown = String(deps.message_ids_of(window));
+        if (shown === (wait ? wait.shown : last_shown.get(window))) return;
+        last_shown.set(window, shown);
         if (sequence_window === window && !held_open) (end_key_list(window), reset_matchers());
         waits.delete(window);
         // The waiting keys are plain or named keys with no modifier, so a stand-in with the same `key` gives the same token. Nothing dispatches it, so its cancel calls do nothing, and no bubble listener sees it: a waiting Escape that leaves insert mode ends it here. It was cancelled, so no Thunderbird handler used it.
@@ -279,6 +283,7 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
         entry.target.removeEventListener("keydown", entry.settle, false);
         set_insert(window, false);
         waits.delete(window);
+        last_shown.delete(window);
         for (const stop of entry.stop_listening) stop();
         hooked.delete(window);
         if (sequence_window === window) sequence_window = null;

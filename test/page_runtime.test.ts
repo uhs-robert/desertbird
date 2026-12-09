@@ -1173,6 +1173,15 @@ test("a key in the body while the next message loads waits too, whatever the foc
     assert.deepEqual(commands(), ["step.message 42", "msg.undo 43"]);
 });
 
+test("a second load of the message the step loaded keeps the half sequence a replay left, so J d, two loads, d deletes it", () => {
+    const { window, commands } = message_setup();
+    for (const key of ["J", "d"]) press(window, key);
+    window.show_message(43);
+    window.show_message(43);
+    press(window, "d");
+    assert.deepEqual(commands(), ["step.message 42", "msg.delete 43"]);
+});
+
 test("a load of the message shown at the step ends no wait: the keys wait for the message the step loads", () => {
     const { window, commands } = message_setup();
     for (const key of ["J", "d", "d"]) press(window, key);
