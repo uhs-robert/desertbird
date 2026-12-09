@@ -84,7 +84,7 @@ const message_pane_of = (window: PagesWindow): MessagePane | null | undefined =>
     return tab?.mode.name === MESSAGE_TAB_MODE ? tab.chromeBrowser?.contentWindow?.document?.getElementById("messagepane") : null;
 };
 
-// One finder per window, so the last pattern carries over to the next message the window shows. Memory only: it dies with the window or the runtime.
+// One finder per window, so the last pattern carries over to the next message the window shows. Memory only: it dies with the window or the runtime. Its getter assumes a readable body, so each caller checks `contentWindow` first.
 let finders = new WeakMap<PagesWindow, Finder>();
 const finder_of = (window: PagesWindow): Finder => finders.get(window) ?? (finders.set(window, create_finder(() => message_pane_of(window)!.contentWindow!)), finders.get(window)!);
 
@@ -121,6 +121,7 @@ function ensure_runtime(context: ExtensionContext): PageRuntime {
             if (actor?.scroll(window, id, count)) return;
             const tab = front_tab_of(window);
             const pane = message_pane_of(window);
+            // A body of another process has no window here, so a find step there does nothing.
             if (id.startsWith("message.find_")) return void (pane?.contentWindow && finder_of(window).step(id === "message.find_prev"));
             // The focus may sit in the header of the message tab, so the body is scrolled, whatever the header holds.
             if (tab?.mode.name === MESSAGE_TAB_MODE) return void run_scroll(id, scroll_target(undefined, (pane?.contentDocument ?? {}) as ScrollDocument, undefined, scroll_axis_of(id)), count, message_line_px);
@@ -172,7 +173,8 @@ export function get_pages_api(context: ExtensionContext) {
                 const window = open_label_windows().find((each) => context.extension.windowManager.getWrapper(each)?.id === windowId) as PagesWindow | undefined;
                 if (!window || !message_pane_of(window)?.contentWindow) return null;
                 const finder = finder_of(window);
-                return pattern === undefined ? finder.start_word(backwards === true) : { found: finder.start(pattern) };
+                // The schema hands an optional argument the caller left out in as null, not undefined.
+                return typeof pattern === "string" ? { found: finder.start(pattern) } : finder.start_word(backwards === true);
             }),
             onInvocation: new (load_platform().ExtensionCommon.EventManager)({
                 context,

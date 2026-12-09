@@ -301,8 +301,9 @@ export interface PagesWaitForLoadArgs {
 /** Finds in the message of a message tab or a message window. With `pattern` it finds that text from the top, as `BodyFindRequest` does. Without one it finds the word of the selection in the direction `backwards` gives, as `BodyFindWordRequest` does. */
 export interface PagesFindArgs {
     windowId: number;
-    pattern?: string;
-    backwards?: boolean;
+    /** Null as well as absent on the chrome side: the schema passes an optional argument the caller left out as null. */
+    pattern?: string | null;
+    backwards?: boolean | null;
 }
 
 /** Call and event shapes as the background sees them on `browser.pages`. Its events carry the same payloads as `keys.onInvocation`. */

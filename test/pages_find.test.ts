@@ -85,7 +85,7 @@ async function open_pages(window: unknown) {
     const ran: string[] = [];
     (pages.onInvocation as { subscribe(listener: (event: { command: string }) => void): void }).subscribe((event) => event.command === "pending" || ran.push(event.command));
     await pages.install(trees());
-    return { pages: pages as typeof pages & { find(args: { windowId: number; pattern?: string; backwards?: boolean }): Promise<unknown> }, ran, stop: () => (shutdown(), platform.restore()) };
+    return { pages: pages as typeof pages & { find(args: { windowId: number; pattern?: string | null; backwards?: boolean | null }): Promise<unknown> }, ran, stop: () => (shutdown(), platform.restore()) };
 }
 
 test("pages.find finds in the body of a message tab and of a message window, and n and N from the header step the match with wrap", async () => {
@@ -105,6 +105,11 @@ test("pages.find finds in the body of a message tab and of a message window, and
             assert.deepEqual(steps, [SECOND, FIRST, SECOND], `n, n wraps, N wraps back, in_window ${in_window}`);
             assert.deepEqual(await pages.find({ windowId: 3, backwards: true }), { word: "marker", found: true, other: true }, "# takes the word of the match");
             assert.equal(body.at(), FIRST);
+            // The schema passes an optional argument left out as null.
+            assert.deepEqual(await pages.find({ windowId: 3, pattern: null, backwards: null }), { word: "marker", found: true, other: true }, "* from the schema takes the word too");
+            assert.equal(body.at(), SECOND);
+            assert.equal(setup.press("n").cancelled, true);
+            assert.equal(body.at(), FIRST, "n still steps the word after it");
         } finally {
             stop();
         }
