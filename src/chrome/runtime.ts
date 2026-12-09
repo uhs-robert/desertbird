@@ -275,8 +275,10 @@ export function create_runtime<Window extends KeyTarget>(deps: RuntimeDeps<Windo
         const stop_tab_listening = deps.on_tab_select(window, reset_typing);
         // The same hazard with focus: `d`, an alt-tab away and back, then `d`.
         const stop_blur_listening = deps.on_window_blur(window, reset_typing);
-        // A click or `<A-l>` into the reading pane sends no key either, and the pane's own runtime decides the next key, so the label must not keep the list's insert or visual mode. Resize mode survives the move.
+        // A click or `<A-l>` into the reading pane sends no key either, and the window handler takes the pane's keys before this runtime sees them, so the list's sequence, its panel and its insert or visual mode end here. Resize mode survives the move.
         const stop_pane_listening = deps.on_reading_pane_focus(window, () => {
+            matcher?.reset();
+            pend(window);
             insert_window = null;
             visual_anchor = -1;
             picking = false;
