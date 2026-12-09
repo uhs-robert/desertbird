@@ -1673,3 +1673,24 @@ test("the blur of the swap to the summary after J in a feed page keeps the wait,
     press(mail.window, "j");
     assert.deepEqual(mail.scrolls.map(([id]) => id), ["message.scroll_down"], "no wait: j runs at once");
 });
+
+test("a key of the child never undoes, and u opens no load wait", () => {
+    const { send, commands, scrolls } = feed_setup(true);
+    send("u");
+    assert.deepEqual(commands(), []);
+    send("j");
+    assert.deepEqual(scrolls.map(([id]) => id), ["message.scroll_down"], "j runs at once: no wait after u");
+});
+
+test("a feed item's summary that shows past the 1 s cap still keeps the wait for the page, from MsgLoaded on, and a much later load does not", () => {
+    for (const [late_ms, replays] of [[1200, true], [2500, false]] as const) {
+        const { window, send, scrolls, advance, runtime } = feed_setup(true);
+        send("J");
+        send("j");
+        advance(late_ms);
+        window.show_message(43, true);
+        advance(900);
+        runtime.on_child_key(window, null);
+        assert.equal(scrolls.length, replays ? 1 : 0, `MsgLoaded ${late_ms} ms after J`);
+    }
+});
