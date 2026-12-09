@@ -50,7 +50,7 @@
     {"keys": ["<Space>"], "kind": "desertbird_only", "reason": "Thread list selection toggle."},
     {"keys": ["em", "eM", "eE", "er", "gf"], "kind": "desertbird_only", "reason": "Pane keys with no DesertFox counterpart: focus the message pane, show or hide a pane, the resize mode, and the folder pane focus on gf."},
     {"keys": ["gm", "gM"], "kind": "desertbird_only", "reason": "Get new mail, for the selected account and for all accounts. DesertFox has no mail to fetch."},
-    {"keys": [";c"], "kind": "keep", "reason": "Both open the context menu of a picked target. DesertFox binds ; c in its page keys, which this check does not read, and DesertBird in the mail tab table."},
+    {"keys": [";c"], "kind": "keep", "reason": "Both open the context menu of a picked target. DesertFox binds ; c under `modifiers` in its default keymap (`src/shared/keys/default_keymap.ts` at the pin), a table this check does not read, and DesertBird binds it in the mail tab table."},
     {"keys": [",m"], "kind": "desertbird_only", "reason": "The context menu key, under the shared comma prefix."}
   ]
 }

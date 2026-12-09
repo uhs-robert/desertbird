@@ -447,20 +447,26 @@ test("f c c in one burst from a message tab header and from a message window hea
 });
 
 // A page tab whose window root takes the label keys, with a real attribute store, so the live marker a new pick sets is there when the end of the old one is told.
-function done_setup(count = 1) {
+function done_setup(count = 1, focus_works = true) {
     const focused: number[] = [];
+    // The element the window reports as focused: the old focus, until a control takes it.
+    const old_focus = { id: "old" };
+    let active: unknown = old_focus;
     const attributes = new Map<string, string>();
     let key_listener: ((event: unknown) => void) | null = null;
     const root = { addEventListener: (type: string, listener: (event: unknown) => void) => void (type === "keydown" && (key_listener = listener)), removeEventListener: (_type: string, listener: unknown) => void (key_listener === listener && (key_listener = null)) };
     const quiet = { addEventListener() {}, removeEventListener() {} };
     const shown = { top: 10, left: 10, width: 20, height: 10 };
-    const controls = Array.from({ length: count }, (_, index) => ({ getBoundingClientRect: () => shown, contains: () => true, focus: () => void focused.push(index), click() {}, matches: (selector: string) => selector.startsWith("button"), closest: () => null }));
+    const controls = Array.from({ length: count }, (_, index) => {
+        const control: Record<string, unknown> = { getBoundingClientRect: () => shown, contains: (other: unknown) => other !== old_focus, focus: () => (focused.push(index), focus_works && (active = control)), click() {}, matches: (selector: string) => selector.startsWith("button"), closest: () => null };
+        return control;
+    });
     const element = { getAttribute: (name: string) => attributes.get(name) ?? null, setAttribute: (name: string, value: string) => void attributes.set(name, value), removeAttribute: (name: string) => void attributes.delete(name), append() {} };
     const make_document = (matching: unknown[], document_element: unknown) => ({ querySelectorAll: () => matching, elementFromPoint: () => null, fonts: { add() {} }, createElement: () => ({ style: {}, remove() {}, append() {}, attachShadow: () => ({ append() {} }) }), documentElement: document_element });
     const window_like = (matching: unknown[], document_element: unknown) => ({ FontFace: class {}, innerHeight: 600, innerWidth: 800, getComputedStyle: () => ({ display: "block", visibility: "visible", opacity: "1" }), document: make_document(matching, document_element), ...quiet });
     const page = window_like(controls, { ...element, getAttribute: () => null, setAttribute() {}, removeAttribute() {} });
     const tab = { mode: { name: "preferencesTab" }, browser: { contentDocument: page.document, contentWindow: page } };
-    const main = { ...window_like([], element), windowRoot: root, matchMedia: () => ({ matches: false }), document: { ...make_document([], element), hasFocus: () => true, getElementById: () => ({ currentTabInfo: tab }) } };
+    const main = { ...window_like([], element), windowRoot: root, matchMedia: () => ({ matches: false }), document: { ...make_document([], element), get activeElement() { return active; }, hasFocus: () => true, getElementById: () => ({ currentTabInfo: tab }) } };
     const press = (key: string) => key_listener?.({ key, ctrlKey: false, altKey: false, metaKey: false, preventDefault() {}, stopPropagation() {} });
     return { main, press, focused };
 }
@@ -557,6 +563,28 @@ test("a context menu pick ends with context set, after the picked target took th
         press("Escape");
         await turn();
         assert.deepEqual(log, ['done {"windowId":7}']);
+        shutdown();
+        stop();
+    } finally {
+        platform.restore();
+    }
+});
+
+test("a context menu pick of a target whose focus() does nothing sends no context flag, so the menu of the old focus never opens", async () => {
+    const { main, press, focused } = done_setup(1, false);
+    const platform = stub_platform([main]);
+    try {
+        const { get_hints_api, shutdown } = await import("../src/chrome/parent_hints.ts");
+        const context = { extension: { windowManager: { getWrapper: (candidate: unknown) => (candidate === main ? { id: 7 } : null) }, messageManager: { convert: () => null }, tabManager: { getWrapper: () => null }, baseURI: { resolve: (path: string) => `moz-extension://x/${path}` } } };
+        const colors = { dark: { fill: "#000001", text: "#000002", shape: "" }, light: { fill: "#000003", text: "#000004", shape: "" } };
+        const api = get_hints_api(context).hints;
+        const done: unknown[] = [];
+        const stop = (api.onDone as unknown as { subscribe(listener: (value: unknown) => void): () => void }).subscribe((value) => void done.push(value));
+        await api.pick({ windowId: 7, colors, action: "context_menu" });
+        press(hint_labels(1)[0]!);
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.deepEqual(focused, [0], "the pick did call focus()");
+        assert.deepEqual(done, [{ windowId: 7 }], "the event carries no context flag");
         shutdown();
         stop();
     } finally {
