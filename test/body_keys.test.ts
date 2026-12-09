@@ -965,7 +965,7 @@ test("Space after a group with no hold flag falls to the root binding", async ()
 test("labels the body draws itself hide the held panel, and their end shows it again, by a pick, Escape or a scroll", async () => {
     const { window, held_reports } = await started();
     window.elements = [new StubElement(), new StubElement({ top: 40, left: 10, width: 50, height: 12 })];
-    for (const key of [";", " ", "c"]) window.press(key);
+    for (const key of [";", " ", "C"]) window.press(key);
     await settle();
     assert.deepEqual(held_reports, [";", "; held", "; held", ""], "no hints.onDone comes for these labels, so the body hides the panel itself");
     window.press("Escape");
@@ -974,7 +974,7 @@ test("labels the body draws itself hide the held panel, and their end shows it a
     await settle();
     window.fire("scroll");
     assert.deepEqual(held_reports.slice(-2), ["", "; held"]);
-    window.press("c");
+    window.press("C");
     await settle();
     window.press("a");
     assert.deepEqual(held_reports.slice(-3), ["; held", "", "; held"], "a pick ends the labels, and the hold stays");
@@ -991,7 +991,7 @@ test("labels the body draws with no hold leave the reports alone", async () => {
 
 test("a held pick whose body has nothing to label sends the held report again at once, since no labels will end", async () => {
     const { window, held_reports } = await started();
-    for (const key of [";", " ", "c"]) window.press(key);
+    for (const key of [";", " ", "C"]) window.press(key);
     await settle();
     assert.deepEqual(held_reports, [";", "; held", "; held", "; held"], "the hud hid the panel for the pick, and this brings it back");
 });
@@ -999,7 +999,7 @@ test("a held pick whose body has nothing to label sends the held report again at
 test("a keymap change while the body's own labels show drops the hidden hold, since the new matcher holds nothing", async () => {
     const { window, held_reports, change } = await started();
     window.elements = [new StubElement()];
-    for (const key of [";", " ", "c"]) window.press(key);
+    for (const key of [";", " ", "C"]) window.press(key);
     await settle();
     change(record());
     window.press("Escape");
@@ -1009,7 +1009,7 @@ test("a keymap change while the body's own labels show drops the hidden hold, si
 test("a blur while the body's own labels show ends the hold with no held report after the end", async () => {
     const { window, held_reports } = await started();
     window.elements = [new StubElement()];
-    for (const key of [";", " ", "c"]) window.press(key);
+    for (const key of [";", " ", "C"]) window.press(key);
     await settle();
     window.fire("blur");
     assert.ok(!held_reports.slice(4).some((report) => report.endsWith("held")), `${held_reports}`);

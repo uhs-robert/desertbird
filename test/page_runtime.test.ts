@@ -1109,10 +1109,10 @@ test("a held leaf that opens the command line ends the hold, and a held hint pic
     press(window, "c");
     assert.ok(!invocations().some((event) => event.command === "hint.window"), "c after the command line runs its root binding, no hint");
     events.length = 0;
-    for (const key of [";", " ", "c"]) press(window, key);
-    assert.equal(press(window, "c").cancelled, true, "the labels own the keys");
+    for (const key of [";", " ", "C"]) press(window, key);
+    assert.equal(press(window, "C").cancelled, true, "the labels own the keys");
     window.hints_done++;
-    press(window, "c");
+    press(window, "C");
     assert.deepEqual(invocations().map((event) => event.command), ["hint.window", "hint.window"]);
     assert.deepEqual(held_reports(events), [";", "; held", "; held", "; held"]);
 });

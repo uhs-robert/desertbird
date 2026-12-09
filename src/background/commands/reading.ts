@@ -75,7 +75,7 @@ export const reading: CommandGroup = {
         "<CS-g>": { id: "message.find_prev" },
         f: { id: "hint.pick", label: "Click link" },
         ";f": { id: "hint.pick", args: { action: "focus" }, label: "Focus link" },
-        ";c": { id: "hint.pick", args: { action: "activate" }, label: "Click link" },
+        ";C": { id: "hint.pick", args: { action: "activate" }, label: "Click link" },
         ";y": { id: "hint.pick", args: { action: "yank" }, label: "Copy link" },
     },
 };

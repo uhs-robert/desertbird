@@ -73,12 +73,12 @@ test("the root list orders letters, other keys, chords, then groups, and lists e
 });
 const leaf_of = (label: string) => ({ kind: "leaf" as const, label, steps: [step] });
 
-test("`;` is a prefix whose panel lists f, c and y, and each resolves to a pick with its action", () => {
+test("`;` is a prefix whose panel lists f, C and y, and each resolves to a pick with its action", () => {
     for (const [compiled, id] of [[compile_default_keymap().compiled.modes.normal, "hint.window"], [compile_tab_keymap("message").compiled.modes.normal, "hint.pick"]] as const) {
         const root = compiled as TreeBranch;
         const keys = which_key_panel(root, [";"], settings_with({}))?.rows.map((row) => row.key).sort();
-        assert.deepEqual(keys, id === "hint.window" ? [";", "c", "f", "y"] : ["c", "f", "y"]);
-        const actions = ["f", "c", "y"].map((key) => {
+        assert.deepEqual(keys, id === "hint.window" ? [";", "C", "f", "y"] : ["C", "f", "y"]);
+        const actions = ["f", "C", "y"].map((key) => {
             const node = branch_at(root, [";"])?.children[key];
             const step = node?.kind === "leaf" ? node.steps[0] : undefined;
             return step?.runs_in === undefined ? undefined : [step.invocation.id, step.invocation.args?.["action"]];
