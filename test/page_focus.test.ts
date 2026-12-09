@@ -11,7 +11,8 @@ function window_with(active: { localName: string } | null, browser: { isRemoteBr
         document: { activeElement: active, getElementById: () => ({ currentTabInfo: { mode: { name: mode }, browser: tab_browser } }) },
         addEventListener: (type: string, listener: () => void) => void listeners.set(type, listener),
         removeEventListener: (type: string) => void listeners.delete(type),
-        setTimeout: (run: () => void) => void run(),
+        // Runs the TabSelect tick at once, and leaves the startup poll (a 100 ms delay) unrun, since this stub's tab is a content tab that the poll waits out.
+        setTimeout: (run: () => void, ms: number) => void (ms === 0 && run()),
         clearTimeout: () => {},
         performance: { now: () => 500 },
     };
@@ -110,7 +111,7 @@ function startup_window(options: StartupOptions = {}) {
         threadTree: { table: { body: thread_body } },
         paneLayout: { folderPaneVisible: options.folder_pane_visible ?? true },
     };
-    const state = { active: options.active ?? "thread_body", mode: options.mode ?? "mail3PaneTab", has_tab: options.has_tab ?? true, pane: pane as typeof pane | null };
+    const state = { active: options.active ?? "thread_body", mode: options.mode ?? "mail3PaneTab", has_tab: options.has_tab ?? true, age_ms: options.age_ms ?? 500, pane: pane as typeof pane | null };
     const timers: (() => void)[] = [];
     const listeners = new Map<string, () => void>();
     const nodes = { thread_body, folder_tree, input: { localName: "input" }, none: null, body: { localName: "body" } };
@@ -121,7 +122,7 @@ function startup_window(options: StartupOptions = {}) {
             },
             getElementById: () => ({ currentTabInfo: state.has_tab ? { mode: { name: state.mode }, chromeBrowser: { contentWindow: state.pane } } : null }),
         },
-        performance: { now: () => options.age_ms ?? 500 },
+        performance: { now: () => state.age_ms },
         setTimeout: (run: () => void) => timers.push(run),
         clearTimeout: () => void (timers.length = 0),
         addEventListener: (type: string, listener: () => void) => void listeners.set(type, listener),
@@ -187,16 +188,61 @@ test("a hidden folder pane keeps the focus where it is", async () => {
     }
 });
 
-test("a front tab that is not a mail tab keeps the focus", async () => {
+test("a front tab that is not a mail tab is waited out, and the tree is focused when the mail tab is back", async () => {
     for (const mode of ["contentTab", "calendar", "chat", "mailMessageTab"]) {
         const first = startup_window({ mode });
         const hook = await hooked(first);
         try {
             assert.deepEqual(first.focused, [], mode);
+            assert.equal(first.timers.length, 1, mode);
+            first.timers.shift()!();
+            assert.equal(first.timers.length, 1, "still waiting while the tab stays in front");
+            first.state.mode = "mail3PaneTab";
+            first.timers.shift()!();
+            assert.deepEqual(first.focused, ["folders"], mode);
             assert.equal(first.timers.length, 0, mode);
         } finally {
             hook.stop();
         }
+    }
+});
+
+test("a non-mail tab that stays in front is given up after 30 s without a focus", async () => {
+    const first = startup_window({ mode: "contentTab" });
+    const hook = await hooked(first);
+    try {
+        first.state.age_ms = 31_000;
+        first.timers.shift()!();
+        first.state.mode = "mail3PaneTab";
+        assert.equal(first.timers.length, 0, "the poll stopped");
+        assert.deepEqual(first.focused, []);
+    } finally {
+        hook.stop();
+    }
+});
+
+test("accepted: a return to the mail tab with the thread list focused gives the tree the focus", async () => {
+    const first = startup_window({ mode: "contentTab", active: "thread_body" });
+    const hook = await hooked(first);
+    try {
+        first.state.mode = "mail3PaneTab";
+        first.timers.shift()!();
+        assert.deepEqual(first.focused, ["folders"]);
+    } finally {
+        hook.stop();
+    }
+});
+
+test("focus the user moved during the wait for the mail tab stays", async () => {
+    const first = startup_window({ mode: "contentTab", active: "input" });
+    const hook = await hooked(first);
+    try {
+        first.state.mode = "mail3PaneTab";
+        first.timers.shift()!();
+        assert.deepEqual(first.focused, []);
+        assert.equal(first.timers.length, 0);
+    } finally {
+        hook.stop();
     }
 });
 
