@@ -431,16 +431,35 @@ async function run_message_scripts(instance, ctx) {
   check(app, kind, "message window header: m s flags the message of the window", flagged_ids(state).includes(plain_id), `flagged ${JSON.stringify(flagged_ids(state))}`);
   await flag_keys(plain_id, false);
   const header_scroll = body_state(await instance.ask("state")).scroll_y;
-  for (const key of ["/", "H", "n", "N"]) await instance.press([key]);
+  await instance.press(["H"]);
   await sleep(1500);
   state = await instance.ask("state");
-  await shot("message_window_header_unbound", "message window header after /, H, n and N: nothing changed, no notification, no command line");
-  check(app, kind, "message window header: /, H, n and N do nothing and the window stays", state.windows.some((window) => window.type === "messageDisplay") && body_state(state).scroll_y === header_scroll, `windows ${JSON.stringify(state.windows.map((window) => window.type))}, scrollY ${header_scroll} then ${body_state(state).scroll_y}`);
+  await shot("message_window_header_unbound", "message window header after H: nothing changed, no notification, no command line");
+  check(app, kind, "message window header: H does nothing and the window stays", state.windows.some((window) => window.type === "messageDisplay") && body_state(state).scroll_y === header_scroll, `windows ${JSON.stringify(state.windows.map((window) => window.type))}, scrollY ${header_scroll} then ${body_state(state).scroll_y}`);
   // The main window and a compose window take the focus from the header. The window gives it back to the header, else F6 moves it there again.
   const focus_header = async () => {
     await focus_message_window();
     if (body_state(await fresh_body(message_window_id, "a report of the message window after it took the focus back")).has_focus !== false) await header_focus("message window again", message_window_id);
   };
+  // The header takes the find keys of the window, with the pattern of the find above. Clicks in the body since then moved the selection, so n goes to a marker below it and N to the other one. `/` then finds from the top again.
+  {
+    const header_keys = async (args, wait) => body_state(await key_and_state(instance, args, wait));
+    let body = await header_keys(["n"], scroll_is("n in the header to go to a marker", (current) => current.selection === "marker" && current.scroll_y > header_scroll));
+    const after_n = body.scroll_y;
+    check(app, kind, "message window header: n goes to the next match and the focus stays in the header", body.selection === "marker" && after_n > header_scroll && body.has_focus === false, `scrollY ${header_scroll} then ${after_n}, has_focus ${body.has_focus}`);
+    body = await header_keys(["N"], scroll_is("N in the header to go to the other marker", (current) => current.selection === "marker" && !near(current.scroll_y, after_n)));
+    const after_N = body.scroll_y;
+    check(app, kind, "message window header: N goes to the other match", body.selection === "marker" && !near(after_N, after_n), `scrollY ${after_n} then ${after_N}`);
+    const [first, second] = [Math.min(after_n, after_N), Math.max(after_n, after_N)];
+    if (near(after_N, first)) await header_keys(["n"], scrolls_near(second));
+    await instance.press(["/"]);
+    await sleep(1500);
+    await shot("message_window_header_find_line", "message window header after /: the command line shows find");
+    await instance.press(["marker"]);
+    body = await header_keys(["-k", "Return"], scrolls_near(first));
+    check(app, kind, "message window header: / opens the find line and the find selects the first match", body.selection === "marker" && near(body.scroll_y, first), `scrollY ${body.scroll_y}, first match at ${first}`);
+    await focus_header();
+  }
   await window_app_keys("message window header", [[[",", "h"], "help", is_own_page("help/home.html")], [[",", "?"], "help", is_own_page("help/home.html")], [["g", "p", "a"], "add-ons", (address) => address === "about:addons"], [["g", "p", "t"], "themes", (address) => address === "about:addons"]], focus_header);
 
   // A second message window. Both hook the same pages bundle, which keeps one half-typed sequence: g in one window and g in the other must not make g g.

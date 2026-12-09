@@ -96,8 +96,7 @@ function setup(window_count = 1) {
         }),
         message_ids_of: (window) => [window.message_id],
         shows_message: (window) => window.situation === "message",
-        // The real `run_scroll` has no action for the find steps (page_actions test).
-        scroll: (_window, id, count) => (scrolls.push([id, count]), !id.startsWith("message.find_")),
+        scroll: (_window, id, count) => void scrolls.push([id, count]),
         on_tab_select(window, listener) {
             window.tab_listeners.add(listener);
             return () => void window.tab_listeners.delete(listener);
@@ -408,7 +407,7 @@ test("in a message tab a plain key with no binding is cancelled, so Thunderbird'
     assert.equal(invocations().length, 0);
 });
 
-test("in a message tab the find key opens no line, and f sends hint.window with the tab's message and holds the plain keys", () => {
+test("in a message tab the find key opens the find line, and f sends hint.window with the tab's message and holds the plain keys", () => {
     const { windows, runtime, invocations } = setup();
     runtime.install(tree(), ["hint.window"]);
     const window = windows[0]!;
@@ -417,7 +416,7 @@ test("in a message tab the find key opens no line, and f sends hint.window with 
     press(window, ";");
     press(window, "y");
     assert.equal(press(window, "a").cancelled, true, "the hold swallows a key typed before the labels take the keys");
-    assert.deepEqual(invocations().map((event) => [event.command, event.args, event.messageIds]), [["hint.window", { action: "yank" }, [42]]]);
+    assert.deepEqual(invocations().map((event) => [event.command, event.args, event.messageIds]), [["cmdline.open", { text: "find " }, [42]], ["hint.window", { action: "yank" }, [42]]]);
 });
 
 test("the page tree and the message tree keep separate half-typed sequences", () => {
@@ -434,7 +433,7 @@ test("the page tree and the message tree keep separate half-typed sequences", ()
     assert.deepEqual(scrolls.map(([id]) => id), ["page.top"]);
 });
 
-test("a message window header takes the message mode tree: j scrolls, m s flags, q closes, f labels through the background, z i zooms, and the tab, pane and find keys do nothing while : opens the command line", () => {
+test("a message window header takes the message mode tree: j scrolls, n and N find, m s flags, q closes, f labels through the background, z i zooms, : and / open the command line, and the tab and pane keys do nothing", () => {
     const { windows, runtime, scrolls, invocations, pending } = setup();
     runtime.install(tree(), ["hint.window"]);
     const window = windows[0]!;
@@ -446,9 +445,8 @@ test("a message window header takes the message mode tree: j scrolls, m s flags,
     for (const key of ["J", "K", ":", "/", "H", "n", "N"]) (assert.equal(press(window, key).cancelled, true, `${key} is swallowed`), window.show_message(43), (window.message_id = 42));
     for (const key of ["t", "0", "g", "f", "z", "a", "z", "i"]) press(window, key);
     press(window, "f");
-    // `n` and `N` reach the scroll dep, and the real `run_scroll` has no action for them (page_actions test), so the header finds nothing.
     assert.deepEqual(scrolls.map(([id]) => id), ["message.scroll_down", "message.find_next", "message.find_prev"]);
-    assert.deepEqual(invocations().map((event) => [event.command, event.messageIds]), [["msg.flag", [42]], ["tab.close", [42]], ["step.message", [42]], ["step.message", [42]], ["cmdline.open", [42]], ["zoom.by", [42]], ["hint.window", [42]]]);
+    assert.deepEqual(invocations().map((event) => [event.command, event.messageIds]), [["msg.flag", [42]], ["tab.close", [42]], ["step.message", [42]], ["step.message", [42]], ["cmdline.open", [42]], ["cmdline.open", [42]], ["zoom.by", [42]], ["hint.window", [42]]]);
     assert.ok(pending().filter((event) => event.keys.length > 0).every((event) => event.source === "window"));
 });
 
@@ -1339,16 +1337,15 @@ test("a message that shows in another window keeps this window's sequence", () =
     assert.deepEqual(context.invocations().map((event) => event.command), ["msg.delete"]);
 });
 
-test("with the focus in a body that runs the body script, the find keys and a plain key no sequence takes go on to it", () => {
-    const { window, scrolls, commands } = message_setup();
-    window.situation = "body";
-    for (const key of ["n", "N", "/"]) assert.deepEqual(press(window, key), { cancelled: false, stopped: false }, key);
-    assert.deepEqual(press(window, "j"), { cancelled: true, stopped: true }, "the scroll keys stay this runtime's");
-    press(window, "u");
-    assert.deepEqual(commands(), ["msg.undo 42"]);
-    press(window, "d");
-    assert.equal(press(window, "/").cancelled, true, "a plain key that ends a sequence is cancelled");
-    assert.deepEqual(scrolls.map(([id]) => id), ["message.find_next", "message.find_prev", "message.scroll_down"]);
+test("with the focus in a body that runs the body script, this runtime takes the find keys, the find line key and a plain key no sequence takes, and none goes on to the script", () => {
+    for (const in_window of [true, false]) {
+        const { window, scrolls, commands } = message_setup(in_window);
+        window.situation = "body";
+        for (const key of ["n", "N", "/", "X", "j"]) assert.deepEqual(press(window, key), { cancelled: true, stopped: true }, key);
+        assert.deepEqual(press(window, "g", { ctrlKey: true }), { cancelled: true, stopped: true }, "Ctrl+G");
+        assert.deepEqual(scrolls.map(([id]) => id), ["message.find_next", "message.find_prev", "message.scroll_down", "message.find_next"]);
+        assert.deepEqual(commands(), ["cmdline.open 42"]);
+    }
 });
 
 test("insert mode in a body that runs the body script keeps every key from that script but leaves it to Thunderbird, and Escape still ends it", () => {

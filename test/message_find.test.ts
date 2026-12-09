@@ -11,12 +11,16 @@ import type { KeysInvocation } from "../src/shared/protocol.ts";
 import type { MessageFindApi } from "../src/background/handlers/message_find.ts";
 
 const find = (pattern: unknown) => ({ command: "search.message", args: { pattern } as never, count: 1, windowId: 3, messageIds: [] });
+const find_word = (direction?: string) => ({ command: "search.word", args: (direction ? { direction } : {}) as never, count: 1, windowId: 3, messageIds: [] });
 const notifications = (calls: string[]) => calls.filter((call) => call.startsWith("notify"));
 
-/** The router with the find API added to the fake: the tab list and the body script's answer. */
-function find_router(reply: { found: boolean; word?: string; other?: boolean } | "none" | "throws", tabs: { id?: number }[] = [{ id: 7 }]) {
+type ChromeReply = { found: boolean; word?: string; other?: boolean } | null;
+
+/** The router with the find API added to the fake: the tab list, the body script's answer and the answer of `pages.find`, which is null (a tab pages.js does not find in) unless given. */
+function find_router(reply: { found: boolean; word?: string; other?: boolean } | "none" | "throws", tabs: { id?: number }[] = [{ id: 7 }], chrome_reply: ChromeReply = null) {
     const base = fake_api();
     const sent: string[] = [];
+    const pages_api: MessageFindApi["pages"] = { find: async (args) => (sent.push(`pages ${JSON.stringify(args)}`), chrome_reply) };
     const tabs_api: MessageFindApi["tabs"] = {
         query: async (query) => (base.calls.push(`tabs.query ${query.windowId}`), tabs),
         sendMessage: async (tab_id, message) => {
@@ -25,7 +29,7 @@ function find_router(reply: { found: boolean; word?: string; other?: boolean } |
             return reply === "none" ? undefined : reply;
         },
     };
-    const router = create_router(registry, { ...base.api, tabs: tabs_api } as never);
+    const router = create_router(registry, { ...base.api, tabs: tabs_api, pages: pages_api } as never);
     return { router, calls: base.calls, sent };
 }
 
@@ -39,11 +43,28 @@ test("search.message is a background command named find with one required text p
     assert.equal(check_args(command, { pattern: 4 as never }).ok, false);
 });
 
-test("the handler sends the pattern to the body script of the front tab", async () => {
+test("the handler asks pages.js first and sends the pattern to the body script of the front tab when pages.js has no message to search", async () => {
     const { router, sent, calls } = find_router({ found: true });
     await router.run(find("invoice"));
-    assert.deepEqual(sent, ['7 {"type":"body.find","pattern":"invoice"}']);
+    assert.deepEqual(sent, ['pages {"windowId":3,"pattern":"invoice"}', '7 {"type":"body.find","pattern":"invoice"}']);
     assert.deepEqual(notifications(calls), []);
+});
+
+test("a message tab or a message window finds through pages.js alone, and its answer refuses as the body script's does", async () => {
+    const found = find_router("throws", [{ id: 7 }], { found: true });
+    await found.router.run(find("invoice"));
+    await found.router.run(find_word("backward"));
+    assert.deepEqual(found.sent, ['pages {"windowId":3,"pattern":"invoice"}', 'pages {"windowId":3,"backwards":true}']);
+    for (const [chrome_reply, run, expected] of [
+        [{ found: false }, find("zzz"), '"zzz" is not in the message.'],
+        [{ found: false, word: "" }, find_word(), "Select a word or find one first."],
+        [{ found: true, word: "cat", other: false }, find_word(), '"cat" has no other match.'],
+    ] as const) {
+        const setup = find_router("throws", [{ id: 7 }], chrome_reply);
+        await setup.router.run(run);
+        assert.deepEqual(notifications(setup.calls), [`notify ${expected}`]);
+        assert.ok(setup.sent.every((line) => line.startsWith("pages ")), "no send to the tab");
+    }
 });
 
 test("no match, no message and no tab each end in a notification", async () => {
@@ -58,14 +79,12 @@ test("no match, no message and no tab each end in a notification", async () => {
     }
 });
 
-const find_word = (direction?: string) => ({ command: "search.word", args: (direction ? { direction } : {}) as never, count: 1, windowId: 3, messageIds: [] });
-
 test("search.word sends the direction of the key to the body script and refuses with no word or no other match", async () => {
     const forward = find_router({ found: true, word: "cat", other: true });
     await forward.router.run(find_word());
     const backward = find_router({ found: true, word: "cat", other: true });
     await backward.router.run(find_word("backward"));
-    assert.deepEqual([...forward.sent, ...backward.sent], ['7 {"type":"body.find","source":"word","backwards":false}', '7 {"type":"body.find","source":"word","backwards":true}']);
+    assert.deepEqual([...forward.sent, ...backward.sent], ['pages {"windowId":3,"backwards":false}', '7 {"type":"body.find","source":"word","backwards":false}', 'pages {"windowId":3,"backwards":true}', '7 {"type":"body.find","source":"word","backwards":true}']);
     assert.deepEqual([...notifications(forward.calls), ...notifications(backward.calls)], []);
     for (const [setup, expected] of [
         [find_router({ found: false, word: "" }), "Select a word or find one first."],
