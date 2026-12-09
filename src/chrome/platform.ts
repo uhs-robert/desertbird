@@ -19,6 +19,8 @@ export interface MainWindow extends KeyTarget {
     removeEventListener(type: "blur" | "focusin" | "focusout", listener: () => void, capture: boolean): void;
     matchMedia(query: string): { matches: boolean; addEventListener(type: "change", listener: () => void): void; removeEventListener(type: "change", listener: () => void): void };
     document: FocusDocument & { getElementById(id: string): unknown; hasFocus(): boolean; readyState: string };
+    setTimeout(callback: () => void, ms: number): unknown;
+    clearTimeout(timer: unknown): void;
 }
 
 export interface ExtensionContext {

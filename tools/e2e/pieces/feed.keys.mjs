@@ -1,4 +1,4 @@
-// DesertBird keys in a feed item that loads its web page (#270), in the mail tab's reading pane, a message tab and a message window. The `feed` profile kind holds 40 feed items whose `Content-Base` is a page of this piece's local server, and the page reports its keys, scroll and field text to the server. Each row runs on a fresh view of a fresh item. A key from the page's process never deletes, archives, moves, snoozes or undoes, so `d d` must leave the item in place.
+// DesertBird keys in a feed item that loads its web page (#270, find and link labels #282), in the mail tab's reading pane, a message tab and a message window. The `feed` profile kind holds 40 feed items whose `Content-Base` is a page of this piece's local server, and the page reports its keys, scroll and field text to the server. Each row runs on a fresh view of a fresh item. A key from the page's process never deletes, archives, moves, snoozes or undoes, so `d d` must leave the item in place.
 // Run it alone with `E2E_KINDS=feed`, or one view with `E2E_ONLY=feed_pane` (`feed_tab`, `feed_window`, `feed_step`).
 import http from "node:http";
 import { sleep } from "../predicates.mjs";
@@ -17,9 +17,19 @@ addEventListener("keydown", (event) => report("keydown", { key: event.key }), tr
 addEventListener("scroll", () => report("scroll"));
 field.addEventListener("input", () => report("input"));
 addEventListener("pageshow", () => report("pageshow"));
+addEventListener("hashchange", () => report("hashchange", { hash: location.hash }));
+// Gecko's finder selects its match in the page. The page reports a changed selection and the page position of its match, which tells the first marker from the second.
+let last_selection = "";
+setInterval(() => {
+  const selection = getSelection();
+  const sel_y = selection.rangeCount ? Math.round(selection.getRangeAt(0).getBoundingClientRect().top + scrollY) : -1;
+  const now = String(selection) + "@" + sel_y;
+  if (now !== last_selection) report("selection", { selected: String(selection), sel_y, scroll_y: Math.round(scrollY) });
+  last_selection = now;
+}, 200);
 if (Number(query.get("item")) >= ${FOCUS_ITEMS_FROM}) field.focus();
 `;
-const page_html = () => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Feed page</title></head><body><input id="field"><div style="height:5000px">Tall feed page.</div><script>${PAGE_SCRIPT}</script></body></html>`;
+const page_html = () => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Feed page</title></head><body><a id="link" href="#hinted">Link</a> <input id="field"><p>The first marker sits here.</p><div style="height:5000px">Tall feed page.</div><p>The second marker sits here.</p><script>${PAGE_SCRIPT}</script></body></html>`;
 const feed_xml = (port) => `<?xml version="1.0"?><rss version="2.0"><channel><title>Fixture feed</title><link>http://127.0.0.1:${port}/</link><description>x</description></channel></rss>`;
 
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta"]);
@@ -158,6 +168,39 @@ async function run_feed(instance, ctx, part) {
       if (view === "pane") await shot("feed_pane_after_dd", "the mail tab after d d in a feed page: the item still shows and is listed");
     }
     {
+      // The first target of the page is its link, so its label is the first of the alphabet.
+      const { item } = await open(view);
+      const from = log.length;
+      await press_all([["f"]]);
+      await sleep(1000);
+      if (view === "pane") await shot("feed_pane_labels", "the mail tab after f on a feed page: the page's link and field are labelled, the header has no labels");
+      await press_all([["a"]]);
+      const hit = await wait_log(from, (entry) => entry.kind === "hashchange" && entry.item === String(item), 8000);
+      check(app, kind, `${view}: f and a label open the feed page's link`, hit !== null, `page saw ${JSON.stringify(keys_since(from))}`);
+    }
+    {
+      const { item } = await open(view);
+      const find_in_page = async (keys, wanted, what) => {
+        const from = log.length;
+        await press_all(keys, 150);
+        const seen = await wait_log(from, (entry) => entry.kind === "selection" && entry.item === String(item) && wanted(entry), 8000);
+        check(app, kind, `${view}: ${what}`, seen !== null, `selections ${JSON.stringify(log.slice(from).filter((entry) => entry.kind === "selection").map((entry) => [entry.selected, entry.sel_y]))}`);
+        return seen;
+      };
+      const at_first = (entry) => entry.selected.toLowerCase() === "marker" && entry.sel_y >= 0 && entry.sel_y < 1000;
+      const at_second = (entry) => entry.selected.toLowerCase() === "marker" && entry.sel_y > 3000;
+      await press_all([["/"]]);
+      await sleep(1500);
+      await instance.press(["marker"]);
+      await find_in_page([["-k", "Return"]], at_first, "/marker selects the first marker of the feed page");
+      if (view === "pane") await shot("feed_pane_find", "the mail tab after /marker in a feed page: the first marker is selected");
+      await find_in_page([["n"]], at_second, "n goes to the second marker");
+      await find_in_page([["n"]], at_first, "n wraps to the first marker");
+      await find_in_page([["N"]], at_second, "N wraps back to the second marker");
+      await find_in_page([["*"]], at_first, "* takes the word of the match and goes on, wrapping to the first marker");
+      await find_in_page([["#"]], at_second, "# goes back to the second marker");
+    }
+    {
       await open(view, { focus: true });
       const from = log.length;
       await press_all([["j"], ["k"], ["d"]], 100);
@@ -184,6 +227,25 @@ async function run_feed(instance, ctx, part) {
     note(app, kind, "window: J j j typed fast", JSON.stringify({ loaded: loaded?.item ?? null, scrolled, old_page_scroll: scroll_since(step_from, next?.item), old_page_saw: log.slice(step_from).filter((entry) => entry.kind === "keydown" && entry.item === next?.item).map((entry) => entry.key) }));
     check(app, kind, "window: j typed while the next feed page loads scrolls that page", loaded !== null && scrolled > 0, `loaded ${loaded?.item}, scroll ${scrolled}`);
     await shot("feed_window_after_Jjj", "the message window after J j j: the next feed page, scrolled");
+    // The finder stays with the browser when the page changes: a find on this page, J to the next, and n finds the last pattern on the page J loads.
+    {
+      const here = loaded?.item;
+      await press_all([["/"]]);
+      await sleep(1500);
+      await instance.press(["marker"]);
+      await press_all([["-k", "Return"]]);
+      const first_find = await wait_log(step_from, (entry) => entry.kind === "selection" && entry.item === here && entry.selected.toLowerCase() === "marker", 8000);
+      check(app, kind, "window: /marker finds in the page J loaded", first_find !== null);
+      const swap_from = log.length;
+      // The labels of the old page cannot be in the way here: a J typed under labels is a hint typo and steps nothing, so the swap under labels is the child's `pagehide`, which the unit tests of the child cover.
+      await press_all([["J"]]);
+      const swapped = await wait_log(swap_from, (entry) => entry.kind === "pageshow" && entry.item !== here, 10000);
+      await sleep(2500);
+      const n_from = log.length;
+      await press_all([["n"]]);
+      const found = await wait_log(n_from, (entry) => entry.kind === "selection" && entry.item === swapped?.item && entry.selected.toLowerCase() === "marker", 8000);
+      check(app, kind, "window: n after J finds the last pattern on the next feed page", swapped !== null && found !== null, `swapped to ${swapped?.item}, selections ${JSON.stringify(log.slice(n_from).filter((entry) => entry.kind === "selection").map((entry) => [entry.item, entry.selected]))}`);
+    }
     const window_open = async () => message_windows(await instance.ask("state")).some((window) => window.id === window_id);
     const insert_from = log.length;
     await press_all([["i"], ["j"], ["-k", "Escape"]]);

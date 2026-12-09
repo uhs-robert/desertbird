@@ -80,8 +80,7 @@ interface PickMainWindow extends ListenerTarget, HintWindow {
 type MessageDocument = HintWindow & ListenerTarget & { document: HintWindow["document"] & { getElementById(id: string): unknown } };
 
 /** The `#messagepane` browser of a message, inside its `about:message`. */
-interface MessagePane {
-    isRemoteBrowser?: boolean;
+interface MessagePane extends Pick<PageBrowser, "isRemoteBrowser" | "browsingContext" | "focus"> {
     contentDocument?: unknown;
     contentWindow: HintWindow & ListenerTarget;
 }
@@ -154,9 +153,31 @@ function message_document_of(main: PickMainWindow, tab: FrontTab | null | undefi
     return reading?.contentWindow ?? null;
 }
 
+/** The page actor of a remote browser, or undefined when the browser has none that is on (a local page, the add-on's own pages, a stopped actor). */
+function page_actor_of(browser: Pick<PageBrowser, "isRemoteBrowser" | "browsingContext"> | null | undefined): PageActor | undefined {
+    const actor = browser?.isRemoteBrowser ? browser.browsingContext?.currentWindowGlobal?.getExistingActor("DesertBirdPage") : undefined;
+    return actor?.on ? actor : undefined;
+}
+
+/** The page's own child labels a remote page and answers with the count alone. The child ends the labels on a pick, a key, a scroll, a click and a page change (the pagehide of a feed page's swap too), and on the state push that a tab change, a window blur or a shutdown sends it. */
+async function label_in_actor(browser: Pick<PageBrowser, "focus">, actor: PageActor, scheme: LabelPaint, action: HintAction | undefined, letters: string | undefined): Promise<number> {
+    end_pick();
+    // The child reads the keys of its page only while the page has the focus. After the command line, say, the focus is in the window.
+    browser.focus();
+    try {
+        return (await actor.sendQuery("DesertBird:Hints", { scheme, action, letters })) as number;
+    } catch {
+        // The tab closed or its page went before the child answered.
+        return 0;
+    }
+}
+
 /** Labels the header of `message` and its body, or the header alone when the body is remote (a feed shown as a web page) or not loaded. */
-function pick_in_message(main: PickMainWindow, window_id: number, message: MessageDocument, scheme: LabelPaint, action: HintAction | undefined, hint_keys: string[][], hint_letters?: string): number {
+function pick_in_message(main: PickMainWindow, window_id: number, message: MessageDocument, scheme: LabelPaint, action: HintAction | undefined, hint_keys: string[][], hint_letters?: string): number | Promise<number> {
     const pane = message.document.getElementById("messagepane") as MessagePane | null;
+    // A feed item's web page: only its links get labels, as in a web page tab. One label set cannot span two processes.
+    const actor = pane && page_actor_of(pane);
+    if (actor) return label_in_actor(pane, actor, scheme, action, hint_letters);
     const body = pane && !pane.isRemoteBrowser && pane.contentDocument ? pane.contentWindow : null;
     // The Enter waits for the end of the key that picked, and goes only to the picked element while it holds the focus.
     const open = (picked: unknown) => void main.setTimeout(() => focus_chain(main.document as unknown as FocusDocument).at(-1) === picked && focus_is_picked_target(main as unknown as EnterWindow) && press_enter(main as unknown as EnterWindow), 0);
@@ -184,19 +205,8 @@ export function get_hints_api(context: HintsContext) {
                     return start_pick(pick_host(main, windowId, [main, pane, ...(reading ? [reading] : [])]), collect_targets(main, pane), scheme, action, hintKeys, hintLetters);
                 }
                 const browser = tab.browser ?? tab.chromeBrowser;
-                const actor = browser?.isRemoteBrowser ? browser.browsingContext?.currentWindowGlobal?.getExistingActor("DesertBirdPage") : undefined;
-                if (actor?.on) {
-                    // The page's own child labels a remote page and answers with the count alone. The child ends the labels on a pick, a key, a scroll, a click and a page change, and on the state push that a tab change, a window blur or a shutdown sends it.
-                    end_pick();
-                    // The child reads the keys of its page only while the page has the focus. After the command line, say, the focus is in the window.
-                    browser!.focus();
-                    try {
-                        return (await actor.sendQuery("DesertBird:Hints", { scheme, action, letters: hintLetters })) as number;
-                    } catch {
-                        // The tab closed or its page went before the child answered.
-                        return 0;
-                    }
-                }
+                const actor = page_actor_of(browser);
+                if (actor) return label_in_actor(browser!, actor, scheme, action, hintLetters);
                 const page = (browser?.contentDocument ? browser.contentWindow : null) ?? null;
                 return start_pick(pick_host(main, windowId, [main, ...(page ? [page] : [])]), collect_page_targets(main, page), scheme, action, hintKeys, hintLetters);
             }),
