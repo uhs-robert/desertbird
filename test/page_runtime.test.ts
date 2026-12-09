@@ -1395,7 +1395,7 @@ test("no wait opens in the mail tab, a page tab or an unknown window", () => {
     assert.deepEqual(commands(), ["msg.flag 42"]);
 });
 
-test("a wait for a refused move ends at the 1 s cap and then runs the keys late, never lost", () => {
+test("a wait for a refused move ends at the 1 s cap, and keys typed past the cap are dropped from the wait and run at once", () => {
     const { window, runtime, commands, advance } = message_setup();
     runtime.wait_for_load(7, "msg.move");
     for (const key of ["m", "s"]) press(window, key);

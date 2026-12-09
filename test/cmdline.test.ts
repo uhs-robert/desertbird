@@ -692,6 +692,22 @@ test("the run opens the load wait after the line closes and before the command r
     }
 });
 
+test("a wait that throws at once still lets the command run", async () => {
+    const ran: string[] = [];
+    const { api } = fake_api({ experiment: true, messages: [], tags: [], folders: [] });
+    const service = create_cmdline_service({ registry, sources, read_prompt: async () => "caret", read_widgets: async () => [], overlay: api.overlay, history: { record: async () => {} }, search_history: { record: async () => {} }, search: { type: async () => ({ stale: true }), commit: async () => {}, cancel: async () => {} }, pages: { waitForLoad: () => { throw new Error("sync"); } }, run: async (invocation) => void ran.push(invocation.command) });
+    service.begin(3, { message_ids: [], text: "" });
+    const errors = console.error;
+    console.error = () => undefined;
+    try {
+        assert.equal((await ask<CmdlineRunResult>(service, { type: "cmdline.run", windowId: 3, text: "msg.archive" })).ok, true);
+        await settle();
+    } finally {
+        console.error = errors;
+    }
+    assert.deepEqual(ran, ["msg.archive"]);
+});
+
 test("a line that is not a command opens no wait", async () => {
     const waits: string[] = [];
     const { api } = fake_api({ experiment: true, messages: [], tags: [], folders: [] });
