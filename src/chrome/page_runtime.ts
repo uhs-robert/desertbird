@@ -335,7 +335,7 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
                 const wait = wait_of(window as Window);
                 end_key_list(window as Window);
                 hooked.get(window as Window)?.reset_typing();
-                if (wait?.for_page) replay(window as Window, wait.keys);
+                if (wait && (wait.for_page || String(deps.message_ids_of(window as Window)) !== wait.shown)) replay(window as Window, wait.keys);
             }
         },
         install(trees, hold = []) {
