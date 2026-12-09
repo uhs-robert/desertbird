@@ -148,3 +148,9 @@ test("a window resize makes the page send its height again, so the answer carrie
     await settle();
     assert.deepEqual(page.resizes(), [100, 100]);
 });
+
+test("the page gives the list the name share the style reads", async () => {
+    const page = await open_page();
+    await settle();
+    assert.equal(page.window.document.getElementById("list")!.style.getPropertyValue("--desertfox-name-share"), "60%");
+});

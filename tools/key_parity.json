@@ -50,7 +50,7 @@
     {"keys": ["<Space>"], "kind": "desertbird_only", "reason": "Thread list selection toggle."},
     {"keys": ["em", "eM", "eE", "er", "gf"], "kind": "desertbird_only", "reason": "Pane keys with no DesertFox counterpart: focus the message pane, show or hide a pane, the resize mode, and the folder pane focus on gf."},
     {"keys": ["gm", "gM"], "kind": "desertbird_only", "reason": "Get new mail, for the selected account and for all accounts. DesertFox has no mail to fetch."},
-    {"keys": [";C"], "kind": "desertfox_only", "reason": "DesertFox opens the page context menu from a hint pick. Thunderbird has no page hints in the mail tab."},
+    {"keys": [";C"], "kind": "desertfox_only", "reason": "DesertFox moved its browser chrome hints here. DesertBird keeps them on ;c."},
     {"keys": [";c"], "kind": "desertbird_only", "reason": "DesertBird keeps ;c on the chrome hints. DesertFox moved them to ;C and put the context menu on ;c."},
     {"keys": [",m"], "kind": "desertbird_only", "reason": "The context menu key, under the shared comma prefix."}
   ]
