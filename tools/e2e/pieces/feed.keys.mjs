@@ -1,8 +1,7 @@
 // DesertBird keys in a feed item that loads its web page (#270), in the mail tab's reading pane, a message tab and a message window. The `feed` profile kind holds 40 feed items whose `Content-Base` is a page of this piece's local server, and the page reports its keys, scroll and field text to the server. Each row runs on a fresh view of a fresh item. A key from the page's process never deletes, archives, moves or snoozes, so `d d` must leave the item in place.
-// Opt-in: it has no weight yet. Run it with `E2E_KINDS=feed E2E_ONLY=keys`.
+// Run it alone with `E2E_KINDS=feed`.
 import http from "node:http";
 import { sleep } from "../predicates.mjs";
-import { LONG_PIECE_DEADLINE_S } from "../registry.mjs";
 
 export const areas = ["message_body", "web", "pages"];
 
@@ -204,8 +203,8 @@ async function run_feed(instance, ctx) {
 export const piece = {
   kind: "feed",
   section: "keys",
-  opt_in: true,
-  deadline_s: LONG_PIECE_DEADLINE_S,
+  // Each of its 17 rows opens a fresh view on a fresh item and waits for the page, so it runs about 310 s, past LONG_PIECE_DEADLINE_S.
+  deadline_s: 480,
   before_start: async () => ((fixture = await start_server()), null),
   run: async (instance, ctx) => {
     try {
