@@ -19,7 +19,7 @@ export const KEYMAP_STORAGE_KEY = "desertbird_compiled_keymap";
 /**
  * The handoff between the page script of an own page and the chrome runtimes. The page script sets this attribute on the root element of the page once it holds its keymap and listens for keys.
  * While the runtimes see it on the innermost focused document they can read, they leave the keys to the page script.
- * The handoff is a marker and not an Experiment verb, so the verb table stays fixed. A mail can carry the same attribute in its own markup. That costs nothing but Thunderbird's single-key shortcuts firing in that mail.
+ * The handoff is a marker and not an Experiment verb, so the verb table stays fixed. A mail can carry the same attribute in its own markup, so the window handler does not read it in a message, where no own page shows.
  */
 export const BODY_SCRIPT_LIVE_ATTRIBUTE = "data-desertbird-keys";
 

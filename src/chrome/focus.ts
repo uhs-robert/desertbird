@@ -109,7 +109,7 @@ export const hints_done = (document: FocusDocument): number => Number(document.d
 export const overlay_is_loading = (document: FocusDocument): boolean => innermost_focus(document)?.id === OVERLAY_LOADING_ID;
 
 // A key is typing when the event target, the original target or the focused element is a text field. The composed path is not asked: seen from the top window it starts at the browser that holds about:3pane, whatever has focus inside.
-const typed_into = (event: KeyEventTargets, document: FocusDocument): boolean => [event.target, event.originalTarget, innermost_focus(document)].some((candidate) => is_typing_element(candidate as FocusNode | null));
+export const typed_into = (event: KeyEventTargets, document: FocusDocument): boolean => [event.target, event.originalTarget, innermost_focus(document)].some((candidate) => is_typing_element(candidate as FocusNode | null));
 
 /** A key is typing when it goes to a text field, to the overlay's browser or to an own page that runs the page script. */
 export const is_typing = (event: KeyEventTargets, document: FocusDocument): boolean => typed_into(event, document) || body_script_is_live(document);

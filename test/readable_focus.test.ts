@@ -108,3 +108,13 @@ test("the reading pane's text field is a field, a body of another process is rem
     const about_3pane = (inner: FocusNode) => document_with({ localName: "browser", contentDocument: { activeElement: inner, documentElement: ROOT } });
     for (const inner of [{ localName: "tbody" }, { id: "folderTree" }, { localName: "browser", id: "webBrowser", contentDocument: null }]) assert.equal(situation_of(about_3pane(inner), MAIL_TAB, event()), "pass", JSON.stringify(inner));
 });
+
+// A mail can set any attribute on its root, the page script's marker among them. Thunderbird's single-key shortcuts would then act on the message.
+test("a message body whose root carries the page script's marker stays the pane or a message, while an own page in a page tab is typing", () => {
+    const marked = { hasAttribute: (name: string) => name === "data-desertbird-keys" };
+    const body = { localName: "browser", id: "messagepane", contentDocument: { activeElement: null, body: { localName: "body" }, documentElement: marked } };
+    assert.equal(situation_of(reading_pane_document(body), MAIL_TAB, event()), "pane");
+    assert.equal(situation_of(document_with(body), { mode: "mailMessageTab", browser_is_remote: false }, event()), "message");
+    const own_page = { localName: "browser", contentDocument: { activeElement: null, documentElement: marked } };
+    assert.equal(situation_of(document_with(own_page), { mode: "contentTab", browser_is_remote: false }, event()), "typing");
+});
