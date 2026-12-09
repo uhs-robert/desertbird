@@ -73,7 +73,7 @@ test("a message window header runs message mode: j scrolls the body, m s flags t
             return outcome;
         };
         assert.equal(press("j").cancelled, true, "about:message not loaded yet: the key is taken and nothing throws");
-        window["messageBrowser"] = { contentWindow: { gMessage: message_header, document: { getElementById: (id: string) => (id === "messagepane" ? { contentDocument: { scrollingElement: body_root } } : null) } } };
+        window["messageBrowser"] = { contentWindow: { gMessage: message_header, document: { getElementById: (id: string) => (id === "messagepane" ? { id, contentDocument: { scrollingElement: body_root } } : null) } } };
         press("j");
         assert.equal(scrolled.length, 1);
         press("m");

@@ -45,7 +45,7 @@ function message_setup(in_window: boolean) {
     const key_listeners: ((event: unknown) => void)[] = [];
     const loaded_listeners: ((event: { target: unknown }) => void)[] = [];
     const header = { localName: "div" };
-    let pane: { contentDocument: unknown; contentWindow: unknown } = { contentDocument: {}, contentWindow: null };
+    let pane: { id: string; contentDocument: unknown; contentWindow: unknown } = { id: "messagepane", contentDocument: {}, contentWindow: null };
     const about_message: { gMessage: unknown; document: { getElementById(id: string): unknown } } = { gMessage: { key: 1 }, document: { getElementById: (id: string) => (id === "messagepane" ? pane : null) } };
     const tab: { mode: { name: string }; chromeBrowser: unknown; message?: unknown } = { mode: { name: "mailMessageTab" }, chromeBrowser: { contentWindow: about_message } };
     const window: Record<string, unknown> = {
@@ -69,11 +69,56 @@ function message_setup(in_window: boolean) {
     };
     /** Shows another message: its body replaces the old one in `#messagepane`, and `MsgLoaded` reaches the window. */
     const show = (body: { window: unknown } | null, message: unknown = { key: Math.random() }) => {
-        pane = { contentDocument: {}, contentWindow: body?.window ?? null };
+        pane = { id: "messagepane", contentDocument: {}, contentWindow: body?.window ?? null };
         about_message.gMessage = message;
         for (const listener of loaded_listeners) listener({ target: about_message });
     };
     return { window, tab, press, show };
+}
+
+/** A main window whose front tab is the mail tab, its reading pane showing `body`. The focus sits in the message header inside the pane, or in the thread list. */
+function pane_setup() {
+    const key_listeners: ((event: unknown) => void)[] = [];
+    const loaded_listeners: ((event: { target: unknown }) => void)[] = [];
+    const focus_listeners: (() => void)[] = [];
+    const header = { localName: "div" };
+    const thread_list = { localName: "tbody" };
+    const pane: { id: string; contentDocument: unknown; contentWindow: unknown } = { id: "messagepane", contentDocument: {}, contentWindow: null };
+    const about_message: { gMessage: unknown } = { gMessage: null };
+    let in_pane = true;
+    const message_browser = { localName: "browser", id: "messageBrowser", contentWindow: about_message, get contentDocument() {
+        return { activeElement: header };
+    } };
+    const about_3pane = { messageBrowser: message_browser };
+    const tab: { mode: { name: string }; chromeBrowser: unknown; browser: unknown; message?: unknown } = { mode: { name: "mail3PaneTab" }, chromeBrowser: { contentWindow: about_3pane }, browser: pane };
+    const window: Record<string, unknown> = {
+        windowRoot: { addEventListener: (_type: string, listener: (event: unknown) => void, capture: boolean) => void (capture && key_listeners.push(listener)), removeEventListener() {} },
+        addEventListener: (type: string, listener: never) => void (type === "MsgLoaded" ? loaded_listeners.push(listener) : type === "focusin" && focus_listeners.push(listener)),
+        removeEventListener() {},
+        document: {
+            get activeElement() {
+                return { localName: "browser", contentDocument: { activeElement: in_pane ? message_browser : thread_list } };
+            },
+            documentElement: { hasAttribute: () => false, getAttribute: (name: string) => (name === "windowtype" ? "mail:3pane" : null) },
+            querySelectorAll: () => [],
+            getElementById: (id: string) => (id === "tabmail" ? { currentTabInfo: tab } : null),
+            hasFocus: () => true,
+        },
+    };
+    const press = (key: string) => {
+        const outcome = { cancelled: false, stopped: false };
+        const event = { key, code: "", ctrlKey: false, altKey: false, shiftKey: key !== key.toLowerCase(), metaKey: false, repeat: false, target: header, preventDefault: () => void (outcome.cancelled = true), stopPropagation: () => void (outcome.stopped = true) };
+        for (const each of key_listeners) each(event);
+        return outcome;
+    };
+    /** Selects another message: its body replaces the old one in `#messagepane`, and `MsgLoaded` comes from the pane's about:message. */
+    const show = (body: { window: unknown }, message: unknown = { key: Math.random() }) => {
+        pane.contentWindow = body.window;
+        about_message.gMessage = tab.message = message;
+        for (const listener of loaded_listeners) listener({ target: about_message });
+    };
+    const focus_list = () => ((in_pane = false), focus_listeners.forEach((listener) => listener()));
+    return { window, tab, press, show, focus_list };
 }
 
 async function open_pages(window: unknown) {
@@ -83,9 +128,10 @@ async function open_pages(window: unknown) {
     const context = { extension: { ...add_on_load(), windowManager: { getWrapper: (candidate: unknown) => (candidate === window ? { id: 3 } : null) }, messageManager: { convert: (header: unknown) => (header ? { id: ids.get(header) ?? (ids.set(header, ids.size + 1), ids.size) } : null) } } };
     const pages = get_pages_api(context as never).pages;
     const ran: string[] = [];
-    (pages.onInvocation as { subscribe(listener: (event: { command: string }) => void): void }).subscribe((event) => event.command === "pending" || ran.push(event.command));
+    const modes: string[] = [];
+    (pages.onInvocation as { subscribe(listener: (event: { command: string; mode?: string }) => void): void }).subscribe((event) => (event.command === "mode" ? modes.push(event.mode!) : event.command === "pending" || ran.push(event.command)));
     await pages.install(trees());
-    return { pages: pages as typeof pages & { find(args: { windowId: number; pattern?: string | null; backwards?: boolean | null }): Promise<unknown> }, ran, stop: () => (shutdown(), platform.restore()) };
+    return { pages: pages as typeof pages & { find(args: { windowId: number; pattern?: string | null; backwards?: boolean | null }): Promise<unknown> }, ran, modes, stop: () => (shutdown(), platform.restore()) };
 }
 
 test("pages.find finds in the body of a message tab and of a message window, and n and N from the header step the match with wrap", async () => {
@@ -116,15 +162,15 @@ test("pages.find finds in the body of a message tab and of a message window, and
     }
 });
 
-test("pages.find answers null where pages.js finds nothing, so the background asks the tab: the mail tab, another tab, a body of another process and an unknown window", async () => {
+test("pages.find answers null where pages.js finds nothing, so the background asks the tab: another tab, a body of another process and an unknown window", async () => {
     const setup = message_setup(false);
     setup.show(fake_body(MARKED));
     const { pages, stop } = await open_pages(setup.window);
     try {
-        for (const mode of ["mail3PaneTab", "contentTab"]) {
-            setup.tab.mode.name = mode;
-            assert.equal(await pages.find({ windowId: 3, pattern: "marker" }), null, mode);
-        }
+        setup.tab.mode.name = "contentTab";
+        (setup.tab as { browser?: unknown }).browser = { id: "content" };
+        assert.equal(await pages.find({ windowId: 3, pattern: "marker" }), null, "a page tab");
+        delete (setup.tab as { browser?: unknown }).browser;
         setup.tab.mode.name = "mailMessageTab";
         assert.equal(await pages.find({ windowId: 4, pattern: "marker" }), null, "unknown window");
         setup.show(null);
@@ -164,6 +210,60 @@ test("n typed while the next message loads waits for it and then finds in the ne
         const next = fake_body("line, line, marker");
         setup.show(next);
         assert.equal(next.at(), "line, line, ".length, "the waiting n ran on the message the step loaded");
+    } finally {
+        stop();
+    }
+});
+
+test("the reading pane takes the message keys: pages.find finds in its body, n steps from the header, and the last pattern carries over to the next message selected", async () => {
+    const setup = pane_setup();
+    const body = fake_body(MARKED);
+    setup.show(body);
+    const { pages, stop } = await open_pages(setup.window);
+    try {
+        assert.deepEqual(await pages.find({ windowId: 3, pattern: "marker" }), { found: true });
+        assert.equal(body.at(), FIRST);
+        assert.deepEqual(setup.press("n"), { cancelled: true, stopped: true });
+        assert.equal(body.at(), SECOND);
+        const next = fake_body("another message with a marker in it");
+        setup.show(next);
+        setup.press("n");
+        assert.equal(next.at(), "another message with a ".length, "n finds in the message the list selected next");
+        (setup.tab as { browser: unknown }).browser = { id: "webBrowser" };
+        assert.equal(await pages.find({ windowId: 3, pattern: "marker" }), null, "the start page in the pane is no message");
+    } finally {
+        stop();
+    }
+});
+
+test("keys typed in the reading pane after a delete wait for the next message, and a key from the thread list is not this runtime's", async () => {
+    const setup = pane_setup();
+    setup.show(fake_body(MARKED), { key: 1 });
+    const { ran, stop } = await open_pages(setup.window);
+    try {
+        for (const key of ["d", "d"]) setup.press(key);
+        assert.deepEqual(ran, ["msg.delete"]);
+        assert.equal(setup.press("u").cancelled, true);
+        assert.deepEqual(ran, ["msg.delete"], "the u waits for the load");
+        setup.show(fake_body("next"), { key: 2 });
+        assert.deepEqual(ran, ["msg.delete", "msg.undo"]);
+        setup.focus_list();
+        assert.deepEqual(setup.press("u"), { cancelled: false, stopped: false }, "the thread list keys belong to keys.js");
+        assert.deepEqual(ran, ["msg.delete", "msg.undo"]);
+    } finally {
+        stop();
+    }
+});
+
+test("insert mode in the reading pane ends when the focus moves to the thread list", async () => {
+    const setup = pane_setup();
+    setup.show(fake_body(MARKED));
+    const { modes, stop } = await open_pages(setup.window);
+    try {
+        setup.press("i");
+        assert.deepEqual(setup.press("j"), { cancelled: false, stopped: true }, "the key goes to Thunderbird but not to keys.js, which swallows plain keys in the reading pane");
+        setup.focus_list();
+        assert.deepEqual(modes, ["insert", "normal"]);
     } finally {
         stop();
     }

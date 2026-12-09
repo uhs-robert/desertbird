@@ -30,6 +30,12 @@ class FakeWindow {
     /** The MailExtension id of the message the front tab shows, read through `message_ids_of`. */
     message_id = 42;
     loaded_listeners = new Set<() => void>();
+    focus_listeners = new Set<() => void>();
+    /** Moves the focus: the situation the next key meets changes, and the window's focusin listeners run. */
+    move_focus(situation: Situation) {
+        this.situation = situation;
+        for (const listener of [...this.focus_listeners]) listener();
+    }
     /** Shows the next message: Thunderbird's `MsgLoaded` in the front message tab or message window. */
     show_message(id = this.message_id + 1) {
         this.message_id = id;
@@ -95,7 +101,7 @@ function setup(window_count = 1) {
             blur: () => false,
         }),
         message_ids_of: (window) => [window.message_id],
-        shows_message: (window) => window.situation === "message",
+        shows_message: (window) => window.situation === "message" || window.situation === "pane",
         scroll: (_window, id, count) => void scrolls.push([id, count]),
         on_tab_select(window, listener) {
             window.tab_listeners.add(listener);
@@ -108,6 +114,10 @@ function setup(window_count = 1) {
         on_message_loaded(window, listener) {
             window.loaded_listeners.add(listener);
             return () => void window.loaded_listeners.delete(listener);
+        },
+        on_focus_in(window, listener) {
+            window.focus_listeners.add(listener);
+            return () => void window.focus_listeners.delete(listener);
         },
         window_id_of: (window) => 7 + windows.indexOf(window),
         now: () => time,
@@ -1170,9 +1180,10 @@ test("m s typed right after ] u stars the message the step loads", () => {
 });
 
 test("keys typed in the body before the load still run once their document is gone: the wait keeps no event", () => {
-    const { window, commands } = message_setup();
-    press(window, "J");
-    window.situation = "body";
+    const { window, commands } = message_setup(false);
+    // The reading pane has no step key: a delete loads the next message.
+    for (const key of ["d", "d"]) press(window, key);
+    window.situation = "pane";
     // Gecko cuts the wrappers of a destroyed window's objects, so any read of an event of the old body throws after the load.
     const revokes: (() => void)[] = [];
     for (const key of ["m", "s"]) {
@@ -1182,16 +1193,17 @@ test("keys typed in the body before the load still run once their document is go
     }
     for (const revoke of revokes) revoke();
     window.show_message(43);
-    assert.deepEqual(commands(), ["step.message 42", "msg.flag 43"]);
+    assert.deepEqual(commands(), ["msg.delete 42", "msg.flag 43"]);
 });
 
-test("a key in the body while the next message loads waits too, whatever the focus held at the step", () => {
-    const { window, commands } = message_setup();
-    press(window, "J");
-    window.situation = "body";
+test("a key in the reading pane while the next message loads waits too, whatever the focus held at the step", () => {
+    const { window, commands } = message_setup(false);
+    // The reading pane has no step key: a delete loads the next message.
+    for (const key of ["d", "d"]) press(window, key);
+    window.situation = "pane";
     assert.deepEqual(press(window, "u"), { cancelled: true, stopped: true });
     window.show_message(43);
-    assert.deepEqual(commands(), ["step.message 42", "msg.undo 43"]);
+    assert.deepEqual(commands(), ["msg.delete 42", "msg.undo 43"]);
 });
 
 test("a second load of the message the step loaded keeps the half sequence a replay left, so J d, two loads, d deletes it", () => {
@@ -1337,20 +1349,21 @@ test("a message that shows in another window keeps this window's sequence", () =
     assert.deepEqual(context.invocations().map((event) => event.command), ["msg.delete"]);
 });
 
-test("with the focus in a body that runs the body script, this runtime takes the find keys, the find line key and a plain key no sequence takes, and none goes on to the script", () => {
-    for (const in_window of [true, false]) {
-        const { window, scrolls, commands } = message_setup(in_window);
-        window.situation = "body";
-        for (const key of ["n", "N", "/", "X", "j"]) assert.deepEqual(press(window, key), { cancelled: true, stopped: true }, key);
-        assert.deepEqual(press(window, "g", { ctrlKey: true }), { cancelled: true, stopped: true }, "Ctrl+G");
-        assert.deepEqual(scrolls.map(([id]) => id), ["message.find_next", "message.find_prev", "message.scroll_down", "message.find_next"]);
-        assert.deepEqual(commands(), ["cmdline.open 42"]);
-    }
+test("in the mail tab's reading pane this runtime takes the message keys, the find keys and a plain key no sequence takes, as in a message tab", () => {
+    const { window, scrolls, commands, pending } = message_setup(false);
+    window.situation = "pane";
+    for (const key of ["n", "N", "/", "X", "j"]) assert.deepEqual(press(window, key), { cancelled: true, stopped: true }, key);
+    assert.deepEqual(press(window, "g", { ctrlKey: true }), { cancelled: true, stopped: true }, "Ctrl+G");
+    assert.deepEqual(scrolls.map(([id]) => id), ["message.find_next", "message.find_prev", "message.scroll_down", "message.find_next"]);
+    assert.deepEqual(commands(), ["cmdline.open 42"]);
+    press(window, "]");
+    assert.equal(pending().at(-1)?.source, "message", "the panel lists the message keys");
+    assert.deepEqual(press(window, "F6"), { cancelled: false, stopped: false }, "a named key no tree binds reaches Thunderbird and the key bundle");
 });
 
-test("insert mode in a body that runs the body script keeps every key from that script but leaves it to Thunderbird, and Escape still ends it", () => {
-    const { window, events, scrolls } = message_setup();
-    window.situation = "body";
+test("insert mode in the reading pane keeps every key from the key bundle but leaves it to Thunderbird, and Escape still ends it", () => {
+    const { window, events, scrolls } = message_setup(false);
+    window.situation = "pane";
     press(window, "i");
     assert.deepEqual(modes(events), ["insert"]);
     assert.deepEqual(press(window, "G"), { cancelled: false, stopped: true });
@@ -1360,15 +1373,43 @@ test("insert mode in a body that runs the body script keeps every key from that 
     assert.deepEqual(modes(events), ["insert", "normal"]);
 });
 
+test("insert mode in a message tab leaves a plain key to Thunderbird and every listener of the window", () => {
+    const { window } = message_setup(false);
+    press(window, "i");
+    assert.deepEqual(press(window, "G"), { cancelled: false, stopped: false });
+});
+
+test("insert mode ends when the focus leaves the reading pane for the thread list, where the key bundle owns the label, and stays while it moves inside the pane or to a text field", () => {
+    const { window, events } = message_setup(false);
+    window.situation = "pane";
+    press(window, "i");
+    window.move_focus("pane");
+    window.move_focus("field");
+    assert.deepEqual(modes(events), ["insert"]);
+    window.move_focus("pass");
+    assert.deepEqual(modes(events), ["insert", "normal"]);
+    window.move_focus("pass");
+    assert.deepEqual(modes(events), ["insert", "normal"], "a focus move with no insert mode tells nothing");
+    window.move_focus("pane");
+    assert.deepEqual(press(window, "G"), { cancelled: true, stopped: true }, "back in the pane, G is a key of this runtime again");
+});
+
+test("a window that unhooks stops listening for focus moves", () => {
+    const { window, unload } = message_setup(false);
+    unload(window);
+    assert.equal(window.focus_listeners.size, 0);
+});
+
 // A command line command reaches the runtime as a call, not a key: the background opens the wait after it closes the line.
-test("a wait opened for a command line move holds d d until the next message shows, in a window and a tab", () => {
-    for (const in_window of [true, false]) {
+test("a wait opened for a command line move holds d d until the next message shows, in a window, a tab and the reading pane", () => {
+    for (const [in_window, situation] of [[true, "message"], [false, "message"], [false, "pane"]] as const) {
         const { window, runtime, commands } = message_setup(in_window);
+        window.situation = situation;
         runtime.wait_for_load(7, "msg.move");
         for (const key of ["d", "d"]) assert.deepEqual(press(window, key), { cancelled: true, stopped: true }, key);
         assert.deepEqual(commands(), [], "nothing runs while the moved message loads");
         window.show_message(43);
-        assert.deepEqual(commands(), ["msg.delete 43"], in_window ? "window" : "tab");
+        assert.deepEqual(commands(), ["msg.delete 43"], in_window ? "window" : situation);
     }
 });
 
@@ -1382,7 +1423,7 @@ test("the wait covers archive, delete and a step by id, and no other command", (
     }
 });
 
-test("no wait opens in the mail tab, a page tab or an unknown window", () => {
+test("no wait opens in a page tab or an unknown window", () => {
     const { window, runtime, commands } = message_setup();
     window.situation = "page";
     runtime.wait_for_load(7, "msg.move");

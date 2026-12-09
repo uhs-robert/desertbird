@@ -66,12 +66,12 @@ test("a remote page whose browser holds the overlay is no typing target until th
     assert.equal(situation_of(document_with(loading), REMOTE_TAB, event()), "remote");
 });
 
-test("a message tab with the focus outside the body is a message, and a message body that runs the body script is the body", () => {
+test("a message tab is a message with the focus in the header, the body or the tab strip", () => {
     const tab: FrontTab = { mode: "mailMessageTab", browser_is_remote: false };
     assert.equal(situation_of(document_with({ localName: "button" }), tab, event()), "message");
     assert.equal(situation_of(document_with(null), tab, event()), "message");
-    const body = { localName: "browser", id: "messagepane", contentDocument: { activeElement: null, documentElement: { hasAttribute: () => true } } };
-    assert.equal(situation_of(document_with(body), tab, event()), "body");
+    const body = { localName: "browser", id: "messagepane", contentDocument: { activeElement: null, documentElement: { hasAttribute: () => false } } };
+    assert.equal(situation_of(document_with(body), tab, event()), "message");
 });
 
 test("a text field of the mail tab is a field, and the rest of the mail tab passes", () => {
@@ -81,26 +81,30 @@ test("a text field of the mail tab is a field, and the rest of the mail tab pass
     assert.equal(situation_of(document_with({ localName: "input" }, "open"), mail, event()), "pass", "an open menu comes first");
 });
 
-test("the overlay's browser is typing, and a message body that runs the body script is the body, and neither is a field", () => {
+test("the overlay's browser is typing and no field", () => {
     const overlay = { localName: "browser", id: "desertbird-overlay-browser", contentDocument: null };
     assert.equal(situation_of(document_with(overlay), READABLE_TAB, event(overlay)), "typing");
-    const body = { localName: "body" };
-    const live = { hasAttribute: (name: string) => name === "data-desertbird-keys" };
-    const message_pane = { localName: "browser", id: "messagepane", contentDocument: { activeElement: null, body, documentElement: live } };
-    const message_browser = { localName: "browser", id: "messageBrowser", contentDocument: { activeElement: message_pane } };
-    const message_tab: FrontTab = { mode: "mailMessageTab", browser_is_remote: false };
-    assert.equal(situation_of(document_with({ localName: "browser", contentDocument: { activeElement: message_browser } }), message_tab, event()), "body");
 });
 
-// The focus chain of a message tab or window: about:message holds the `messagepane` browser, whose document is the body. Its script is not live yet.
-function loading_message_document() {
-    const root = { hasAttribute: () => false };
-    const body = { localName: "browser", id: "messagepane", contentDocument: { activeElement: null, body: { localName: "body" }, documentElement: root } };
-    const about_message = { localName: "browser", id: "messageBrowser", contentDocument: { activeElement: body, documentElement: root } };
-    return document_with(about_message);
+const MAIL_TAB: FrontTab = { mode: "mail3PaneTab", browser_is_remote: false };
+const ROOT = { hasAttribute: () => false };
+
+// The focus chain of the mail tab's reading pane: about:3pane holds `messageBrowser` (about:message), which holds the header and the `messagepane` browser, whose document is the body.
+function reading_pane_document(inner: FocusNode | null) {
+    const about_message = { localName: "browser", id: "messageBrowser", contentDocument: { activeElement: inner, documentElement: ROOT } };
+    return document_with({ localName: "browser", id: "mail3PaneTabBrowser1", contentDocument: { activeElement: about_message, documentElement: ROOT } });
 }
 
-test("a message body whose script is not live yet is a message, so the window handler takes its keys while it loads, and the mail tab still passes", () => {
-    assert.equal(situation_of(loading_message_document(), { mode: "mailMessageTab", browser_is_remote: false }, event()), "message");
-    assert.equal(situation_of(loading_message_document(), { mode: "mail3PaneTab", browser_is_remote: false }, event()), "pass", "the mail tab reading pane keeps the rule of keys.js");
+test("the mail tab's reading pane is the pane, with the focus in the body or in the header, and the message tab's chain is a message", () => {
+    const body = { localName: "browser", id: "messagepane", contentDocument: { activeElement: null, body: { localName: "body" }, documentElement: ROOT } };
+    assert.equal(situation_of(reading_pane_document(body), MAIL_TAB, event()), "pane", "the body");
+    assert.equal(situation_of(reading_pane_document({ localName: "button" }), MAIL_TAB, event()), "pane", "the header");
+    assert.equal(situation_of(reading_pane_document(body), { mode: "mailMessageTab", browser_is_remote: false }, event()), "message");
+});
+
+test("the reading pane's text field is a field, a body of another process is remote, and the thread list, the folder pane and the start page pass", () => {
+    assert.equal(situation_of(reading_pane_document({ localName: "input" }), MAIL_TAB, event()), "field");
+    assert.equal(situation_of(reading_pane_document({ localName: "browser", id: "messagepane", contentDocument: null }), MAIL_TAB, event()), "remote", "a feed shown as a web page");
+    const about_3pane = (inner: FocusNode) => document_with({ localName: "browser", contentDocument: { activeElement: inner, documentElement: ROOT } });
+    for (const inner of [{ localName: "tbody" }, { id: "folderTree" }, { localName: "browser", id: "webBrowser", contentDocument: null }]) assert.equal(situation_of(about_3pane(inner), MAIL_TAB, event()), "pass", JSON.stringify(inner));
 });
