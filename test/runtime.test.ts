@@ -19,6 +19,8 @@ class FakeWindow implements KeyTarget {
     tab_listeners = new Set<() => void>();
     blur_listeners = new Set<() => void>();
     pane_focus_listeners = new Set<() => void>();
+    /** The mode `mark` last put on the window. */
+    marked_mode = "";
     adds = 0;
     in_mail_tab = true;
     in_reading_pane = false;
@@ -226,6 +228,7 @@ function setup(list_port_of?: (window: FakeWindow) => ListPort) {
             window.blur_listeners.add(listener);
             return () => void window.blur_listeners.delete(listener);
         },
+        mark: (window, mode) => void (window.marked_mode = mode),
         window_id_of: (window) => 7 + windows.indexOf(window),
         now: () => time,
         emit: (event) => void ("keys" in event ? pending.push(event) : "mode" in event ? (modes.push(event.mode), mode_windows.push(event.windowId)) : emitted.push(event)),
@@ -2142,6 +2145,19 @@ test("focus moving into the reading pane keeps resize mode, and focus moving bac
     insert.windows[0]!.move_focus(true);
     insert.windows[0]!.move_focus(false);
     assert.deepEqual(insert.modes, ["insert", "normal"], "the move back tells nothing more");
+});
+
+// The window handler takes the reading pane's keys first, so it reads the mark to leave them to resize mode.
+test("the window carries the mode its label shows: resize while resize mode runs, also in the reading pane, and normal after it", () => {
+    const { windows, runtime } = setup();
+    runtime.install(tree());
+    const window = windows[0]!;
+    press(window, "e");
+    press(window, "r");
+    window.move_focus(true);
+    assert.equal(window.marked_mode, "resize");
+    press(window, "Escape");
+    assert.equal(window.marked_mode, "normal");
 });
 
 test("a text field keeps insert mode, and its Escape that cleared the filter leaves insert mode on", () => {

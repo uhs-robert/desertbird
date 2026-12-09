@@ -26,6 +26,9 @@ export const BODY_SCRIPT_LIVE_ATTRIBUTE = "data-desertbird-keys";
 /** Set on the main window's root element while a hint pick of the `hints` Experiment shows labels. The page keys of `pages.js` listen on the same window root ahead of the pick, and they pass every key while it is set. A marker and not a call, because the two bundles share no state. */
 export const HINTS_LIVE_ATTRIBUTE = "data-desertbird-hints";
 
+/** Set on the main window's root element by the key runtime of `keys.js` to the mode its label shows. The page keys of `pages.js` see a key of the reading pane first, and they pass every key while it reads `resize`, so the resize mode the focus took into the pane keeps its keys. A marker and not a call, because the two bundles share no state. */
+export const KEYS_MODE_ATTRIBUTE = "data-desertbird-mode";
+
 /** Bumped on the main window's root element each time a hint pick ends, by a pick or a cancel, and never removed. The key runtimes of `keys.js` and `pages.js` read it to end their hold after `f`: the labels have taken and given back the keys, so a plain key is no longer a stray one. A counter and not a flag, so a runtime sees an end that happened after its own hold began. */
 export const HINTS_DONE_ATTRIBUTE = "data-desertbird-hints-done";
 

@@ -28,7 +28,7 @@ const PARENT_MAX_BYTES = 14336;
 const PARENT_CEILING_BYTES = 21504;
 
 // `experiment/keys.js`, the key runtime that loads at startup. A verb module may not enter it (test/build.test.ts), so it stays near its measured size.
-const KEYS_MAX_BYTES = 11264;
+const KEYS_MAX_BYTES = 11776;
 const KEYS_CEILING_BYTES = 17408;
 
 // `experiment/app.js`, loaded on the first thread list, pane focus or app call.
