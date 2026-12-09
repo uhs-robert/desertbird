@@ -95,6 +95,7 @@ function setup(window_count = 1) {
             blur: () => false,
         }),
         message_ids_of: (window) => [window.message_id],
+        shows_message: (window) => window.situation === "message",
         // The real `run_scroll` has no action for the find steps (page_actions test).
         scroll: (_window, id, count) => (scrolls.push([id, count]), !id.startsWith("message.find_")),
         on_tab_select(window, listener) {
@@ -1360,4 +1361,68 @@ test("insert mode in a body that runs the body script keeps every key from that 
     assert.deepEqual(scrolls, []);
     assert.equal(press(window, "Escape").stopped, false, "the Escape reaches the bubble listener that leaves the mode");
     assert.deepEqual(modes(events), ["insert", "normal"]);
+});
+
+// A command line command reaches the runtime as a call, not a key: the background opens the wait after it closes the line.
+test("a wait opened for a command line move holds d d until the next message shows, in a window and a tab", () => {
+    for (const in_window of [true, false]) {
+        const { window, runtime, commands } = message_setup(in_window);
+        runtime.wait_for_load(7, "msg.move");
+        for (const key of ["d", "d"]) assert.deepEqual(press(window, key), { cancelled: true, stopped: true }, key);
+        assert.deepEqual(commands(), [], "nothing runs while the moved message loads");
+        window.show_message(43);
+        assert.deepEqual(commands(), ["msg.delete 43"], in_window ? "window" : "tab");
+    }
+});
+
+test("the wait covers archive, delete and a step by id, and no other command", () => {
+    for (const [command, opens] of [["msg.archive", true], ["msg.delete", true], ["step.message", true], ["msg.flag", false], ["msg.snooze", false]] as const) {
+        const { window, runtime, commands } = message_setup();
+        runtime.wait_for_load(7, command);
+        press(window, "m");
+        press(window, "s");
+        assert.deepEqual(commands(), opens ? [] : ["msg.flag 42"], command);
+    }
+});
+
+test("no wait opens in the mail tab, a page tab or an unknown window", () => {
+    const { window, runtime, commands } = message_setup();
+    window.situation = "page";
+    runtime.wait_for_load(7, "msg.move");
+    window.situation = "message";
+    runtime.wait_for_load(99, "msg.move");
+    for (const key of ["m", "s"]) press(window, key);
+    assert.deepEqual(commands(), ["msg.flag 42"]);
+});
+
+test("a wait for a refused move ends at the 1 s cap and then runs the keys late, never lost", () => {
+    const { window, runtime, commands, advance } = message_setup();
+    runtime.wait_for_load(7, "msg.move");
+    for (const key of ["m", "s"]) press(window, key);
+    advance(1001);
+    press(window, "m");
+    press(window, "s");
+    assert.deepEqual(commands(), ["msg.flag 42"], "the wait ended and the new keys ran at once");
+});
+
+test("a window blur after the wait opened drops it, so the call must come after the overlay closes", () => {
+    const { window, runtime, commands } = message_setup();
+    runtime.wait_for_load(7, "msg.move");
+    for (const listener of [...window.blur_listeners]) listener();
+    for (const key of ["m", "s"]) press(window, key);
+    assert.deepEqual(commands(), ["msg.flag 42"]);
+});
+
+test("a window that closes during the wait leaves nothing behind", () => {
+    const { windows, runtime, unload, load } = setup();
+    runtime.install(tree());
+    const window = windows[0]!;
+    window.situation = "message";
+    runtime.wait_for_load(7, "msg.move");
+    unload(window);
+    load(window);
+    window.situation = "message";
+    press(window, "m");
+    press(window, "s");
+    assert.equal(window.loaded_listeners.size, 1);
 });

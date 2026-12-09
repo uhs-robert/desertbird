@@ -662,3 +662,42 @@ test("the key labels follow the trees the source hands over", async () => {
     current = { mail: empty, message: empty };
     assert.equal((await follows("", 0, no_selection)).rows.find((row) => row.name === "msg.archive")?.keys, undefined);
 });
+
+test("the run opens the load wait after the line closes and before the command runs, and a failed wait still runs it", async () => {
+    for (const wait_fails of [false, true]) {
+        const { api } = fake_api({ experiment: true, messages: [{ id: 5, folder: { accountId: "a1" } }], tags: [], folders: [] });
+        const order: string[] = [];
+        const service = create_cmdline_service({
+            registry,
+            sources,
+            read_prompt: async () => "caret",
+            read_widgets: async () => [],
+            overlay: { ...api.overlay, unmount: async () => void order.push("unmount") } as typeof api.overlay,
+            history: { record: async () => {} },
+            search_history: { record: async () => {} },
+            search: { type: async () => ({ stale: true }), commit: async () => {}, cancel: async () => {} },
+            pages: { waitForLoad: async (args) => (order.push(`wait ${args.windowId} ${args.command}`), wait_fails ? Promise.reject(new Error("no window")) : undefined) },
+            run: async (invocation) => void order.push(`run ${invocation.command}`),
+        });
+        service.begin(3, { message_ids: [5], text: "" });
+        const errors = console.error;
+        console.error = () => undefined;
+        try {
+            assert.deepEqual(await ask<CmdlineRunResult>(service, { type: "cmdline.run", windowId: 3, text: "msg.archive" }), { ok: true });
+            await settle();
+        } finally {
+            console.error = errors;
+        }
+        assert.deepEqual(order, ["unmount", "wait 3 msg.archive", "run msg.archive"]);
+    }
+});
+
+test("a line that is not a command opens no wait", async () => {
+    const waits: string[] = [];
+    const { api } = fake_api({ experiment: true, messages: [], tags: [], folders: [] });
+    const service = create_cmdline_service({ registry, sources, read_prompt: async () => "caret", read_widgets: async () => [], overlay: api.overlay, history: { record: async () => {} }, search_history: { record: async () => {} }, search: { type: async () => ({ stale: true }), commit: async () => {}, cancel: async () => {} }, pages: { waitForLoad: async (args) => void waits.push(args.command) }, run: async () => {} });
+    service.begin(3, { message_ids: [], text: "" });
+    assert.equal((await ask<CmdlineRunResult>(service, { type: "cmdline.run", windowId: 3, text: "nonsense" })).ok, false);
+    await settle();
+    assert.deepEqual(waits, []);
+});

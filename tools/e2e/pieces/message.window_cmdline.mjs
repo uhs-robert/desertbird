@@ -15,6 +15,8 @@ const WINDOW_HUD_REGION = "600,300 660x420";
 // Longer than the refusal toast lasts, so the next step starts with no toast up.
 const TOAST_WAIT_MS = 8000;
 const MAIN_CORNER = "0,500 200x180";
+// The spacing of the keys typed right after a confirmed move. The line closes and the move starts after the Enter, so these keys land while the next message loads.
+const AFTER_MOVE_GAP_MS = 50;
 
 const body_state = (state) => state.body ?? { live: false, scroll_y: -1, has_focus: null };
 
@@ -83,11 +85,12 @@ async function run_window_cmdline(instance, ctx) {
     const moved = await key_and_state(instance, ["j"], { what: `j to scroll the body ${what}`, until: (state) => body_state(state).scroll_y > from, show: (state) => `scrollY ${body_state(state).scroll_y}`, timeout_ms: 4000, soft: true });
     return { from, to: body_state(moved).scroll_y, ok: body_state(moved).scroll_y > from };
   };
-  const type_and_run = async (keys, typed) => {
+  const type_and_run = async (keys, typed, then_keys = []) => {
     for (const key of keys.slice(0, -1)) await instance.press([key]);
     await open_command_line(instance, keys.slice(-1), { attempts: 2, timeout_ms: 4000 });
     await press_in_command_line(instance, [typed]);
     await instance.press(return_key);
+    for (const key of then_keys) (await sleep(AFTER_MOVE_GAP_MS), await instance.press([key]));
   };
   const tags_of = (state, id) => state.flags[`${id}@fixture.invalid`]?.tags ?? [];
   const ids_in = (state, path) => state.folders[path] ?? [];
@@ -230,6 +233,31 @@ async function run_window_cmdline(instance, ctx) {
   const main_line = await open_command_line(instance, [":"], { attempts: 2, timeout_ms: 4000 });
   check(app, kind, "after that window closed the main window opens its command line again", main_line !== main_line_before, "the region did not change");
   await close_command_line(instance);
+
+  // `d d` right after a confirmed move, in a message window and a message tab on Inbox messages (the Reading messages are all spent by now). The command line's move opens the load wait, so the keys wait for the next message and delete it, never the message that is leaving. Without the wait they run on the moved message at once, and only it is in the Trash.
+  const inbox_in_trash = async () => ids_in(await instance.ask("state"), "/Trash").filter((entry) => entry.startsWith("inbox-"));
+  const moves_then_deletes = async (what, id) => {
+    const before = await inbox_in_trash();
+    await type_and_run(["m", "m"], "/Trash", ["d", "d"]);
+    await wait_for_state(instance, { what: `m m /Trash to move ${id} of the ${what}`, until: (current) => ids_in(current, "/Trash").includes(`${id}@fixture.invalid`), show: (current) => JSON.stringify(ids_in(current, "/Trash")), timeout_ms: 10000, soft: true });
+    await sleep(2500);
+    const trashed = await inbox_in_trash();
+    check(app, kind, `message ${what}: m m then /Trash, then d d at once, moves the message and deletes the next one`, trashed.length === before.length + 2 && trashed.includes(`${id}@fixture.invalid`), JSON.stringify(trashed));
+  };
+  await focus(main_window_id);
+  await open_window_of("inbox-s5");
+  await instance.click(...BODY_POINT);
+  await sleep(500);
+  await moves_then_deletes("window", "inbox-s5");
+  await instance.ask("close_message_windows");
+  await focus(main_window_id);
+  await instance.ask("select:inbox-s10@fixture.invalid", 30000);
+  await sleep(800);
+  await instance.ask("open_message_tab");
+  await sleep(2500);
+  await moves_then_deletes("tab", "inbox-s10");
+  await instance.press(["q"]);
+  await sleep(1000);
   check(app, kind, "the app survived", instance.exited() === null);
 }
 

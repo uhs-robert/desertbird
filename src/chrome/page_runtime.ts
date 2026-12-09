@@ -21,6 +21,8 @@ export interface PageDeps<Window> {
     is_message_window(window: Window): boolean;
     /** The MailExtension ids of the message the front tab shows, read when the key is pressed. */
     message_ids_of(window: Window): number[];
+    /** Whether the front tab is a message tab or a message window, never the mail tab. */
+    shows_message(window: Window): boolean;
     /** Runs a reading action of the front tab's document. Returns false for an id it has no action for: a message step that needs the body script (hints, find) ends here. */
     scroll(window: Window, id: string, count: number | undefined): boolean;
     on_tab_select(window: Window, listener: () => void): () => void;
@@ -63,6 +65,8 @@ export interface PageRuntime {
     /** Runs a key from the page actor's child as the front tab's own. Null tells that the front tab's child said hello (a new page, or a key typed in the page's field), which ends insert mode, the half-typed sequence and its key list, as a tab change does. */
     on_child_key(window: unknown, key: ChildKey | null): void;
     install(trees: { page: { version: number; root: unknown }; message: { version: number; root: unknown }; window: { version: number; root: unknown }; typing: { version: number; root: unknown } }, hold_commands?: readonly string[]): void;
+    /** Opens the load wait of the window with that id for a command a command line starts, as the key path does for a key. Does nothing for a command that loads no other message, an unknown window or a front tab that is not a message. */
+    wait_for_load(window_id: number, command: string): void;
     shutdown(): void;
 }
 
@@ -117,6 +121,8 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
     const waits = new Map<Window, { keys: { key: string; repeat: boolean }[]; shown: string; ends_at: number }>();
     // The message each window's last `MsgLoaded` showed. A tab change drops it: another tab shows another message, so the old id means nothing there.
     const last_shown = new Map<Window, string>();
+
+    const open_load_wait = (window: Window) => waits.set(window, { keys: [], shown: String(deps.message_ids_of(window)), ends_at: deps.now() + LOAD_WAIT_MS });
 
     const reset_matchers = () => ((held_open = false), [matcher, message_matcher, window_matcher, typing_matcher].forEach((each) => each?.reset()));
 
@@ -240,7 +246,7 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
                         // The command line takes the keys from here, so a hold must not wait behind it. A hint pick keeps the hold: its labels take the keys, and the group is back when they end.
                         if (hints_done_at_hold === null) (active.reset(), (held_open = false), end_key_list(window));
                     }
-                    if (LOADS_ANOTHER_MESSAGE.includes(step.invocation.id) && situation === "message") waits.set(window, { keys: [], shown: String(deps.message_ids_of(window)), ends_at: deps.now() + LOAD_WAIT_MS });
+                    if (LOADS_ANOTHER_MESSAGE.includes(step.invocation.id) && situation === "message") open_load_wait(window);
                     deps.emit({ command: step.invocation.id, args: (step.invocation.args ?? {}) as Record<string, JsonValue>, count: count ?? 1, windowId: deps.window_id_of(window), messageIds: situation === "message" ? deps.message_ids_of(window) : [] });
                 }
             }
@@ -305,6 +311,10 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
             deps.register_window_listener({ on_load_window: hook, on_unload_window: unhook });
             // The registration reports open windows too. Hooking them again is a no-op and covers a host that does not.
             for (const window of deps.open_windows()) hook(window);
+        },
+        wait_for_load(window_id, command) {
+            const window = [...hooked.keys()].find((each) => deps.window_id_of(each) === window_id);
+            if (window && LOADS_ANOTHER_MESSAGE.includes(command) && deps.shows_message(window)) open_load_wait(window);
         },
         shutdown() {
             for (const window of [...hooked.keys()]) unhook(window);
