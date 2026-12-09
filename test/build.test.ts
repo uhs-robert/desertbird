@@ -40,6 +40,8 @@ const PARENT_ALLOWED_INPUTS = [
     /^src\/shared\/hint_(labels|view|hold)\.ts$/,
     // The face of the Reticle look, which the label drawers (the mode label, the compose label and the hint labels) register in their document.
     /^src\/shared\/label_font\.ts$/,
+    // The finder, which the body script and the pages bundle share. It reads no global and imports nothing.
+    /^src\/content\/body_find\.ts$/,
 ];
 
 // The body script bundle may take the same matcher side and the shared files, plus its own folder and the typing check of the chrome runtime. It never takes the registry or the background.

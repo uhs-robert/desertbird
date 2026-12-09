@@ -263,7 +263,7 @@ test("with no menukeys Experiment the other runtimes still install", async () =>
     assert.deepEqual(install_log, ["keys", "pages"]);
 });
 
-test("the pages Experiment gets the message tree without the find key", async () => {
+test("the pages Experiment gets the message tree with the find key", async () => {
     const { message_installs, when_installed, when_idle } = stub_messenger();
     await start_background();
     await when_installed(1);
@@ -271,7 +271,7 @@ test("the pages Experiment gets the message tree without the find key", async ()
     assert.equal(message_installs.length, 1);
     const root = (message_installs[0] as { root: { children: Record<string, unknown> } }).root;
     assert.match(JSON.stringify(root), /message\.scroll_down/);
-    assert.equal(root.children["/"], undefined);
+    assert.ok(root.children["/"]);
 });
 
 test("a record of version 14, with no window tree, is rebuilt with one, and the pages Experiment gets it with hint picks sent to the background and no tab keys", async () => {
