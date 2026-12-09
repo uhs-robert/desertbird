@@ -325,6 +325,41 @@ test("hints.pick in the reading pane and in a message window labels only the hea
     }
 });
 
+test("hints.pick in the reading pane and in a message window sends a feed web page's actor the pick and draws nothing, and an actor that is off leaves the header alone", async () => {
+    const setup = message_setup();
+    const platform = stub_platform([setup.main, setup.message_window]);
+    try {
+        const { get_hints_api, shutdown } = await import("../src/chrome/parent_hints.ts");
+        const context = { extension: { windowManager: { getWrapper: (candidate: unknown) => (candidate === setup.main ? { id: 7 } : candidate === setup.message_window ? { id: 9 } : null) }, messageManager: { convert: () => null }, baseURI: { resolve: (path: string) => `moz-extension://x/${path}` } } };
+        const colors = { dark: { fill: "#000001", text: "#000002", shape: "" }, light: { fill: "#000003", text: "#000004", shape: "" } };
+        const { pick } = get_hints_api(context).hints;
+        const queries: [string, unknown][] = [];
+        const actor = { on: true, sendQuery: (name: string, data: unknown) => (queries.push([name, data]), Promise.resolve(3)) };
+        let focused = 0;
+        Object.assign(setup.messagepane, { isRemoteBrowser: true, contentDocument: null, focus: () => void focused++, browsingContext: { currentWindowGlobal: { getExistingActor: (name: string) => (name === "DesertBirdPage" ? actor : undefined) } } });
+        for (const window_id of [7, 9]) {
+            queries.length = 0;
+            setup.drawn_in.length = 0;
+            setup.added.length = 0;
+            assert.equal(await pick({ windowId: window_id, colors, action: "yank" }), 3, `window ${window_id}`);
+            assert.deepEqual(queries.map(([name, data]) => [name, (data as { action: string }).action]), [["DesertBird:Hints", "yank"]]);
+            assert.deepEqual(setup.drawn_in, [], "the page links get labels, the header gets none");
+            assert.deepEqual(setup.added, [], "the parent holds no key");
+        }
+        assert.equal(focused, 2, "each pick gives the page the focus");
+        // The page went before its child answered.
+        actor.sendQuery = () => Promise.reject(new Error("Actor destroyed"));
+        assert.equal(await pick({ windowId: 7, colors }), 0);
+        actor.on = false;
+        setup.drawn_in.length = 0;
+        assert.equal(await pick({ windowId: 7, colors }), 1);
+        assert.deepEqual(setup.drawn_in, ["message"], "an actor that is off leaves the header alone");
+        shutdown();
+    } finally {
+        platform.restore();
+    }
+});
+
 const message_context = (setup: ReturnType<typeof message_setup>) => ({ extension: { ...add_on_load(), windowManager: { getWrapper: (candidate: unknown) => (candidate === setup.main ? { id: 7 } : candidate === setup.message_window ? { id: 9 } : null) }, messageManager: { convert: () => null }, baseURI: { resolve: (path: string) => `moz-extension://x/${path}` } } });
 const message_colors = { dark: { fill: "#000001", text: "#000002", shape: "" }, light: { fill: "#000003", text: "#000004", shape: "" } };
 

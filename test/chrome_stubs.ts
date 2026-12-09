@@ -7,6 +7,8 @@ export interface PlatformStub {
     register_calls: number;
     /** The style sheets registered through the style sheet service, by URI spec. */
     sheets: string[];
+    /** The page actor's parent, which scrolls nothing. A test sets `scroll` to make it take a key. */
+    page_actor: { scroll(...args: unknown[]): boolean };
     restore(): void;
 }
 
@@ -16,7 +18,8 @@ export class StubExtensionError extends Error {}
 export const add_on_load = () => ({ rootURI: "jar:file:///desertbird.xpi!/", callOnClose() {} });
 
 export function stub_platform(main_windows: unknown[] = []): PlatformStub {
-    const stub: PlatformStub = { window_listeners: new Map(), register_calls: 0, sheets: [], restore: () => {} };
+    const page_actor = { start() {}, stop() {}, set_keys() {}, set_insert() {}, takes_keys: () => false, scroll: (..._args: unknown[]) => false, blur: () => false };
+    const stub: PlatformStub = { window_listeners: new Map(), register_calls: 0, sheets: [], page_actor, restore: () => {} };
     const modules: Record<string, Record<string, unknown>> = {
         "resource://gre/modules/ExtensionCommon.sys.mjs": {
             ExtensionCommon: {
@@ -44,7 +47,6 @@ export function stub_platform(main_windows: unknown[] = []): PlatformStub {
         "resource://gre/modules/ExtensionUtils.sys.mjs": { ExtensionUtils: { ExtensionError: StubExtensionError } },
     };
     // The pages API loads the page actor's parent from a `resource://` root of its own. Here it is a module that does nothing. The shared key matcher under its root is the real one.
-    const page_actor = { start() {}, stop() {}, set_keys() {}, set_insert() {}, takes_keys: () => false, scroll: () => false, blur: () => false };
     const globals = globalThis as Record<string, unknown>;
     const before = { ChromeUtils: globals["ChromeUtils"], Services: globals["Services"], Ci: globals["Ci"], Cc: globals["Cc"] };
     const sheet_service = { USER_SHEET: 1, loadAndRegisterSheet: (uri: { spec: string }) => void stub.sheets.push(uri.spec), unregisterSheet: (uri: { spec: string }) => void (stub.sheets.includes(uri.spec) && stub.sheets.splice(stub.sheets.indexOf(uri.spec), 1)) };

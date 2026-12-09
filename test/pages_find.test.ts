@@ -36,6 +36,46 @@ function fake_body(text: string) {
     return { window, at: () => range?.start ?? null, focused: () => focused };
 }
 
+/** Gecko's `FinderParent` of a feed web page: a find answers through the result listeners a turn later, as the content process does. With `silent` it never answers. The match sits at the text offset, which stands for its rect. */
+function fake_remote(text: string, silent = false) {
+    const listeners = new Set<{ onFindResult(result: { result: number; rect?: unknown }): void }>();
+    let at = -1;
+    const calls: string[] = [];
+    const answer = (index: number) => silent || void Promise.resolve().then(() => [...listeners].forEach((listener) => listener.onFindResult(index < 0 ? { result: 1 } : { result: 0, rect: { left: index, top: 0 } })));
+    const whole = { caseSensitive: false, entireWord: false };
+    const index_of = (pattern: string, from: number, backwards: boolean) => {
+        const [haystack, needle] = whole.caseSensitive ? [text, pattern] : [text.toLowerCase(), pattern.toLowerCase()];
+        const hits = [...haystack.matchAll(new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"))].map((hit) => hit.index!).filter((hit) => !whole.entireWord || (!/\w/.test(text[hit - 1] ?? "") && !/\w/.test(text[hit + needle.length] ?? "")));
+        if (!hits.length) return -1;
+        return backwards ? (hits.filter((hit) => hit < from).at(-1) ?? hits.at(-1)!) : (hits.find((hit) => hit > from) ?? hits[0]!);
+    };
+    const finder = {
+        get caseSensitive() {
+            return whole.caseSensitive;
+        },
+        set caseSensitive(value: boolean) {
+            whole.caseSensitive = value;
+            calls.push(`case ${value}`);
+        },
+        set entireWord(value: boolean) {
+            whole.entireWord = value;
+            calls.push(`word ${value}`);
+        },
+        fastFind(pattern: string) {
+            calls.push(`fast ${pattern}`);
+            answer((at = index_of(pattern, -1, false)));
+        },
+        findAgain(pattern: string, backwards: boolean) {
+            calls.push(`again ${pattern} ${backwards}`);
+            answer((at = index_of(pattern, at, backwards)));
+        },
+        getInitialSelection: async () => ({ selectedText: at < 0 ? "" : text.slice(at).split(/\W/)[0]! }),
+        addResultListener: (listener: never) => void listeners.add(listener),
+        removeResultListener: (listener: never) => void listeners.delete(listener),
+    };
+    return { window: null, finder, calls, listeners: () => listeners.size };
+}
+
 const MARKED = "top line, marker one, middle, marker two, end";
 const FIRST = MARKED.indexOf("marker");
 const SECOND = MARKED.lastIndexOf("marker");
@@ -46,9 +86,13 @@ function message_setup(in_window: boolean) {
     const loaded_listeners: ((event: { target: unknown }) => void)[] = [];
     const header = { localName: "div" };
     let pane: { id: string; contentDocument: unknown; contentWindow: unknown } = { id: "messagepane", contentDocument: {}, contentWindow: null };
+    // A feed page's browser stays when its page changes, so a body with the same finder shows in the same pane object.
+    const remote_panes = new Map<unknown, typeof pane>();
     const about_message: { gMessage: unknown; FeedMessageHandler?: { gShowFeedSummary: boolean }; document: { getElementById(id: string): unknown } } = { gMessage: { key: 1 }, document: { getElementById: (id: string) => (id === "messagepane" ? pane : null) } };
     const tab: { mode: { name: string }; chromeBrowser: unknown; message?: unknown } = { mode: { name: "mailMessageTab" }, chromeBrowser: { contentWindow: about_message } };
     const window: Record<string, unknown> = {
+        setTimeout: (callback: () => void, ms: number) => setTimeout(callback, Math.min(ms, 20)),
+        clearTimeout: (timer: Parameters<typeof clearTimeout>[0]) => clearTimeout(timer),
         windowRoot: { addEventListener: (_type: string, listener: (event: unknown) => void, capture: boolean) => void (capture && key_listeners.push(listener)), removeEventListener() {} },
         addEventListener: (type: string, listener: (event: { target: unknown }) => void) => void (type === "MsgLoaded" && loaded_listeners.push(listener)),
         removeEventListener() {},
@@ -68,8 +112,9 @@ function message_setup(in_window: boolean) {
         return outcome;
     };
     /** Shows another message: its body replaces the old one in `#messagepane`, and `MsgLoaded` reaches the window. With `loads_web_page` it is a feed item whose web page Thunderbird's feed handler loads next. */
-    const show = (body: { window: unknown } | null, message: unknown = { key: Math.random() }, loads_web_page = false) => {
-        pane = { id: "messagepane", contentDocument: {}, contentWindow: body?.window ?? null };
+    const show = (body: { window: unknown; finder?: unknown } | null, message: unknown = { key: Math.random() }, loads_web_page = false) => {
+        pane = (body?.finder ? remote_panes.get(body.finder) : undefined) ?? { id: "messagepane", contentDocument: {}, contentWindow: body?.window ?? null, ...(body?.finder ? { isRemoteBrowser: true, finder: body.finder } : {}) };
+        if (body?.finder) remote_panes.set(body.finder, pane);
         about_message.gMessage = message;
         about_message.FeedMessageHandler = { gShowFeedSummary: !loads_web_page };
         for (const listener of loaded_listeners) listener({ target: about_message });
@@ -134,7 +179,7 @@ async function open_pages(window: unknown) {
     const modes: string[] = [];
     (pages.onInvocation as { subscribe(listener: (event: { command: string; mode?: string }) => void): void }).subscribe((event) => (event.command === "mode" ? modes.push(event.mode!) : event.command === "pending" || ran.push(event.command)));
     await pages.install(trees());
-    return { pages: pages as typeof pages & { find(args: { windowId: number; pattern?: string | null; backwards?: boolean | null }): Promise<unknown> }, ran, modes, stop: () => (shutdown(), platform.restore()) };
+    return { platform, pages: pages as typeof pages & { find(args: { windowId: number; pattern?: string | null; backwards?: boolean | null }): Promise<unknown> }, ran, modes, stop: () => (shutdown(), platform.restore()) };
 }
 
 test("pages.find finds in the body of a message tab and of a message window, and n and N from the header step the match with wrap", async () => {
@@ -312,5 +357,108 @@ test("keys typed after J keep waiting when the next message is a feed item that 
         assert.deepEqual(opened.ran, ["step.message", "msg.undo"]);
     } finally {
         opened.stop();
+    }
+});
+
+/** The reply as the background gets it: an undefined member is no member. */
+const plain = (value: unknown) => JSON.parse(JSON.stringify(value)) as unknown;
+
+test("pages.find on a feed web page runs Gecko's finder: / sets the case rule and finds, n and N step with it before the child's turn, * and # find whole words", async () => {
+    for (const in_window of [false, true]) {
+        const setup = message_setup(in_window);
+        const remote = fake_remote(MARKED);
+        setup.show(remote);
+        const { pages, stop, platform } = await open_pages(setup.window);
+        try {
+            // The child of a feed page takes the key and the parent hands it the step first: it must not take a find id.
+            platform.page_actor.scroll = () => true;
+            assert.deepEqual(plain(await pages.find({ windowId: 3, pattern: "Marker" })), { found: false }, "a capital makes the find case sensitive");
+            assert.deepEqual(plain(await pages.find({ windowId: 3, pattern: "marker" })), { found: true });
+            assert.deepEqual(remote.calls, ["case true", "word false", "fast Marker", "case false", "word false", "fast marker"]);
+            remote.calls.length = 0;
+            assert.equal(setup.press("n").cancelled, true);
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            assert.equal(setup.press("N").cancelled, true);
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            assert.deepEqual(remote.calls, ["again marker false", "again marker true"], `n and N call findAgain, in_window ${in_window}`);
+            assert.equal(remote.listeners(), 0, "every wait removes its listener");
+            remote.calls.length = 0;
+            assert.deepEqual(plain(await pages.find({ windowId: 3, backwards: true })), { word: "marker", found: true }, "# takes the word of the match");
+            assert.deepEqual(remote.calls, ["case false", "word true", "again marker true"]);
+            remote.calls.length = 0;
+            setup.press("n");
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            assert.deepEqual(remote.calls, ["again marker true"], "n goes the way # went");
+        } finally {
+            stop();
+        }
+    }
+});
+
+test("pages.find on a feed web page: a word search keeps the word, an empty selection has no word, and a page that never answers gives not found", async () => {
+    const setup = message_setup(true);
+    const single = fake_remote("one lonely marker here");
+    setup.show(single);
+    const { pages, stop } = await open_pages(setup.window);
+    try {
+        assert.deepEqual(plain(await pages.find({ windowId: 3, backwards: false })), { found: false }, "no selection: no word");
+        await pages.find({ windowId: 3, pattern: "marker" });
+        assert.deepEqual(plain(await pages.find({ windowId: 3, backwards: false })), { word: "marker", found: true });
+        const silent = fake_remote(MARKED, true);
+        setup.show(silent);
+        assert.deepEqual(plain(await pages.find({ windowId: 3, pattern: "marker" })), { found: false }, "no answer within the wait");
+        assert.equal(silent.listeners(), 0, "the timeout removes the listener");
+    } finally {
+        stop();
+    }
+});
+
+test("a feed page swap during J j j keeps the finder: n after it searches the next page from the top with the last pattern", async () => {
+    const setup = message_setup(true);
+    const remote = fake_remote(MARKED);
+    setup.show(remote);
+    const { pages, stop } = await open_pages(setup.window);
+    try {
+        await pages.find({ windowId: 3, pattern: "marker" });
+        remote.calls.length = 0;
+        // Thunderbird loads the next item in the same browser: its finder stays and only the page behind it changes.
+        setup.show(remote, { key: 2 }, true);
+        setup.press("n");
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        assert.deepEqual(remote.calls, ["fast marker"], "the next page holds no search to go on from, so n starts from its top");
+        // A mail message in between has a finder of its own, and the feed finder's pattern does not reach it.
+        const message = fake_body(MARKED);
+        setup.show(message);
+        setup.press("n");
+        assert.equal(message.at(), null, "no pattern carries from the feed page to a message");
+    } finally {
+        stop();
+    }
+});
+
+test("n or N on a feed page before any feed search sends no find, and two feed browsers keep their own pattern and flags", async () => {
+    const setup = message_setup(true);
+    const alpha = fake_remote(MARKED);
+    const beta = fake_remote("beta here, beta there");
+    setup.show(alpha);
+    const { pages, stop } = await open_pages(setup.window);
+    try {
+        assert.equal(setup.press("n").cancelled, true);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        assert.deepEqual(alpha.calls, [], "no pattern, so no findAgain with an empty string");
+        await pages.find({ windowId: 3, backwards: false });
+        assert.deepEqual(alpha.calls, [], "no selection, so no word search");
+        await pages.find({ windowId: 3, pattern: "marker" });
+        await pages.find({ windowId: 3, backwards: false });
+        alpha.calls.length = 0;
+        setup.show(beta);
+        await pages.find({ windowId: 3, pattern: "beta" });
+        setup.show(alpha);
+        setup.press("n");
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        assert.deepEqual(alpha.calls, ["fast marker"], "the pattern of the other browser does not reach this one");
+        assert.deepEqual(beta.calls.filter((call) => call.startsWith("fast")), ["fast beta"]);
+    } finally {
+        stop();
     }
 });

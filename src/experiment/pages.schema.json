@@ -116,7 +116,7 @@
         "name": "find",
         "type": "function",
         "async": true,
-        "description": "Finds literal text in the message body of the front message tab or message window, selects the match and scrolls to it. Without `pattern` it finds the word of the selection. Later n and N keys step the same pattern in the window, on the next message too. Answers null when the front tab shows no message body the parent can read, so the caller asks the tab's own script.",
+        "description": "Finds literal text in the message body of the front message tab or message window, selects the match and scrolls to it. Without `pattern` it finds the word of the selection. Later n and N keys step the same pattern in the window, on the next message too. A feed item's web page keeps its own pattern per browser. Answers null when the front tab shows no message body the parent can read, so the caller asks the tab's own script.",
         "parameters": [
           {
             "name": "args",

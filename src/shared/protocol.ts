@@ -311,7 +311,7 @@ export interface PagesFindArgs {
 export interface PagesApi {
     install(args: PagesInstallArgs): Promise<void>;
     waitForLoad(args: PagesWaitForLoadArgs): Promise<void>;
-    /** Answers as the page script answers `body.find`, or null when the front tab of the window shows no message body that `pages.js` can read: a mail tab with no message shown, any other tab, a body of another process. */
+    /** Answers as the page script answers `body.find`, or null when the front tab of the window shows no message body that `pages.js` can read: a mail tab with no message shown, any other tab, a body of another process that has no finder. A feed item's web page answers through Gecko's remote finder. */
     find(args: PagesFindArgs): Promise<BodyFindReply | null>;
     onInvocation: KeysApi["onInvocation"];
 }
