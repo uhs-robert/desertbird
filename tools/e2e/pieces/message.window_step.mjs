@@ -172,14 +172,14 @@ async function run_window_step(instance, ctx) {
   const star_moved = await wait_for_state(instance, { what: "J m s to star the html message", until: (state) => state.flags["reading-html@fixture.invalid"]?.flagged === true, show: flags_of("reading-html"), timeout_ms: 8000, soft: true });
   check(app, kind, "message window: m s typed right after J stars the message J loads", star_moved.flags["reading-html@fixture.invalid"]?.flagged === true && star_moved.flags["reading-plain@fixture.invalid"]?.flagged !== true && title_of(star_moved, star_window_id) === SUBJECTS.html, `html ${flags_of("reading-html")(star_moved)}, plain ${flags_of("reading-plain")(star_moved)}, title ${title_of(star_moved, star_window_id)}`);
   // The last find of the window carries over to the next message. `150 of` is in every Reading message, far down, so a find scrolls to it. J and n go GAP_MS apart, so n most often waits in the load wait and runs on the message J loads.
+  // `since` is the start a document must have after: the find in the document that K just loaded passes 0, since no new document follows it.
   const finds = (what, since) => ({ what, until: (state) => state.body?.window_id === star_window_id && state.body.doc_start >= since && state.body.selection === "150 of" && state.body.scroll_y > state.body.inner_height, show: (state) => `window ${state.body?.window_id}, selection ${JSON.stringify(state.body?.selection)}, scrollY ${state.body?.scroll_y}, started ${state.body?.doc_start}`, timeout_ms: 8000, soft: true });
   await step_to(star_window_id, ["K"], SUBJECTS.plain, "K back to plain before the find");
-  const find_since = Date.now();
   await instance.press(["/"]);
   await sleep(1500);
   await instance.press(["150 of"]);
   await instance.press(["-k", "Return"]);
-  let found = await wait_for_state(instance, finds("find 150 of to select its match in the plain message", find_since));
+  let found = await wait_for_state(instance, finds("find 150 of to select its match in the plain message", 0));
   check(app, kind, "message window: find selects the match and scrolls to it", found.body?.selection === "150 of" && title_of(found, star_window_id) === SUBJECTS.plain, `selection ${JSON.stringify(found.body?.selection)}, title ${title_of(found, star_window_id)}`);
   const carry_since = Date.now();
   for (const key of ["J", "n"]) (await instance.press([key]), await sleep(GAP_MS));
