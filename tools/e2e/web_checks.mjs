@@ -88,6 +88,52 @@ async function run_web_rows(instance, { check, note, shot, open_inbox, restart, 
   check(app, kind, "back on the web tab, j scrolls again with no click", back.scroll_y > 0, `scroll ${back.scroll_y}`);
   await close_extra_tabs();
 
+  // Find in a web page: Gecko's finder on the tab's browser, with the keys DesertBird takes from the page outside insert mode.
+  check(app, kind, "the web page opens for find", await open_web());
+  const find_in_page = async (keys, wanted, what) => {
+    const from = fixture.log.length;
+    for (const key of keys) {
+      await instance.press(key);
+      await sleep(150);
+    }
+    const seen = await report_after(from, (entry) => entry.kind === "selection" && wanted(entry));
+    check(app, kind, what, seen !== null, `selections ${JSON.stringify(fixture.log.slice(from).filter((entry) => entry.kind === "selection").map((entry) => [entry.selected, entry.sel_y, entry.page]))}`);
+    return seen;
+  };
+  const at_first = (entry) => entry.selected.toLowerCase() === "marker" && entry.sel_y >= 0 && entry.sel_y < 1000;
+  const at_second = (entry) => entry.selected.toLowerCase() === "marker" && entry.sel_y > 3000;
+  const from_find = fixture.log.length;
+  await instance.press(["/"]);
+  await sleep(1500);
+  await instance.press(["marker"]);
+  await find_in_page([["-k", "Return"]], at_first, "/marker selects the first marker of the web page");
+  await shot("web_find", "the web page after /marker: the first marker is selected");
+  await find_in_page([["n"]], at_second, "n goes to the second marker");
+  await find_in_page([["n"]], at_first, "n wraps to the first marker");
+  await find_in_page([["N"]], at_second, "N wraps back to the second marker");
+  await find_in_page([["*"]], at_first, "* takes the word of the match and goes on, wrapping to the first marker");
+  await find_in_page([["#"]], at_second, "# goes back to the second marker");
+  check(app, kind, "the page never saw a find key", !fixture.keys_since(from_find).some((key) => ["/", "n", "N", "*", "#"].includes(key)), `page saw ${JSON.stringify(fixture.keys_since(from_find))}`);
+  // A new document in the tab marks the search stale: the step after it starts from the top of the new page.
+  await find_in_page([["n"]], at_first, "n wraps to the first marker before the navigation");
+  await instance.press(["i"]);
+  await sleep(500);
+  const from_navigation_find = fixture.log.length;
+  await instance.press(["n"]);
+  const second_page = await report_after(from_navigation_find, (entry) => entry.kind === "pageshow" && entry.page.includes("second=1"));
+  await sleep(1500);
+  check(app, kind, "in insert mode n loads the second page, with the find pattern kept", second_page !== null);
+  await instance.press(["-k", "Escape"]);
+  await sleep(700);
+  await find_in_page([["n"]], (entry) => at_first(entry) && entry.page.includes("second=1"), "after a navigation n starts from the top of the new page");
+  // A word selected after /marker is a new search: * must find that word and not repeat marker.
+  const at_invoice = (entry) => entry.selected.toLowerCase() === "invoice";
+  fixture.select("invoice");
+  await report_after(fixture.log.length, at_invoice);
+  await find_in_page([["*"]], (entry) => at_invoice(entry) && entry.sel_y > 3000, "after selecting another word, * searches that word (the second invoice), not the old pattern");
+  await find_in_page([["#"]], (entry) => at_invoice(entry) && entry.sel_y >= 0 && entry.sel_y < 1000, "# goes back to the first invoice");
+  await close_extra_tabs();
+
   // A text field of the web page: plain keys are text, the typing chords still run, Escape leaves it.
   check(app, kind, "the web page opens with its text field focused", await open_web("&focus=field"));
   const typed = await press_and_read([["q"]]);
@@ -172,6 +218,15 @@ async function run_web_rows(instance, { check, note, shot, open_inbox, restart, 
   check(app, kind, "another add-on's page opens in a tab", helper_shown !== null);
   const helper_j = await press_and_read([["j"]]);
   check(app, kind, "j scrolls another add-on's page, and the page never saw it", helper_j.scroll_y > 0 && !helper_j.seen.includes("j"), `scroll ${helper_j.scroll_y}, page saw ${JSON.stringify(helper_j.seen)}`);
+  const from_helper_find = fixture.log.length;
+  await instance.press(["/"]);
+  await sleep(1500);
+  await instance.press(["tall"]);
+  await instance.press(["-k", "Return"]);
+  const helper_selected = await report_after(from_helper_find, (entry) => entry.kind === "selection" && entry.selected === "tall");
+  check(app, kind, "/tall finds the word on another add-on's page", helper_selected !== null, `selections ${JSON.stringify(fixture.log.slice(from_helper_find).filter((entry) => entry.kind === "selection").map((entry) => [entry.selected, entry.sel_y]))}`);
+  const helper_find = await press_and_read([["n"], ["N"], ["*"]]);
+  check(app, kind, "the find keys are DesertBird's on another add-on's page, so the page never saw them and did not navigate", !helper_find.seen.some((key) => ["/", "n", "N", "*"].includes(key)) && !fixture.keys_since(from_helper_find).includes("/") && !latest().page.includes("second=1"), `page saw ${JSON.stringify(helper_find.seen)}, page ${latest().page}`);
   await close_extra_tabs();
 
   // The command line still opens over a web tab, and its keys stay its own.

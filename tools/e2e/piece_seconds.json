@@ -54,7 +54,7 @@
   "betterbird/reply_no_identity/main": 30,
   "betterbird/start_page/main": 35,
   "betterbird/web/context_menu": 25,
-  "betterbird/web/main": 132,
+  "betterbird/web/main": 165,
   "betterbird/zoom/main": 73,
   "thunderbird/compose_editor/main": 22,
   "thunderbird/compose_editor/window": 3,
@@ -111,6 +111,6 @@
   "thunderbird/reply_no_identity/main": 30,
   "thunderbird/start_page/main": 35,
   "thunderbird/web/context_menu": 25,
-  "thunderbird/web/main": 135,
+  "thunderbird/web/main": 163,
   "thunderbird/zoom/main": 72
 }

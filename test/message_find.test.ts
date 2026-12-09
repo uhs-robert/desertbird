@@ -17,7 +17,7 @@ const notifications = (calls: string[]) => calls.filter((call) => call.startsWit
 type ChromeReply = { found: boolean; word?: string; other?: boolean } | null;
 
 /** The router with the find API added to the fake: the tab list, the body script's answer and the answer of `pages.find`, which is null (a tab pages.js does not find in) unless given. */
-function find_router(reply: { found: boolean; word?: string; other?: boolean } | "none" | "throws", tabs: { id?: number }[] = [{ id: 7 }], chrome_reply: ChromeReply = null) {
+function find_router(reply: { found: boolean; word?: string; other?: boolean } | "none" | "throws", tabs: { id?: number; url?: string }[] = [{ id: 7 }], chrome_reply: ChromeReply = null) {
     const base = fake_api();
     const sent: string[] = [];
     const pages_api: MessageFindApi["pages"] = { find: async (args) => (sent.push(`pages ${JSON.stringify(args)}`), chrome_reply) };
@@ -29,7 +29,7 @@ function find_router(reply: { found: boolean; word?: string; other?: boolean } |
             return reply === "none" ? undefined : reply;
         },
     };
-    const router = create_router(registry, { ...base.api, tabs: tabs_api, pages: pages_api } as never);
+    const router = create_router(registry, { ...base.api, tabs: tabs_api, pages: pages_api, runtime: { getURL: (path: string) => `moz-extension://own-id/${path}` } } as never);
     return { router, calls: base.calls, sent };
 }
 
@@ -65,6 +65,30 @@ test("a message tab or a message window finds through pages.js alone, and its an
         assert.deepEqual(notifications(setup.calls), [`notify ${expected}`]);
         assert.ok(setup.sent.every((line) => line.startsWith("pages ")), "no send to the tab");
     }
+});
+
+test("a tab of the add-on's own pages skips pages.find and keeps the page script's find, and every other URL asks pages.js first", async () => {
+    for (const url of ["moz-extension://own-id/help/help.html", "moz-extension://own-id/settings/index.html#keys", "moz-extension://own-id/start/start.html"]) {
+        const own = find_router({ found: true }, [{ id: 7, url }], { found: true });
+        await own.router.run(find("invoice"));
+        await own.router.run(find_word());
+        assert.deepEqual(own.sent, ['7 {"type":"body.find","pattern":"invoice"}', '7 {"type":"body.find","source":"word","backwards":false}'], url);
+    }
+    for (const url of ["https://example.org/", "moz-extension://other-id/page.html", "about:blank"]) {
+        const other = find_router({ found: true }, [{ id: 7, url }], { found: true });
+        await other.router.run(find("invoice"));
+        assert.deepEqual(other.sent, ['pages {"windowId":3,"pattern":"invoice"}'], url);
+    }
+});
+
+test("a web page tab says page in its refusals, and a message says message", async () => {
+    const web = find_router("none", [{ id: 7, url: "https://example.org/" }], { found: false });
+    await web.router.run(find("zzz"));
+    const chrome_tab = find_router("none", [{ id: 7, url: "https://example.org/" }], null);
+    await chrome_tab.router.run(find("zzz"));
+    const no_tab = find_router("none", [], null);
+    await no_tab.router.run(find("zzz"));
+    assert.deepEqual([...notifications(web.calls), ...notifications(chrome_tab.calls), ...notifications(no_tab.calls)], ['notify "zzz" is not in the page.', "notify No page is shown to search.", "notify This window has no message to search."]);
 });
 
 test("no match, no message and no tab each end in a notification", async () => {

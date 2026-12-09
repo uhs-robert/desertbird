@@ -29,3 +29,12 @@ addEventListener("pageshow", (event) => {
   if (focus) document.getElementById(focus)?.focus();
   report("pageshow", { persisted: event.persisted });
 });
+// Gecko's finder selects its match in the page. A changed selection is reported with the page position of its match.
+let last_selection = "";
+setInterval(() => {
+  const selection = getSelection();
+  const sel_y = selection.rangeCount ? Math.round(selection.getRangeAt(0).getBoundingClientRect().top + scrollY) : -1;
+  const now = String(selection) + "@" + sel_y;
+  if (now !== last_selection) report("selection", { selected: String(selection), sel_y });
+  last_selection = now;
+}, 200);

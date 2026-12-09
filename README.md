@@ -227,6 +227,7 @@ Open a group for the details. [docs/keymap.md](docs/keymap.md) lists every defau
 <summary><b>🔍 Find and filter</b></summary>
 
 - Search with `/` (forward) or `?` (backward), and move between matches with `n` and `N`. The search runs as a live Quick Filter search on the folder in view, and it matches the subject and the sender. Thunderbird's own `Ctrl+K` search, which covers all folders and message bodies, stays Thunderbird's.
+- In a web page tab (and another add-on's page), `/` finds text on the page, `n` and `N` move between matches, `*` and `#` find the word that is selected, and Ctrl+G and Ctrl+Shift+G step as `n` and `N` do. These keys go to DesertBird outside text fields and insert mode, so a site that binds `/` loses it until `i`.
 - Filter the thread list: `bu` shows unread, `br` shows all, `bs` toggles starred, `ba` shows messages with attachments, `bt` filters by tag and `bf` opens a filter by text.
 - Filter by the message at the cursor, also on a selected thread: `bmf` by sender, `bms` by subject, `bmr` by recipient, `bml` by mailing list and `bmd` by day. `bmt` filters by the tags of every selected message.
 - Sort with `s` and a letter: `sd` by date, `sj` by subject, `sf` by author, `sz` by size, `su` by unread and more. `so` flips the current sort.

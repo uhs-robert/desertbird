@@ -73,8 +73,15 @@ function fake_remote(text: string, silent = false) {
         addResultListener: (listener: never) => void listeners.add(listener),
         removeResultListener: (listener: never) => void listeners.delete(listener),
     };
-    return { window: null, finder, calls, listeners: () => listeners.size };
+    /** Answers a find of a `silent` finder with a match, as a slow page does. */
+    const release = () => [...listeners].forEach((listener) => listener.onFindResult({ result: 0, rect: { left: 0, top: 0 } }));
+    /** The user selects the text at `index` in the page, with no find. */
+    const select = (index: number) => void (at = index);
+    return { window: null, finder, calls, release, select, listeners: () => listeners.size };
 }
+
+/** Each document a browser loads gets an inner window id of its own. */
+let window_ids = 0;
 
 const MARKED = "top line, marker one, middle, marker two, end";
 const FIRST = MARKED.indexOf("marker");
@@ -85,7 +92,7 @@ function message_setup(in_window: boolean) {
     const key_listeners: ((event: unknown) => void)[] = [];
     const loaded_listeners: ((event: { target: unknown }) => void)[] = [];
     const header = { localName: "div" };
-    let pane: { id: string; contentDocument: unknown; contentWindow: unknown } = { id: "messagepane", contentDocument: {}, contentWindow: null };
+    let pane: { id: string; contentDocument: unknown; contentWindow: unknown; browsingContext?: unknown } = { id: "messagepane", contentDocument: {}, contentWindow: null };
     // A feed page's browser stays when its page changes, so a body with the same finder shows in the same pane object.
     const remote_panes = new Map<unknown, typeof pane>();
     const about_message: { gMessage: unknown; FeedMessageHandler?: { gShowFeedSummary: boolean }; document: { getElementById(id: string): unknown } } = { gMessage: { key: 1 }, document: { getElementById: (id: string) => (id === "messagepane" ? pane : null) } };
@@ -115,6 +122,8 @@ function message_setup(in_window: boolean) {
     const show = (body: { window: unknown; finder?: unknown } | null, message: unknown = { key: Math.random() }, loads_web_page = false) => {
         pane = (body?.finder ? remote_panes.get(body.finder) : undefined) ?? { id: "messagepane", contentDocument: {}, contentWindow: body?.window ?? null, ...(body?.finder ? { isRemoteBrowser: true, finder: body.finder } : {}) };
         if (body?.finder) remote_panes.set(body.finder, pane);
+        // Every document a message or a feed page loads has a window global of its own, in the same browser.
+        pane.browsingContext = { currentWindowGlobal: { innerWindowId: ++window_ids } };
         about_message.gMessage = message;
         about_message.FeedMessageHandler = { gShowFeedSummary: !loads_web_page };
         for (const listener of loaded_listeners) listener({ target: about_message });
@@ -384,7 +393,7 @@ test("pages.find on a feed web page runs Gecko's finder: / sets the case rule an
             assert.equal(remote.listeners(), 0, "every wait removes its listener");
             remote.calls.length = 0;
             assert.deepEqual(plain(await pages.find({ windowId: 3, backwards: true })), { word: "marker", found: true }, "# takes the word of the match");
-            assert.deepEqual(remote.calls, ["case false", "word true", "again marker true"]);
+            assert.deepEqual(remote.calls, ["case false", "word true", "fast marker", "again marker true"], "a word search starts its own search, then steps");
             remote.calls.length = 0;
             setup.press("n");
             await new Promise((resolve) => setTimeout(resolve, 5));
@@ -460,5 +469,128 @@ test("n or N on a feed page before any feed search sends no find, and two feed b
         assert.deepEqual(beta.calls.filter((call) => call.startsWith("fast")), ["fast beta"]);
     } finally {
         stop();
+    }
+});
+
+/** A main window whose front tab is a web page tab: a content tab with a remote browser, as `tabInfo.browser`. Its keys reach the runtime through the page actor's child, so `child_press` plays that path. `front` swaps the front tab. */
+function page_tab_setup(...remotes: ReturnType<typeof fake_remote>[]) {
+    const header = { localName: "div" };
+    const tabs = remotes.map((remote) => ({ mode: { name: "contentTab" }, browser: { isRemoteBrowser: true, finder: remote.finder, browsingContext: { currentWindowGlobal: { innerWindowId: ++window_ids } } } }));
+    let front_index = 0;
+    const window: Record<string, unknown> = {
+        setTimeout: (callback: () => void, ms: number) => setTimeout(callback, Math.min(ms, 20)),
+        clearTimeout: (timer: Parameters<typeof clearTimeout>[0]) => clearTimeout(timer),
+        windowRoot: { addEventListener() {}, removeEventListener() {} },
+        addEventListener() {},
+        removeEventListener() {},
+        document: {
+            activeElement: header,
+            documentElement: { hasAttribute: () => false, getAttribute: (name: string) => (name === "windowtype" ? "mail:3pane" : null) },
+            querySelectorAll: () => [],
+            getElementById: (id: string) => (id === "tabmail" ? { get currentTabInfo() { return tabs[front_index]; } } : null),
+            hasFocus: () => true,
+        },
+    };
+    return {
+        window,
+        tabs,
+        front: (index: number) => void (front_index = index),
+        /** Loads another document in the front tab's browser: a new window global. A hash or pushState jump keeps it, so it calls nothing. */
+        navigate: () => void (tabs[front_index]!.browser.browsingContext = { currentWindowGlobal: { innerWindowId: ++window_ids } }),
+    };
+}
+
+const child_press = (platform: { page_actor: { hooks?: { on_key(window: unknown, key: unknown): void } } }, window: unknown, key: string) =>
+    platform.page_actor.hooks!.on_key(window, { key, code: "", ctrlKey: false, altKey: false, metaKey: false, shiftKey: key !== key.toLowerCase(), field: false, message: false, target: null, preventDefault() {}, stopPropagation() {} });
+const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+test("pages.find in a web page tab runs Gecko's finder on the tab's browser: / finds, n and N step from the page actor's child, * takes the selected word", async () => {
+    const remote = fake_remote(MARKED);
+    const setup = page_tab_setup(remote);
+    const { pages, stop, platform } = await open_pages(setup.window);
+    try {
+        assert.deepEqual(plain(await pages.find({ windowId: 3, pattern: "marker" })), { found: true });
+        remote.calls.length = 0;
+        child_press(platform, setup.window, "n");
+        await settle();
+        child_press(platform, setup.window, "N");
+        await settle();
+        assert.deepEqual(remote.calls, ["again marker false", "again marker true"], "the page's own n and N are the finder's steps");
+        assert.deepEqual(plain(await pages.find({ windowId: 3, backwards: false })), { word: "marker", found: true }, "* finds the word of the match");
+        assert.equal(remote.listeners(), 0);
+    } finally {
+        stop();
+    }
+});
+
+test("a step in a web page tab after a new document starts from the top, and after a same-document jump it goes on from the match", async () => {
+    const remote = fake_remote(MARKED);
+    const setup = page_tab_setup(remote);
+    const { pages, stop, platform } = await open_pages(setup.window);
+    try {
+        await pages.find({ windowId: 3, pattern: "marker" });
+        remote.calls.length = 0;
+        child_press(platform, setup.window, "n");
+        await settle();
+        assert.deepEqual(remote.calls, ["again marker false"], "a hash or pushState jump keeps the window global, so the search stays valid");
+        remote.calls.length = 0;
+        setup.navigate();
+        child_press(platform, setup.window, "n");
+        await settle();
+        assert.deepEqual(remote.calls, ["fast marker"], "a link followed in the tab gives a new window global, and n starts from the top of the new page");
+        remote.calls.length = 0;
+        child_press(platform, setup.window, "n");
+        await settle();
+        assert.deepEqual(remote.calls, ["again marker false"], "the step after that goes on again");
+    } finally {
+        stop();
+    }
+});
+
+test("a find that answers after a tab switch ends in the tab it began in: the new front tab keeps no pattern, no wait and no call", async () => {
+    const slow = fake_remote(MARKED, true);
+    const other = fake_remote("other page text");
+    const setup = page_tab_setup(slow, other);
+    const { pages, stop, platform } = await open_pages(setup.window);
+    try {
+        const pending = pages.find({ windowId: 3, pattern: "marker" });
+        setup.front(1);
+        slow.release();
+        assert.deepEqual(plain(await pending), { found: true });
+        assert.deepEqual(other.calls, [], "the other tab's finder is never touched");
+        assert.equal(other.listeners(), 0);
+        child_press(platform, setup.window, "n");
+        await settle();
+        assert.deepEqual(other.calls, [], "n in the other tab has no pattern of its own, so it finds nothing");
+        setup.front(0);
+        slow.calls.length = 0;
+        child_press(platform, setup.window, "n");
+        await settle();
+        assert.deepEqual(slow.calls, ["again marker false"], "the first tab kept its search");
+    } finally {
+        stop();
+    }
+});
+
+test("* on a word selected after a find starts a search of that word, in a feed page and in a web page tab, and # does it backwards", async () => {
+    const text = "alpha marker, invoice one, marker, invoice two";
+    for (const kind of ["feed", "tab"]) {
+        const remote = fake_remote(text);
+        const setup = kind === "feed" ? message_setup(true) : page_tab_setup(remote);
+        if ("show" in setup) setup.show(remote);
+        const { pages, stop } = await open_pages(setup.window);
+        try {
+            await pages.find({ windowId: 3, pattern: "marker" });
+            remote.select(text.indexOf("invoice"));
+            remote.calls.length = 0;
+            assert.deepEqual(plain(await pages.find({ windowId: 3, backwards: false })), { word: "invoice", found: true }, kind);
+            assert.deepEqual(remote.calls, ["case false", "word true", "fast invoice", "again invoice false"], `${kind}: the new word is searched, not the old buffer`);
+            remote.select(text.indexOf("invoice"));
+            remote.calls.length = 0;
+            await pages.find({ windowId: 3, backwards: true });
+            assert.deepEqual(remote.calls, ["case false", "word true", "fast invoice", "again invoice true"], `${kind}: backwards`);
+        } finally {
+            stop();
+        }
     }
 });

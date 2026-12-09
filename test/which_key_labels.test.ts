@@ -57,7 +57,7 @@ test("the rows carry the short labels", () => {
     assert.deepEqual(rows_of(message_root, [";"]), { f: "Focus link", C: "Click link", c: "Context menu", y: "Copy link" });
     assert.equal(rows_of(mail_root, [])["H"], "Pane left");
     assert.equal(rows_of(message_root, [])["H"], "Pane left");
-    assert.equal(rows_of(message_root, [])["/"], "Find in message");
+    assert.equal(rows_of(message_root, [])["/"], "Find");
 });
 
 test("the moved keys run their commands, and the old keys are free", () => {
