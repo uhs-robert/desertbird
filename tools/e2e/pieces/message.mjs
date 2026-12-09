@@ -143,6 +143,7 @@ async function run_message_scripts(instance, ctx, part) {
     await shot(`${where.replaceAll(" ", "_")}_found`, `${where} with the match selected`);
     await instance.press(["g"]);
     await key_and_state(instance, ["g"], scrolls_near(0));
+    return { first, second };
   };
 
   // The mail keys run on the shown message while the body has the focus. m s flags it, and q hands the focus back to the thread list.
@@ -169,15 +170,16 @@ async function run_message_scripts(instance, ctx, part) {
     state = await key_and_state(instance, ["m"], 1500);
     check(app, kind, "pane: m does not toggle the read state", state.flags[pane_message]?.read === read_before && first_selected(state) === pane_message, `read ${read_before} then ${state.flags[pane_message]?.read}, selected ${first_selected(state)}`);
     // Find: `/` opens the command line over the window, the typed text runs `find`, and the window handler selects the match. n and N step with wrap, which also proves the focus went back into the message after the line closed.
-    await find_checks("pane plain text");
+    const markers = await find_checks("pane plain text");
     // The last pattern carries over to the next message the list selects: n finds in it with no new find. Only the plain message holds the word, so the list goes to another message and back, and the body is a new document.
     await instance.press(["-M", "shift", "-k", "F6", "-m", "shift"]);
     await show_in_pane("reading-html");
     await instance.press(["-M", "shift", "-k", "F6", "-m", "shift"]);
     state = await show_in_pane("reading-plain");
-    let carried = body_state(await key_and_state(instance, ["n"], { ...scroll_is("n to find the last pattern in the next message", (current) => current.selection === "marker"), soft: true }));
+    let carried = body_state(await key_and_state(instance, ["n"], { ...scroll_is("n to find the last pattern in the next message", (current) => current.selection === "marker" && near(current.scroll_y, markers.second)), soft: true }));
     note(app, kind, "pane: n after a find, in a message the list selects later", `selection ${JSON.stringify(carried.selection)}, scrollY ${carried.scroll_y}`);
-    check(app, kind, "pane: the last find pattern carries over to the next message", carried.selection === "marker", `selection ${JSON.stringify(carried.selection)}`);
+    // The last search was `#`, so n goes backward from the top of the new message and wraps to its last match, as in Vim.
+    check(app, kind, "pane: the last find pattern carries over to the next message, and n after # finds its last match", carried.selection === "marker" && near(carried.scroll_y, markers.second), `selection ${JSON.stringify(carried.selection)}, scrollY ${carried.scroll_y}, last match at ${markers.second}`);
     // Insert mode in the pane ends when the focus moves to the thread list with no Escape: the key runtime of the list owns the label there and repaints it only on a change of its own.
     {
       const label = insert_label(instance, ctx);
