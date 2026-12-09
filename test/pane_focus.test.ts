@@ -1,22 +1,23 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { app_verbs } from "../src/chrome/app_verbs.ts";
-import { BODY_SCRIPT_LIVE_ATTRIBUTE, START_PAGE_PATH } from "../src/shared/protocol.ts";
+import { START_PAGE_PATH } from "../src/shared/protocol.ts";
 import type { Pane } from "../src/shared/protocol.ts";
 import { stub_platform } from "./chrome_stubs.ts";
 
 /** A main window with one mail tab. `focus` names the pane whose element holds the focus, and each pane's `focus()` moves it there. */
-function mail_window({ folder_pane = true, message_pane = true, body_live = true, start_page = false, page_hidden = false, boxes = {} as Record<string, [number, number, number, number]> } = {}) {
+function mail_window({ folder_pane = true, message_pane = true, shows_message = true, summary = false, start_page = false, page_hidden = false, boxes = {} as Record<string, [number, number, number, number]> } = {}) {
     let focus: Pane | "header" = "threads";
     let focused_element = "";
     const focusable = (pane: Pane) => ({ focus: () => void (focus = pane) });
     const node_of = (pane: Pane | "header") => ({ folders: { id: "folderTree" }, threads: { localName: "tbody" }, header: { localName: "button" }, message: start_page ? { id: "webBrowser", currentURI: { spec: `moz-extension://abc/${START_PAGE_PATH}` } } : { id: "messageBrowser" } })[pane];
-    const message_body = { focus: () => void ((focus = "message"), (focused_element = "body")), contentDocument: { documentElement: { hasAttribute: (name: string) => body_live && name === BODY_SCRIPT_LIVE_ATTRIBUTE } } };
+    const message_body = { focus: () => void ((focus = "message"), (focused_element = "body")) };
     const about_3pane = {
         folderTree: focusable("folders"),
         threadTree: { table: { body: focusable("threads") } },
         webBrowser: { focus: () => void ((focus = "message"), (focused_element = "webBrowser")), id: "webBrowser", hidden: page_hidden, currentURI: { spec: start_page ? `moz-extension://abc/${START_PAGE_PATH}` : "about:blank" } },
-        messageBrowser: { contentWindow: { getMessagePaneBrowser: () => message_body } },
+        // A thread summary hides `messageBrowser` and leaves the message it showed last.
+        messageBrowser: { hidden: summary, contentWindow: { gMessage: shows_message ? { messageKey: 1 } : null, getMessagePaneBrowser: () => message_body } },
         paneLayout: { folderPaneVisible: folder_pane, messagePaneVisible: message_pane },
         browsingContext: { topChromeWindow: {} as unknown },
         // Each box is [left, top, right, bottom], read through `getElementById` as the verb reads the pane boxes.
@@ -86,8 +87,8 @@ test("a hidden folder pane takes no focus, by name or from the thread list", asy
     restore();
 });
 
-test("a hidden message pane, or one with no live message body, takes no focus", async () => {
-    for (const options of [{ message_pane: false }, { body_live: false }]) {
+test("a hidden message pane, one that shows no message and one that shows a thread summary take no focus", async () => {
+    for (const options of [{ message_pane: false }, { shows_message: false }, { summary: true }]) {
         const mail = mail_window(options);
         const { focus, restore } = verbs(mail.window);
         assert.equal(await focus("message"), false, JSON.stringify(options));
@@ -98,7 +99,7 @@ test("a hidden message pane, or one with no live message body, takes no focus", 
 });
 
 test("the start page counts as the message pane: right and focus message reach it, left leaves it", async () => {
-    const mail = mail_window({ body_live: false, start_page: true });
+    const mail = mail_window({ shows_message: false, start_page: true });
     const { focus, restore } = verbs(mail.window);
     assert.equal(await focus("right"), true);
     assert.equal(mail.focused(), "message");
@@ -111,8 +112,8 @@ test("the start page counts as the message pane: right and focus message reach i
     restore();
 });
 
-test("a live body behind the start page is not the target: the page takes the focus", async () => {
-    const mail = mail_window({ body_live: true, start_page: true });
+test("a message behind the start page is not the target: the page takes the focus", async () => {
+    const mail = mail_window({ shows_message: true, start_page: true });
     const { focus, restore } = verbs(mail.window);
     assert.equal(await focus("message"), true);
     assert.equal(mail.focused(), "message");
@@ -120,8 +121,8 @@ test("a live body behind the start page is not the target: the page takes the fo
     restore();
 });
 
-test("a start page that Thunderbird has hidden is not pane 2: the live body takes the focus", async () => {
-    const mail = mail_window({ body_live: true, start_page: true, page_hidden: true });
+test("a start page that Thunderbird has hidden is not pane 2: the message body takes the focus", async () => {
+    const mail = mail_window({ shows_message: true, start_page: true, page_hidden: true });
     const { focus, restore } = verbs(mail.window);
     assert.equal(await focus("message"), true);
     assert.equal(mail.focused_node(), "body");
@@ -154,7 +155,7 @@ test("up and down go by the boxes on screen in each layout, and stay where nothi
 });
 
 test("a hidden message pane is not below the thread list", async () => {
-    for (const options of [{ boxes: LAYOUTS["classic"]!.boxes, message_pane: false }, { boxes: LAYOUTS["classic"]!.boxes, body_live: false }]) {
+    for (const options of [{ boxes: LAYOUTS["classic"]!.boxes, message_pane: false }, { boxes: LAYOUTS["classic"]!.boxes, shows_message: false }]) {
         const mail = mail_window(options);
         const { focus, restore } = verbs(mail.window);
         assert.equal(await focus("down"), false, JSON.stringify(options));
