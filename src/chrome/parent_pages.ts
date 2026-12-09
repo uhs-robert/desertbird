@@ -1,17 +1,19 @@
 // The parent script of the `pages` API. It hooks the main windows and the message windows. The build wraps it in an IIFE and a footer defines the ExtensionAPI class `pages`: `getAPI(context)` returns `get_pages_api(context)` and `onShutdown` calls `shutdown()`.
 
+import { create_finder } from "../content/body_find.ts";
+import type { FindWindow, Finder } from "../content/body_find.ts";
 import { blur_text_field, focus_chain, hints_done, overlay_is_loading } from "./focus.ts";
 import { run_scroll, scroll_axis_of, scroll_focus, scroll_target } from "./page_actions.ts";
 import type { ScrollDocument, ScrollNode } from "./page_actions.ts";
 import { create_page_runtime } from "./page_runtime.ts";
 import { load_shared_key_matcher } from "./shared_key_matcher.ts";
 import type { PageRuntime } from "./page_runtime.ts";
-import { MAIN_WINDOW_TYPE, MESSAGE_WINDOW_TYPE, guard, load_platform, open_windows, tabmail_of, window_kind_of } from "./platform.ts";
+import { MAIN_WINDOW_TYPE, MESSAGE_WINDOW_TYPE, guard, load_platform, open_label_windows, open_windows, tabmail_of, window_kind_of } from "./platform.ts";
 import type { ExtensionContext, MainWindow } from "./platform.ts";
 import { MESSAGE_TAB_MODE, situation_of } from "./readable_focus.ts";
 import type { KeyTarget, WindowListener } from "./runtime.ts";
 import { HINTS_HOLD_ATTRIBUTE, HINTS_LIVE_ATTRIBUTE } from "../shared/protocol.ts";
-import type { KeysEvent, PagesInstallArgs, PagesWaitForLoadArgs } from "../shared/protocol.ts";
+import type { BodyFindReply, KeysEvent, PagesFindArgs, PagesInstallArgs, PagesWaitForLoadArgs } from "../shared/protocol.ts";
 import type * as PageActor from "./page_actor_parent.ts";
 
 declare const ChromeUtils: { importESModule(url: string): typeof PageActor };
@@ -36,10 +38,16 @@ interface LoadWaitWindow {
     removeEventListener(type: "MsgLoaded", listener: (event: { target: unknown }) => void, capture: boolean): void;
 }
 
+/** The `#messagepane` browser of `about:message`, which holds the message body. Its window is null for a body of another process. */
+interface MessagePane {
+    contentDocument?: { scrollingElement?: ScrollNode | null } | null;
+    contentWindow?: FindWindow | null;
+}
+
 interface FrontTabInfo {
     mode: { name: string };
     browser?: { isRemoteBrowser?: boolean; contentDocument?: { scrollingElement?: ScrollNode | null } | null } | null;
-    chromeBrowser?: { contentDocument?: { scrollingElement?: ScrollNode | null } | null; contentWindow?: { gMessage?: unknown; document?: { getElementById(id: string): { contentDocument?: { scrollingElement?: ScrollNode | null } | null } | null } } | null } | null;
+    chromeBrowser?: { contentDocument?: { scrollingElement?: ScrollNode | null } | null; contentWindow?: { gMessage?: unknown; document?: { getElementById(id: string): MessagePane | null } } | null } | null;
     /** The element that holds the tab's own part of the window document. */
     panel?: Pick<ScrollDocument, "querySelectorAll"> | null;
     /** The header of the message a message tab shows. */
@@ -69,6 +77,16 @@ const front_tab_of = (window: PagesWindow): FrontTabInfo | null => {
 
 // The `message_scroll_step_px` setting, from the last install. Undefined takes the page step.
 let message_line_px: number | undefined;
+
+// The message body of the front message tab or message window. Any other tab has none here: the mail tab's reading pane keeps the find of its body script.
+const message_pane_of = (window: PagesWindow): MessagePane | null | undefined => {
+    const tab = front_tab_of(window);
+    return tab?.mode.name === MESSAGE_TAB_MODE ? tab.chromeBrowser?.contentWindow?.document?.getElementById("messagepane") : null;
+};
+
+// One finder per window, so the last pattern carries over to the next message the window shows. Memory only: it dies with the window or the runtime.
+let finders = new WeakMap<PagesWindow, Finder>();
+const finder_of = (window: PagesWindow): Finder => finders.get(window) ?? (finders.set(window, create_finder(() => message_pane_of(window)!.contentWindow!)), finders.get(window)!);
 
 function ensure_runtime(context: ExtensionContext): PageRuntime {
     load_shared_key_matcher(context);
@@ -102,8 +120,10 @@ function ensure_runtime(context: ExtensionContext): PageRuntime {
         scroll(window, id, count) {
             if (actor?.scroll(window, id, count)) return true;
             const tab = front_tab_of(window);
-            // The focus sits in the header of the message tab, so the body is scrolled, whatever the header holds.
-            if (tab?.mode.name === MESSAGE_TAB_MODE) return run_scroll(id, scroll_target(undefined, (tab.chromeBrowser?.contentWindow?.document?.getElementById("messagepane")?.contentDocument ?? {}) as ScrollDocument, undefined, scroll_axis_of(id)), count, message_line_px);
+            const pane = message_pane_of(window);
+            if (id.startsWith("message.find_")) return (pane?.contentWindow && finder_of(window).step(id === "message.find_prev"), true);
+            // The focus may sit in the header of the message tab, so the body is scrolled, whatever the header holds.
+            if (tab?.mode.name === MESSAGE_TAB_MODE) return run_scroll(id, scroll_target(undefined, (pane?.contentDocument ?? {}) as ScrollDocument, undefined, scroll_axis_of(id)), count, message_line_px);
             const { focused, document } = scroll_focus(focus_chain(window.document), (tab?.browser ?? tab?.chromeBrowser)?.contentDocument as ScrollDocument | null | undefined, window.document as unknown as ScrollDocument);
             // The window document holds every tab, so a search for the largest scrollable element stays in the panel of the front tab.
             const target_document = (focused as ScrollNode | undefined)?.ownerDocument ?? document;
@@ -148,6 +168,12 @@ export function get_pages_api(context: ExtensionContext) {
         pages: {
             install: guard("pages.install", ({ pageTree, messageTree, windowTree, typingTree, holdCommands, messageScrollStepPx }: PagesInstallArgs): void => ((message_line_px = messageScrollStepPx), ensure_runtime(context).install({ page: pageTree, message: messageTree, window: windowTree, typing: typingTree }, holdCommands), (actor ??= start_actor(context)).set_keys(pageTree, typingTree))),
             waitForLoad: guard("pages.waitForLoad", ({ windowId, command }: PagesWaitForLoadArgs): void => runtime?.wait_for_load(windowId, command)),
+            find: guard("pages.find", ({ windowId, pattern, backwards }: PagesFindArgs): BodyFindReply | null => {
+                const window = open_label_windows().find((each) => context.extension.windowManager.getWrapper(each)?.id === windowId) as PagesWindow | undefined;
+                if (!window || !message_pane_of(window)?.contentWindow) return null;
+                const finder = finder_of(window);
+                return pattern === undefined ? finder.start_word(backwards === true) : { found: finder.start(pattern) };
+            }),
             onInvocation: new (load_platform().ExtensionCommon.EventManager)({
                 context,
                 name: "pages.onInvocation",
@@ -167,5 +193,6 @@ export function shutdown(): void {
     runtime = null;
     actor?.stop();
     actor = null;
+    finders = new WeakMap();
     invocation_listeners.clear();
 }
