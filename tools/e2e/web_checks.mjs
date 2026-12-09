@@ -245,9 +245,9 @@ async function run_web_hint_rows(instance, { check, note, shot, fixture, open_we
   await instance.press(["-k", "Escape"]);
   await press_and_read([], 1800);
 
-  check(app, kind, "; c shows labels", await labels_shown_by([[";"], ["c"]]));
+  check(app, kind, "; C shows labels", await labels_shown_by([[";"], ["C"]]));
   const clicked = await pick([["s"]]);
-  check(app, kind, "; c then the button's label clicks the button", clicks_since(clicked.from).includes("button"), `clicks ${JSON.stringify(clicks_since(clicked.from))}`);
+  check(app, kind, "; C then the button's label clicks the button", clicks_since(clicked.from).includes("button"), `clicks ${JSON.stringify(clicks_since(clicked.from))}`);
 
   await instance.ask("clear_clipboard");
   check(app, kind, "; y shows labels", await labels_shown_by([[";"], ["y"]]));

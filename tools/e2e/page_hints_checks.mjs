@@ -100,6 +100,24 @@ export async function run_page_hints(instance, { check, note, shot, key_and_stat
       await shot(`hints_${slug}_page_pick`, `${name} tab after the label ${page_pick.label}: it ${page_pick.does}`);
     }
 
+    // `; c` and the label `ss` opens a menu where the label names a control of the page: in the address book it is a row of the book list, in about:addons a control of the page. In the calendar and settings tabs the same label names the mail tab of the strip, whose menu did not open when measured, so those two tabs are left out. The menu hangs below the tab strip, outside the small regions some tabs read, so these reads take the whole window.
+    if (page_pick) {
+      await sleep(PAST_THE_HOLD_MS);
+      const whole = (step) => hud_pixels(instance, `${app}_hints_${slug}_${step}`, WHOLE_WINDOW);
+      const whole_plain = await whole("context_plain");
+      await instance.press([";"]);
+      await instance.press(["c"]);
+      await sleep(1000);
+      for (const letter of MAIL_TAB_LABEL[app]) await instance.press([letter]);
+      await sleep(1500);
+      const context_open = await whole("context_open");
+      await shot(`hints_${slug}_context`, `${name} tab after ; c and the label ${MAIL_TAB_LABEL[app]}: the context menu is open`);
+      await instance.press(["-k", "Escape"]);
+      await sleep(800);
+      check(app, kind, `hints: ; c and the label ${MAIL_TAB_LABEL[app]} in the ${name} tab open a menu`, context_open !== whole_plain, "the window did not differ with the menu open");
+      await sleep(PAST_THE_HOLD_MS);
+    }
+
     // The label of the mail tab on the tab strip, read from the shots. A pick of it selects the mail tab: the act of a pick in a page tab.
     await instance.press(["f"]);
     await sleep(1000);

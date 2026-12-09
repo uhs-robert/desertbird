@@ -88,7 +88,7 @@ const ACTOR_PARENT_MAX_BYTES = 3072;
 const ACTOR_PARENT_CEILING_BYTES = 5120;
 
 // `experiment/page_hints_child.sys.mjs`, the page actor's hint labels, which a child loads on the first hint pick in its process.
-const ACTOR_HINTS_MAX_BYTES = 5120;
+const ACTOR_HINTS_MAX_BYTES = 5632;
 const ACTOR_HINTS_CEILING_BYTES = 8192;
 
 // `experiment/context.js`, the context menu key (`, m`), loaded on the first call. It holds the row, header and compose field dispatch and the registration of the menu actor. See docs/design.md, "Context menu bundle".

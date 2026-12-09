@@ -7,10 +7,10 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // The whole window at the e2e size. A menu covers about 3% of it or more, and an unchanged window differs in under 0.5% (a status bar clock or a hover mark).
 const WINDOW_REGION = "0,0 1280x720";
-const MENU_OPEN_AT_LEAST = 0.01;
+export const MENU_OPEN_AT_LEAST = 0.01;
 const CONTEXT_KEYS = [",", "m"];
 
-const share_differing = (one, other) => one.reduce((count, byte, index) => count + (byte !== other[index] ? 1 : 0), 0) / one.length;
+export const share_differing = (one, other) => one.reduce((count, byte, index) => count + (byte !== other[index] ? 1 : 0), 0) / one.length;
 
 export const window_pixels = async (instance, name) => readFileSync(await instance.shot_region(name, WINDOW_REGION, "ppm"));
 
@@ -187,12 +187,30 @@ export async function run_context_menu_pages(instance, ctx) {
     let result = await press_context_key(instance, ctx, "context_web_page", "web page tab after , m: the page context menu is open");
     check(app, kind, ", m in a web page tab opens a menu", result.opened, `window differs by ${result.share.toFixed(4)}`);
     await close_menu(instance);
+    // `; c` and the label of the link (the third control in document order, after the field and the button) opens the menu of that link. The page reports the trusted `contextmenu` event with its target, so a menu for the focused field (the control the `, m` above left behind) would show as another target.
+    await sleep(1800);
+    await instance.press([";"]);
+    await instance.press(["c"]);
+    await sleep(800);
+    const picked_from = fixture.log.length;
+    result = await press_context_key(instance, ctx, "context_web_hint", "web page tab after ; c and the label of the link: the context menu of the link is open", { keys: ["d"] });
+    const menus = fixture.log.slice(picked_from).filter((entry) => entry.kind === "contextmenu");
+    check(app, kind, "; c then the link's label opens a menu", result.opened, `window differs by ${result.share.toFixed(4)}`);
+    check(app, kind, "; c then the link's label sends one trusted contextmenu event to the link, not to the control focused before", menus.length === 1 && menus[0].target === "link" && menus[0].trusted === true, `contextmenu events ${JSON.stringify(menus)}`);
+    await close_menu(instance);
     await instance.ask("reset_tabs", 20000);
     await sleep(800);
     await instance.ask("open_helper_page", 20000, { log: fixture.port });
     await sleep(2500);
     result = await press_context_key(instance, ctx, "context_extension_page", "another add-on's page tab after , m: the page context menu is open");
     check(app, kind, ", m in another add-on's page tab opens a menu", result.opened, `window differs by ${result.share.toFixed(4)}`);
+    await close_menu(instance);
+    await sleep(1800);
+    await instance.press([";"]);
+    await instance.press(["c"]);
+    await sleep(800);
+    result = await press_context_key(instance, ctx, "context_extension_hint", "another add-on's page tab after ; c and a label: the context menu is open", { keys: ["a"] });
+    check(app, kind, "; c then a label in another add-on's page tab opens a menu", result.opened, `window differs by ${result.share.toFixed(4)}`);
     await close_menu(instance);
     check(app, kind, "the app survived", instance.exited() === null);
   } finally {

@@ -31,10 +31,11 @@ export type TabKind = keyof typeof TAB_KINDS;
 export const COMPOSE_COMMANDS: ReadonlySet<string> = new Set(["compose.edit_external", "compose.save", "compose.focus", "compose.close", "compose.send", "help.open", "help.whichkey", "context.menu", "zoom.by", "zoom.set"]);
 
 // Where a key comes from, in the order that decides a clash: the first layer with a key the tab can serve wins. The reading keys (`message_keys`) need a body, so only a tab with a body takes them. The page keys come last, so a tab with a thread list keeps `j` for the list and a message keeps `j` for scrolling.
-const LAYERS: { keys_of: (group: CommandGroup) => CommandGroup["normal_keys"] | undefined; needs: readonly TabNeed[]; only?: TabKind }[] = [
+const LAYERS: { keys_of: (group: CommandGroup) => CommandGroup["normal_keys"] | undefined; needs: readonly TabNeed[]; only?: TabKind; except?: TabKind }[] = [
     { keys_of: (group) => group.compose_keys, needs: [], only: "compose" },
     { keys_of: (group) => group.window_keys, needs: [], only: "window" },
     { keys_of: (group) => group.message_keys, needs: ["body"] },
+    { keys_of: (group) => group.hosted_message_keys, needs: ["body"], except: "own" },
     { keys_of: (group) => group.normal_keys, needs: [] },
     { keys_of: (group) => group.page_keys, needs: [] },
 ];
@@ -63,7 +64,7 @@ const merged = (keys_of: (group: CommandGroup) => CommandGroup["normal_keys"] | 
 /** The default keys of a tab kind: every key whose command the kind can serve, with the label of its binding. */
 export function default_keymap_of(kind: TabKind): KeymapConfig {
     const normal: NonNullable<KeymapConfig["normal"]> = {};
-    for (const layer of LAYERS.filter((candidate) => candidate.only === undefined || candidate.only === kind)) {
+    for (const layer of LAYERS.filter((candidate) => (candidate.only === undefined || candidate.only === kind) && candidate.except !== kind)) {
         for (const [keys, binding] of Object.entries(merged(layer.keys_of))) {
             if (binding && !(keys in normal) && is_served(binding, layer.needs, TAB_KINDS[kind], kind)) normal[keys] = binding;
         }

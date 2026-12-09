@@ -9,6 +9,9 @@ declare const Cc: Record<string, { getService(iface: unknown): { copyString(text
 declare const Ci: Record<string, unknown>;
 
 interface ListenerWindow extends HintWindow {
+    mozInnerScreenX: number;
+    mozInnerScreenY: number;
+    MouseEvent: new (type: string, init: object) => unknown;
     addEventListener(type: string, listener: (event: DisturbEvent) => void, capture: boolean): void;
     removeEventListener(type: string, listener: (event: DisturbEvent) => void, capture: boolean): void;
 }
@@ -53,6 +56,15 @@ export function start(child: HintsChild, { scheme, action, letters }: HintsReque
                 const on_event = (event: DisturbEvent) => (event.type !== "blur" || event.target === page) && listener();
                 for (const type of DISTURBING_EVENTS) page.addEventListener(type, on_event, true);
                 return () => DISTURBING_EVENTS.forEach((type) => page.removeEventListener(type, on_event, true));
+            },
+            // The point sits in the visible part of the element, half of at most 40 by 20 pixels in, as `context_actor_child` does. Only an event built in this process counts as trusted, so the page's own native menu opens for it.
+            open_menu({ element }) {
+                const box = element.getBoundingClientRect();
+                const left = Math.max(box.left, 0);
+                const top = Math.max(box.top, 0);
+                const clientX = Math.round(left + Math.min(Math.min(box.left + box.width, page.innerWidth) - left, 40) / 2);
+                const clientY = Math.round(top + Math.min(Math.min(box.top + box.height, page.innerHeight) - top, 20) / 2);
+                (element as unknown as { dispatchEvent(event: unknown): boolean }).dispatchEvent(new page.MouseEvent("contextmenu", { bubbles: true, composed: true, cancelable: true, view: page, button: 0, clientX, clientY, screenX: Math.round(page.mozInnerScreenX + clientX), screenY: Math.round(page.mozInnerScreenY + clientY) }));
             },
             copy: (text) => Cc["@mozilla.org/widget/clipboardhelper;1"]!.getService(Ci["nsIClipboardHelper"]).copyString(text),
         },

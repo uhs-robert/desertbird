@@ -29,6 +29,8 @@ export interface CommandGroup {
     commands: Record<string, CommandDefinition>;
     normal_keys: NonNullable<KeymapConfig["normal"]>;
     message_keys?: NonNullable<KeymapConfig["normal"]>;
+    /** Keys of the tabs and windows whose body the Experiment hosts (a message tab, a message window), and of no own page, whose script cannot run them. */
+    hosted_message_keys?: NonNullable<KeymapConfig["normal"]>;
     /** The keys of the body of a compose window in normal mode. They come before every other layer there. */
     compose_keys?: NonNullable<KeymapConfig["normal"]>;
     /** Keys of a message window only. They come before every other layer there, so `J` steps the window's message where the mail tab's `J` switches tab. */

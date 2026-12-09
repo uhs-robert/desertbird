@@ -62,7 +62,7 @@ If code and the design disagree, stop and ask the maintainer. Do not change the 
   - `experiment/key_matcher.sys.mjs`: guard 3584, ceiling 6144 (`KEY_MATCHER_MAX_BYTES`).
   - `experiment/page_actor_child.sys.mjs`: guard 5120, ceiling 8192 (`ACTOR_CHILD_MAX_BYTES`).
   - `experiment/page_actor_parent.sys.mjs`: guard 3072, ceiling 5120 (`ACTOR_PARENT_MAX_BYTES`).
-  - `experiment/page_hints_child.sys.mjs`: guard 5120, ceiling 8192 (`ACTOR_HINTS_MAX_BYTES`).
+  - `experiment/page_hints_child.sys.mjs`: guard 5632, ceiling 8192 (`ACTOR_HINTS_MAX_BYTES`).
   - `content/page_keys.js`: guard 9728, ceiling 12288 (`PAGE_KEYS_MAX_BYTES`).
   - `content/key_matcher.js`: guard 4096, ceiling 6144 (`CONTENT_KEY_MATCHER_MAX_BYTES`).
   - `experiment/folderpane.js`: guard 4608, ceiling 7168 (`FOLDERPANE_MAX_BYTES`).

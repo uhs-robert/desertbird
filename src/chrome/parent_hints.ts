@@ -114,8 +114,11 @@ const copy_to_clipboard = (text: string): void => Cc["@mozilla.org/widget/clipbo
 const done_listeners = new Set<(done: HintsDone) => void>();
 
 function pick_host(main: PickMainWindow, window_id: number, documents: ListenerTarget[], message?: ListenerTarget): PickHost {
+    // The end event of this pick carries it. The host lives for one pick, so no other pick can read or clear it.
+    let menu_picked = false;
     return {
         copy: copy_to_clipboard,
+        open_menu: () => void (menu_picked = true),
         on_key(listener) {
             // The page keys listen on the same window root and were there first, so the marker tells them to leave the keys to the labels.
             const root = main.document.documentElement;
@@ -123,7 +126,7 @@ function pick_host(main: PickMainWindow, window_id: number, documents: ListenerT
             const stop = listen(main.windowRoot ?? main, "keydown", listener as (event: PickKeyEvent) => void);
             let live = true;
             // A new pick ends the old one first and draws its labels before its call returns, so the event waits for that and stays quiet when labels are live again.
-            const tell_done = () => root.getAttribute(HINTS_LIVE_ATTRIBUTE) === null && done_listeners.forEach((listener) => listener({ windowId: window_id }));
+            const tell_done = () => root.getAttribute(HINTS_LIVE_ATTRIBUTE) === null && done_listeners.forEach((listener) => listener({ windowId: window_id, ...(menu_picked && { context: true as const }) }));
             const labels_gone = () => void (live && ((live = false), root.removeAttribute(HINTS_LIVE_ATTRIBUTE), root.setAttribute(HINTS_DONE_ATTRIBUTE, String(Number(root.getAttribute(HINTS_DONE_ATTRIBUTE)) + 1)), Promise.resolve().then(tell_done)));
             // The page keys see a key before this listener, so they read the end of the hold here and drop what it drops.
             return { hold: (ends_at) => (labels_gone(), root.setAttribute(HINTS_HOLD_ATTRIBUTE, String(ends_at))), stop: () => (stop(), labels_gone(), root.removeAttribute(HINTS_HOLD_ATTRIBUTE)) };

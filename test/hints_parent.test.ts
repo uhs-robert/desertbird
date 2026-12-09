@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { create_body_requests } from "../src/background/body_requests.ts";
 import type { BodyRequestApi } from "../src/background/body_requests.ts";
+import { hint_labels } from "../src/shared/hint_labels.ts";
 import { add_on_load, stub_platform, StubExtensionError } from "./chrome_stubs.ts";
 
 const api: BodyRequestApi = {
@@ -446,21 +447,22 @@ test("f c c in one burst from a message tab header and from a message window hea
 });
 
 // A page tab whose window root takes the label keys, with a real attribute store, so the live marker a new pick sets is there when the end of the old one is told.
-function done_setup() {
+function done_setup(count = 1) {
+    const focused: number[] = [];
     const attributes = new Map<string, string>();
     let key_listener: ((event: unknown) => void) | null = null;
     const root = { addEventListener: (type: string, listener: (event: unknown) => void) => void (type === "keydown" && (key_listener = listener)), removeEventListener: (_type: string, listener: unknown) => void (key_listener === listener && (key_listener = null)) };
     const quiet = { addEventListener() {}, removeEventListener() {} };
     const shown = { top: 10, left: 10, width: 20, height: 10 };
-    const control = { getBoundingClientRect: () => shown, contains: () => true, focus() {}, click() {}, matches: (selector: string) => selector.startsWith("button"), closest: () => null };
+    const controls = Array.from({ length: count }, (_, index) => ({ getBoundingClientRect: () => shown, contains: () => true, focus: () => void focused.push(index), click() {}, matches: (selector: string) => selector.startsWith("button"), closest: () => null }));
     const element = { getAttribute: (name: string) => attributes.get(name) ?? null, setAttribute: (name: string, value: string) => void attributes.set(name, value), removeAttribute: (name: string) => void attributes.delete(name), append() {} };
     const make_document = (matching: unknown[], document_element: unknown) => ({ querySelectorAll: () => matching, elementFromPoint: () => null, fonts: { add() {} }, createElement: () => ({ style: {}, remove() {}, append() {}, attachShadow: () => ({ append() {} }) }), documentElement: document_element });
     const window_like = (matching: unknown[], document_element: unknown) => ({ FontFace: class {}, innerHeight: 600, innerWidth: 800, getComputedStyle: () => ({ display: "block", visibility: "visible", opacity: "1" }), document: make_document(matching, document_element), ...quiet });
-    const page = window_like([control], { ...element, getAttribute: () => null, setAttribute() {}, removeAttribute() {} });
+    const page = window_like(controls, { ...element, getAttribute: () => null, setAttribute() {}, removeAttribute() {} });
     const tab = { mode: { name: "preferencesTab" }, browser: { contentDocument: page.document, contentWindow: page } };
     const main = { ...window_like([], element), windowRoot: root, matchMedia: () => ({ matches: false }), document: { ...make_document([], element), hasFocus: () => true, getElementById: () => ({ currentTabInfo: tab }) } };
     const press = (key: string) => key_listener?.({ key, ctrlKey: false, altKey: false, metaKey: false, preventDefault() {}, stopPropagation() {} });
-    return { main, press };
+    return { main, press, focused };
 }
 
 test("hints.onDone tells the window once when the labels end, a turn later, and never for a pick that a new pick replaced", async () => {
@@ -517,4 +519,47 @@ test("the body pending request carries the held flag to the hud, and a message l
     displayed?.({ id: 5, windowId: 9 });
     displayed?.({ id: 5 });
     assert.deepEqual(heard, [["pending", 9, [";"], "message", true], ["pending", 9, [";"], "message", undefined], ["loaded", 9]]);
+});
+
+test("a context menu pick ends with context set, after the picked target took the focus and not the one before, and no other pick sets it", async () => {
+    const { main, press, focused } = done_setup(2);
+    const platform = stub_platform([main]);
+    try {
+        const { get_hints_api, shutdown } = await import("../src/chrome/parent_hints.ts");
+        const context = { extension: { windowManager: { getWrapper: (candidate: unknown) => (candidate === main ? { id: 7 } : null) }, messageManager: { convert: () => null }, tabManager: { getWrapper: () => null }, baseURI: { resolve: (path: string) => `moz-extension://x/${path}` } } };
+        const colors = { dark: { fill: "#000001", text: "#000002", shape: "" }, light: { fill: "#000003", text: "#000004", shape: "" } };
+        const api = get_hints_api(context).hints;
+        const log: string[] = [];
+        const stop = (api.onDone as unknown as { subscribe(listener: (value: unknown) => void): () => void }).subscribe((value) => void log.push(`done ${JSON.stringify(value)}`));
+        const turn = () => new Promise((resolve) => setImmediate(resolve));
+        const labels = hint_labels(2);
+
+        // Picking the second target: the first never takes the focus, and the focus lands before the event.
+        assert.equal(await api.pick({ windowId: 7, colors, action: "context_menu" }), 2);
+        press(labels[1]!);
+        log.push(`focused ${focused.join(",")}`);
+        await turn();
+        assert.deepEqual(log, ["focused 1", 'done {"windowId":7,"context":true}']);
+
+        // A focus pick, an Escape on a context pick and a typo carry no flag.
+        for (const [action, keys] of [["focus", [labels[0]!]], ["context_menu", ["Escape"]], ["context_menu", ["!"]]] as const) {
+            log.length = 0;
+            await api.pick({ windowId: 7, colors, action });
+            for (const key of keys) press(key);
+            await turn();
+            assert.deepEqual(log, ['done {"windowId":7}'], `${action} ${keys.join()}`);
+        }
+
+        // A context pick the next pick replaced leaves no flag behind for the next pick's end.
+        log.length = 0;
+        await api.pick({ windowId: 7, colors, action: "context_menu" });
+        await api.pick({ windowId: 7, colors, action: "activate" });
+        press("Escape");
+        await turn();
+        assert.deepEqual(log, ['done {"windowId":7}']);
+        shutdown();
+        stop();
+    } finally {
+        platform.restore();
+    }
 });

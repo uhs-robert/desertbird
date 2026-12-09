@@ -27,7 +27,7 @@ export const reading: CommandGroup = {
             label: "Pick a link",
             intent: "Label the header and links, then open, focus or copy one.",
             count: "ignore",
-            params: [{ name: "action", type: "enum", values: ["activate", "focus", "yank"], default: "activate", short: { focus: "f", yank: "y" }, description: { focus: "Focus the link.", yank: "Copy the address of the link, else its text." } }],
+            params: [{ name: "action", type: "enum", values: ["activate", "focus", "yank", "context_menu"], default: "activate", short: { focus: "f", yank: "y", context_menu: "R" }, description: { focus: "Focus the link.", yank: "Copy the address of the link, else its text.", context_menu: "Open the context menu of the target." } }],
         },
         "search.message": {
             bridge: true,
@@ -77,5 +77,9 @@ export const reading: CommandGroup = {
         ";f": { id: "hint.pick", args: { action: "focus" }, label: "Focus link" },
         ";C": { id: "hint.pick", args: { action: "activate" }, label: "Click link" },
         ";y": { id: "hint.pick", args: { action: "yank" }, label: "Copy link" },
+    },
+    // An own page has no context menu pick: its script draws its own labels and has no way to open a native menu.
+    hosted_message_keys: {
+        ";c": { id: "hint.pick", args: { action: "context_menu" }, label: "Context menu" },
     },
 };

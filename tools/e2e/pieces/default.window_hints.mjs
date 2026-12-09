@@ -3,6 +3,7 @@
 import { COLLAPSED_ROWS } from "../fixture_rows.mjs";
 import { sleep, first_selected, selects, folder_shown, holds_twice, drawn_since, back_to } from "../predicates.mjs";
 import { section_piece } from "./_default_shared.mjs";
+import { MENU_OPEN_AT_LEAST, share_differing, window_pixels as region_pixels } from "../context_checks.mjs";
 
 export const areas = ["hints", "folders", "cmdline", "theme"];
 
@@ -81,6 +82,37 @@ async function run_window_hints(instance, ctx) {
   await hold_over();
   state = await key_and_state(instance, ["j"], selects(COLLAPSED_ROWS[2]));
   check(app, kind, "window hints: after a row pick the focus is in the list, so j moves on", first_selected(state) === COLLAPSED_ROWS[2], `selected ${first_selected(state)}, expected ${COLLAPSED_ROWS[2]}`);
+  // `; C` clicks like f did before the key moved. `; c` then picks a target and opens its context menu: the menu is the one of the picked row, and the cursor row (one below) stays out of it.
+  // The labels of the rows follow the scroll of the list, so each pick starts from the top, where the second row has the label the checks above read.
+  await hold_over();
+  await instance.press(["g"]);
+  await key_and_state(instance, ["g"], selects(COLLAPSED_ROWS[0]));
+  await show_labels([";", "C"]);
+  for (const letter of labels.thread_row_1) await instance.press([letter]);
+  state = await wait_for_state(instance, selects(COLLAPSED_ROWS[1]));
+  check(app, kind, "window hints: ; C then the label of a message row selects that thread", first_selected(state) === COLLAPSED_ROWS[1], `selected ${first_selected(state)}, expected ${COLLAPSED_ROWS[1]}`);
+  await hold_over();
+  await instance.press(["g"]);
+  state = await key_and_state(instance, ["g"], selects(COLLAPSED_ROWS[0]));
+  const read_before = { picked: state.flags[COLLAPSED_ROWS[1]]?.read, cursor: state.flags[COLLAPSED_ROWS[0]]?.read };
+  const closed_list = await region_pixels(instance, `${app}_hints_context_closed`);
+  await show_labels([";", "c"]);
+  for (const letter of labels.thread_row_1) await instance.press([letter]);
+  state = await wait_for_state(instance, selects(COLLAPSED_ROWS[1]));
+  await sleep(1200);
+  const open_menu = await region_pixels(instance, `${app}_hints_context_open`);
+  await shot("window_hints_context_row", "; c and the label of a message row: the context menu is open at that row, not at the row the cursor was on");
+  // The first item of the menu is the read toggle: Down and Return run it on the row the menu belongs to.
+  await instance.press(["-k", "Down"]);
+  await sleep(300);
+  await instance.press(["-k", "Return"]);
+  await sleep(1500);
+  state = await instance.ask("state");
+  check(app, kind, "window hints: ; c then the label of a message row opens a menu", share_differing(closed_list, open_menu) > MENU_OPEN_AT_LEAST, `window differs by ${share_differing(closed_list, open_menu).toFixed(4)}`);
+  check(app, kind, "window hints: the menu of ; c acts on the picked row and leaves the row the cursor was on alone", read_before.picked !== undefined && state.flags[COLLAPSED_ROWS[1]]?.read === !read_before.picked && state.flags[COLLAPSED_ROWS[0]]?.read === read_before.cursor, `picked row read ${read_before.picked} then ${state.flags[COLLAPSED_ROWS[1]]?.read}, cursor row read ${read_before.cursor} then ${state.flags[COLLAPSED_ROWS[0]]?.read}`);
+  await instance.press(["-k", "Escape"]);
+  await sleep(500);
+  await hold_over();
   // A folder row: one pick shows that folder, and j then moves in the folder pane.
   await show_labels();
   await shot("window_hints_second", "f again after a row pick: the labels follow the new layout");
@@ -99,6 +131,23 @@ async function run_window_hints(instance, ctx) {
   await instance.press(["-k", "Escape"]);
   const escaped = await window_pixels("Escape to end the labels of the second f", drawn_since(settled), { timeout_ms: 3000 });
   check(app, kind, "window hints: f typed at once after a pick shows labels again", escaped !== settled, `Escape ${escaped === settled ? "changed nothing, so no labels were up" : "ended the labels"}`);
+  // A folder row: the menu of the folder, which `; c` also shows after it.
+  await hold_over();
+  const closed_tree = await region_pixels(instance, `${app}_hints_context_folder_closed`);
+  await show_labels([";", "c"]);
+  for (const letter of labels.folder_reading) await instance.press([letter]);
+  state = await wait_for_state(instance, folder_shown("/Reading"));
+  await sleep(1200);
+  const folder_menu = await region_pixels(instance, `${app}_hints_context_folder_open`);
+  await shot("window_hints_context_folder", "; c and the label of a folder row: the context menu of that folder is open");
+  check(app, kind, "window hints: ; c then the label of a folder row opens a menu for that folder", share_differing(closed_tree, folder_menu) > MENU_OPEN_AT_LEAST && state.mail_tab?.folder === "/Reading", `window differs by ${share_differing(closed_tree, folder_menu).toFixed(4)}, displayed folder ${state.mail_tab?.folder}`);
+  await instance.press(["-k", "Escape"]);
+  await sleep(700);
+  await hold_over();
+  await show_labels();
+  await instance.press([labels.folder_inbox]);
+  await wait_for_state(instance, folder_shown("/Inbox"));
+  await hold_over();
   // `; ;` opens the command line with `hint ` typed. A flag and Enter run the window hint command, which labels the window.
   await hold_over();
   await instance.press([";"]);

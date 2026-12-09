@@ -23,6 +23,7 @@ import { publish_theme } from "./theme/publish.ts";
 import { mode_look } from "./theme/label_looks.ts";
 import { ui_style_folder } from "../shared/ui_style_names.ts";
 import { themed_hints } from "./theme/themed_hints.ts";
+import { on_hints_done } from "./handlers/hint_window.ts";
 import { write_to_clipboard } from "./handlers/clipboard.ts";
 import { compile_effective_keymap, effective_keymap, mark_steps } from "./config/keymap.ts";
 import { as_event_keys, hint_key_sequences } from "../shared/hint_hold.ts";
@@ -459,7 +460,7 @@ messenger.windows.onFocusChanged.addListener((window_id) => {
     if (window_id !== NO_WINDOW) void bridge.mode_changed();
 });
 // A pick from a held group hid the panel. The key runtime still holds the group, so the panel comes back when the labels end.
-messenger.hints?.onDone.addListener(({ windowId }) => hud.resume(windowId));
+messenger.hints?.onDone.addListener(on_hints_done({ resume: (window_id) => hud.resume(window_id), open_context: (window_id) => messenger.context?.open({ windowId: window_id }) }));
 
 // The hud draws in main windows, message windows and compose windows. A main window and a message window draw the mode label in their status bar. A compose window draws its own.
 const HUD_WINDOW_KINDS: Record<string, "main" | "message" | "compose"> = { normal: "main", [MESSAGE_WINDOW_TYPE]: "message", [COMPOSE_WINDOW_TYPE]: "compose" };
