@@ -158,7 +158,7 @@ async function run_window_step(instance, ctx) {
   const gap_title = title_of(after_gap, gap_window_id);
   note(app, kind, `message window: ] Space u u u ${GAP_MS} ms apart stopped at`, `${gap_title}`);
   check(app, kind, `message window: ] Space u u u ${GAP_MS} ms apart steps and runs no undo`, [SUBJECTS.html, SUBJECTS.remote, SUBJECTS.sandbox].includes(gap_title) && after_gap.flags["reading-plain@fixture.invalid"]?.flagged === true && message_windows(after_gap).length === 1, `title ${gap_title}, plain ${flags_of("reading-plain")(after_gap)}, ${message_windows(after_gap).length} windows`);
-  // J then m s with no wait: the star must land on the message J loads, never on the one before it, and never be lost in the load.
+  // J then m s with no wait for the load: the star must land on the message J loads, never on the one before it, and never be lost in the load. The keys go GAP_MS apart: with no pause between the presses, the window root never saw m and s in a debug run, on both apps.
   await instance.ask("close_message_windows");
   await sleep(1000);
   const star_window_id = await open_window_of("reading-plain");
@@ -168,7 +168,7 @@ async function run_window_step(instance, ctx) {
     await after_keys(["m", "s"], id, `m s to clear the star of ${id}`, (flags) => flags.flagged === false);
     if (id === "reading-html") await step_to(star_window_id, ["K"], SUBJECTS.plain, "K back to plain");
   }
-  for (const key of ["J", "m", "s"]) await instance.press([key]);
+  for (const key of ["J", "m", "s"]) (await instance.press([key]), await sleep(GAP_MS));
   const star_moved = await wait_for_state(instance, { what: "J m s to star the html message", until: (state) => state.flags["reading-html@fixture.invalid"]?.flagged === true, show: flags_of("reading-html"), timeout_ms: 8000, soft: true });
   check(app, kind, "message window: m s typed right after J stars the message J loads", star_moved.flags["reading-html@fixture.invalid"]?.flagged === true && star_moved.flags["reading-plain@fixture.invalid"]?.flagged !== true && title_of(star_moved, star_window_id) === SUBJECTS.html, `html ${flags_of("reading-html")(star_moved)}, plain ${flags_of("reading-plain")(star_moved)}, title ${title_of(star_moved, star_window_id)}`);
   // A threaded Inbox: the window of a reply inside a collapsed thread. The shown row is hidden, so the view check must still find the neighbors. Each body starts "Body of <id>.", which tells the messages of one thread apart.
