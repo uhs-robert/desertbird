@@ -5,6 +5,7 @@ import { guard, load_platform, open_main_windows, tabmail_of } from "./platform.
 import type { ExtensionContext, MainWindow } from "./platform.ts";
 import { create_runtime } from "./runtime.ts";
 import { load_shared_key_matcher } from "./shared_key_matcher.ts";
+import { KEYS_MODE_ATTRIBUTE } from "../shared/protocol.ts";
 import type { KeysInstallArgs, KeysEvent } from "../shared/protocol.ts";
 import type { KeydownEvent, Runtime, WindowListener } from "./runtime.ts";
 import { create_list_port, front_about_3pane, tab_kind } from "./view.ts";
@@ -78,6 +79,7 @@ function ensure_runtime(context: ExtensionContext): Runtime {
             window.addEventListener("blur", on_blur, true);
             return () => window.removeEventListener("blur", on_blur, true);
         },
+        mark: (window, mode) => (window.document.documentElement as unknown as { setAttribute(name: string, value: string): void }).setAttribute(KEYS_MODE_ATTRIBUTE, mode),
         window_id_of: (window) => context.extension.windowManager.getWrapper(window)?.id ?? NO_WINDOW_ID,
         emit: (invocation) => {
             for (const listener of invocation_listeners) listener(invocation);

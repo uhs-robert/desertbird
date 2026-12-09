@@ -56,6 +56,8 @@ export interface RuntimeDeps<Window extends KeyTarget> {
     on_reading_pane_focus(window: Window, listener: () => void): () => void;
     /** Calls `listener` when the window itself loses focus, for example on an alt-tab. Focus moving between elements inside it does not count. Returns the way to stop listening. */
     on_window_blur(window: Window, listener: () => void): () => void;
+    /** Marks the window with the mode its label shows, for the window handler, which sees the reading pane's keys before this runtime. */
+    mark(window: Window, mode: ModeName): void;
     window_id_of(window: Window): number;
     /** How many hint picks have ended in the window. A change since a hold began means the labels came and went, so the hold ends. */
     hints_done_of(window: Window): number;
@@ -106,7 +108,7 @@ export function create_runtime<Window extends KeyTarget>(deps: RuntimeDeps<Windo
         const before = told_window ?? w;
         told_mode = mode;
         told_window = mode === "normal" ? null : w;
-        const tell = (name: ModeName, window: Window) => deps.emit({ command: "mode", mode: name, windowId: deps.window_id_of(window) });
+        const tell = (name: ModeName, window: Window) => (deps.mark(window, name), deps.emit({ command: "mode", mode: name, windowId: deps.window_id_of(window) }));
         // A mode that starts in another window clears the old window first, so no label keeps the old mode.
         if (before !== w || mode === "normal") tell("normal", before);
         if (mode !== "normal") tell(mode, w);

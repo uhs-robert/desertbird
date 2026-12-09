@@ -299,7 +299,7 @@ The build fails when a bundle passes its guard (`tools/build.mjs`). Each guard h
 
 | Bundle | Guard | Ceiling |
 | --- | --- | --- |
-| `experiment/keys.js` | 11264 | 17408 |
+| `experiment/keys.js` | 11776 | 17408 |
 | `experiment/overlay.js` | 14336 | 21504 |
 | `experiment/app.js` | 8704 | 11264 |
 | `experiment/folderpane.js` | 4608 | 7168 |
@@ -354,6 +354,7 @@ The first measured size of `keys.js` as its own bundle was 15003 bytes. That plu
 - Dropping the group hold that the resynced matcher opens on Space after a prefix with no Space child (the reset and retype in `matcher_for_tree`; clause: decides what happens to a key) made it 28625 (149 over). The guard rose by one 512-byte step to 28988.
 - Moving the matcher into the shared key module (`experiment/key_matcher.sys.mjs`, below) made it 22877 (5748 under main's 28625). The guard fell to 23040, the size rounded up to the next 512-byte step. The ceiling stays.
 - The start page took the reading pane rule and the page script check into `focus.ts` (`is_start_page`, 226 bytes in the key bundle): the guard rose by one step to 23552, 286 above the new size (clause: decides what happens to a key).
+- After the reset in issue 248, in minified bytes: the reading pane moved to the window handler, which sees its keys before this runtime. Ending the list's sequence when the focus enters the pane, and the mode mark on the window root (`KEYS_MODE_ATTRIBUTE`) that lets the window handler pass the pane's keys to resize mode, made it 11284 (114 over main's 11170, 20 over the guard of 11264). Both decide what happens to a key. The guard rose by one 512-byte step to 11776, under the 17408 ceiling.
 
 ### Backspace in an open which-key
 

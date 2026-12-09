@@ -86,6 +86,8 @@ function pane_setup() {
     const pane: { id: string; contentDocument: unknown; contentWindow: unknown } = { id: "messagepane", contentDocument: {}, contentWindow: null };
     const about_message: { gMessage: unknown } = { gMessage: null };
     let in_pane = true;
+    // The mode the key runtime of keys.js marks on the window.
+    let keys_mode = "normal";
     const message_browser = { localName: "browser", id: "messageBrowser", contentWindow: about_message, get contentDocument() {
         return { activeElement: header };
     } };
@@ -99,7 +101,7 @@ function pane_setup() {
             get activeElement() {
                 return { localName: "browser", contentDocument: { activeElement: in_pane ? message_browser : thread_list } };
             },
-            documentElement: { hasAttribute: () => false, getAttribute: (name: string) => (name === "windowtype" ? "mail:3pane" : null) },
+            documentElement: { hasAttribute: () => false, getAttribute: (name: string) => (name === "windowtype" ? "mail:3pane" : name === "data-desertbird-mode" ? keys_mode : null) },
             querySelectorAll: () => [],
             getElementById: (id: string) => (id === "tabmail" ? { currentTabInfo: tab } : null),
             hasFocus: () => true,
@@ -118,7 +120,7 @@ function pane_setup() {
         for (const listener of loaded_listeners) listener({ target: about_message });
     };
     const focus_list = () => ((in_pane = false), focus_listeners.forEach((listener) => listener()));
-    return { window, tab, press, show, focus_list };
+    return { window, tab, press, show, focus_list, mark_mode: (mode: string) => void (keys_mode = mode) };
 }
 
 async function open_pages(window: unknown) {
@@ -250,6 +252,24 @@ test("keys typed in the reading pane after a delete wait for the next message, a
         setup.focus_list();
         assert.deepEqual(setup.press("u"), { cancelled: false, stopped: false }, "the thread list keys belong to keys.js");
         assert.deepEqual(ran, ["msg.delete", "msg.undo"]);
+    } finally {
+        stop();
+    }
+});
+
+test("in resize mode, which the key runtime of keys.js marks on the window, the reading pane's keys go on to that runtime", async () => {
+    const setup = pane_setup();
+    const body = fake_body(MARKED);
+    setup.show(body);
+    const { pages, stop } = await open_pages(setup.window);
+    try {
+        await pages.find({ windowId: 3, pattern: "marker" });
+        setup.mark_mode("resize");
+        assert.deepEqual(setup.press("n"), { cancelled: false, stopped: false });
+        assert.equal(body.at(), FIRST, "n finds nothing");
+        setup.mark_mode("normal");
+        setup.press("n");
+        assert.equal(body.at(), SECOND, "after resize mode n is this runtime's again");
     } finally {
         stop();
     }

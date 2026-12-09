@@ -13,7 +13,7 @@ import type { ExtensionContext, MainWindow } from "./platform.ts";
 import { MESSAGE_TAB_MODE, situation_of } from "./readable_focus.ts";
 import { MAIL_TAB_MODE } from "./view.ts";
 import type { KeyTarget, WindowListener } from "./runtime.ts";
-import { HINTS_HOLD_ATTRIBUTE, HINTS_LIVE_ATTRIBUTE } from "../shared/protocol.ts";
+import { HINTS_HOLD_ATTRIBUTE, HINTS_LIVE_ATTRIBUTE, KEYS_MODE_ATTRIBUTE } from "../shared/protocol.ts";
 import type { BodyFindReply, KeysEvent, PagesFindArgs, PagesInstallArgs, PagesWaitForLoadArgs } from "../shared/protocol.ts";
 import type * as PageActor from "./page_actor_parent.ts";
 
@@ -107,7 +107,8 @@ function ensure_runtime(context: ExtensionContext): PageRuntime {
         open_windows: () => [MAIN_WINDOW_TYPE, MESSAGE_WINDOW_TYPE].flatMap(open_windows),
         key_target_of: (window) => window.windowRoot ?? window,
         situation_of(window, event) {
-            if (window.document.documentElement?.hasAttribute(HINTS_LIVE_ATTRIBUTE)) return "pass";
+            const root = window.document.documentElement;
+            if (root?.hasAttribute(HINTS_LIVE_ATTRIBUTE) || root?.getAttribute?.(KEYS_MODE_ATTRIBUTE) === "resize") return "pass";
             const tab = front_tab_of(window);
             return situation_of(window.document, tab && { mode: tab.mode.name, browser_is_remote: tab.browser?.isRemoteBrowser === true }, event);
         },
