@@ -16,7 +16,7 @@ interface Fake {
   logs: string[];
 }
 
-function fake(options: { locks?: Record<string, string>; live_pids?: number[]; files?: Record<string, string>; env?: NodeJS.ProcessEnv; start_error?: string } = {}): Fake {
+function fake(options: { locks?: Record<string, string>; live_pids?: number[]; comms?: Record<number, string>; files?: Record<string, string>; env?: NodeJS.ProcessEnv; start_error?: string } = {}): Fake {
   const files = new Map<string, string>(Object.entries({ [`${ROOT}/installs.ini`]: INSTALLS, [PROFILE]: "", [XPI]: "new", ...options.files }));
   const started: string[][] = [];
   const installed: string[] = [];
@@ -29,6 +29,7 @@ function fake(options: { locks?: Record<string, string>; live_pids?: number[]; f
     exists: (path) => files.has(path),
     read_lock: (profile_dir) => options.locks?.[profile_dir] ?? null,
     pid_alive: (pid) => options.live_pids?.includes(pid) ?? false,
+    read_comm: (pid) => options.comms?.[pid] ?? null,
     gecko_id: () => "desertbird@example.invalid",
     replace_file: (from, to) => {
       installed.push(`${to}<-${from}`);
@@ -62,7 +63,7 @@ test("no lock installs", async () => {
 });
 
 test("a lock held by a live pid refuses, names the profile and pid, and changes nothing", async () => {
-  const run = fake({ locks: { [PROFILE]: "10.0.0.1:+4242" }, live_pids: [4242] });
+  const run = fake({ locks: { [PROFILE]: "10.0.0.1:+4242" }, live_pids: [4242], comms: { 4242: "betterbird-bin" } });
   await assert.rejects(install_profile(["--xpi", XPI], run.deps), (error: Error) => error instanceof Refusal && error.message.includes(PROFILE) && error.message.includes("4242"));
   assert.deepEqual(run.installed, []);
   assert.deepEqual(run.started, []);
@@ -70,6 +71,12 @@ test("a lock held by a live pid refuses, names the profile and pid, and changes 
 
 test("a stale lock with a dead pid counts as free", async () => {
   const run = fake({ locks: { [PROFILE]: "10.0.0.1:+4242" }, live_pids: [7] });
+  await install_profile(["--xpi", XPI], run.deps);
+  assert.equal(run.installed.length, 1);
+});
+
+test("a lock whose live pid is not a Thunderbird family app counts as free", async () => {
+  const run = fake({ locks: { [PROFILE]: "10.0.0.1:+4242" }, live_pids: [4242], comms: { 4242: "vim" } });
   await install_profile(["--xpi", XPI], run.deps);
   assert.equal(run.installed.length, 1);
 });
