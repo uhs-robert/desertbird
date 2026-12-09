@@ -233,7 +233,7 @@ export interface OverlayClosed {
 export const EXPERIMENT_VERBS = {
     keys: { functions: ["install"], events: ["onInvocation"] },
     overlay: { functions: ["mount", "unmount", "setModeLabel", "resize", "releaseStartPage"], events: ["onClosed"] },
-    hints: { functions: ["sendEnter", "pick"], events: ["onDone"] },
+    hints: { functions: ["pick"], events: ["onDone"] },
     pages: { functions: ["install", "waitForLoad", "find"], events: ["onInvocation"] },
     // Loaded on first use, so the folder pane verbs stay out of the key script, which loads at startup.
     folderpane: { functions: ["fold", "focused", "viewRowCount", "viewFindRow", "indexFolder"], events: [] },
@@ -547,11 +547,6 @@ export interface OverlayApi {
     onClosed: { addListener(listener: (closed: OverlayClosed) => void): void; removeListener(listener: (closed: OverlayClosed) => void): void };
 }
 
-/** Sends a trusted Enter to the focused element of the window. The key is fixed. */
-export interface HintsSendEnterArgs {
-    windowId: number;
-}
-
 /** The key in `storage.local` that holds the CSS declarations of a message hint label: its colors as literal values for both color schemes. The page script of the own pages puts them in the inline style of each label, which no style sheet of the page can override. */
 export const HINT_STYLE_STORAGE_KEY = "desertbird_hint_style";
 
@@ -584,7 +579,6 @@ export interface HintsPickArgs {
 export type HintAction = "focus" | "activate" | "yank";
 
 export interface HintsApi {
-    sendEnter(args: HintsSendEnterArgs): Promise<void>;
     pick(args: HintsPickArgs): Promise<number>;
     /** The labels of a pick in the window ended: a label was typed, Escape, a typo or a disturbance. A pick that a new pick replaced does not fire it. */
     onDone: { addListener(listener: (done: HintsDone) => void): void };

@@ -5,7 +5,7 @@ import type { FocusDocument } from "./focus.ts";
 import { guard, load_platform } from "./platform.ts";
 import type { ExtensionContext } from "./platform.ts";
 import { HINTS_DONE_ATTRIBUTE, HINTS_HOLD_ATTRIBUTE, HINTS_LIVE_ATTRIBUTE } from "../shared/protocol.ts";
-import type { HintAction, HintsDone, HintsPickArgs, HintsSendEnterArgs } from "../shared/protocol.ts";
+import type { HintAction, HintsDone, HintsPickArgs } from "../shared/protocol.ts";
 import { collect_message_targets, collect_page_targets, collect_targets } from "./hint_targets.ts";
 import type { HintMailPane } from "./hint_targets.ts";
 import { end_pick, start_pick } from "./hint_pick.ts";
@@ -161,12 +161,6 @@ type HintsContext = ExtensionContext & { extension: { baseURI: { resolve(path: s
 export function get_hints_api(context: HintsContext) {
     return {
         hints: {
-            sendEnter: guard("hints.sendEnter", ({ windowId }: HintsSendEnterArgs): void => {
-                const window = window_with_id(context, windowId);
-                if (window === null) throw new Error(`no window ${windowId}`);
-                if (!focus_is_picked_target(window)) throw new Error("the focus is not on a link or button of the message");
-                press_enter(window);
-            }),
             pick: guard("hints.pick", async ({ windowId, colors, action, hintKeys = [], hintLetters }: HintsPickArgs): Promise<number> => {
                 const main = window_with_id(context, windowId) as unknown as PickMainWindow | null;
                 const tabmail = (main?.document.getElementById("tabmail") ?? null) as TabmailLike | null;
