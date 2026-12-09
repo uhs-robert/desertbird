@@ -77,8 +77,10 @@ export interface PageRuntime {
 // How long plain keys are dropped after a command that opens the overlay. The same wait as the mail runtime, which shares no state with this bundle.
 const HOLD_MS = 1500;
 
-// The commands that take the message out of its folder. A key of the page actor's child never runs one, not even after a load wait: the child runs in the web page's process, and a compromised process could send any key.
+// The commands that take the message out of its folder.
 const TAKES_MESSAGE_AWAY = ["msg.delete", "msg.archive", "msg.move", "msg.snooze"];
+// A key of the page actor's child never runs one of these, not even after a load wait: the child runs in the web page's process, and a compromised process could send any key. Undo moves mail back out of the folder it sits in now. It loads no other message, so it stays out of the load wait.
+const BARRED_FROM_PAGE = [...TAKES_MESSAGE_AWAY, "msg.undo"];
 // The wait after a command that loads another message: the keys typed while it loads run once it shows, so none acts on the message the command left. A step moves on, and Thunderbird shows the next message after a delete, an archive or a move takes the shown one away. A command that loads nothing (a step at the last message) ends the wait by the cap: the next key or load after it drops the waiting keys and the sequence.
 const LOADS_ANOTHER_MESSAGE = ["step.message", ...TAKES_MESSAGE_AWAY];
 const LOAD_WAIT_MS = 1000;
@@ -144,7 +146,9 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
 
     // Thunderbird reports the message it shows. A load of the message the step left (one that was still loading) ends no wait. A second load of the message last shown changes nothing either, so it keeps the half-typed sequence a replay left. The keys run in order, and a step among them opens the next wait, which takes the rest.
     function on_message_loaded(window: Window, loads_web_page: boolean): void {
-        const wait = wait_of(window);
+        const open = waits.get(window);
+        // A feed item's summary can take past the cap to show, and the cap of its wait counts again from here. A wait older than twice the cap stays dropped, so no stale keys run.
+        const wait = loads_web_page && open && open.ends_at + LOAD_WAIT_MS > deps.now() ? open : wait_of(window);
         const shown = String(deps.message_ids_of(window));
         if (shown === (wait ? wait.shown : last_shown.get(window))) return;
         last_shown.set(window, shown);
@@ -246,7 +250,7 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
             // In a remote page only the close chord runs. The chrome cannot see a text field there, so any other chord (Ctrl+K in a web form) stays the page's own.
             if (situation === "remote" && steps.some((step) => step.runs_in !== "background" || step.invocation.args || step.invocation.id !== CLOSE_TAB)) return;
             // The whole leaf is barred, so a binding that moves and then steps does not run half.
-            if (from_child && steps.some((step) => TAKES_MESSAGE_AWAY.includes(step.invocation.id))) return;
+            if (from_child && steps.some((step) => BARRED_FROM_PAGE.includes(step.invocation.id))) return;
             for (const step of steps) {
                 const count = result.count ?? step.invocation.count;
                 if (step.invocation.id === "mode.insert") set_insert(window, true);
