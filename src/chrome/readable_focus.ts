@@ -1,6 +1,6 @@
 // Decides from the focus chain what the keys of the front tab meet. Thunderbird draws its tabs in chrome documents and parent-process pages that no content script reaches, so the bundle reads them from here. A page of another process is out of reach: only chords are safe there.
 
-import { body_script_is_live, focus_chain, is_text_field, is_typing, menu_is_open } from "./focus.ts";
+import { focus_chain, is_text_field, is_typing, menu_is_open } from "./focus.ts";
 import type { FocusDocument, KeyEventTargets } from "./focus.ts";
 import { MAIL_TAB_MODE } from "./view.ts";
 
@@ -8,15 +8,15 @@ export const MESSAGE_TAB_MODE = "mailMessageTab";
 
 /**
  * What a key meets in the front tab:
- * - `pass`: the mail tab outside a text field, or an open menu. The key is not this bundle's.
+ * - `pass`: the mail tab outside a text field and the reading pane, or an open menu. The key is not this bundle's.
  * - `typing`: the overlay's browser, or a page of the add-on that runs the page script. Both take their own keys.
  * - `field`: a text field, in the mail tab too. Only the typing keys run.
  * - `remote`: a page of another process. Only chords are safe.
  * - `page`: a chrome or parent-process document.
- * - `message`: a message tab or window whose focus is in the header, the tab strip, or a body whose script is not live (still loading).
- * - `body`: a message tab or window whose focus is in a body that runs the body script. Its keys are `message` keys, and none goes on to the script.
+ * - `message`: a message tab or window whose focus is in the header, the body or the tab strip.
+ * - `pane`: the mail tab's reading pane, header or body. Its keys are `message` keys, but a key this bundle leaves alone there reaches the key bundle, which swallows plain keys in the reading pane.
  */
-export type Situation = "pass" | "typing" | "field" | "remote" | "page" | "message" | "body";
+export type Situation = "pass" | "typing" | "field" | "remote" | "page" | "message" | "pane";
 
 export interface FrontTab {
     mode: string;
@@ -37,9 +37,9 @@ export function situation_of(document: FocusDocument, tab: FrontTab | null, even
     if (tab === null || menu_is_open(document)) return "pass";
     // The mail tab's list keys belong to the key bundle, but a text field there (the quick filter, the search box) takes the typing keys of this one.
     if (is_text_field(event, document)) return "field";
-    if (tab.mode === MAIL_TAB_MODE) return "pass";
-    const message = tab.mode === MESSAGE_TAB_MODE;
-    if (is_typing(event, document)) return message && body_script_is_live(document) ? "body" : "typing";
+    // The reading pane holds the message's `about:message` in `messageBrowser`, its header and its body, and takes the keys of a message tab. The thread list, the folder pane and the start page stay the key bundle's.
+    if (tab.mode === MAIL_TAB_MODE && !focus_chain(document).some((node) => node.id === "messageBrowser")) return "pass";
+    if (is_typing(event, document)) return "typing";
     if (page_is_remote(document, tab)) return "remote";
-    return message ? "message" : "page";
+    return tab.mode === MAIL_TAB_MODE ? "pane" : tab.mode === MESSAGE_TAB_MODE ? "message" : "page";
 }

@@ -1,4 +1,4 @@
-// Key handling in the tabs of the main window that are not the mail tab, and in the header of a message window. It holds no Thunderbird global: the parent hands in a `PageDeps`, so node tests drive every path with fakes.
+// Key handling in the tabs of the main window that are not the mail tab, in the mail tab's reading pane and in a message window. It holds no Thunderbird global: the parent hands in a `PageDeps`, so node tests drive every path with fakes.
 
 import type { JsonValue, KeysEvent } from "../shared/protocol.ts";
 import { event_to_token } from "../../vendor/desertfox/keys/token.ts";
@@ -8,6 +8,7 @@ import type { MatchResult } from "../../vendor/desertfox/keys/matcher.ts";
 import { leaves_insert } from "./escape_rule.ts";
 import type { KeydownEvent, KeyTarget, WindowListener } from "./runtime.ts";
 import type { Situation } from "./readable_focus.ts";
+import type { KeyEventTargets } from "./focus.ts";
 
 export interface PageDeps<Window> {
     /** Calls `on_load_window` for each main window already open and for each one opened later. */
@@ -16,12 +17,12 @@ export interface PageDeps<Window> {
     open_windows(): Window[];
     /** Where the key listener goes. It must sit above the window, so this bundle sees a key before the key runtime does. */
     key_target_of(window: Window): KeyTarget;
-    situation_of(window: Window, event: KeydownEvent): Situation;
+    situation_of(window: Window, event: KeyEventTargets): Situation;
     /** Whether the window is a message window, whose message keys are message mode's (the window tree). */
     is_message_window(window: Window): boolean;
     /** The MailExtension ids of the message the front tab shows, read when the key is pressed. */
     message_ids_of(window: Window): number[];
-    /** Whether the front tab is a message tab or a message window, never the mail tab. */
+    /** Whether the front tab is a message tab, the mail tab or a message window. */
     shows_message(window: Window): boolean;
     /** Runs a reading action of the front tab's document: a scroll, or in a message a find step. An id it has no action for does nothing. */
     scroll(window: Window, id: string, count: number | undefined): void;
@@ -38,8 +39,10 @@ export interface PageDeps<Window> {
     hints_done_of(window: Window): number;
     /** When the hold of a hint pick after a typo ends, in `now` time. NaN or 0 with none. */
     hint_hold_ends_at(window: Window): number;
-    /** Calls `listener` each time the front message tab or message window shows a message (Thunderbird's `MsgLoaded`). Returns the stop. */
+    /** Calls `listener` each time the front message tab, the mail tab's reading pane or a message window shows a message (Thunderbird's `MsgLoaded`). Returns the stop. */
     on_message_loaded(window: Window, listener: () => void): () => void;
+    /** Calls `listener` after each focus move inside the window. Returns the stop. */
+    on_focus_in(window: Window, listener: () => void): () => void;
     /** Milliseconds, for the hold timeout. */
     now(): number;
     emit(event: KeysEvent): void;
@@ -89,7 +92,7 @@ const reaches_hint = (result: MatchResult): boolean => hint_key_sequences(result
 export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime {
     const hooked = new Map<Window, { target: KeyTarget; handler: (event: KeydownEvent) => void; settle: (event: KeydownEvent) => void; reset_typing: () => void; stop_listening: (() => void)[] }>();
     let matcher: ReturnType<typeof matcher_for_tree> | null = null;
-    // The message tab takes its own tree, so its keys and their meaning follow the message document's.
+    // A message tab and the reading pane take the message tree, so their keys and their meaning follow the message's.
     let message_matcher: ReturnType<typeof matcher_for_tree> | null = null;
     // A message window takes the message mode tree. It never shows a page tab, and a message tab never runs this tree, so a window switch, which resets the sequence, is the only way between the two.
     let window_matcher: ReturnType<typeof matcher_for_tree> | null = null;
@@ -167,9 +170,8 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
         // The child sends the keys it takes after the chrome saw them, so the chrome leaves them alone: a reset here would break the sequence the child is typing.
         if (from_child ? situation === "pass" : situation === "remote" && deps.child()?.takes_keys(window)) return;
         situation = from_child ?? situation;
-        // A body that runs the body script takes the message keys of this runtime too, and none goes on to the script.
-        const in_body = situation === "body";
-        if (in_body) situation = "message";
+        const in_pane = situation === "pane";
+        if (in_pane) situation = "message";
         const in_text_field = situation === "field";
         // The focus moved to a document with its own keys, so this flag ends.
         if (insert.has(window) && situation === "typing") set_insert(window, false);
@@ -192,10 +194,10 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
             return void (event.preventDefault(), event.stopPropagation());
         }
         const in_field = situation === "field";
-        // Insert mode in the body: the key goes on to Thunderbird but skips the body script, which would run it as one of its own keys. The keypress and Thunderbird's own key handling still see it.
-        const skip_body_script = () => void (in_body && in_field && event.stopPropagation());
+        // Insert mode in the reading pane: the key goes on to Thunderbird but skips the key bundle, which swallows plain keys there. The keypress and Thunderbird's own key handling still see it.
+        const skip_key_bundle = () => void (in_pane && in_field && event.stopPropagation());
         // A page of another process hides its text fields, so only a chord is safe there. In a text field a plain key is text.
-        if ((in_field || situation === "remote") && is_plain_printable(token)) return (end_key_list(window), reset_matchers(), skip_body_script());
+        if ((in_field || situation === "remote") && is_plain_printable(token)) return (end_key_list(window), reset_matchers(), skip_key_bundle());
         // Each matcher keeps a half-typed sequence, so every one not in use starts over: a `d` typed before a text field took Escape must not wait for the second `d`.
         const in_window = deps.is_message_window(window);
         const active = in_field ? typing_matcher : situation === "message" ? (in_window ? window_matcher : message_matcher) : matcher;
@@ -220,7 +222,7 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
         if (result.kind_ === "no_match") {
             // Escape under an open sequence in a message window is cancelled: Thunderbird would close the window. The Space that ended a hold is spent.
             if (result.ended_ || (situation === "message" && (is_plain_printable(token) || (in_window && sequence_open && token === "<Escape>")))) (event.preventDefault(), event.stopPropagation());
-            return skip_body_script();
+            return skip_key_bundle();
         }
         if (result.kind_ === "match") {
             const steps = result.leaf.steps;
@@ -271,7 +273,9 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
             key_list_shown = false;
         };
         // A click on the tab bar sends no key, so no key handler can end the sequence. `g`, a click away and back, then `g` would run `gg`.
-        const stop_listening = [deps.on_tab_select(window, () => (last_shown.delete(window), reset_typing())), deps.on_window_blur(window, reset_typing), deps.on_message_loaded(window, () => on_message_loaded(window))];
+        // A click or a command can move the focus out of the reading pane to the thread list, where the key bundle owns the mode label and repaints it only on a change of its own.
+        const on_focus_in = () => insert.has(window) && deps.situation_of(window, { target: null }) === "pass" && set_insert(window, false);
+        const stop_listening = [deps.on_tab_select(window, () => (last_shown.delete(window), reset_typing())), deps.on_window_blur(window, reset_typing), deps.on_message_loaded(window, () => on_message_loaded(window)), deps.on_focus_in(window, on_focus_in)];
         const target = deps.key_target_of(window);
         hooked.set(window, { target, handler, settle, reset_typing, stop_listening });
         target.addEventListener("keydown", handler, true);

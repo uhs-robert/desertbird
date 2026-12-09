@@ -11,6 +11,7 @@ import type { PageRuntime } from "./page_runtime.ts";
 import { MAIN_WINDOW_TYPE, MESSAGE_WINDOW_TYPE, guard, load_platform, open_label_windows, open_windows, tabmail_of, window_kind_of } from "./platform.ts";
 import type { ExtensionContext, MainWindow } from "./platform.ts";
 import { MESSAGE_TAB_MODE, situation_of } from "./readable_focus.ts";
+import { MAIL_TAB_MODE } from "./view.ts";
 import type { KeyTarget, WindowListener } from "./runtime.ts";
 import { HINTS_HOLD_ATTRIBUTE, HINTS_LIVE_ATTRIBUTE } from "../shared/protocol.ts";
 import type { BodyFindReply, KeysEvent, PagesFindArgs, PagesInstallArgs, PagesWaitForLoadArgs } from "../shared/protocol.ts";
@@ -40,17 +41,20 @@ interface LoadWaitWindow {
 
 /** The `#messagepane` browser of `about:message`, which holds the message body. Its window is null for a body of another process. */
 interface MessagePane {
+    id?: string;
     contentDocument?: { scrollingElement?: ScrollNode | null } | null;
     contentWindow?: FindWindow | null;
 }
 
 interface FrontTabInfo {
     mode: { name: string };
-    browser?: { isRemoteBrowser?: boolean; contentDocument?: { scrollingElement?: ScrollNode | null } | null } | null;
-    chromeBrowser?: { contentDocument?: { scrollingElement?: ScrollNode | null } | null; contentWindow?: { gMessage?: unknown; document?: { getElementById(id: string): MessagePane | null } } | null } | null;
+    /** The message body in a message tab and in the mail tab while the reading pane shows a message, else the tab's page or null. */
+    browser?: (MessagePane & { isRemoteBrowser?: boolean }) | null;
+    /** `about:message` in a message tab and a message window, `about:3pane` in the mail tab. */
+    chromeBrowser?: { contentDocument?: { scrollingElement?: ScrollNode | null } | null; contentWindow?: { gMessage?: unknown; document?: { getElementById(id: string): MessagePane | null }; messageBrowser?: { contentWindow?: unknown } } | null } | null;
     /** The element that holds the tab's own part of the window document. */
     panel?: Pick<ScrollDocument, "querySelectorAll"> | null;
-    /** The header of the message a message tab shows. */
+    /** The header of the message a message tab shows, or of the first message selected in the mail tab. */
     message?: unknown;
 }
 
@@ -78,10 +82,11 @@ const front_tab_of = (window: PagesWindow): FrontTabInfo | null => {
 // The `message_scroll_step_px` setting, from the last install. Undefined takes the page step.
 let message_line_px: number | undefined;
 
-// The message body of the front message tab or message window. Any other tab has none here: the mail tab's reading pane keeps the find of its body script.
+// The message body of the front message tab, message window or mail tab. A message window's stand-in tab has no `browser`. The mail tab's `browser` is the body only while the reading pane shows a message, and any other tab has none.
 const message_pane_of = (window: PagesWindow): MessagePane | null | undefined => {
     const tab = front_tab_of(window);
-    return tab?.mode.name === MESSAGE_TAB_MODE ? tab.chromeBrowser?.contentWindow?.document?.getElementById("messagepane") : null;
+    const pane = tab?.browser ?? tab?.chromeBrowser?.contentWindow?.document?.getElementById("messagepane");
+    return pane?.id === "messagepane" ? pane : null;
 };
 
 // One finder per window, so the last pattern carries over to the next message the window shows. Memory only: it dies with the window or the runtime. Its getter assumes a readable body, so each caller checks `contentWindow` first.
@@ -116,15 +121,15 @@ function ensure_runtime(context: ExtensionContext): PageRuntime {
             const id = header ? context.extension.messageManager.convert(header, { skipFolder: true })?.id : undefined;
             return id === undefined ? [] : [id];
         },
-        shows_message: (window) => front_tab_of(window)?.mode.name === MESSAGE_TAB_MODE,
+        shows_message: (window) => [MESSAGE_TAB_MODE, MAIL_TAB_MODE].includes(front_tab_of(window)?.mode.name as string),
         scroll(window, id, count) {
             if (actor?.scroll(window, id, count)) return;
             const tab = front_tab_of(window);
             const pane = message_pane_of(window);
             // A body of another process has no window here, so a find step there does nothing.
             if (id.startsWith("message.find_")) return void (pane?.contentWindow && finder_of(window).step(id === "message.find_prev"));
-            // The focus may sit in the header of the message tab, so the body is scrolled, whatever the header holds.
-            if (tab?.mode.name === MESSAGE_TAB_MODE) return void run_scroll(id, scroll_target(undefined, (pane?.contentDocument ?? {}) as ScrollDocument, undefined, scroll_axis_of(id)), count, message_line_px);
+            // The focus may sit in the header of the message, so the body is scrolled, whatever the header holds.
+            if (pane) return void run_scroll(id, scroll_target(undefined, (pane?.contentDocument ?? {}) as ScrollDocument, undefined, scroll_axis_of(id)), count, message_line_px);
             const { focused, document } = scroll_focus(focus_chain(window.document), (tab?.browser ?? tab?.chromeBrowser)?.contentDocument as ScrollDocument | null | undefined, window.document as unknown as ScrollDocument);
             // The window document holds every tab, so a search for the largest scrollable element stays in the panel of the front tab.
             const target_document = (focused as ScrollNode | undefined)?.ownerDocument ?? document;
@@ -143,11 +148,15 @@ function ensure_runtime(context: ExtensionContext): PageRuntime {
             window.addEventListener("blur", on_blur, true);
             return () => window.removeEventListener("blur", on_blur, true);
         },
+        on_focus_in(window, listener) {
+            window.addEventListener("focusin", listener, true);
+            return () => window.removeEventListener("focusin", listener, true);
+        },
         on_message_loaded(window, listener) {
-            // `MsgLoaded` bubbles from the `about:message` window of each message the window shows, the mail tab's pane among them. Only the front message tab or message window counts.
+            // `MsgLoaded` bubbles from the `about:message` window of each message the window shows, in every tab. Only the front tab's counts: a message tab's or a message window's own, or the one in the mail tab's reading pane.
             const on_loaded = (event: { target: unknown }) => {
-                const tab = front_tab_of(window);
-                if (tab?.mode.name === MESSAGE_TAB_MODE && event.target === tab.chromeBrowser?.contentWindow) listener();
+                const about_message = front_tab_of(window)?.chromeBrowser?.contentWindow;
+                if (event.target === about_message || event.target === about_message?.messageBrowser?.contentWindow) listener();
             };
             const target = window as unknown as LoadWaitWindow;
             target.addEventListener("MsgLoaded", on_loaded, true);
