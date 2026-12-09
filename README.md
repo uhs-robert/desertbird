@@ -60,7 +60,6 @@ The other permissions are the ones the commands need:
 | `accountsFolders`, `accountsRead` | Folder keys, completion over folders, move and copy, the Snoozed folder |
 | `messagesRead`, `messagesUpdate`, `messagesTags`, `messagesTagsList` | Read a message, mark read, star, mark junk, tag |
 | `messagesMove`, `messagesDelete` | Archive, move, copy and delete. `dd` moves a message to Trash, and in Trash it deletes for good |
-| `messagesModify` | The script that gives keys and hints to a message you read |
 | `compose`, `compose.save` | Reply, forward, new message, drafts, and the compose window keys. No `compose.send`: `gS` sends through Thunderbird's own command, and only with the `compose_send` setting on |
 | `alarms` | Snooze and reminders |
 | `notifications` | Result toasts, reminders and the optional new-mail notice |
