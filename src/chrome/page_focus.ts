@@ -38,7 +38,7 @@ let startup_focus_claimed = false;
 export function focus_folder_pane_when_ready(window: MainWindow): "wait" | "done" {
     const tab = tabmail_of(window)?.currentTabInfo;
     if (!tab) return "wait";
-    if (tab.mode.name !== MAIL_TAB_MODE) return "done";
+    if (tab.mode.name !== MAIL_TAB_MODE) return "wait";
     const pane = tab.chromeBrowser?.contentWindow as StartupPane | null | undefined;
     const thread_body = pane?.threadTree?.table?.body;
     if (!pane || pane.document.readyState !== "complete" || !pane.folderTree || !pane.paneLayout || !thread_body) return "wait";
