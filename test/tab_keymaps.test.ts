@@ -153,11 +153,11 @@ test("a user key that extends a default page key drops that key", () => {
     assert.equal(leaf_at(root, "g", "g", "z")?.id, "page.top");
 });
 
-test("the message tree for a message tab keeps the message keys and drops the key that opens the find line", () => {
+test("the message tree for a message tab keeps the message keys, the key that opens the find line among them", () => {
     const full = { version: 1, root: JSON.parse(JSON.stringify(compile_tab_keymap("message").compiled.modes.normal)) };
     const kept = page_message_tree(full as never).root as unknown as TreeBranch;
-    assert.equal(leaf_at(full.root as TreeBranch, "/")?.id, "cmdline.open");
-    assert.equal(leaf_at(kept, "/"), undefined);
+    assert.deepEqual(leaf_at(kept, "/"), leaf_at(full.root as TreeBranch, "/"));
+    assert.equal(leaf_at(kept, "/")?.id, "cmdline.open");
     assert.equal(leaf_at(kept, "j")?.id, "message.scroll_down");
     assert.equal(leaf_at(kept, "d", "d")?.id, "msg.delete");
     assert.deepEqual(leaf_at(full.root as TreeBranch, "j"), leaf_at(kept, "j"));
@@ -301,10 +301,9 @@ test("a user key reaches the message window only when its command can run there"
     for (const token of ["Y", "Z", "V"]) assert.equal(root.children[token], undefined, token);
 });
 
-test("the message window header tree cuts the find line key, as the message tab does", () => {
+test("the message window header tree keeps the find line key, as the message tab does", () => {
     const tree = page_message_tree({ version: COMPILED_KEYMAP_VERSION, root: JSON.parse(JSON.stringify(window_root())) });
-    assert.equal((tree.root as TreeBranch).children["/"], undefined);
-    assert.equal(leaf_at(window_root(), "/")?.id, "cmdline.open");
+    assert.deepEqual(leaf_at(tree.root as TreeBranch, "/")?.args, { text: "find " });
 });
 
 test("the message window header tree sends hint picks to the background, as the message tab header does", () => {

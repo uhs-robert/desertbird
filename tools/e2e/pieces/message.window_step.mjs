@@ -1,4 +1,4 @@
-// J, K, ] u and [ u in a message window opened from a list: each steps the window's message, a step at either end or past the last unread message refuses with a toast and never wraps, and `] u` skips a read message. A held `[ Space u u u` keeps stepping across the message loads, and Escape ends it. The window comes from `messageDisplay.open`, so its view is the Reading folder in list order (plain, html, remote, sandbox).
+// J, K, ] u and [ u in a message window opened from a list: each steps the window's message, a step at either end or past the last unread message refuses with a toast and never wraps, and `] u` skips a read message. A held `[ Space u u u` keeps stepping across the message loads, and Escape ends it. The last find carries over to the next message. The window comes from `messageDisplay.open`, so its view is the Reading folder in list order (plain, html, remote, sandbox).
 
 import { sleep } from "../predicates.mjs";
 import { LONG_PIECE_DEADLINE_S } from "../registry.mjs";
@@ -171,6 +171,21 @@ async function run_window_step(instance, ctx) {
   for (const key of ["J", "m", "s"]) (await instance.press([key]), await sleep(GAP_MS));
   const star_moved = await wait_for_state(instance, { what: "J m s to star the html message", until: (state) => state.flags["reading-html@fixture.invalid"]?.flagged === true, show: flags_of("reading-html"), timeout_ms: 8000, soft: true });
   check(app, kind, "message window: m s typed right after J stars the message J loads", star_moved.flags["reading-html@fixture.invalid"]?.flagged === true && star_moved.flags["reading-plain@fixture.invalid"]?.flagged !== true && title_of(star_moved, star_window_id) === SUBJECTS.html, `html ${flags_of("reading-html")(star_moved)}, plain ${flags_of("reading-plain")(star_moved)}, title ${title_of(star_moved, star_window_id)}`);
+  // The last find of the window carries over to the next message. `150 of` is in every Reading message, far down, so a find scrolls to it. J and n go GAP_MS apart, so n most often waits in the load wait and runs on the message J loads.
+  const finds = (what, since) => ({ what, until: (state) => state.body?.window_id === star_window_id && state.body.doc_start >= since && state.body.selection === "150 of" && state.body.scroll_y > state.body.inner_height, show: (state) => `window ${state.body?.window_id}, selection ${JSON.stringify(state.body?.selection)}, scrollY ${state.body?.scroll_y}, started ${state.body?.doc_start}`, timeout_ms: 8000, soft: true });
+  await step_to(star_window_id, ["K"], SUBJECTS.plain, "K back to plain before the find");
+  const find_since = Date.now();
+  await instance.press(["/"]);
+  await sleep(1500);
+  await instance.press(["150 of"]);
+  await instance.press(["-k", "Return"]);
+  let found = await wait_for_state(instance, finds("find 150 of to select its match in the plain message", find_since));
+  check(app, kind, "message window: find selects the match and scrolls to it", found.body?.selection === "150 of" && title_of(found, star_window_id) === SUBJECTS.plain, `selection ${JSON.stringify(found.body?.selection)}, title ${title_of(found, star_window_id)}`);
+  const carry_since = Date.now();
+  for (const key of ["J", "n"]) (await instance.press([key]), await sleep(GAP_MS));
+  found = await wait_for_state(instance, finds("n typed right after J to find 150 of in the html message", carry_since));
+  await shot("find_carried_over", "the message window after find 150 of, then J and n: the html message shows with 150 of selected");
+  check(app, kind, "message window: n typed right after J finds the last pattern in the message J loads", found.body?.selection === "150 of" && title_of(found, star_window_id) === SUBJECTS.html, `selection ${JSON.stringify(found.body?.selection)}, title ${title_of(found, star_window_id)}, scrollY ${found.body?.scroll_y}`);
   // A threaded Inbox: the window of a reply inside a collapsed thread. The shown row is hidden, so the view check must still find the neighbors. Each body starts "Body of <id>.", which tells the messages of one thread apart.
   const shown_body = (state) => (state.body?.window_id === threaded_id ? (state.body.text_start ?? "") : "");
   const shows_body = (id) => ({ what: `the window to show ${id}`, until: (state) => shown_body(state).startsWith(`Body of ${id}.`), show: (state) => JSON.stringify(shown_body(state).slice(0, 40)), timeout_ms: 8000, soft: true });
