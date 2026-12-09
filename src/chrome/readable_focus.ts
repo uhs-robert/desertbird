@@ -1,6 +1,6 @@
 // Decides from the focus chain what the keys of the front tab meet. Thunderbird draws its tabs in chrome documents and parent-process pages that no content script reaches, so the bundle reads them from here. A page of another process is out of reach: only chords are safe there.
 
-import { focus_chain, is_text_field, is_typing, menu_is_open } from "./focus.ts";
+import { focus_chain, is_text_field, is_typing, menu_is_open, typed_into } from "./focus.ts";
 import type { FocusDocument, KeyEventTargets } from "./focus.ts";
 import { MAIL_TAB_MODE } from "./view.ts";
 
@@ -39,7 +39,9 @@ export function situation_of(document: FocusDocument, tab: FrontTab | null, even
     if (is_text_field(event, document)) return "field";
     // The reading pane holds the message's `about:message` in `messageBrowser`, its header and its body, and takes the keys of a message tab. The thread list, the folder pane and the start page stay the key bundle's.
     if (tab.mode === MAIL_TAB_MODE && !focus_chain(document).some((node) => node.id === "messageBrowser")) return "pass";
-    if (is_typing(event, document)) return "typing";
+    const message = tab.mode === MAIL_TAB_MODE ? "pane" : tab.mode === MESSAGE_TAB_MODE ? "message" : "";
+    // A mail can set the page script's marker on its root, so in a message only the overlay's browser is typing. No own page shows there.
+    if (message ? typed_into(event, document) : is_typing(event, document)) return "typing";
     if (page_is_remote(document, tab)) return "remote";
-    return tab.mode === MAIL_TAB_MODE ? "pane" : tab.mode === MESSAGE_TAB_MODE ? "message" : "page";
+    return message || "page";
 }
