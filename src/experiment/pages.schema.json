@@ -111,6 +111,34 @@
             }
           }
         ]
+      },
+      {
+        "name": "find",
+        "type": "function",
+        "async": true,
+        "description": "Finds literal text in the message body of the front message tab or message window, selects the match and scrolls to it. Without `pattern` it finds the word of the selection. Later n and N keys step the same pattern in the window, on the next message too. Answers null when the front tab shows no message body the parent can read, so the caller asks the tab's own script.",
+        "parameters": [
+          {
+            "name": "args",
+            "type": "object",
+            "properties": {
+              "windowId": {
+                "type": "integer"
+              },
+              "pattern": {
+                "type": "string",
+                "pattern": "\\S",
+                "optional": true,
+                "description": "The text to find, never a regular expression. A capital makes the find case sensitive. The pattern rule asks for a character that is not a space, as the command's own check does."
+              },
+              "backwards": {
+                "type": "boolean",
+                "optional": true,
+                "description": "With no pattern: find the word of the selection backwards."
+              }
+            }
+          }
+        ]
       }
     ],
     "events": [

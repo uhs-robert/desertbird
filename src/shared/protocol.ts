@@ -236,7 +236,7 @@ export const EXPERIMENT_VERBS = {
     keys: { functions: ["install"], events: ["onInvocation"] },
     overlay: { functions: ["mount", "unmount", "setModeLabel", "resize", "releaseStartPage"], events: ["onClosed"] },
     hints: { functions: ["sendEnter", "pick"], events: ["onDone"] },
-    pages: { functions: ["install", "waitForLoad"], events: ["onInvocation"] },
+    pages: { functions: ["install", "waitForLoad", "find"], events: ["onInvocation"] },
     // Loaded on first use, so the folder pane verbs stay out of the key script, which loads at startup.
     folderpane: { functions: ["fold", "focused", "viewRowCount", "viewFindRow", "indexFolder"], events: [] },
     // Loaded on first use, so the thread list, pane focus and app verbs stay out of the key script.
@@ -298,10 +298,19 @@ export interface PagesWaitForLoadArgs {
     command: string;
 }
 
+/** Finds in the message of a message tab or a message window. With `pattern` it finds that text from the top, as `BodyFindRequest` does. Without one it finds the word of the selection in the direction `backwards` gives, as `BodyFindWordRequest` does. */
+export interface PagesFindArgs {
+    windowId: number;
+    pattern?: string;
+    backwards?: boolean;
+}
+
 /** Call and event shapes as the background sees them on `browser.pages`. Its events carry the same payloads as `keys.onInvocation`. */
 export interface PagesApi {
     install(args: PagesInstallArgs): Promise<void>;
     waitForLoad(args: PagesWaitForLoadArgs): Promise<void>;
+    /** Answers as the body script answers `body.find`, or null when the front tab of the window shows no message body that `pages.js` can read: the mail tab, any other tab, a body of another process. */
+    find(args: PagesFindArgs): Promise<BodyFindReply | null>;
     onInvocation: KeysApi["onInvocation"];
 }
 

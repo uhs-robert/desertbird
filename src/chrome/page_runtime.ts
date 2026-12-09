@@ -23,7 +23,7 @@ export interface PageDeps<Window> {
     message_ids_of(window: Window): number[];
     /** Whether the front tab is a message tab or a message window, never the mail tab. */
     shows_message(window: Window): boolean;
-    /** Runs a reading action of the front tab's document. Returns false for an id it has no action for: a message step that needs the body script (hints, find) ends here. */
+    /** Runs a reading action of the front tab's document: a scroll, or in a message a find step. Returns false for an id it has no action for. */
     scroll(window: Window, id: string, count: number | undefined): boolean;
     on_tab_select(window: Window, listener: () => void): () => void;
     on_window_blur(window: Window, listener: () => void): () => void;
