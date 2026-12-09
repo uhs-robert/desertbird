@@ -54,7 +54,7 @@ export interface HudService {
     suspend(window_id: number): void;
     /** The labels of the pick ended (`hints.onDone`), or none drew: the held panel shows again. Nothing draws when a key report, a tab change or a blur came in between. */
     resume(window_id: number): void;
-    /** A message loaded in the window. Its new document starts with no keys typed, so a panel of a message document's keys is stale. The mail tab's panel stays: stepping through messages in a hold loads one with each key. */
+    /** A message loaded in the mail tab of the window. A panel of the start page's keys (`own`) is stale then, since the message replaced the page. Every other panel stays: the thread list and the reading pane step through messages in a hold, a load with each key, and `pages.js` ends a panel of the reading pane that no hold keeps. */
     message_loaded(window_id: number): void;
     /** The mode the key runtime last reported for the window, `normal` before any report. */
     mode_of(window_id: number): KeysMode["mode"];
@@ -301,7 +301,7 @@ export function create_hud_service(deps: HudDeps): HudService {
         message_loaded(window_id) {
             const hud = windows.get(window_id);
             // The end also stops a panel that still waits on its delay.
-            if (hud && hud.reported_source !== "main") void end_which_key(window_id, hud);
+            if (hud?.reported_source === "own") void end_which_key(window_id, hud);
         },
         mode_of: (window_id) => windows.get(window_id)?.mode ?? "normal",
     };

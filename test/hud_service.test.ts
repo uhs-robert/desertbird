@@ -874,7 +874,7 @@ test("the end of labels in one window leaves the hidden panel of another hidden"
     assert.equal((await state(1)).which_key?.held, true);
 });
 
-test("a message load ends the panel of a message document's keys and keeps the mail tab's", async () => {
+test("a message load ends the panel of the start page's keys and keeps the mail tab's and the reading pane's", async () => {
     const { hud, pending, state } = setup();
     await pending(["g"], 1, { held: true });
     await settle();
@@ -883,24 +883,34 @@ test("a message load ends the panel of a message document's keys and keeps the m
     assert.equal((await state()).which_key?.held, true, "stepping through messages in a mail tab hold loads one with each key");
     await hud.on_body_pending(1, ["g"], "message", true);
     await settle();
+    hud.message_loaded(1);
+    await settle();
+    assert.equal((await state()).which_key?.held, true, "a reading pane hold steps through messages too, and pages.js ends the panels no hold keeps");
+    await hud.on_body_pending(1, ["g"], "own", true);
+    await settle();
     hud.suspend(1);
     hud.message_loaded(1);
     hud.resume(1);
     await settle();
-    assert.equal((await state()).which_key, null, "the new document has no keys typed, so the labels' end shows nothing");
+    assert.equal((await state()).which_key, null, "a message replaced the start page, so the labels' end shows nothing");
 });
 
-test("a message load stops the delayed panel of a message document's prefix, and leaves the mail tab's delayed panel", async () => {
+test("a message load stops the delayed panel of the start page's prefix, and leaves the mail tab's and the reading pane's delayed panels", async () => {
     const { hud, timers, pending, state } = setup({ which_key_delay_ms: 300 });
     await pending(["j"]);
-    await hud.on_body_pending(1, ["g"], "message");
+    await hud.on_body_pending(1, ["g"], "own");
     hud.message_loaded(1);
     timers.advance(1000);
     await settle();
-    assert.equal((await state()).which_key, null, "the old document's prefix opens no panel over the new one");
+    assert.equal((await state()).which_key, null, "the start page's prefix opens no panel over the message");
     await pending(["g"]);
     hud.message_loaded(1);
     timers.advance(1000);
     await settle();
     assert.deepEqual((await state()).which_key?.title, ["+Go"], "a mail tab hold steps through messages, so its prefix survives a load");
+    await hud.on_body_pending(1, ["g"], "message");
+    hud.message_loaded(1);
+    timers.advance(1000);
+    await settle();
+    assert.ok((await state()).which_key !== null, "the reading pane's prefix survives a load too");
 });

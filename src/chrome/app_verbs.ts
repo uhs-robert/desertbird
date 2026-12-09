@@ -8,7 +8,6 @@ import { move_border, PANE_IDS, reset_sizes } from "./pane_resize.ts";
 import type { ResizePane } from "./pane_resize.ts";
 import { mail_pane_of } from "./view.ts";
 import type { FolderTreeLike, ThreadVerbPane } from "./view.ts";
-import { BODY_SCRIPT_LIVE_ATTRIBUTE } from "../shared/protocol.ts";
 import type { AppCloseWindowArgs, AppCommandArgs, AppCommandName, AppOpenPageArgs, AppPaneFocusArgs, AppPaneResizeArgs } from "../shared/protocol.ts";
 
 interface Controller {
@@ -43,14 +42,13 @@ interface ClosingWindow extends MainWindow {
 
 interface MessageBodyBrowser {
     focus(): void;
-    contentDocument?: { documentElement?: { hasAttribute(name: string): boolean } | null } | null;
 }
 
 /** The members of `about:3pane` these verbs read. Its main window is `browsingContext.topChromeWindow`. */
 interface AppPane extends ThreadVerbPane, ResizePane {
     folderTree: FolderTreeLike;
     webBrowser: FocusNode & { focus(): void; hidden?: boolean };
-    messageBrowser: { contentWindow?: { getMessagePaneBrowser?(): MessageBodyBrowser } | null };
+    messageBrowser: { hidden?: boolean; contentWindow?: { gMessage?: object | null; getMessagePaneBrowser?(): MessageBodyBrowser } | null };
     paneLayout: ResizePane["paneLayout"] & { folderPaneVisible: boolean; messagePaneVisible: boolean };
     browsingContext: { topChromeWindow: AppWindow };
 }
@@ -110,13 +108,13 @@ const PAGES = {
     support: (window: AppWindow) => window.openContentTab("about:support"),
 };
 
-// The panes in their order on screen, which `focused_pane` counts by, each giving the element to focus. A pane gives none where keys would reach nothing: a collapsed pane hides its focus, and a message pane with no body script (no message, a thread summary) swallows every plain key.
+// The panes in their order on screen, which `focused_pane` counts by, each giving the element to focus. A pane gives none where keys would reach nothing: a collapsed pane hides its focus, and a message pane that shows no message (none selected, a thread summary) has nothing for the reading keys.
 const PANES = [
     (pane: AppPane) => pane.paneLayout.folderPaneVisible && pane.folderTree,
     (pane: AppPane) => pane.threadTree.table?.body,
     (pane: AppPane) => {
-        const body = pane.messageBrowser.contentWindow?.getMessagePaneBrowser?.();
-        return pane.paneLayout.messagePaneVisible && (is_start_page(pane.webBrowser) && !pane.webBrowser.hidden ? pane.webBrowser : body?.contentDocument?.documentElement?.hasAttribute(BODY_SCRIPT_LIVE_ATTRIBUTE) && body);
+        const about_message = pane.messageBrowser.contentWindow;
+        return pane.paneLayout.messagePaneVisible && (is_start_page(pane.webBrowser) && !pane.webBrowser.hidden ? pane.webBrowser : !pane.messageBrowser.hidden && about_message?.gMessage && about_message.getMessagePaneBrowser?.());
     },
 ];
 
