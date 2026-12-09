@@ -147,7 +147,7 @@ export function create_ctx({ app, kind, section, piece_dir, deps }) {
     }
   }
 
-  // Waits until the fixture message `header_id` has loaded in the pane and the status bar is blank again. The pane has no helper state for a load in progress, but the helper's body script reports 1.5 s after a document loads, with the start of its text, and a fixture body names its own message. So the wait first takes a report from that message's document, and only then compares the status bar text area with a blank stretch of the same bar. Before the load, that bar can be blank too, before "Loading Message..." shows.
+  // Waits until the fixture message `header_id` has loaded in the pane and the status bar is blank again. The pane has no helper state for a load in progress, but the helper's content script reports 1.5 s after a document loads, with the start of its text, and a fixture body names its own message. So the wait first takes a report from that message's document, and only then compares the status bar text area with a blank stretch of the same bar. Before the load, that bar can be blank too, before "Loading Message..." shows.
   async function wait_message_loaded(instance, header_id) {
     const body_names_it = `Body of ${header_id.replace("@fixture.invalid", "")}.`;
     await wait_state(instance, `${header_id} to load and report its body`, (state) => (state.body?.text_start ?? "").includes(body_names_it), { timeout_ms: 8000, soft: true });

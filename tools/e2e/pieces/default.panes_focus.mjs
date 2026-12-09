@@ -106,7 +106,7 @@ async function run_panes_focus(instance, ctx) {
   let entered = await enter_message();
   check(app, kind, "A-l in the thread list focuses the message pane: Down leaves the selection alone", entered.in_message, `selected ${entered.row}`);
   await shot("panes_alt_l", "the message pane focused by A-l");
-  // The body script takes the keys in the message, so the chords are bound there too.
+  // The window handler takes the keys in the message, so the chords are bound there too.
   await list_moved("A-h in the message pane focuses the thread list: Down moves the selection", first_selected(await press_state(ALT("h"), 1500)));
   entered = await enter_message();
   await keys(["H"], 1500);

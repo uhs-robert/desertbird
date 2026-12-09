@@ -7,7 +7,7 @@ export const areas = ["hints", "message_body"];
 
 const HEADER_ID = "header-0@fixture.invalid";
 
-const body_state = (state) => state.body ?? { live: false, scroll_y: -1, inner_height: 0 };
+const body_state = (state) => state.body ?? { scroll_y: -1, inner_height: 0 };
 
 const scroll_is = (what, until) => ({ what, until: (state) => until(body_state(state)), show: (state) => `scrollY ${body_state(state).scroll_y}` });
 
