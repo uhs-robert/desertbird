@@ -46,7 +46,7 @@ function message_setup(in_window: boolean) {
     const loaded_listeners: ((event: { target: unknown }) => void)[] = [];
     const header = { localName: "div" };
     let pane: { id: string; contentDocument: unknown; contentWindow: unknown } = { id: "messagepane", contentDocument: {}, contentWindow: null };
-    const about_message: { gMessage: unknown; document: { getElementById(id: string): unknown } } = { gMessage: { key: 1 }, document: { getElementById: (id: string) => (id === "messagepane" ? pane : null) } };
+    const about_message: { gMessage: unknown; FeedMessageHandler?: { gShowFeedSummary: boolean }; document: { getElementById(id: string): unknown } } = { gMessage: { key: 1 }, document: { getElementById: (id: string) => (id === "messagepane" ? pane : null) } };
     const tab: { mode: { name: string }; chromeBrowser: unknown; message?: unknown } = { mode: { name: "mailMessageTab" }, chromeBrowser: { contentWindow: about_message } };
     const window: Record<string, unknown> = {
         windowRoot: { addEventListener: (_type: string, listener: (event: unknown) => void, capture: boolean) => void (capture && key_listeners.push(listener)), removeEventListener() {} },
@@ -67,10 +67,11 @@ function message_setup(in_window: boolean) {
         for (const each of key_listeners) each(event);
         return outcome;
     };
-    /** Shows another message: its body replaces the old one in `#messagepane`, and `MsgLoaded` reaches the window. */
-    const show = (body: { window: unknown } | null, message: unknown = { key: Math.random() }) => {
+    /** Shows another message: its body replaces the old one in `#messagepane`, and `MsgLoaded` reaches the window. With `loads_web_page` it is a feed item whose web page Thunderbird's feed handler loads next. */
+    const show = (body: { window: unknown } | null, message: unknown = { key: Math.random() }, loads_web_page = false) => {
         pane = { id: "messagepane", contentDocument: {}, contentWindow: body?.window ?? null };
         about_message.gMessage = message;
+        about_message.FeedMessageHandler = { gShowFeedSummary: !loads_web_page };
         for (const listener of loaded_listeners) listener({ target: about_message });
     };
     return { window, tab, press, show };
@@ -286,5 +287,30 @@ test("insert mode in the reading pane ends when the focus moves to the thread li
         assert.deepEqual(modes, ["insert", "normal"]);
     } finally {
         stop();
+    }
+});
+
+test("keys typed after J keep waiting when the next message is a feed item that loads its web page, and a mail message replays them at its load", async () => {
+    const setup = message_setup(true);
+    setup.show(fake_body(MARKED), { key: 1 });
+    const { ran, stop } = await open_pages(setup.window);
+    try {
+        setup.press("J");
+        setup.press("u");
+        setup.show(null, { key: 2 }, true);
+        assert.deepEqual(ran, ["step.message"], "the u waits for the web page's child");
+    } finally {
+        stop();
+    }
+    const mail = message_setup(true);
+    mail.show(fake_body(MARKED), { key: 1 });
+    const opened = await open_pages(mail.window);
+    try {
+        mail.press("J");
+        mail.press("u");
+        mail.show(fake_body("next"), { key: 2 });
+        assert.deepEqual(opened.ran, ["step.message", "msg.undo"]);
+    } finally {
+        opened.stop();
     }
 });

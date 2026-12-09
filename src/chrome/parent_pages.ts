@@ -33,6 +33,11 @@ interface PagesWindow extends MainWindow {
     messageBrowser?: FrontTabInfo["chromeBrowser"];
 }
 
+/** The `about:message` window of a shown message, with Thunderbird's feed handler: `gShowFeedSummary` false means it loads the feed item's web page in place of its summary. */
+interface FeedWindow {
+    FeedMessageHandler?: { gShowFeedSummary?: boolean };
+}
+
 /** The event the load wait listens for, which the shared window type leaves out. */
 interface LoadWaitWindow {
     addEventListener(type: "MsgLoaded", listener: (event: { target: unknown }) => void, capture: boolean): void;
@@ -154,10 +159,10 @@ function ensure_runtime(context: ExtensionContext): PageRuntime {
             return () => window.removeEventListener("focusin", listener, true);
         },
         on_message_loaded(window, listener) {
-            // `MsgLoaded` bubbles from the `about:message` window of each message the window shows, in every tab. Only the front tab's counts: a message tab's or a message window's own, or the one in the mail tab's reading pane.
+            // `MsgLoaded` bubbles from the `about:message` window of each message the window shows, in every tab. Only the front tab's counts: a message tab's or a message window's own, or the one in the mail tab's reading pane. Thunderbird's feed handler there has already chosen between the item's summary and its web page, which it loads after this event.
             const on_loaded = (event: { target: unknown }) => {
                 const about_message = front_tab_of(window)?.chromeBrowser?.contentWindow;
-                if (event.target === about_message || event.target === about_message?.messageBrowser?.contentWindow) listener();
+                if (event.target === about_message || event.target === about_message?.messageBrowser?.contentWindow) listener((event.target as FeedWindow).FeedMessageHandler?.gShowFeedSummary === false);
             };
             const target = window as unknown as LoadWaitWindow;
             target.addEventListener("MsgLoaded", on_loaded, true);

@@ -31,17 +31,17 @@ class FakeWindow {
     pushed_insert: boolean[] = [];
     /** The MailExtension id of the message the front tab shows, read through `message_ids_of`. */
     message_id = 42;
-    loaded_listeners = new Set<() => void>();
+    loaded_listeners = new Set<(loads_web_page: boolean) => void>();
     focus_listeners = new Set<() => void>();
     /** Moves the focus: the situation the next key meets changes, and the window's focusin listeners run. */
     move_focus(situation: Situation) {
         this.situation = situation;
         for (const listener of [...this.focus_listeners]) listener();
     }
-    /** Shows the next message: Thunderbird's `MsgLoaded` in the front message tab or message window. */
-    show_message(id = this.message_id + 1) {
+    /** Shows the next message: Thunderbird's `MsgLoaded` in the front message tab or message window. `loads_web_page` stands for a feed item whose web page Thunderbird loads next. */
+    show_message(id = this.message_id + 1, loads_web_page = false) {
         this.message_id = id;
-        for (const listener of [...this.loaded_listeners]) listener();
+        for (const listener of [...this.loaded_listeners]) listener(loads_web_page);
     }
     /** The target the runtime listens on, a stand-in for the window root. */
     root: KeyTarget = {
@@ -1600,4 +1600,76 @@ test("a key the child sends from a text field of a feed page runs only the typin
     send("j", { field: true, altKey: true });
     assert.deepEqual(scrolls, []);
     assert.deepEqual(commands(), ["tab.next "]);
+});
+
+test("after J in a feed page the keys wait through the item's load for the next page's child, whose hello replays them there", () => {
+    const { window, send, scrolls, commands, runtime } = feed_setup(true);
+    send("J");
+    send("j");
+    window.show_message(43, true);
+    assert.equal(scrolls.length, 0, "the summary shows first: nothing runs yet");
+    // The old page is gone and the new one has no child yet: the chrome sees the remote body and the key joins the wait.
+    window.child_takes = false;
+    assert.deepEqual(press(window, "j"), { cancelled: true, stopped: true });
+    for (const key of ["m", "s"]) press(window, key);
+    window.child_takes = true;
+    runtime.on_child_key(window, null);
+    assert.deepEqual(scrolls.map(([id]) => id), ["message.scroll_down", "message.scroll_down"]);
+    assert.deepEqual(commands(), ["step.message 42", "msg.flag 43"]);
+});
+
+test("keys of the child that waited for the next feed page never delete when its hello replays them", () => {
+    const { window, send, commands, runtime } = feed_setup(true);
+    send("J");
+    for (const key of ["d", "d"]) send(key);
+    window.show_message(43, true);
+    window.child_takes = false;
+    for (const key of ["d", "d"]) press(window, key);
+    window.child_takes = true;
+    runtime.on_child_key(window, null);
+    // Only the d d the chrome itself saw deletes: those came from the keyboard, not from the page's process.
+    assert.deepEqual(commands(), ["step.message 42", "msg.delete 43"]);
+});
+
+test("a feed page whose child never says hello drops the waiting keys at the 1 s cap, and the next key runs at once", () => {
+    const { window, send, scrolls, commands, advance, runtime } = feed_setup(true);
+    send("J");
+    send("j");
+    window.show_message(43, true);
+    advance(1001);
+    send("m");
+    send("s");
+    runtime.on_child_key(window, null);
+    assert.deepEqual(scrolls, []);
+    assert.deepEqual(commands(), ["step.message 42", "msg.flag 43"]);
+});
+
+test("a hello that comes with no feed wait open still only ends the sequence, and a mail message replays at its load as before", () => {
+    const { window, commands } = message_setup();
+    press(window, "J");
+    for (const key of ["m", "s"]) press(window, key);
+    window.show_message(43);
+    assert.deepEqual(commands(), ["step.message 42", "msg.flag 43"], "a mail message replays at MsgLoaded");
+    const feed = feed_setup(true);
+    feed.send("g");
+    feed.runtime.on_child_key(feed.window, null);
+    feed.send("g");
+    assert.deepEqual(feed.scrolls, [], "the hello ended the half-typed g");
+});
+
+test("the blur of the swap to the summary after J in a feed page keeps the wait, and every other blur still drops a wait", () => {
+    const { window, send, scrolls, runtime } = feed_setup(true);
+    send("J");
+    for (const listener of window.blur_listeners) listener();
+    send("j");
+    window.show_message(43, true);
+    assert.equal(scrolls.length, 0, "j waits for the next page");
+    runtime.on_child_key(window, null);
+    assert.deepEqual(scrolls.map(([id]) => id), ["message.scroll_down"]);
+    // A step typed in a mail message opens a wait the blur drops, as before.
+    const mail = message_setup();
+    press(mail.window, "J");
+    for (const listener of mail.window.blur_listeners) listener();
+    press(mail.window, "j");
+    assert.deepEqual(mail.scrolls.map(([id]) => id), ["message.scroll_down"], "no wait: j runs at once");
 });
