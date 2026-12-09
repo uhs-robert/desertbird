@@ -425,7 +425,7 @@ Facts measured while the end-to-end sort key checks ran on Thunderbird 153.7 ESR
 
 ## Message scripts: keys in a message document
 
-Facts measured while the end-to-end message checks ran on Thunderbird 153.7 ESR and Betterbird 153.7.0. Both apps gave the same result. The e2e kinds `message` and `message_remote` rerun them.
+Facts measured while the end-to-end message checks ran on Thunderbird 153.7 ESR and Betterbird 153.7.0. Both apps gave the same result. They were measured while DesertBird injected a body script into each message document. It injects none now: the window handler (`pages.js`) takes the keys of a message from the chrome. The facts about Thunderbird stand.
 
 ### Where the script runs
 
@@ -630,7 +630,7 @@ Measured with the end-to-end run on Thunderbird 153.7.0 ESR and on Betterbird, w
 - The folder tree rows are `li` elements. A folder with subfolders has the class `children`, and a closed one also `collapsed`. One invisible wrapper row with the classes `unselectable children` holds every account and is no visible row (`rowCount` does not count it). Closing it empties the folder pane, so `z M` and the parent lookup of `H` skip it. `z M`, `z R` and `H` on a folder, on a child, and from the thread list gave the same result on both apps.
 - The folder pane verbs live in a second Experiment API, `folderpane`, with its own script. The design rests on Firefox loading an Experiment script on the first call to its API, which is how it treats an API with no startup event. That timing was not measured on its own. The end-to-end run shows only that the verbs work.
 - The focus is in the folder pane when the focus chain of the main window holds an element with the id `folderTree`.
-- The body script takes every key while the message pane has the focus, so `g e` and `g f` there run through its own keymap and the background. Both moved the focus out.
+- The window handler takes every key while the message pane has the focus, so `g e` and `g f` there run through the message tree and the background. Both moved the focus out (measured when a body script held these keys).
 - `cmd_undo` is a command of the main window's `DefaultController`. `cmd_openConversation` is a command of the `commandController` of `about:3pane`. Both have `isCommandEnabled`.
 - What `cmd_undo` undoes, on the fixture Inbox: a delete by the native Delete key is undone and the thread returns to the Inbox. `d d` (the `messages.delete` API) is not undone, and `:undo` after it changes nothing. A second `:undo` with nothing left to undo changes no mail. `u` and `:undo` now run DesertBird's own undo log instead (see `docs/design.md`, `msg.undo`), and the native step is left to Thunderbird's Edit menu.
 - `cmd_openConversation` is enabled for one selected message that the search index covers. It opened a conversation tab in the full run and was disabled in a fresh profile, where `g C` opened nothing and the command refused with a message. Keys do not run in the conversation tab.
