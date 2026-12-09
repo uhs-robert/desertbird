@@ -1204,6 +1204,16 @@ test("a second load of the message the step loaded keeps the half sequence a rep
     assert.deepEqual(commands(), ["step.message 42", "msg.delete 43"]);
 });
 
+test("a tab change drops the shown message, so a load of the old id in the new tab ends a half sequence", () => {
+    const { window, commands } = message_setup();
+    window.show_message(43);
+    window.tab_listeners.forEach((listener) => listener());
+    press(window, "d");
+    window.show_message(43);
+    press(window, "d");
+    assert.deepEqual(commands(), []);
+});
+
 test("a load of the message shown at the step ends no wait: the keys wait for the message the step loads", () => {
     const { window, commands } = message_setup();
     for (const key of ["J", "d", "d"]) press(window, key);

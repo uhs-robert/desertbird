@@ -115,7 +115,7 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
     let held_open = false;
     // The windows waiting for the message a command loads, with the keys typed since, the message shown at the command and the end of the cap. A key waits as its `key` and `repeat` only: a key typed in the body is an event of a window the load destroys, and reading it after the load throws.
     const waits = new Map<Window, { keys: { key: string; repeat: boolean }[]; shown: string; ends_at: number }>();
-    // The message each window's last `MsgLoaded` showed.
+    // The message each window's last `MsgLoaded` showed. A tab change drops it: another tab shows another message, so the old id means nothing there.
     const last_shown = new Map<Window, string>();
 
     const reset_matchers = () => ((held_open = false), [matcher, message_matcher, window_matcher, typing_matcher].forEach((each) => each?.reset()));
@@ -269,7 +269,7 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
             key_list_shown = false;
         };
         // A click on the tab bar sends no key, so no key handler can end the sequence. `g`, a click away and back, then `g` would run `gg`.
-        const stop_listening = [deps.on_tab_select(window, reset_typing), deps.on_window_blur(window, reset_typing), deps.on_message_loaded(window, () => on_message_loaded(window))];
+        const stop_listening = [deps.on_tab_select(window, () => (last_shown.delete(window), reset_typing())), deps.on_window_blur(window, reset_typing), deps.on_message_loaded(window, () => on_message_loaded(window))];
         const target = deps.key_target_of(window);
         hooked.set(window, { target, handler, settle, reset_typing, stop_listening });
         target.addEventListener("keydown", handler, true);
