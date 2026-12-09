@@ -313,7 +313,7 @@ The build fails when a bundle passes its guard (`tools/build.mjs`). Each guard h
 | `experiment/context_actor_child.sys.mjs` | 1024 | 2048 |
 | `content/message_display.js` | 9728 | 12288 |
 | `experiment/hints.js` | 10752 | 16384 |
-| `experiment/pages.js` | 14336 | 18432 |
+| `experiment/pages.js` | 15872 | 18432 |
 | `experiment/key_matcher.sys.mjs` | 3584 | 6144 |
 | `experiment/page_actor_child.sys.mjs` | 5120 | 8192 |
 | `experiment/page_actor_parent.sys.mjs` | 3072 | 5120 |

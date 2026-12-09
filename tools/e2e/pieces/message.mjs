@@ -324,7 +324,10 @@ async function run_message_scripts(instance, ctx, part) {
     await instance.ask("reset_tabs");
     await wait_for_state(instance, { ...tab_count_is(1), until: (current) => main_window_tabs(current).length === 1 && active_index(current) === 0 });
   }
-  if (part !== "window_keys") return;
+  if (part !== "window_keys") {
+    check(app, kind, "the app survived", instance.exited() === null);
+    return;
+  }
 
   // A message window.
   await instance.ask("select:reading-plain@fixture.invalid", 30000);
