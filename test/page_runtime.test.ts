@@ -390,11 +390,11 @@ test("a message tab takes the message tree: reading keys scroll, mail commands r
     const window = windows[0]!;
     window.situation = "message";
     press(window, "j");
+    press(window, "r");
     press(window, "d");
     assert.equal(press(window, "d").cancelled, true);
-    press(window, "r");
     assert.deepEqual(scrolls.map(([id]) => id), ["message.scroll_down"]);
-    assert.deepEqual(invocations().map((event) => [event.command, event.messageIds]), [["msg.delete", [42]], ["msg.reply", [42]]]);
+    assert.deepEqual(invocations().map((event) => [event.command, event.messageIds]), [["msg.reply", [42]], ["msg.delete", [42]]]);
 });
 
 test("in a message tab a plain key with no binding is cancelled, so Thunderbird's own single keys do not fire, and a chord passes", () => {
@@ -1139,6 +1139,28 @@ test("d d typed right after J in a message window waits for the next message and
     assert.deepEqual(commands(), ["step.message 42"], "nothing runs while the next message loads");
     window.show_message(43);
     assert.deepEqual(commands(), ["step.message 42", "msg.delete 43"]);
+});
+
+test("keys typed right after d d or a wait for the message Thunderbird shows next", () => {
+    for (const [keys, command] of [[["d", "d"], "msg.delete"], [["a"], "msg.archive"]] as const) {
+        for (const in_window of [true, false]) {
+            const { window, commands } = message_setup(in_window);
+            for (const key of [...keys, "m", "s"]) press(window, key);
+            assert.deepEqual(commands(), [`${command} 42`], `${command} in a message ${in_window ? "window" : "tab"}`);
+            window.show_message(43);
+            assert.deepEqual(commands(), [`${command} 42`, "msg.flag 43"]);
+        }
+    }
+});
+
+test("keys typed right after a bound move wait for the message Thunderbird shows next", () => {
+    const context = setup();
+    context.runtime.install(tree({ X: { id: "msg.move", args: { folder: "Archive" } } }));
+    const window = context.windows[0]!;
+    (window.situation = "message"), (window.message_window = true);
+    for (const key of ["X", "m", "s"]) press(window, key);
+    window.show_message(43);
+    assert.deepEqual(context.invocations().map((event) => `${event.command} ${event.messageIds.join(",")}`), ["msg.move 42", "msg.flag 43"]);
 });
 
 test("m s typed right after ] u stars the message the step loads", () => {
