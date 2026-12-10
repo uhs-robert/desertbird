@@ -139,6 +139,7 @@ An `act` frame needs `bridge` and `bridge_allow_actions`, both off by default an
 | `folder` | An id from the `folders` read, at most 1024 characters. Required for `move` and refused with the others. An account root, a saved search or a unified folder is `no such folder` |
 
 - The fields are checked first, then the settings. Every id and the folder are found before the prompt. One missing id refuses the whole act with `no such message`, and nothing moves.
+- The prompt mounts in the last focused main window, so an act with a compose or message window in front answers `the mail window is not in front` at once, before any lookup and with no prompt. Commands that need no prompt keep reaching the main window behind.
 - Nothing moves without a yes on the confirm prompt (see above). `n` or Escape answers `denied`, the 30 s limit `timed out`, and a prompt already showing `busy`.
 - After the yes, the settings are read and the messages found again. A setting turned off during the prompt answers `off` and moves nothing. A message moved by hand meanwhile is left out, and the reply is `moved <n> of <m>`.
 - A message counts as moved only when it left its folder. A move that fails part way, an archive that skips a message (its identity has archiving off) and a message already in Trash all answer `moved <n> of <m>`.

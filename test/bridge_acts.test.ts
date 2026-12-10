@@ -44,7 +44,7 @@ interface Stored {
 const inbox = (header: string, id: number, more: Partial<Stored> = {}): Stored => ({ id, header, folder: "inbox", subject: `Subject ${header}`, author: `Sender <${header}>`, ...more });
 
 /** A mail store that behaves as the API does where the act depends on it: a move gives a message a new id, an archive files into a year folder, and `messages.delete` would delete a message in Trash for good. */
-function acts_under_test(stored: Stored[], options: { settings?: Partial<ActSettings>; answer?: ConfirmResult; fail_move_after?: number; archive_skips?: string[] } = {}) {
+function acts_under_test(stored: Stored[], options: { settings?: Partial<ActSettings>; answer?: ConfirmResult; fail_move_after?: number; archive_skips?: string[]; main_in_front?: boolean } = {}) {
     const folders = structuredClone(FOLDERS);
     const box = new Map(stored.map((message) => [message.id, { ...message }]));
     let next_id = 100;
@@ -114,6 +114,7 @@ function acts_under_test(stored: Stored[], options: { settings?: Partial<ActSett
             return options.answer ?? "yes";
         },
         target_window: async () => 3,
+        main_window_in_front: async () => options.main_in_front ?? true,
     });
     const router = create_router(registry, api as unknown as RouterApi);
     return {
@@ -279,4 +280,14 @@ test("an archive that resolves but skips a message answers moved n of m", async 
     const mail = acts_under_test([inbox("a@x", 1), inbox("b@x", 2)], { archive_skips: ["b@x"] });
     assert.deepEqual(await mail.act({ action: "archive", ids: [1, 2] }), { ok: false, message: "moved 1 of 2" });
     assert.deepEqual(mail.places(), ["a@x@archives-2026", "b@x@inbox"]);
+});
+
+test("a write refuses at once when the main window is not in front, and prompts and moves when it is", async () => {
+    const behind = acts_under_test([inbox("a@x", 1)], { main_in_front: false });
+    assert.deepEqual(await behind.act({ action: "trash", ids: [1] }), ACT_REFUSALS.not_in_front);
+    assert.deepEqual(behind.prompts, [], "no prompt opens behind a compose or message window");
+    assert.deepEqual(behind.moves(), []);
+    const front = acts_under_test([inbox("a@x", 1)], { main_in_front: true });
+    assert.deepEqual(await front.act({ action: "trash", ids: [1] }), { ok: true, count: 1 });
+    assert.equal(front.prompts.length, 1);
 });
