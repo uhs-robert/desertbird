@@ -43,6 +43,8 @@ export const MAX_COMMAND_CHARS = 4096;
 export interface BridgeRunDeps {
     /** The main window a command acts on: the last focused normal window, or undefined when none is open. */
     target_window(): Promise<number | undefined>;
+    /** The ids of the messages selected in that window, read once per `run`. Empty when nothing is selected or the window has no list. */
+    selected_message_ids(window_id: number): Promise<number[]>;
     /** Runs one checked invocation through the router. It throws on a refusal or a failure. */
     route(invocation: KeysInvocation): Promise<void>;
 }
@@ -85,7 +87,8 @@ export function create_bridge_run(deps: BridgeRunDeps) {
         const window_id = await deps.target_window();
         if (window_id === undefined) return refuse("no mail window is open");
         try {
-            await deps.route({ command: command.id, args: (parsed.invocation.args ?? {}) as Record<string, JsonValue>, count: 1, windowId: window_id, messageIds: [] });
+            // The selection of the window, as at a key press. The handlers refuse an empty one.
+            await deps.route({ command: command.id, args: (parsed.invocation.args ?? {}) as Record<string, JsonValue>, count: 1, windowId: window_id, messageIds: await deps.selected_message_ids(window_id) });
         } catch {
             // A handler refusal can name a folder or a subject, so the caller gets fixed text. Only the parse, rule and validator refusals above echo the caller's own text.
             return refuse(`${command.id} failed`);

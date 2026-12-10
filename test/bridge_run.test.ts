@@ -4,10 +4,11 @@ import { MAX_COMMAND_CHARS, create_bridge_run, list_bridge_commands, never_liste
 import { registry } from "../src/background/commands/index.ts";
 import type { KeysInvocation } from "../src/shared/protocol.ts";
 
-function run_under_test(options: { window_id?: number | undefined; route?: (invocation: KeysInvocation) => Promise<void> } = {}) {
+function run_under_test(options: { window_id?: number | undefined; selection?: number[]; route?: (invocation: KeysInvocation) => Promise<void> } = {}) {
     const routed: KeysInvocation[] = [];
     const bridge = create_bridge_run({
         target_window: async () => ("window_id" in options ? options.window_id : 4),
+        selected_message_ids: async () => options.selection ?? [],
         route: async (invocation) => {
             routed.push(invocation);
             await options.route?.(invocation);
@@ -171,15 +172,38 @@ test("filter.set refuses a tag, which a step after it would confirm, and keeps t
     assert.equal(routed.length, 1);
 });
 
-// An api whose every call resolves to nothing, so only the missing ids can make a handler refuse. The undo log runs its callback, as the real one does.
-const inert_api = (): object => new Proxy(() => Promise.resolve(undefined), { get: (_target, key) => (key === "then" ? undefined : key === "record" ? (callback: (keep: () => void) => Promise<void>) => callback(() => undefined) : inert_api()) });
+// The handler of msg.flag on a fake api: the route runs the registry command with the ids `run` passed. Its undo log runs its callback, as the real one does.
+function flag_route(updates: [number, object][]) {
+    const api = {
+        undo: { log: { record: (callback: (keep: () => void) => Promise<void>) => callback(() => undefined) } },
+        messages: {
+            get: async (id: number) => ({ id, flagged: false, headerMessageId: `<${id}@x>`, folder: { id: "f", accountId: "a" } }),
+            update: async (id: number, change: object) => void updates.push([id, change]),
+        },
+    };
+    return async (invocation: KeysInvocation) => {
+        const command = registry.get(invocation.command);
+        const context = { window_id: invocation.windowId, message_ids: invocation.messageIds, count: invocation.count, api } as unknown as Parameters<NonNullable<typeof command extends undefined ? never : NonNullable<typeof command>["run"]>>[0];
+        await command!.run!(context, {} as never);
+    };
+}
 
-// `run` sends no message ids, so these open commands refuse at once. This pins the gap: a fix that resolves the selection for `run` removes them from the list.
-test("the open selection commands refuse with no message ids, so run cannot succeed for them yet", async () => {
-    for (const id of ["msg.read", "msg.flag"]) {
-        const command = registry.get(id);
-        assert.ok(command?.run, id);
-        const context = { window_id: 4, message_ids: [], count: 1, api: inert_api() } as unknown as Parameters<NonNullable<typeof command.run>>[0];
-        await assert.rejects(Promise.resolve(command.run(context, {} as never)), /No message is selected/, id);
-    }
+test("run passes the selection of the target window, so msg.flag flags those messages", async () => {
+    const updates: [number, object][] = [];
+    const { run, routed } = run_under_test({ selection: [3, 4], route: flag_route(updates) });
+    assert.deepEqual(await run("msg.flag"), { ok: true });
+    assert.deepEqual(routed[0]?.messageIds, [3, 4]);
+    assert.deepEqual(updates, [[3, { flagged: true }], [4, { flagged: true }]]);
+});
+
+test("with an empty selection msg.flag still refuses and changes nothing", async () => {
+    const updates: [number, object][] = [];
+    const { run } = run_under_test({ selection: [], route: flag_route(updates) });
+    assert.deepEqual(await run("msg.flag"), { ok: false, message: "msg.flag failed" });
+    assert.deepEqual(updates, []);
+});
+
+test("step.message is closed: a run reaches only the main window", async () => {
+    const { run } = run_under_test();
+    assert.match(((await run("step.message")) as { message: string }).message, /closed to the bridge/);
 });
