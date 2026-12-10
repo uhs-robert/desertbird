@@ -58,6 +58,7 @@ import { create_bridge_reads } from "./bridge/reads.ts";
 import { create_confirm_service } from "./bridge/confirm.ts";
 import type { ReadsApi } from "./bridge/reads.ts";
 import { create_bridge_drafts } from "./bridge/drafts.ts";
+import { create_compose_target } from "./bridge/compose_target.ts";
 import { create_bridge_acts } from "./bridge/acts.ts";
 import type { ActsApi } from "./bridge/acts.ts";
 import type { DraftsApi } from "./bridge/drafts.ts";
@@ -377,15 +378,11 @@ const selected_message_ids = async (window_id: number): Promise<number[]> => {
         page = await api.messages.continueList(page.id);
     }
 };
-// Thunderbird and Betterbird ignore `windowTypes` in `getLastFocused` (measured, `ext-windows.js` returns the top window), so this finds a compose window only while it is the last focused Thunderbird window.
-const last_focused_compose_window = async (): Promise<number | undefined> => {
-    const window = await ignore_refusal(messenger.windows.getLastFocused({ windowTypes: [COMPOSE_WINDOW_TYPE] }));
-    return window?.id !== undefined && window.type === COMPOSE_WINDOW_TYPE ? window.id : undefined;
-};
+const compose_target = create_compose_target({ windows: messenger.windows, session: messenger.storage.session });
 const bridge_run = create_bridge_run({
     read_settings: async () => (await config_store.read()).settings,
     target_window: last_focused_main_window,
-    compose_window: last_focused_compose_window,
+    compose_window: () => compose_target.target(),
     draft_in_progress: () => bridge_drafts.in_progress(),
     start_in_compose: async (args) => {
         if (!messenger.composewin) throw new Error("the composewin Experiment is not loaded");
@@ -490,6 +487,7 @@ messenger.tabs.onActivated.addListener(() => hud.close_which_key());
 // `tl` goes back to the tab this event says the window just left.
 messenger.tabs.onActivated.addListener((info) => void record_activation(messenger.storage.session, info).catch(console.error));
 messenger.windows.onFocusChanged.addListener((window_id) => {
+    compose_target.focus_changed(window_id);
     hud.close_which_key(window_id === NO_WINDOW ? undefined : window_id);
     if (window_id !== NO_WINDOW) void bridge.mode_changed();
 });
@@ -504,6 +502,7 @@ const track_window = (window: { id?: number; type?: string }) => {
 };
 messenger.windows.onCreated.addListener(track_window);
 messenger.windows.onRemoved.addListener((window_id) => {
+    compose_target.removed(window_id);
     confirm.surface_gone(window_id);
     hud.forget(window_id);
 });

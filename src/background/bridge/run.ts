@@ -5,6 +5,7 @@ import { check_args } from "../../../vendor/desertfox/registry/check_args.ts";
 import { parse_command_line } from "../../../vendor/desertfox/registry/command_line.ts";
 import type { ComposewinActArgs, JsonValue, KeysInvocation } from "../../shared/protocol.ts";
 import { GROUPS, registry } from "../commands/index.ts";
+import type { ComposeTarget } from "./compose_target.ts";
 
 /** One row of the `list` reply. */
 export type BridgeCommand = Pick<CommandDef, "id" | "label"> & Partial<Pick<CommandDef, "name" | "aliases" | "intent" | "params" | "count">>;
@@ -56,8 +57,8 @@ export interface BridgeRunDeps {
     read_settings(): Promise<BridgeRunSettings>;
     /** The main window a command acts on: the last focused normal window, or undefined when none is open. */
     target_window(): Promise<number | undefined>;
-    /** The compose window a compose command acts on: the last focused Thunderbird window when it is a compose window, else undefined. */
-    compose_window(): Promise<number | undefined>;
+    /** The compose window a compose command acts on, or the fixed refusal when none or several could be meant. */
+    compose_window(): Promise<ComposeTarget>;
     /** Whether a draft frame is between its first compose call and its end. Its own compose window takes the focus meanwhile. */
     draft_in_progress(): boolean;
     /** Starts a field jump or close in the compose window through `composewin.act`. It throws when the window is gone. */
@@ -87,9 +88,10 @@ export function create_bridge_run(deps: BridgeRunDeps) {
     // A draft frame's own compose window is the last focused one while it saves, so a compose command waits for no draft and refuses instead. The check runs again after the lookup, because a draft that started during it may own the window found.
     async function run_in_compose(id: string, args: Record<string, unknown>): Promise<BridgeAnswer> {
         if (deps.draft_in_progress()) return refuse(DRAFT_BUSY);
-        const window_id = await deps.compose_window();
+        const target = await deps.compose_window();
         if (deps.draft_in_progress()) return refuse(DRAFT_BUSY);
-        if (window_id === undefined) return refuse("no compose window is open");
+        if (!target.ok) return refuse(target.message);
+        const window_id = target.window_id;
         const action = COMPOSE_ACTIONS[id];
         try {
             if (action === undefined) await deps.route({ command: id, args: args as Record<string, JsonValue>, count: 1, windowId: window_id, messageIds: [] });
