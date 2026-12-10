@@ -183,6 +183,7 @@ test("a keys.act refusal code maps to its fixed text, and any other failure stay
     assert.deepEqual(await refusing("focus").run("motion.down"), { ok: false, message: "the thread list does not have the focus" });
     assert.deepEqual(await refusing("mode").run("visual.toggle"), { ok: false, message: "another mode is active" });
     assert.deepEqual(await refusing("window").run("motion.down"), { ok: false, message: "motion.down failed" });
+    assert.deepEqual(await refusing("constructor").run("motion.down"), { ok: false, message: "motion.down failed" });
     assert.deepEqual(await refusing("other").run("motion.down"), { ok: false, message: "motion.down failed" });
 });
 

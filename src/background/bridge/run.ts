@@ -142,7 +142,7 @@ export function create_bridge_run(deps: BridgeRunDeps) {
             else await deps.start_in_message({ windowId: window_id, id: id as PagesActArgs["id"] });
         } catch (error) {
             const code = /^keys\.act: (\w+)$/.exec(error instanceof Error ? error.message : "")?.[1];
-            return refuse((wants_mail && code !== undefined && KEYS_ACT_REFUSALS[code]) || `${id} failed`);
+            return refuse((wants_mail && code !== undefined && Object.hasOwn(KEYS_ACT_REFUSALS, code) && KEYS_ACT_REFUSALS[code]) || `${id} failed`);
         }
         return { ok: true };
     }
