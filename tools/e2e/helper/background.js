@@ -302,6 +302,22 @@ async function poll_forever() {
       } else if (command.name?.startsWith("select:")) {
         await select_message(command.name.slice(7));
         await post({ seq: command.seq, selected: true });
+      } else if (command.name === "select_many") {
+        // The first id's folder shows, and the rest are looked up in it, so every id must live in one folder.
+        await select_message(command.args.header_ids[0]);
+        const [mail_tab] = await browser.mailTabs.query({ active: true, currentWindow: true });
+        const listed = await all_messages(await browser.mailTabs.getListedMessages(mail_tab.id));
+        const wanted = listed.filter((message) => command.args.header_ids.includes(message.headerMessageId));
+        await browser.mailTabs.setSelectedMessages(mail_tab.id, wanted.map((message) => message.id));
+        await post({ seq: command.seq, selected: wanted.length });
+      } else if (command.name === "deselect_all") {
+        const [mail_tab] = await browser.mailTabs.query({ active: true, currentWindow: true });
+        await browser.mailTabs.setSelectedMessages(mail_tab.id, []);
+        await post({ seq: command.seq, deselected: true });
+      } else if (command.name === "tell_desertbird") {
+        // The seeded xpi of the piece listens for this message (`onMessageExternal`), as the own pages piece does.
+        const own = (await browser.management.getAll()).find((addon) => addon.name === "DesertBird");
+        await post({ seq: command.seq, answer: await browser.runtime.sendMessage(own.id, command.args.message) });
       } else if (command.name === "selection") {
         // A light read for timing: the shown folder and the selected ids, with none of the folder listing that "state" does.
         const [tab] = await browser.mailTabs.query({ active: true, currentWindow: true });
