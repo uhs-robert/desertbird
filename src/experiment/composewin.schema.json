@@ -119,6 +119,41 @@
             }
           }
         ]
+      },
+      {
+        "name": "act",
+        "type": "function",
+        "async": true,
+        "description": "Runs a field jump or close in one compose window, through the same table as its keys: a jump enters insert mode, and close runs Thunderbird's own close from a timer, so a changed draft asks first. Send is not an action. Rejects when no hooked compose window has that id, or a jump names no field.",
+        "parameters": [
+          {
+            "name": "args",
+            "type": "object",
+            "properties": {
+              "windowId": {
+                "type": "integer"
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "focus",
+                  "close"
+                ]
+              },
+              "field": {
+                "type": "string",
+                "enum": [
+                  "to",
+                  "cc",
+                  "bcc",
+                  "subject",
+                  "body"
+                ],
+                "optional": true
+              }
+            }
+          }
+        ]
       }
     ],
     "events": [

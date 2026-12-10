@@ -69,7 +69,7 @@ If code and the design disagree, stop and ask the maintainer. Do not change the 
   - `experiment/zoom.js`: guard 2048, ceiling 3072 (`ZOOM_MAX_BYTES`).
   - `experiment/startpage.js`: guard 2560, ceiling 4096 (`STARTPAGE_MAX_BYTES`).
   - `content/compose_keys.js`: guard 512, ceiling 1024 (`COMPOSE_MAX_BYTES`).
-  - `experiment/composewin.js`: guard 6144, ceiling 9216 (`COMPOSEWIN_MAX_BYTES`).
+  - `experiment/composewin.js`: guard 6656, ceiling 9216 (`COMPOSEWIN_MAX_BYTES`).
   - `experiment/filter.js`: guard 3072, ceiling 5120 (`FILTER_MAX_BYTES`).
   - `experiment/menukeys.js`: guard 3072, ceiling 5120 (`MENUKEYS_MAX_BYTES`).
   - `experiment/context.js`: guard 3072, ceiling 5120 (`CONTEXT_MAX_BYTES`).

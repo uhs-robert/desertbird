@@ -12,7 +12,7 @@ test("the Experiment exposes the fixed verb table", () => {
     assert.deepEqual(EXPERIMENT_VERBS.hints.functions, ["pick"]);
     assert.deepEqual(EXPERIMENT_VERBS.folderpane.functions, ["fold", "focused", "viewRowCount", "viewFindRow", "indexFolder"]);
     assert.deepEqual(EXPERIMENT_VERBS.pages, { functions: ["install", "waitForLoad", "find"], events: ["onInvocation"] });
-    assert.deepEqual(EXPERIMENT_VERBS.composewin, { functions: ["install"], events: ["onInvocation"] });
+    assert.deepEqual(EXPERIMENT_VERBS.composewin, { functions: ["install", "act"], events: ["onInvocation"] });
     assert.deepEqual(EXPERIMENT_VERBS.filter, { functions: ["set", "searching"], events: [] });
 });
 
