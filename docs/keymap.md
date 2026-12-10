@@ -8,7 +8,7 @@ A command shows in the long form the command line takes. A note "(prompts)" mean
 
 <!-- BEGIN generated -->
 
-bound: 669 (Mail tab 199, Message 140, Message window 108, Compose window 25, Own pages 100, Other tabs 89, Text fields 4, Open menus 4)
+bound: 670 (Mail tab 200, Message 140, Message window 108, Compose window 25, Own pages 100, Other tabs 89, Text fields 4, Open menus 4)
 
 ### Mail tab
 
@@ -133,6 +133,7 @@ The thread list and the folder pane.
 | `mj` | `msg.junk` |
 | `mt` | `cmdline.open 'tag '` |
 | `mm` | `cmdline.open 'move '` |
+| `mn` | `cmdline.open 'folder.create '` |
 | `mc` | `cmdline.open 'copy '` |
 
 #### Snooze

@@ -43,6 +43,10 @@ interface FakeOptions {
     first_display_error?: string;
     /** The type `windows.get` answers per window id. A window not listed is a main window. */
     window_types?: Record<number, string>;
+    /** Accounts whose root cannot hold subfolders (a news account): `folders.query` with `canAddSubfolders` leaves their folders out. */
+    cannot_create_in?: string[];
+    /** `folders.create` waits this long, so a test can start a second create meanwhile. */
+    create_delay_ms?: number;
 }
 
 /** A recording fake of the API subset. `calls` holds one line per call, in order. */
@@ -57,6 +61,8 @@ export function fake_api(options: FakeOptions = {}): { api: RouterApi; calls: st
     const followups = create_followup_store({ storage: fake_storage().api });
     const storage = options.storage ?? {};
     let displayed = options.displayed;
+    // The caller's own array, so a test that changes it between calls is seen, and a create adds to it.
+    const folder_rows: MailFolder[] = options.folders ?? [];
     const folder_listeners: ((tab: { id: number }, folder: MailFolder) => void)[] = [];
     const known = new Map((options.messages ?? []).map((message) => [message.id, { date: new Date(0), ...message }]));
     const api: RouterApi = {
@@ -111,9 +117,20 @@ export function fake_api(options: FakeOptions = {}): { api: RouterApi; calls: st
         folders: {
             query: async (query) => {
                 calls.push(`folders.query ${JSON.stringify(query)}`);
-                return (options.folders ?? []).filter((folder) => (query.path === undefined || folder.path === query.path) && (query.accountId === undefined || folder.accountId === query.accountId) && (query.specialUse === undefined || query.specialUse.some((use) => folder.specialUse?.includes(use))));
+                return folder_rows.filter((folder) => (query.path === undefined || folder.path === query.path) && (query.accountId === undefined || folder.accountId === query.accountId) && (query.isRoot === undefined || (folder.isRoot ?? false) === query.isRoot) && (query.canAddSubfolders === undefined || !options.cannot_create_in?.includes(folder.accountId) === query.canAddSubfolders) && (query.specialUse === undefined || query.specialUse.some((use) => folder.specialUse?.includes(use))));
             },
-            create: async (parent_id, name) => (calls.push(`folders.create ${parent_id} ${name}`), { id: `new-${name}`, accountId: "a1", path: `/${name}` }),
+            // A parent the fake knows gives the account and path prefix, and the new folder joins the list, so the next query finds it. An existing path throws as Thunderbird does. An unknown parent keeps the old fixed answer.
+            create: async (parent_id, name) => {
+                calls.push(`folders.create ${parent_id} ${name}`);
+                if (options.create_delay_ms !== undefined) await new Promise((resolve) => setTimeout(resolve, options.create_delay_ms));
+                const parent = folder_rows.find((folder) => folder.id === parent_id);
+                if (parent === undefined) return { id: `new-${name}`, accountId: "a1", path: `/${name}` };
+                const path = `${parent.isRoot ? "" : parent.path}/${name}`;
+                if (folder_rows.some((folder) => folder.accountId === parent.accountId && folder.path === path)) throw new Error(`${name} already exists.`);
+                const created = { id: `${parent.accountId}:${path}`, accountId: parent.accountId, path };
+                folder_rows.push(created);
+                return created;
+            },
             markAsRead: async (folder_id) => void calls.push(`folders.markAsRead ${folder_id}`),
         },
         mailTabs: {

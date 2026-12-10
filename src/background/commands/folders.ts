@@ -3,6 +3,8 @@ import type { FolderApi, FolderFocusApi } from "../handlers/folder_open.ts";
 import { jump_to_mark, set_mark } from "../handlers/folder_marks.ts";
 import { collapse_folder } from "../handlers/folder_collapse.ts";
 import type { CollapseApi } from "../handlers/folder_collapse.ts";
+import { create_folder } from "../handlers/folder_create.ts";
+import type { FolderCreateApi } from "../handlers/folder_create.ts";
 import { jump_back, jump_forward } from "../handlers/jump_history.ts";
 import { ACCOUNT_PARAM } from "./account_param.ts";
 import { needing, scoped } from "./define.ts";
@@ -45,6 +47,14 @@ export const folders: CommandGroup = {
             ],
             needs: ["app.paneFocus"],
             run: scoped<FolderFocusApi>(open_folder),
+        },
+        // The path names every level, and a missing level is made (like `mkdir -p`), so a typo makes a stray tree and a repeat is a quiet success. The bridge gate on this command is in `bridge/run.ts`.
+        "folder.create": {
+            runs_in: "background",
+            label: "Create a folder",
+            intent: "Make the folder at a path and any levels above it. A folder that exists is left as it is. The path is read in the shown account, or in the one `--account` names.",
+            params: [{ name: "path", type: "string", main: true, values: { from: "folders" }, pattern: "^\\S.*", description: "Name the new folder by its path, such as /Projects/2026." }, ACCOUNT_PARAM],
+            run: scoped<FolderCreateApi>(create_folder),
         },
         "folder.collapse": {
             runs_in: "background",

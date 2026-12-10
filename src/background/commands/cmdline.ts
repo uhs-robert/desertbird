@@ -28,6 +28,7 @@ export const cmdline: CommandGroup = {
         tm: { id: "cmdline.open", args: { text: "tab.move " }, label: "Move tab" },
         tM: { id: "cmdline.open", args: { text: "tab.move --offset=" }, label: "Move tab by offset" },
         mm: { id: "cmdline.open", args: { text: "move " }, label: "Move to" },
+        mn: { id: "cmdline.open", args: { text: "folder.create " }, label: "New folder" },
         mc: { id: "cmdline.open", args: { text: "copy " }, label: "Copy to" },
         bf: { id: "cmdline.open", args: { text: "filter " }, label: "Text" },
         ss: { id: "cmdline.open", args: { text: "sort " }, label: "Sort by" },
