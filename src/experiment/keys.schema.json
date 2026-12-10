@@ -49,7 +49,7 @@
         "name": "act",
         "type": "function",
         "async": true,
-        "description": "Runs one motion or selection command in the thread list of the window, through the same table as its keys, so visual mode and the pick stay in the one place the keys keep them. Answers nothing. Rejects when no hooked window has that id or its front tab is not the mail tab.",
+        "description": "Runs one motion or selection command in the thread list of the window, through the same table as its keys, so visual mode and the pick stay in the one place the keys keep them. Answers nothing. Rejects when no hooked window has that id, its front tab is not the mail tab, the folder pane has the focus, or insert or resize mode is active in the window.",
         "parameters": [
           {
             "name": "args",

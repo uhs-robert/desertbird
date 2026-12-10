@@ -661,6 +661,10 @@ test("pages.act with a page id scrolls the page of a tab that is not the mail ta
         setup.tab.mode.name = "mail3PaneTab";
         await assert.rejects(async () => pages.act({ windowId: 3, id: "page.bottom" }), /no tab to act on/);
         assert.equal(scroller.scrolls.length, 1, "the mail tab scrolled nothing");
+        // No front tab at all, as during a tab close: nothing falls back to the chrome document.
+        (setup.window["document"] as { getElementById: unknown }).getElementById = () => ({ currentTabInfo: null });
+        await assert.rejects(async () => pages.act({ windowId: 3, id: "page.bottom" }), /no tab to act on/);
+        assert.equal(scroller.scrolls.length, 1, "no front tab scrolled nothing");
     } finally {
         stop();
     }

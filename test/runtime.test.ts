@@ -1169,6 +1169,34 @@ test("keys.act refuses and runs nothing for an unknown window, before the first 
     assert.equal(windows[0]!.selected, 0);
 });
 
+test("keys.act refuses and runs nothing while the folder pane has the focus, or insert or resize mode is active", () => {
+    const { windows, runtime } = setup();
+    runtime.install(tree());
+    const window = windows[0]!;
+    window.folder = { rows: 5, selected: 1 };
+    assert.equal(runtime.act(7, "motion.down"), false);
+    assert.equal(window.folder.selected, 1);
+    window.folder = null;
+    press(window, "i");
+    assert.equal(runtime.act(7, "visual.toggle"), false, "insert mode");
+    assert.equal(window.marked_mode, "insert");
+    press(window, "Escape");
+    window.selected = 0;
+    press(window, "e");
+    press(window, "r");
+    assert.equal(runtime.act(7, "motion.down"), false, "resize mode");
+    assert.equal(window.selected, 0);
+});
+
+test("keys.act ends a half-typed sequence, so d, a run and d never complete d d", () => {
+    const { windows, emitted, runtime } = setup();
+    runtime.install(tree());
+    press(windows[0]!, "d");
+    assert.equal(runtime.act(7, "motion.down"), true);
+    press(windows[0]!, "d");
+    assert.deepEqual(emitted, []);
+});
+
 test("keys.act ends visual mode when the list changed under it, as a key does", () => {
     const { windows, runtime } = setup();
     runtime.install(tree());
