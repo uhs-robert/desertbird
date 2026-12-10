@@ -76,7 +76,8 @@ test("an open background command runs, and tab.move takes only a tab number", as
     assert.deepEqual(await run("msg.read"), { ok: true });
     assert.equal((await run("tab.move Inbox")).ok, false);
     assert.deepEqual(await run("tab.move 2"), { ok: true });
-    assert.deepEqual(routed.map((invocation) => invocation.command), ["msg.read", "tab.move"]);
+    assert.deepEqual(await run("tab.move -1"), { ok: true });
+    assert.deepEqual(routed.map((invocation) => invocation.command), ["msg.read", "tab.move", "tab.move"]);
 });
 
 test("a chrome or message command is refused: the background cannot start a key command", async () => {
@@ -168,4 +169,17 @@ test("filter.set refuses a tag, which a step after it would confirm, and keeps t
     assert.deepEqual(await run("filter.set --state=tag --tag=Private"), { ok: false, message: "filter.set takes no tag through the bridge" });
     assert.deepEqual(await run("filter.set --state=unread"), { ok: true });
     assert.equal(routed.length, 1);
+});
+
+// An api whose every call resolves to nothing, so only the missing ids can make a handler refuse. The undo log runs its callback, as the real one does.
+const inert_api = (): object => new Proxy(() => Promise.resolve(undefined), { get: (_target, key) => (key === "then" ? undefined : key === "record" ? (callback: (keep: () => void) => Promise<void>) => callback(() => undefined) : inert_api()) });
+
+// `run` sends no message ids, so these open commands refuse at once. This pins the gap: a fix that resolves the selection for `run` removes them from the list.
+test("the open selection commands refuse with no message ids, so run cannot succeed for them yet", async () => {
+    for (const id of ["msg.read", "msg.flag"]) {
+        const command = registry.get(id);
+        assert.ok(command?.run, id);
+        const context = { window_id: 4, message_ids: [], count: 1, api: inert_api() } as unknown as Parameters<NonNullable<typeof command.run>>[0];
+        await assert.rejects(Promise.resolve(command.run(context, {} as never)), /No message is selected/, id);
+    }
 });

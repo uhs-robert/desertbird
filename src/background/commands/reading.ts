@@ -39,7 +39,6 @@ export const reading: CommandGroup = {
             run: scoped<MessageFindApi>(find_in_message),
         },
         "search.word": {
-            cli_closed: "a match against the shown message would show its text one probe at a time",
             runs_in: "background",
             name: "find_word",
             needs: ["find", "line"],

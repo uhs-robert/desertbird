@@ -127,8 +127,12 @@ test("b f and , , open the filter and sort pickers, b s toggles starred, b a is 
     assert.equal(normal["<C-h>"], undefined);
 });
 
-test("the view commands never reach the never-list and only the fixed states, panes and sorts have keys", () => {
-    for (const id of ["filter.set", "search.threads", "sort.set", "pane.toggle"]) assert.equal((registry.get(id) as { cli_closed?: string } | undefined)?.cli_closed, undefined, id);
+test("the view commands carry no cli_closed reason and only the fixed states, panes and sorts have keys", () => {
+    for (const id of ["filter.set", "search.threads", "sort.set", "pane.toggle"]) {
+        const command = registry.get(id);
+        assert.ok(command, id);
+        assert.equal((command as { cli_closed?: string }).cli_closed, undefined, id);
+    }
     const bound = Object.values(DEFAULT_KEYMAP.normal ?? {}).flatMap((binding) => (binding && !Array.isArray(binding) ? [binding] : []));
     assert.equal(bound.some((binding) => binding.id === "search.threads"), false);
     assert.equal(bound.some((binding) => binding.id === "filter.set" && binding.args?.["state"] === "tag"), false);
