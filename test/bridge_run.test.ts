@@ -23,7 +23,11 @@ function run_under_test(options: RunOptions = {}) {
     const drafting = [...(options.drafting ?? [false])];
     const bridge = create_bridge_run({
         target_window: async () => (lookups.main++, "window_id" in options ? options.window_id : 4),
-        compose_window: async () => (lookups.compose++, "compose_window_id" in options ? options.compose_window_id : 9),
+        compose_window: async () => {
+            lookups.compose++;
+            const id = "compose_window_id" in options ? options.compose_window_id : 9;
+            return id === undefined ? { ok: false, message: "no compose window is open" } : { ok: true, window_id: id };
+        },
         draft_in_progress: () => (drafting.length > 1 ? drafting.shift()! : drafting[0]!),
         start_in_compose: async (args) => {
             started.push(args);
