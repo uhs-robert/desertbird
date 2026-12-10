@@ -1,8 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { COMPOSE_TARGET_REFUSALS, LAST_COMPOSE_KEY, create_compose_target } from "../src/background/bridge/compose_target.ts";
+import { COMPOSE_TARGET_REFUSALS, create_compose_target } from "../src/background/bridge/compose_target.ts";
+import { FOCUS_RECORD_KEY, create_focus_record } from "../src/background/bridge/focus_record.ts";
 
 const MAIN = 1;
+
+// The compose target now reads the shared focus record, so a tracker is the pair of them on one fake application.
+type FakeApi = ReturnType<typeof fake_app>["api"];
+function create_tracker(api: Omit<FakeApi, "session"> & { session: FakeApi["session"] | undefined }) {
+    const focus = create_focus_record(api);
+    const compose = create_compose_target({ focus, windows: api.windows });
+    return { focus_changed: focus.focus_changed, removed: focus.removed, target: compose.target };
+}
 
 // Windows by id and type, a session store that outlives one tracker (a background page restart builds a new one on the same store), and `windows.get` answers that can be held back to land out of order.
 function fake_app(windows: Record<number, string>, drafting = { now: false }) {
@@ -27,7 +36,7 @@ function fake_app(windows: Record<number, string>, drafting = { now: false }) {
 
 test("a focused compose window is the target, and focus moving to the main window keeps it", async () => {
     const app = fake_app({ [MAIN]: "normal", 5: "messageCompose", 6: "messageCompose" });
-    const tracker = create_compose_target(app.api);
+    const tracker = create_tracker(app.api);
     tracker.focus_changed(5);
     tracker.focus_changed(MAIN);
     tracker.focus_changed(-1);
@@ -36,28 +45,28 @@ test("a focused compose window is the target, and focus moving to the main windo
 
 test("the record survives a background page restart: a new tracker on the same session store finds it", async () => {
     const app = fake_app({ [MAIN]: "normal", 5: "messageCompose", 6: "messageCompose" });
-    const before = create_compose_target(app.api);
+    const before = create_tracker(app.api);
     before.focus_changed(6);
     await before.target();
-    assert.equal(app.stored[LAST_COMPOSE_KEY], 6);
-    const after = create_compose_target(app.api);
+    assert.deepEqual(app.stored[FOCUS_RECORD_KEY], [{ id: 6, type: "messageCompose" }]);
+    const after = create_tracker(app.api);
     assert.deepEqual(await after.target(), { ok: true, window_id: 6 });
 });
 
 test("a closed recorded window drops its record and falls back to the only open compose window", async () => {
     const app = fake_app({ [MAIN]: "normal", 5: "messageCompose", 6: "messageCompose" });
-    const tracker = create_compose_target(app.api);
+    const tracker = create_tracker(app.api);
     tracker.focus_changed(6);
     assert.deepEqual(await tracker.target(), { ok: true, window_id: 6 });
     delete app.windows[6];
     tracker.removed(6);
     assert.deepEqual(await tracker.target(), { ok: true, window_id: 5 });
-    assert.equal(app.stored[LAST_COMPOSE_KEY], null);
+    assert.deepEqual(app.stored[FOCUS_RECORD_KEY], []);
 });
 
 test("a recorded window that closed with no removal event still falls back, and a removal of another window keeps the record", async () => {
     const app = fake_app({ [MAIN]: "normal", 5: "messageCompose", 6: "messageCompose" });
-    const tracker = create_compose_target(app.api);
+    const tracker = create_tracker(app.api);
     tracker.focus_changed(5);
     tracker.removed(6);
     delete app.windows[6];
@@ -69,15 +78,15 @@ test("a recorded window that closed with no removal event still falls back, and 
 
 test("two compose windows with no record refuse with fixed text, and none open refuses too", async () => {
     const app = fake_app({ [MAIN]: "normal", 5: "messageCompose", 6: "messageCompose" });
-    const tracker = create_compose_target(app.api);
+    const tracker = create_tracker(app.api);
     tracker.focus_changed(MAIN);
     assert.deepEqual(await tracker.target(), { ok: false, message: COMPOSE_TARGET_REFUSALS.several });
-    assert.deepEqual(await create_compose_target(fake_app({ [MAIN]: "normal" }).api).target(), { ok: false, message: COMPOSE_TARGET_REFUSALS.none });
+    assert.deepEqual(await create_tracker(fake_app({ [MAIN]: "normal" }).api).target(), { ok: false, message: COMPOSE_TARGET_REFUSALS.none });
 });
 
 test("rapid focus changes keep the latest compose window, even when the older window's type answers last", async () => {
     const app = fake_app({ [MAIN]: "normal", 5: "messageCompose", 6: "messageCompose" });
-    const tracker = create_compose_target(app.api);
+    const tracker = create_tracker(app.api);
     app.hold.add(5);
     tracker.focus_changed(5);
     tracker.focus_changed(6);
@@ -90,7 +99,7 @@ test("rapid focus changes keep the latest compose window, even when the older wi
 
 test("with no session storage nothing is recorded, and only a lone compose window is found", async () => {
     const app = fake_app({ [MAIN]: "normal", 5: "messageCompose", 6: "messageCompose" });
-    const tracker = create_compose_target({ ...app.api, session: undefined });
+    const tracker = create_tracker({ ...app.api, session: undefined });
     tracker.focus_changed(5);
     assert.deepEqual(await tracker.target(), { ok: false, message: COMPOSE_TARGET_REFUSALS.several });
 });
@@ -98,7 +107,7 @@ test("with no session storage nothing is recorded, and only a lone compose windo
 test("a draft frame's own compose window neither replaces the record nor erases it when it closes", async () => {
     const drafting = { now: false };
     const app = fake_app({ [MAIN]: "normal", 5: "messageCompose", 6: "messageCompose" }, drafting);
-    const tracker = create_compose_target(app.api);
+    const tracker = create_tracker(app.api);
     tracker.focus_changed(5);
     drafting.now = true;
     app.windows[9] = "messageCompose";

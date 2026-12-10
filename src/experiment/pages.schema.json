@@ -139,6 +139,42 @@
             }
           }
         ]
+      },
+      {
+        "name": "act",
+        "type": "function",
+        "async": true,
+        "description": "Runs one reading action (a scroll, or a step of the last find) in the message the front tab of the window shows, through the same table as its keys. Answers nothing, so a caller learns nothing about the message. Rejects when no window has that id or its front tab shows no readable message.",
+        "parameters": [
+          {
+            "name": "args",
+            "type": "object",
+            "properties": {
+              "windowId": {
+                "type": "integer"
+              },
+              "id": {
+                "type": "string",
+                "enum": [
+                  "message.scroll_down",
+                  "message.scroll_up",
+                  "message.half_page_down",
+                  "message.half_page_up",
+                  "message.page_down",
+                  "message.page_up",
+                  "message.scroll_left",
+                  "message.scroll_right",
+                  "message.edge_left",
+                  "message.edge_right",
+                  "message.top",
+                  "message.bottom",
+                  "message.find_next",
+                  "message.find_prev"
+                ]
+              }
+            }
+          }
+        ]
       }
     ],
     "events": [

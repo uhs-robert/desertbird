@@ -64,7 +64,7 @@ const MENUKEYS_MAX_BYTES = 3072;
 const MENUKEYS_CEILING_BYTES = 5120;
 
 // `experiment/pages.js`, the key runtime of the tabs that are not the mail tab.
-const PAGES_MAX_BYTES = 17408;
+const PAGES_MAX_BYTES = 17920;
 const PAGES_CEILING_BYTES = 18432;
 
 // `content/page_keys.js`, the message key script that runs on the own pages (the help site).

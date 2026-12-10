@@ -188,7 +188,7 @@ async function open_pages(window: unknown) {
     const modes: string[] = [];
     (pages.onInvocation as { subscribe(listener: (event: { command: string; mode?: string }) => void): void }).subscribe((event) => (event.command === "mode" ? modes.push(event.mode!) : event.command === "pending" || ran.push(event.command)));
     await pages.install(trees());
-    return { platform, pages: pages as typeof pages & { find(args: { windowId: number; pattern?: string | null; backwards?: boolean | null }): Promise<unknown> }, ran, modes, stop: () => (shutdown(), platform.restore()) };
+    return { platform, pages: pages as typeof pages & { find(args: { windowId: number; pattern?: string | null; backwards?: boolean | null }): Promise<unknown>; act(args: { windowId: number; id: string }): unknown }, ran, modes, stop: () => (shutdown(), platform.restore()) };
 }
 
 test("pages.find finds in the body of a message tab and of a message window, and n and N from the header step the match with wrap", async () => {
@@ -592,5 +592,54 @@ test("* on a word selected after a find starts a search of that word, in a feed 
         } finally {
             stop();
         }
+    }
+});
+
+/** A scrollable message body: its document scrolls, and the scrolls it saw are kept. */
+function scrolling_body(fake: ReturnType<typeof fake_body>) {
+    const scrolls: unknown[] = [];
+    const root = { scrollHeight: 2000, clientHeight: 500, scrollBy: (options: unknown) => void scrolls.push(options), scrollTo: (options: unknown) => void scrolls.push(options) };
+    return { window: fake.window, contentDocument: { scrollingElement: root }, scrolls };
+}
+
+test("pages.act scrolls the message of a message tab and a message window, and steps its find, and answers nothing", async () => {
+    for (const in_window of [false, true]) {
+        const setup = message_setup(in_window);
+        const fake = fake_body(MARKED);
+        setup.show(fake);
+        const scroller = scrolling_body(fake);
+        const { pages, stop } = await open_pages(setup.window);
+        try {
+            // The body of the pane, with a document that scrolls.
+            Object.assign((setup.tab.chromeBrowser as { contentWindow: { document: { getElementById(id: string): object } } }).contentWindow.document.getElementById("messagepane"), { contentDocument: scroller.contentDocument });
+            assert.equal(await pages.act({ windowId: 3, id: "message.bottom" }), undefined);
+            assert.equal(scroller.scrolls.length, 1, `a scroll reached the body, in_window ${in_window}`);
+            await pages.find({ windowId: 3, pattern: "marker" });
+            assert.equal(await pages.act({ windowId: 3, id: "message.find_next" }), undefined, "a find step answers nothing");
+            assert.equal(fake.at(), SECOND);
+        } finally {
+            stop();
+        }
+    }
+});
+
+test("pages.act rejects with no scroll where no message is shown: a page tab, an unknown window and a pane that is gone", async () => {
+    const setup = message_setup(false);
+    const fake = fake_body(MARKED);
+    setup.show(fake);
+    const scroller = scrolling_body(fake);
+    const { pages, stop } = await open_pages(setup.window);
+    try {
+        setup.tab.mode.name = "contentTab";
+        (setup.tab as { browser?: unknown }).browser = { id: "content", contentDocument: scroller.contentDocument };
+        await assert.rejects(async () => pages.act({ windowId: 3, id: "message.scroll_down" }), /no message is shown/);
+        delete (setup.tab as { browser?: unknown }).browser;
+        setup.tab.mode.name = "mailMessageTab";
+        await assert.rejects(async () => pages.act({ windowId: 4, id: "message.scroll_down" }), /no message is shown/);
+        (setup.tab as { chromeBrowser: unknown }).chromeBrowser = null;
+        await assert.rejects(async () => pages.act({ windowId: 3, id: "message.scroll_down" }), /no message is shown/);
+        assert.deepEqual(scroller.scrolls, []);
+    } finally {
+        stop();
     }
 });

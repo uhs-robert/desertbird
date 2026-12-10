@@ -14,7 +14,7 @@ import { MESSAGE_TAB_MODE, situation_of } from "./readable_focus.ts";
 import { MAIL_TAB_MODE } from "./view.ts";
 import type { KeyTarget, WindowListener } from "./runtime.ts";
 import { HINTS_HOLD_ATTRIBUTE, HINTS_LIVE_ATTRIBUTE, KEYS_MODE_ATTRIBUTE } from "../shared/protocol.ts";
-import type { BodyFindReply, KeysEvent, PagesFindArgs, PagesInstallArgs, PagesWaitForLoadArgs } from "../shared/protocol.ts";
+import type { BodyFindReply, KeysEvent, PagesActArgs, PagesFindArgs, PagesInstallArgs, PagesWaitForLoadArgs } from "../shared/protocol.ts";
 import type * as PageActor from "./page_actor_parent.ts";
 
 declare const ChromeUtils: { importESModule(url: string): typeof PageActor };
@@ -123,6 +123,25 @@ const listen = (window: PagesWindow, type: string, listener: (event: never) => v
     (window as unknown as AnyEventTarget).addEventListener(type, listener, true), () => (window as unknown as AnyEventTarget).removeEventListener(type, listener, true)
 );
 
+// The one scroll of the front tab, for a key and for `pages.act`.
+function scroll_in(window: PagesWindow, id: string, count: number | undefined): void {
+    const tab = front_tab_of(window);
+    const pane = message_pane_of(window);
+    // Before the child's turn: its scroll table has no find ids, so a find step handed to it would be lost.
+    if (id.startsWith("message.find_")) {
+        const remote = remote_pane_of(window);
+        if (remote) return void find_remote(window, remote, null, id === "message.find_prev", true);
+        return void (pane?.contentWindow && finder_of(window).step(id === "message.find_prev"));
+    }
+    if (actor?.scroll(window, id, count)) return;
+    // The focus may sit in the header of the message, so the body is scrolled, whatever the header holds.
+    if (pane) return void run_scroll(id, scroll_target(undefined, (pane?.contentDocument ?? {}) as ScrollDocument, undefined, scroll_axis_of(id)), count, message_line_px);
+    const { focused, document } = scroll_focus(focus_chain(window.document), (tab?.browser ?? tab?.chromeBrowser)?.contentDocument as ScrollDocument | null | undefined, window.document as unknown as ScrollDocument);
+    // The window document holds every tab, so a search for the largest scrollable element stays in the panel of the front tab.
+    const target_document = (focused as ScrollNode | undefined)?.ownerDocument ?? document;
+    run_scroll(id, scroll_target(focused, document, target_document === (window.document as unknown) ? (tab?.panel ?? undefined) : undefined, scroll_axis_of(id)), count);
+}
+
 function ensure_runtime(context: ExtensionContext): PageRuntime {
     load_shared_key_matcher(context);
     runtime ??= create_page_runtime<PagesWindow>({
@@ -153,23 +172,7 @@ function ensure_runtime(context: ExtensionContext): PageRuntime {
             return id === undefined ? [] : [id];
         },
         shows_message,
-        scroll(window, id, count) {
-            const tab = front_tab_of(window);
-            const pane = message_pane_of(window);
-            // Before the child's turn: its scroll table has no find ids, so a find step handed to it would be lost.
-            if (id.startsWith("message.find_")) {
-                const remote = remote_pane_of(window);
-                if (remote) return void find_remote(window, remote, null, id === "message.find_prev", true);
-                return void (pane?.contentWindow && finder_of(window).step(id === "message.find_prev"));
-            }
-            if (actor?.scroll(window, id, count)) return;
-            // The focus may sit in the header of the message, so the body is scrolled, whatever the header holds.
-            if (pane) return void run_scroll(id, scroll_target(undefined, (pane?.contentDocument ?? {}) as ScrollDocument, undefined, scroll_axis_of(id)), count, message_line_px);
-            const { focused, document } = scroll_focus(focus_chain(window.document), (tab?.browser ?? tab?.chromeBrowser)?.contentDocument as ScrollDocument | null | undefined, window.document as unknown as ScrollDocument);
-            // The window document holds every tab, so a search for the largest scrollable element stays in the panel of the front tab.
-            const target_document = (focused as ScrollNode | undefined)?.ownerDocument ?? document;
-            run_scroll(id, scroll_target(focused, document, target_document === (window.document as unknown) ? (tab?.panel ?? undefined) : undefined, scroll_axis_of(id)), count);
-        },
+        scroll: scroll_in,
         // On the window and not on the tab strip, as the key runtime does: the strip does not exist yet when the window is hooked at startup.
         on_tab_select: (window, listener) => listen(window, "TabSelect", listener),
         on_window_blur(window, listener) {
@@ -265,6 +268,12 @@ export function get_pages_api(context: ExtensionContext) {
                 const finder = finder_of(window);
                 // The schema hands an optional argument the caller left out in as null, not undefined.
                 return typeof pattern === "string" ? { found: finder.start(pattern) } : finder.start_word(backwards === true);
+            }),
+            act: guard("pages.act", ({ windowId, id }: PagesActArgs): void => {
+                const window = open_label_windows().find((each) => context.extension.windowManager.getWrapper(each)?.id === windowId) as PagesWindow | undefined;
+                // A page tab has no message pane, and a scroll there would move that page, so only a shown message is acted on. The verb returns nothing: a find step would otherwise tell whether text exists.
+                if (!window || !shows_message(window) || !message_pane_of(window)) throw new Error("no message is shown in that window");
+                scroll_in(window, id, 1);
             }),
             onInvocation: new (load_platform().ExtensionCommon.EventManager)({
                 context,

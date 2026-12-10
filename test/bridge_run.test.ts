@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type BridgeRunSettings, MAX_COMMAND_CHARS, create_bridge_run, list_bridge_commands, never_listed } from "../src/background/bridge/run.ts";
 import { registry } from "../src/background/commands/index.ts";
-import type { ComposewinActArgs, KeysInvocation } from "../src/shared/protocol.ts";
+import type { ComposewinActArgs, KeysInvocation, PagesActArgs } from "../src/shared/protocol.ts";
 
 interface RunOptions {
     window_id?: number | undefined;
@@ -14,11 +14,15 @@ interface RunOptions {
     settings_reads?: { count: number };
     route?: (invocation: KeysInvocation) => Promise<void>;
     start_in_compose?: (args: ComposewinActArgs) => Promise<void>;
+    /** The message window target: a window id, or the refusal text. */
+    message_window?: number | string;
+    start_in_message?: (args: PagesActArgs) => Promise<void>;
 }
 
 function run_under_test(options: RunOptions = {}) {
     const routed: KeysInvocation[] = [];
     const started: ComposewinActArgs[] = [];
+    const started_in_message: PagesActArgs[] = [];
     const lookups = { main: 0, compose: 0 };
     const drafting = [...(options.drafting ?? [false])];
     const bridge = create_bridge_run({
@@ -27,6 +31,14 @@ function run_under_test(options: RunOptions = {}) {
             lookups.compose++;
             const id = "compose_window_id" in options ? options.compose_window_id : 9;
             return id === undefined ? { ok: false, message: "no compose window is open" } : { ok: true, window_id: id };
+        },
+        message_window: async () => {
+            const target = options.message_window ?? 6;
+            return typeof target === "number" ? { ok: true, window_id: target } : { ok: false, message: target };
+        },
+        start_in_message: async (args) => {
+            started_in_message.push(args);
+            await options.start_in_message?.(args);
         },
         draft_in_progress: () => (drafting.length > 1 ? drafting.shift()! : drafting[0]!),
         start_in_compose: async (args) => {
@@ -43,7 +55,7 @@ function run_under_test(options: RunOptions = {}) {
             await options.route?.(invocation);
         },
     });
-    return { run: bridge.run, routed, started, lookups };
+    return { run: bridge.run, routed, started, started_in_message, lookups };
 }
 
 const cli_closed_of = (id: string) => (registry.get(id) as { cli_closed?: string } | undefined)?.cli_closed;
@@ -110,11 +122,33 @@ test("an open background command runs, and tab.move takes only a tab number", as
     assert.deepEqual(routed.map((invocation) => invocation.command), ["msg.read", "tab.move", "tab.move"]);
 });
 
-test("a chrome or message command is refused: the background cannot start a key command", async () => {
-    const { run, routed } = run_under_test();
+test("a chrome command is refused: the background cannot start a key command", async () => {
+    const { run, routed, started_in_message } = run_under_test();
     assert.deepEqual(await run("motion.down"), { ok: false, message: "motion.down runs on a key in the mail window and cannot run through the bridge" });
-    assert.equal((await run("message.scroll_down")).ok, false);
     assert.deepEqual(routed, []);
+    assert.deepEqual(started_in_message, []);
+});
+
+test("each reading command of a message starts pages.act in the message window, never the router", async () => {
+    const { run, routed, started_in_message, lookups } = run_under_test({ window_id: undefined });
+    const ids = registry.list().filter((command) => command.runs_in === "message" && command.id !== "hint.pick").map((command) => command.id);
+    assert.equal(ids.length, 14);
+    for (const id of ids) assert.deepEqual(await run(id), { ok: true }, id);
+    assert.deepEqual(started_in_message, ids.map((id) => ({ windowId: 6, id })));
+    assert.deepEqual(routed, []);
+    assert.equal(lookups.main, 0, "a message command never needs a main window");
+});
+
+test("a message command refuses with the target's fixed text, and a failed verb answers fixed text", async () => {
+    assert.deepEqual(await run_under_test({ message_window: "no message is shown" }).run("message.top"), { ok: false, message: "no message is shown" });
+    const failing = run_under_test({ start_in_message: () => Promise.reject(new Error("Subject: Secret Plans")) });
+    assert.deepEqual(await failing.run("message.find_next"), { ok: false, message: "message.find_next failed" });
+});
+
+test("hint.pick stays refused although it runs in the message", async () => {
+    const { run, started_in_message } = run_under_test();
+    assert.deepEqual(await run("hint.pick"), { ok: false, message: "hint.pick never runs through the bridge" });
+    assert.deepEqual(started_in_message, []);
 });
 
 test("bad args fail in the one validator and reach no router", async () => {
