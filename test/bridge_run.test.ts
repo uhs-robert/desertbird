@@ -344,3 +344,16 @@ test("the other commands bound in a compose window keep targeting the main windo
     assert.deepEqual(await run("zoom.set 1.5"), { ok: true });
     assert.deepEqual([routed[0]?.windowId, lookups.compose], [4, 0]);
 });
+
+test("compose.save saves the targeted compose window, not another open one and not the main window", async () => {
+    const saved: number[] = [];
+    const windows: Record<number, { type: string; tabs: { id: number }[] }> = { 4: { type: "normal", tabs: [{ id: 40 }] }, 12: { type: "messageCompose", tabs: [{ id: 120 }] }, 13: { type: "messageCompose", tabs: [{ id: 130 }] } };
+    const api = { windows: { get: async (id: number) => windows[id] }, compose: { saveMessage: async (tab_id: number) => void saved.push(tab_id) } };
+    const route = async (invocation: KeysInvocation) => {
+        const command = registry.get(invocation.command)!;
+        await command.run!({ window_id: invocation.windowId, message_ids: invocation.messageIds, count: invocation.count, api } as never, {} as never);
+    };
+    const { run } = run_under_test({ compose_window_id: 12, settings: { bridge_allow_drafts: true }, route });
+    assert.deepEqual(await run("compose.save"), { ok: true });
+    assert.deepEqual(saved, [120]);
+});

@@ -20,6 +20,8 @@ export interface ComposeTargetApi {
     };
     /** Absent on a build without session storage. Then no record is kept, and only a lone compose window is found. */
     session: SessionStore | undefined;
+    /** True while a bridge draft frame runs. Its own compose window takes the focus and closes again, so its focus must not replace the record. */
+    draft_in_progress(): boolean;
 }
 
 export function create_compose_target(api: ComposeTargetApi) {
@@ -33,7 +35,7 @@ export function create_compose_target(api: ComposeTargetApi) {
     return {
         /** A focus on a compose window replaces the record. A focus anywhere else keeps it. */
         focus_changed(window_id: number): void {
-            if (window_id === NO_WINDOW || api.session === undefined) return;
+            if (window_id === NO_WINDOW || api.session === undefined || api.draft_in_progress()) return;
             queue(async () => {
                 if (await is_compose(window_id)) await api.session?.set({ [LAST_COMPOSE_KEY]: window_id });
             });
