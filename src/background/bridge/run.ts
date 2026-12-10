@@ -31,7 +31,7 @@ const ARG_RULES: Record<string, (args: Record<string, unknown>) => string | unde
     // A tag filter followed by a step answers whether a tag of that name exists and is in use.
     "filter.set": (args) => (args["state"] !== "tag" && !args["tag"] ? undefined : "filter.set takes no tag through the bridge"),
     // A title would be matched against tab titles, which are message subjects.
-    "tab.move": (args) => (!args["tab"] || /^\d+$/.test(String(args["tab"]).trim()) ? undefined : "tab.move takes only a tab number through the bridge"),
+    "tab.move": (args) => (!args["tab"] || /^-?\d+$/.test(String(args["tab"]).trim()) ? undefined : "tab.move takes only a tab number through the bridge"),
     "folder.open": (args) => (args["folder"] === "" && !args["account"] ? undefined : "folder.open takes only a special folder through the bridge"),
 };
 
