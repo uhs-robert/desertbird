@@ -56,7 +56,7 @@ const COMPOSE_MAX_BYTES = 512;
 const COMPOSE_CEILING_BYTES = 1024;
 
 // `experiment/composewin.js`, the key runtime of the compose windows. See docs/design.md, "Compose window bundle".
-const COMPOSEWIN_MAX_BYTES = 6144;
+const COMPOSEWIN_MAX_BYTES = 6656;
 const COMPOSEWIN_CEILING_BYTES = 9216;
 
 // `experiment/menukeys.js`, the keys that move an open native menu, hooked into every window at startup. See docs/design.md, "Menu keys bundle".

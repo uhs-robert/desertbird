@@ -699,3 +699,60 @@ test("Alt+? asks the hud for the root keys of the compose tree, runs no command,
         done();
     }
 });
+
+test("act jumps to a field of the window with that id through the key table: the row shows, the mode turns insert, and the other window is untouched", async () => {
+    const a = compose_window(1);
+    const b = compose_window(2);
+    const { api, emitted, done } = await setup([a, b]);
+    try {
+        a.press("Escape");
+        b.press("Escape");
+        await api.act({ windowId: 2, action: "focus", field: "cc" });
+        assert.deepEqual([b.window.document.activeElement?.id, b.revealed, b.label()], ["ccAddrInput", ["addressRowCc"], "-- INSERT --"]);
+        assert.deepEqual([a.window.document.activeElement?.id, a.label()], ["messageEditor", "-- NORMAL --"]);
+        assert.ok(passed(b.press("x")), "typing starts at once");
+        assert.deepEqual(emitted, []);
+    } finally {
+        done();
+    }
+});
+
+test("act close runs Thunderbird's close from a timer, so a save prompt cannot hold the call", async () => {
+    const a = compose_window(1);
+    const { api, done } = await setup([a]);
+    try {
+        await api.act({ windowId: 1, action: "close" });
+        assert.deepEqual([a.commands, a.timers.length], [[], 1]);
+        a.run_timers();
+        assert.deepEqual(a.commands, ["cmd_close"]);
+    } finally {
+        done();
+    }
+});
+
+test("act rejects for a window that closed or was never hooked, and for a jump with no field, and runs nothing", async () => {
+    const a = compose_window(1);
+    const { api, listener, done } = await setup([a]);
+    try {
+        await assert.rejects(api.act({ windowId: 7, action: "close" }), /composewin\.act/);
+        await assert.rejects(api.act({ windowId: 1, action: "focus" }));
+        await assert.rejects(api.act({ windowId: 1, action: "focus", field: "from" as never }));
+        listener()!.onUnloadWindow(a.window);
+        await assert.rejects(api.act({ windowId: 1, action: "close" }));
+        assert.deepEqual([a.commands, a.timers.length, a.revealed], [[], 0, []]);
+    } finally {
+        done();
+    }
+});
+
+test("act never sends, even with compose_send on: an unknown action runs nothing", async () => {
+    const a = compose_window(1);
+    const { api, done } = await setup([a], { allow_send: true });
+    try {
+        await assert.rejects(api.act({ windowId: 1, action: "send" as never }));
+        a.run_timers();
+        assert.deepEqual(a.commands, []);
+    } finally {
+        done();
+    }
+});

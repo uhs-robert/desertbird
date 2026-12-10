@@ -8,7 +8,7 @@ import type { ExtensionContext, MainWindow } from "./platform.ts";
 import type { KeyTarget } from "./runtime.ts";
 import { label_look } from "./mode_label.ts";
 import { label_font_loader } from "../shared/label_font.ts";
-import type { ComposewinInstallArgs, KeysEvent } from "../shared/protocol.ts";
+import type { ComposewinActArgs, ComposewinInstallArgs, KeysEvent } from "../shared/protocol.ts";
 
 const COMPOSE_WINDOW_URL = "chrome://messenger/content/messengercompose/messengercompose.xhtml";
 const COMPOSE_WINDOW_TYPE = "msgcompose";
@@ -112,6 +112,8 @@ export function get_composewin_api(context: ExtensionContext) {
     return {
         composewin: {
             install: guard("composewin.install", (args: ComposewinInstallArgs): void => ((label_args = { ...args, font: label_font_loader((context.extension as unknown as { baseURI: { resolve(path: string): string } }).baseURI) }), ensure_runtime(context).install(args.composeTree, args.allowSend))),
+            // A window not yet hooked (no install yet, or still loading) throws like a closed one, so the caller answers a failure.
+            act: guard("composewin.act", (args: ComposewinActArgs): void => ensure_runtime(context).act(args.windowId, args.action, args.field ?? undefined)),
             onInvocation: new (load_platform().ExtensionCommon.EventManager)({
                 context,
                 name: "composewin.onInvocation",

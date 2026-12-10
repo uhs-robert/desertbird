@@ -48,8 +48,13 @@ export interface ComposeDeps<Window> {
 export interface ComposeRuntime {
     /** `allow_send` is the `compose_send` setting: while it is off the send key runs nothing. */
     install(tree: { version: number; root: unknown }, allow_send: boolean): void;
+    /** Runs a field jump or close in the hooked window of that id, as its key does. Throws when no such window is hooked or a jump names no field. */
+    act(window_id: number, action: ComposeAction, field?: ComposeField): void;
     shutdown(): void;
 }
+
+/** What `act` may start from outside the window. Send is left out on purpose: no caller outside the keys may send. */
+export type ComposeAction = "focus" | "close";
 
 /** The leaves the runtime runs itself. Each other leaf goes to the background. */
 export const COMPOSE_CHROME_IDS = ["compose.focus", "compose.close", "compose.send"] as const;
@@ -104,10 +109,17 @@ export function create_compose_runtime<Window>(deps: ComposeDeps<Window>): Compo
             // The key list panel is the hud's, so the runtime asks for it with a root report. `told` then differs from every real sequence, so the next key reports an end.
             if (id === "help.whichkey") (deps.emit({ command: "pending", keys: [], root: true, windowId: deps.window_id_of(window), source: "compose" }), (told = "root"));
             else if (runs_in === "background") deps.emit({ command: id, args, count: invocation.count ?? 1, windowId: deps.window_id_of(window), messageIds: [] });
-            else if (id === "compose.focus" && COMPOSE_FIELDS.includes(args["field"] as ComposeField)) (deps.focus_field(window, args["field"] as ComposeField), set_mode(window, "insert"));
-            else if (id === "compose.close") deps.run_command(window, "cmd_close");
-            else if (id === "compose.send" && allow_send) deps.run_command(window, "cmd_sendWithCheck");
+            else run_chrome_leaf(window, id, args["field"]);
         }
+    }
+
+    // The fixed table of chrome leaves, shared by the keys and `act`. Answers false when the leaf runs nothing.
+    function run_chrome_leaf(window: Window, id: string, field: unknown): boolean {
+        if (id === "compose.focus" && COMPOSE_FIELDS.includes(field as ComposeField)) (deps.focus_field(window, field as ComposeField), set_mode(window, "insert"));
+        else if (id === "compose.close") deps.run_command(window, "cmd_close");
+        else if (id === "compose.send" && allow_send) deps.run_command(window, "cmd_sendWithCheck");
+        else return false;
+        return true;
     }
 
     function on_keydown(window: Window, event: ComposeKeyEvent): void {
@@ -167,6 +179,10 @@ export function create_compose_runtime<Window>(deps: ComposeDeps<Window>): Compo
             listening = true;
             deps.register_window_listener({ on_load_window: hook, on_unload_window: unhook });
             for (const window of deps.open_windows()) hook(window);
+        },
+        act(window_id, action, field) {
+            const window = [...hooked.keys()].find((each) => deps.window_id_of(each) === window_id);
+            if (window === undefined || !run_chrome_leaf(window, action === "close" ? "compose.close" : "compose.focus", field)) throw new Error("no such compose window or field");
         },
         shutdown() {
             for (const window of [...hooked.keys()]) unhook(window);

@@ -249,7 +249,7 @@ export const EXPERIMENT_VERBS = {
     // Loaded on first use. The background calls it at each start while the `start_page` setting is on.
     startpage: { functions: ["holdStartPage", "goStartPage"], events: [] },
     // Loaded at startup by the first install, since it takes the keys of the compose windows.
-    composewin: { functions: ["install"], events: ["onInvocation"] },
+    composewin: { functions: ["install", "act"], events: ["onInvocation"] },
     // Loaded on first use, like `folderpane`.
     filter: { functions: ["set", "searching"], events: [] },
     // Loaded at startup by the first install, since it takes keys in every window, dialogs included.
@@ -327,9 +327,19 @@ export interface ComposewinInstallArgs {
     labelLook: ModeLabelLook;
 }
 
+/** Starts a field jump or close in one compose window, as its key does. Send has no action. */
+export interface ComposewinActArgs {
+    windowId: number;
+    action: "focus" | "close";
+    /** The field of a jump. Null as well as absent on the chrome side, as in `PagesFindArgs`. */
+    field?: "to" | "cc" | "bcc" | "subject" | "body" | null;
+}
+
 /** Call and event shapes as the background sees them on `browser.composewin`. Its event carries only invocations: a compose window has no hud, so no pending keys and no mode go out. */
 export interface ComposewinApi {
     install(args: ComposewinInstallArgs): Promise<void>;
+    /** Rejects when no hooked compose window has that id, or a jump names no field. */
+    act(args: ComposewinActArgs): Promise<void>;
     onInvocation: KeysApi["onInvocation"];
 }
 
