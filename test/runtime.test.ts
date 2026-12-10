@@ -1177,6 +1177,10 @@ test("keys.act refuses and runs nothing while the folder pane has the focus, or 
     assert.equal(runtime.act(7, "motion.down"), "focus");
     assert.equal(window.folder.selected, 1);
     window.folder = null;
+    window.in_reading_pane = true;
+    assert.equal(runtime.act(7, "motion.down"), "focus", "the reading pane");
+    assert.equal(window.selected, 0);
+    window.in_reading_pane = false;
     press(window, "i");
     assert.equal(runtime.act(7, "visual.toggle"), "mode", "insert mode");
     assert.equal(window.marked_mode, "insert");
