@@ -114,6 +114,8 @@ export function create_bridge_drafts(deps: BridgeDraftsDeps) {
     const { api } = deps;
     // One draft at a time, so a second compose window never opens while the first is still up, and the focus each one gives back is the one it found. `SAVE_TIMEOUT_MS` frees the queue from a save that never ends.
     let queue: Promise<unknown> = Promise.resolve();
+    // The frames queued or running. A timed-out draft counts as ended, though its window stays open for the user.
+    let in_flight = 0;
 
     // `from` names an identity by its exact address. Without it, a reply takes the identity the original was addressed to and a new draft the default one, as the keys do.
     async function identity_for(draft: CheckedDraft, original: IdentityContext | undefined): Promise<Identity | Reply> {
@@ -173,10 +175,14 @@ export function create_bridge_drafts(deps: BridgeDraftsDeps) {
 
     /** Answers one draft frame. The settings are read from storage now, so a setting turned off a moment ago already refuses. The reply is `ok` or a fixed refusal, never the draft or its id. */
     function draft(request: Record<string, unknown>): Promise<Reply> {
-        const answer = queue.then(() => create(request));
+        in_flight++;
+        const answer = queue.then(() => create(request)).finally(() => in_flight--);
         queue = keep_chain(answer);
         return answer;
     }
 
-    return { draft };
+    /** Whether a draft frame is queued or running, so its compose window may hold the focus. */
+    const in_progress = (): boolean => in_flight > 0;
+
+    return { draft, in_progress };
 }

@@ -51,7 +51,7 @@ function drafts_under_test(options: { settings?: Partial<DraftSettings>; save_fa
     };
     const drafts = create_bridge_drafts({ api: api as unknown as DraftsApi, read_settings: async () => settings, timers });
     const compose_calls = () => calls.filter(([name]) => name.startsWith("compose."));
-    return { draft: (request: Record<string, unknown>) => drafts.draft({ verb: "draft", request_id: 1, ...request }), calls, compose_calls, settings, timers };
+    return { draft: (request: Record<string, unknown>) => drafts.draft({ verb: "draft", request_id: 1, ...request }), in_progress: drafts.in_progress, calls, compose_calls, settings, timers };
 }
 
 const GOOD = { to: ["ann@example.org"], subject: "Bug report", body: "Steps\n1. open" };
@@ -214,6 +214,23 @@ test("a save that never ends answers timed out after 30 s, leaves its window ope
     );
     assert.equal(calls.filter(([name]) => name === "windows.update").length, 1);
     assert.equal(timers.pending(), 0);
+});
+
+test("a draft counts as in progress from the frame until its window closed, a queued one too, and a refusal or a timeout ends it", async () => {
+    const { draft, in_progress, calls, timers } = drafts_under_test({ hung_saves: 1 });
+    assert.equal(in_progress(), false);
+    const first = draft(GOOD);
+    const second = draft(GOOD);
+    assert.equal(in_progress(), true, "set before the first compose call");
+    await settle();
+    timers.advance(SAVE_TIMEOUT_MS);
+    assert.deepEqual(await first, DRAFT_REFUSALS.timed_out);
+    assert.equal(in_progress(), true, "the queued second still runs");
+    assert.deepEqual(await second, { ok: true });
+    assert.ok(calls.some(([name, id]) => name === "windows.remove" && id === 9));
+    assert.equal(in_progress(), false);
+    assert.deepEqual(await draft({ ...GOOD, to: ["not an address"] }), DRAFT_REFUSALS.bad_address);
+    assert.equal(in_progress(), false);
 });
 
 test("a beginNew that throws answers fixed text, closes nothing and frees the next draft", async () => {

@@ -16,7 +16,7 @@ export const compose: CommandGroup = {
         "msg.new": { runs_in: "background", needs: ["main"], label: "New message", intent: "Write a new message.", run: scoped(new_message) },
         // Ctrl+E in the compose body runs it through the compose script. It has no key in the mail window, which has no message being written.
         "compose.edit_external": {
-            cli_closed: "it starts an external program and needs a compose window the bridge does not target",
+            cli_closed: "it starts an external program on the desktop",
             runs_in: "background",
             needs: ["compose"],
             name: "edit",
@@ -24,9 +24,8 @@ export const compose: CommandGroup = {
             intent: "Edit the message in the external editor.",
             run: scoped<EditExternalApi>(edit_external),
         },
-        // A save keeps the window open and leaves the text where it is.
+        // A save keeps the window open and leaves the text where it is. The bridge runs it only while `bridge_allow_drafts` is on.
         "compose.save": {
-            cli_closed: "it needs a compose window the bridge does not target, and the draft frame saves drafts",
             runs_in: "background",
             needs: ["compose"],
             name: "save",
@@ -34,7 +33,7 @@ export const compose: CommandGroup = {
             intent: "Save the message of the compose window as a draft. The window stays open.",
             run: scoped<SaveDraftApi>(save_draft),
         },
-        // The three below run in the chrome runtime of the compose window (`composewin`), which takes the leaf from its fixed table.
+        // The three below run in the chrome runtime of the compose window (`composewin`), which takes the leaf from its fixed table. The bridge starts focus and close through `composewin.act`, and never send.
         "compose.focus": {
             runs_in: "chrome",
             needs: ["compose"],

@@ -224,7 +224,7 @@ test("the message keymap carries the mail keys of the message-capable groups wit
 // The ids a program outside Thunderbird can run: not never-listed, not `cli_closed` and run in the background. A command is open unless it gives a reason, so a new command shows up here without anyone asking for it. This test fails until a reviewer reads the new id, decides it is safe with no person at the keys (a `run` asks nobody) and adds it. If it is not safe, give the command a `cli_closed` reason or add it to the never-list in `bridge/run.ts`.
 test("the reachable-ids snapshot is the reviewed one", () => {
     const reviewed = [
-        "app.get_mail", "app.go_start_page", "filter.by", "filter.set", "folder.collapse", "folder.create", "folder.open",
+        "app.get_mail", "app.go_start_page", "compose.close", "compose.focus", "compose.save", "filter.by", "filter.set", "folder.collapse", "folder.create", "folder.open",
         "folder.read_all", "help.whichkey", "jump.back", "jump.forward", "mark.jump", "motion.left",
         "motion.right", "msg.flag", "msg.read", "msg.remind", "msg.remind_cancel", "msg.save_attachments",
         "msg.tag", "pane.down", "pane.focus", "pane.left", "pane.resize", "pane.right",

@@ -2,23 +2,44 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type BridgeRunSettings, MAX_COMMAND_CHARS, create_bridge_run, list_bridge_commands, never_listed } from "../src/background/bridge/run.ts";
 import { registry } from "../src/background/commands/index.ts";
-import type { KeysInvocation } from "../src/shared/protocol.ts";
+import type { ComposewinActArgs, KeysInvocation } from "../src/shared/protocol.ts";
 
-function run_under_test(options: { window_id?: number | undefined; selection?: number[]; settings?: Partial<BridgeRunSettings>; settings_reads?: { count: number }; route?: (invocation: KeysInvocation) => Promise<void> } = {}) {
+interface RunOptions {
+    window_id?: number | undefined;
+    compose_window_id?: number | undefined;
+    /** Answers of `draft_in_progress`, one per call; the last repeats. */
+    drafting?: boolean[];
+    selection?: number[];
+    settings?: Partial<BridgeRunSettings>;
+    settings_reads?: { count: number };
+    route?: (invocation: KeysInvocation) => Promise<void>;
+    start_in_compose?: (args: ComposewinActArgs) => Promise<void>;
+}
+
+function run_under_test(options: RunOptions = {}) {
     const routed: KeysInvocation[] = [];
+    const started: ComposewinActArgs[] = [];
+    const lookups = { main: 0, compose: 0 };
+    const drafting = [...(options.drafting ?? [false])];
     const bridge = create_bridge_run({
-        target_window: async () => ("window_id" in options ? options.window_id : 4),
+        target_window: async () => (lookups.main++, "window_id" in options ? options.window_id : 4),
+        compose_window: async () => (lookups.compose++, "compose_window_id" in options ? options.compose_window_id : 9),
+        draft_in_progress: () => (drafting.length > 1 ? drafting.shift()! : drafting[0]!),
+        start_in_compose: async (args) => {
+            started.push(args);
+            await options.start_in_compose?.(args);
+        },
         selected_message_ids: async () => options.selection ?? [],
         read_settings: async () => {
             if (options.settings_reads) options.settings_reads.count++;
-            return { bridge_share_tags: false, bridge_share_folders: false, ...options.settings };
+            return { bridge_share_tags: false, bridge_share_folders: false, bridge_allow_drafts: false, ...options.settings };
         },
         route: async (invocation) => {
             routed.push(invocation);
             await options.route?.(invocation);
         },
     });
-    return { run: bridge.run, routed };
+    return { run: bridge.run, routed, started, lookups };
 }
 
 const cli_closed_of = (id: string) => (registry.get(id) as { cli_closed?: string } | undefined)?.cli_closed;
@@ -127,7 +148,7 @@ test("list holds exactly the commands run accepts", async () => {
     for (const id of listed) {
         const answer = await run(id);
         // A command with a required value refuses in the validator, never in the bridge rules.
-        if (!answer.ok && !/ needs bridge_share_/.test(answer.message)) assert.doesNotMatch(answer.message, /bridge|runs on a key/, id);
+        if (!answer.ok && !/ needs bridge_(share_|allow_drafts)/.test(answer.message)) assert.doesNotMatch(answer.message, /bridge|runs on a key/, id);
     }
     for (const command of registry.list()) if (!listed.includes(command.id)) assert.match(((await run(command.id)) as { message: string }).message, /bridge/, command.id);
 });
@@ -250,4 +271,72 @@ test("folder.create runs only while folder names are shared", async () => {
     const on = run_under_test({ settings: { bridge_share_folders: true } });
     assert.deepEqual(await on.run("folder.create /Projects/2026"), { ok: true });
     assert.deepEqual(on.routed.map((invocation) => invocation.args), [{ path: "/Projects/2026" }]);
+});
+
+test("compose.focus and compose.close start in the last focused compose window through composewin.act, never through the router or the main window", async () => {
+    const { run, routed, started, lookups } = run_under_test({ compose_window_id: 12 });
+    assert.deepEqual(await run("compose.focus subject"), { ok: true });
+    assert.deepEqual(await run("compose.close"), { ok: true });
+    assert.deepEqual(started, [{ windowId: 12, action: "focus", field: "subject" }, { windowId: 12, action: "close" }]);
+    assert.deepEqual(routed, []);
+    assert.equal(lookups.main, 0);
+});
+
+test("compose.focus takes only a field of its enum, refused in the validator before any lookup", async () => {
+    const { run, started, lookups } = run_under_test();
+    assert.equal((await run("compose.focus from")).ok, false);
+    assert.equal((await run("compose.focus")).ok, false);
+    assert.deepEqual(started, []);
+    assert.equal(lookups.compose, 0);
+});
+
+test("compose.send never runs through the bridge, and compose.edit_external stays closed", async () => {
+    const { run, started, routed } = run_under_test();
+    assert.ok(never_listed("compose.send"));
+    assert.deepEqual(await run("compose.send"), { ok: false, message: "compose.send never runs through the bridge" });
+    assert.deepEqual(await run("compose.edit_external"), { ok: false, message: "compose.edit_external is closed to the bridge: it starts an external program on the desktop" });
+    assert.deepEqual([started, routed], [[], []]);
+    assert.ok(!list_bridge_commands().some((command) => command.id === "compose.send" || command.id === "compose.edit_external"));
+});
+
+test("compose.save needs bridge_allow_drafts, and with it routes to the compose window with no messages", async () => {
+    const off = run_under_test({ settings: { bridge_share_folders: true, bridge_share_tags: true } });
+    assert.deepEqual(await off.run("compose.save"), { ok: false, message: "compose.save needs bridge_allow_drafts through the bridge" });
+    assert.deepEqual([off.routed, off.lookups.compose], [[], 0]);
+    const on = run_under_test({ compose_window_id: 12, settings: { bridge_allow_drafts: true } });
+    assert.deepEqual(await on.run("compose.save"), { ok: true });
+    assert.deepEqual(on.routed, [{ command: "compose.save", args: {}, count: 1, windowId: 12, messageIds: [] }]);
+    assert.equal(on.lookups.main, 0);
+});
+
+test("with no compose window open the compose commands answer fixed text and nothing starts", async () => {
+    const { run, started, routed } = run_under_test({ compose_window_id: undefined, settings: { bridge_allow_drafts: true } });
+    for (const text of ["compose.focus to", "compose.close", "compose.save"]) assert.deepEqual(await run(text), { ok: false, message: "no compose window is open" }, text);
+    assert.deepEqual([started, routed], [[], []]);
+});
+
+test("while a draft frame runs, its compose window holds the focus, so a compose command is refused with fixed text before the lookup", async () => {
+    const { run, started, routed, lookups } = run_under_test({ drafting: [true], settings: { bridge_allow_drafts: true } });
+    for (const text of ["compose.focus body", "compose.close", "compose.save"]) assert.deepEqual(await run(text), { ok: false, message: "a draft is being saved, try again in a moment" }, text);
+    assert.deepEqual([started, routed, lookups.compose], [[], [], 0]);
+});
+
+test("a draft that starts during the compose window lookup refuses too, since the window found may be its own", async () => {
+    const { run, started, lookups } = run_under_test({ drafting: [false, true] });
+    assert.deepEqual(await run("compose.close"), { ok: false, message: "a draft is being saved, try again in a moment" });
+    assert.deepEqual([started, lookups.compose], [[], 1]);
+});
+
+test("a compose window that closes between the lookup and the verb answers fixed text", async () => {
+    const { run, started } = run_under_test({ start_in_compose: () => Promise.reject(new Error("no such compose window or field")) });
+    assert.deepEqual(await run("compose.focus cc"), { ok: false, message: "compose.focus failed" });
+    assert.equal(started.length, 1);
+    const save = run_under_test({ settings: { bridge_allow_drafts: true }, route: () => Promise.reject(new Error("Save works only in a compose window.")) });
+    assert.deepEqual(await save.run("compose.save"), { ok: false, message: "compose.save failed" });
+});
+
+test("the other commands bound in a compose window keep targeting the main window", async () => {
+    const { run, routed, lookups } = run_under_test();
+    assert.deepEqual(await run("zoom.set 1.5"), { ok: true });
+    assert.deepEqual([routed[0]?.windowId, lookups.compose], [4, 0]);
 });
