@@ -378,7 +378,7 @@ const selected_message_ids = async (window_id: number): Promise<number[]> => {
         page = await api.messages.continueList(page.id);
     }
 };
-const compose_target = create_compose_target({ windows: messenger.windows, session: messenger.storage.session });
+const compose_target = create_compose_target({ windows: messenger.windows, session: messenger.storage.session, draft_in_progress: () => bridge_drafts.in_progress() });
 const bridge_run = create_bridge_run({
     read_settings: async () => (await config_store.read()).settings,
     target_window: last_focused_main_window,

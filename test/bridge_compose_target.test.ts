@@ -5,13 +5,14 @@ import { COMPOSE_TARGET_REFUSALS, LAST_COMPOSE_KEY, create_compose_target } from
 const MAIN = 1;
 
 // Windows by id and type, a session store that outlives one tracker (a background page restart builds a new one on the same store), and `windows.get` answers that can be held back to land out of order.
-function fake_app(windows: Record<number, string>) {
+function fake_app(windows: Record<number, string>, drafting = { now: false }) {
     const stored: Record<string, unknown> = {};
     const session = { get: async (key: string) => ({ [key]: stored[key] }), set: async (items: Record<string, unknown>) => void Object.assign(stored, items) };
     const held = new Map<number, () => void>();
     const hold = new Set<number>();
     const api = {
         session,
+        draft_in_progress: () => drafting.now,
         windows: {
             get: async (id: number) => {
                 if (hold.has(id)) await new Promise<void>((resolve) => held.set(id, resolve));
@@ -92,4 +93,19 @@ test("with no session storage nothing is recorded, and only a lone compose windo
     const tracker = create_compose_target({ ...app.api, session: undefined });
     tracker.focus_changed(5);
     assert.deepEqual(await tracker.target(), { ok: false, message: COMPOSE_TARGET_REFUSALS.several });
+});
+
+test("a draft frame's own compose window neither replaces the record nor erases it when it closes", async () => {
+    const drafting = { now: false };
+    const app = fake_app({ [MAIN]: "normal", 5: "messageCompose", 6: "messageCompose" }, drafting);
+    const tracker = create_compose_target(app.api);
+    tracker.focus_changed(5);
+    drafting.now = true;
+    app.windows[9] = "messageCompose";
+    tracker.focus_changed(9);
+    await tracker.target();
+    drafting.now = false;
+    delete app.windows[9];
+    tracker.removed(9);
+    assert.deepEqual(await tracker.target(), { ok: true, window_id: 5 });
 });
