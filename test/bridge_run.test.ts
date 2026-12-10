@@ -230,3 +230,14 @@ test("a command with no sharing rule does not read the settings", async () => {
     assert.deepEqual(await run("msg.read"), { ok: true });
     assert.equal(settings_reads.count, 0);
 });
+
+test("msg.tag is gated through a quoted first word too, and save_attachments takes only the default destination", async () => {
+    const off = run_under_test({ selection: [1] });
+    assert.deepEqual(await off.run('"msg.tag" work'), { ok: false, message: "msg.tag needs bridge_share_tags through the bridge" });
+    assert.deepEqual(off.routed, []);
+    const { run, routed } = run_under_test({ selection: [1] });
+    assert.deepEqual(await run("msg.save_attachments --where=ask"), { ok: false, message: "msg.save_attachments saves only to Downloads through the bridge" });
+    assert.deepEqual(await run("msg.save_attachments -a"), { ok: false, message: "msg.save_attachments saves only to Downloads through the bridge" });
+    assert.deepEqual(routed, []);
+    assert.deepEqual(await run("msg.save_attachments"), { ok: true });
+});
