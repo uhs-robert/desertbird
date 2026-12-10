@@ -106,3 +106,56 @@ test("a create that fails and left no folder behind passes its error on", async 
     assert.equal(notices().length, 1);
     assert.match(notices()[0] ?? "", /The server refused the folder/);
 });
+
+test("on a server that holds new folders under /INBOX, a repeat and a deeper level follow the returned path", async () => {
+    const { run, creates, notices } = setup({ inbox_namespace_in: ["a1"] });
+    await run({ path: "/Projects/2026" });
+    await run({ path: "/Projects/2026" });
+    assert.deepEqual(creates(), ["folders.create a1:root Projects", "folders.create a1:/INBOX/Projects 2026"]);
+    assert.deepEqual(notices(), ["Created the folder /INBOX/Projects/2026."]);
+});
+
+test("a lost race on a server with the /INBOX namespace finds the folder under /INBOX", async () => {
+    const { api, run, notices } = setup({ inbox_namespace_in: ["a1"], create_delay_ms: 5 });
+    const racing = api.folders.create("a1:root", "Projects");
+    await run({ path: "/Projects" });
+    await racing;
+    assert.deepEqual(notices(), []);
+});
+
+test("a level another call made after the first lookup is used, and no create is sent", async () => {
+    let made = false;
+    const rows: MailFolder[] = [...FOLDERS];
+    const { run, creates, notices } = setup({
+        folders: rows,
+        after_folder_query: (query, found) => {
+            if (made || query.path !== "/Projects" || found.length > 0) return;
+            made = true;
+            rows.push(folder("a1", "/Projects"));
+        },
+    });
+    await run({ path: "/Projects" });
+    assert.deepEqual(creates(), []);
+    assert.deepEqual(notices(), []);
+});
+
+test("a create that gets no answer in time refuses and names the folder", async () => {
+    const { run, notices } = setup({ create_delay_ms: 200 });
+    await run({ path: "/Projects" });
+    assert.deepEqual(notices(), ["folder.create failed: Creating the folder /Projects timed out."]);
+});
+
+test("a parent that cannot hold subfolders fails and leaves no folder behind", async () => {
+    const { run, creates, notices } = setup({ refuse_create_under: ["a1:/Inbox"] });
+    await run({ path: "/Inbox/Child" });
+    assert.deepEqual(notices(), ["folder.create failed: /Inbox cannot have subfolders."]);
+    assert.equal(creates().length, 1);
+});
+
+test("a . or .. segment refuses", async () => {
+    const { run, creates, notices } = setup();
+    await run({ path: "/Projects/../X" });
+    await run({ path: "./X" });
+    assert.deepEqual(notices(), ["A folder name cannot be . or ..", "A folder name cannot be . or .."]);
+    assert.deepEqual(creates(), []);
+});

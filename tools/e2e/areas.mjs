@@ -53,7 +53,7 @@ export const area_rules = [
   { globs: ["src/background/handlers/message_find.ts", "src/background/commands/reading.ts"], areas: ["message_body", "own_pages"] },
   { globs: ["src/background/body_requests.ts"], areas: ["own_pages", "start_page"] },
   { globs: ["src/background/search/**", "src/background/{commands,handlers}/search.ts"], areas: ["search"] },
-  { globs: ["src/background/handlers/{folder_collapse,folder_marks,folder_open,folder_state,special_folder,displayed_folder,jump_history}.ts", "src/background/commands/folders.ts", "src/chrome/parent_folderpane.ts", "src/experiment/folderpane.schema.json"], areas: ["folders", "panes"] },
+  { globs: ["src/background/handlers/{folder_collapse,folder_create,folder_marks,folder_open,folder_state,special_folder,displayed_folder,jump_history}.ts", "src/background/commands/folders.ts", "src/chrome/parent_folderpane.ts", "src/experiment/folderpane.schema.json"], areas: ["folders", "panes"] },
   { globs: ["src/background/{commands,handlers}/view.ts", "src/chrome/view_verbs.ts"], areas: ["views"] },
   // The list and date filters re-apply after each step of the search, so the search piece reads them too.
   { globs: ["src/background/handlers/filter_terms.ts", "src/chrome/{filter_runtime,parent_filter}.ts", "src/experiment/filter.schema.json"], areas: ["views", "search"] },
@@ -87,7 +87,7 @@ export const area_rules = [
   // Flags, archive, delete, undo, snooze and the other commands that act on the selected messages. app.schema.json is the Experiment those verbs run through.
   {
     globs: [
-      "src/background/{commands,handlers}/{app,messages,message,message_state,message_query,each_message,undo,snooze,unsubscribe,attachments,clipboard}.ts",
+      "src/background/{commands,handlers}/{app,messages,message,message_state,message_query,each_message,undo,snooze,folder_create,unsubscribe,attachments,clipboard}.ts",
       "src/background/commands/captures.ts",
       "src/background/{snooze_presets,snooze_store,undo_log,list_unsubscribe,record_store,scheduler,safe_filename}.ts",
       "src/chrome/{app_verbs,parent_app}.ts",

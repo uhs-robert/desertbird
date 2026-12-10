@@ -16,6 +16,7 @@ export interface FolderMakeApi {
     };
 }
 
+/** Rejects with `message` when `work` has not settled after `ms`. The work itself is not cancelled. */
 export function with_timeout<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_resolve, reject) => void (timer = setTimeout(() => reject(new Error(message)), ms)));
@@ -56,24 +57,31 @@ export interface FolderCreateApi extends FolderMakeApi, DisplayedFolderApi, Acco
 
 const segments_of = (path: string): string[] => path.split("/").filter((segment) => segment !== "");
 
+/** Where a child named `name` of `parent` can sit. The root's children sit under `/INBOX` on a server whose personal namespace is `INBOX.`, so the walk follows the path the API returned for the parent and never builds one from the typed text. */
+const child_paths = (parent: MailFolder, name: string): string[] => (parent.isRoot === true ? [`/${name}`, `/INBOX/${name}`] : [`${parent.path}/${name}`]);
+
 /** The folder at `path`, made level by level like `mkdir -p`. An existing level is used as it is, so a repeat is a quiet success. */
 async function ensure_path(api: FolderCreateApi, account_id: string, segments: string[]): Promise<{ folder: MailFolder; created: boolean }> {
     const top = await account_root(api, account_id);
     if (top === undefined) throw new RuntimeRefusal("This account cannot hold folders.");
     let parent: MailFolder = top;
     let created = false;
-    let path = "";
     for (const name of segments) {
-        path += `/${name}`;
-        const level_path = path;
-        const find_existing = async () => (await api.folders.query({ accountId: account_id, path: level_path }))[0];
+        const under: MailFolder = parent;
+        const level_path = child_paths(under, name)[0] as string;
+        const find_existing = async () => {
+            for (const path of child_paths(under, name)) {
+                const [found] = await api.folders.query({ accountId: account_id, path });
+                if (found !== undefined) return found;
+            }
+            return undefined;
+        };
         const existing = await find_existing();
         if (existing !== undefined) {
             parent = existing;
             continue;
         }
-        const under: MailFolder = parent;
-        const level: { folder: MailFolder; made: boolean } = await once_per_key(`${account_id}:${level_path}`, async () => {
+        const level: { folder: MailFolder; made: boolean } = await once_per_key(`${account_id}:${under.id}:${name}`, async () => {
             // Another call can have made the level while this one waited for its turn.
             const made_meanwhile = await find_existing();
             if (made_meanwhile !== undefined) return { folder: made_meanwhile, made: false };
@@ -89,6 +97,7 @@ export async function create_folder(scope: HandlerScope<FolderCreateApi>, args: 
     const { api } = scope;
     const segments = segments_of(String(args.path));
     if (segments.length === 0) throw new RuntimeRefusal("Name a folder.");
+    if (segments.some((segment) => segment === "." || segment === "..")) throw new RuntimeRefusal("A folder name cannot be . or ..");
     // An omitted optional string reaches the handler as the empty text.
     const account_name = String(args.account ?? "");
     const account_id = account_name === "" ? (await displayed_folder(api, scope.window_id)).accountId : await account_id_named(api, account_name);

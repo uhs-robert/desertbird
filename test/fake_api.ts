@@ -47,6 +47,12 @@ interface FakeOptions {
     cannot_create_in?: string[];
     /** `folders.create` waits this long, so a test can start a second create meanwhile. */
     create_delay_ms?: number;
+    /** Accounts whose root holds new folders under `/INBOX`, as a server with the `INBOX.` personal namespace does. */
+    inbox_namespace_in?: string[];
+    /** Ids of parents whose `folders.create` throws, as a folder that cannot hold subfolders does. */
+    refuse_create_under?: string[];
+    /** Runs after each `folders.query` has computed its answer, so a test can change the folders between two lookups. */
+    after_folder_query?: (query: { path?: string }, found: MailFolder[]) => void;
 }
 
 /** A recording fake of the API subset. `calls` holds one line per call, in order. */
@@ -117,7 +123,9 @@ export function fake_api(options: FakeOptions = {}): { api: RouterApi; calls: st
         folders: {
             query: async (query) => {
                 calls.push(`folders.query ${JSON.stringify(query)}`);
-                return folder_rows.filter((folder) => (query.path === undefined || folder.path === query.path) && (query.accountId === undefined || folder.accountId === query.accountId) && (query.isRoot === undefined || (folder.isRoot ?? false) === query.isRoot) && (query.canAddSubfolders === undefined || !options.cannot_create_in?.includes(folder.accountId) === query.canAddSubfolders) && (query.specialUse === undefined || query.specialUse.some((use) => folder.specialUse?.includes(use))));
+                const found = folder_rows.filter((folder) => (query.path === undefined || folder.path === query.path) && (query.accountId === undefined || folder.accountId === query.accountId) && (query.isRoot === undefined || (folder.isRoot ?? false) === query.isRoot) && (query.canAddSubfolders === undefined || !options.cannot_create_in?.includes(folder.accountId) === query.canAddSubfolders) && (query.specialUse === undefined || query.specialUse.some((use) => folder.specialUse?.includes(use))));
+                options.after_folder_query?.(query, found);
+                return found;
             },
             // A parent the fake knows gives the account and path prefix, and the new folder joins the list, so the next query finds it. An existing path throws as Thunderbird does. An unknown parent keeps the old fixed answer.
             create: async (parent_id, name) => {
@@ -125,7 +133,8 @@ export function fake_api(options: FakeOptions = {}): { api: RouterApi; calls: st
                 if (options.create_delay_ms !== undefined) await new Promise((resolve) => setTimeout(resolve, options.create_delay_ms));
                 const parent = folder_rows.find((folder) => folder.id === parent_id);
                 if (parent === undefined) return { id: `new-${name}`, accountId: "a1", path: `/${name}` };
-                const path = `${parent.isRoot ? "" : parent.path}/${name}`;
+                if (options.refuse_create_under?.includes(parent_id)) throw new Error(`${parent.path} cannot have subfolders.`);
+                const path = `${parent.isRoot ? (options.inbox_namespace_in?.includes(parent.accountId) ? "/INBOX" : "") : parent.path}/${name}`;
                 if (folder_rows.some((folder) => folder.accountId === parent.accountId && folder.path === path)) throw new Error(`${name} already exists.`);
                 const created = { id: `${parent.accountId}:${path}`, accountId: parent.accountId, path };
                 folder_rows.push(created);

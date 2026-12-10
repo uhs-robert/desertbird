@@ -37,8 +37,8 @@ const ARG_RULES: Record<string, (args: Record<string, unknown>) => string | unde
     "folder.open": (args) => (args["folder"] === "" && !args["account"] ? undefined : "folder.open takes only a special folder through the bridge"),
 };
 
-// `folder.create` is quiet about a folder that exists, but it still fails for a path under a folder that cannot hold subfolders and for an unknown `--account`, and either answer shows that a folder or account of that name exists.
 // A command that matches a typed name or the shown sender against mail answers ok or failed, and that answer shows whether such mail exists. These run only while the sharing setting that covers what the answer reveals is on.
+// `folder.create` is quiet about a folder that exists, but it still fails for a path under a folder that cannot hold subfolders and for an unknown `--account`, and either answer shows that a folder or account of that name exists.
 const NEEDS_SHARING: Record<string, keyof BridgeRunSettings> = { "msg.tag": "bridge_share_tags", "filter.by": "bridge_share_folders", "folder.create": "bridge_share_folders" };
 
 export type BridgeRunSettings = { bridge_share_tags: boolean; bridge_share_folders: boolean };
