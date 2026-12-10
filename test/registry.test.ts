@@ -229,7 +229,7 @@ test("the reachable-ids snapshot is the reviewed one", () => {
         "motion.right", "msg.flag", "msg.read", "msg.remind", "msg.remind_cancel", "msg.save_attachments",
         "msg.tag", "pane.down", "pane.focus", "pane.left", "pane.resize", "pane.right",
         "pane.toggle", "pane.up", "search.next", "search.open", "search.prev", "search.word", "sort.set",
-        "step.attachment", "step.message", "step.starred", "step.thread_root", "step.unread", "tab.alternate",
+        "step.attachment", "step.starred", "step.thread_root", "step.unread", "tab.alternate",
         "tab.close", "tab.close_mail", "tab.goto", "tab.move", "tab.next", "tab.prev",
         "tab.switch", "thread.fold_all", "thread.open_conversation", "view.half_page", "view.reposition", "window.close",
         "window.close_others", "window.new", "zoom.by", "zoom.set",

@@ -359,7 +359,21 @@ const last_focused_main_window = async (): Promise<number | undefined> => {
     const window = await ignore_refusal(messenger.windows.getLastFocused({ windowTypes: ["normal"] }));
     return window?.id !== undefined && window.type === "normal" ? window.id : undefined;
 };
-const bridge_run = create_bridge_run({ target_window: last_focused_main_window, route: (invocation) => router.route(invocation) });
+// The ids of the messages selected in the front tab of a main window, all pages of the list. Read once per `run`.
+type SelectionApi = { mailTabs: { query(query: { windowId: number; active: true }): Promise<{ id?: number }[]>; getSelectedMessages(tab_id: number): Promise<{ id: string | null; messages: { id: number }[] }> }; messages: { continueList(list_id: string): Promise<{ id: string | null; messages: { id: number }[] }> } };
+const selected_message_ids = async (window_id: number): Promise<number[]> => {
+    const api = messenger as unknown as SelectionApi;
+    const [tab] = await api.mailTabs.query({ windowId: window_id, active: true });
+    if (tab?.id === undefined) return [];
+    const ids: number[] = [];
+    let page = await api.mailTabs.getSelectedMessages(tab.id);
+    for (;;) {
+        ids.push(...page.messages.map((message) => message.id));
+        if (page.id === null) return ids;
+        page = await api.messages.continueList(page.id);
+    }
+};
+const bridge_run = create_bridge_run({ target_window: last_focused_main_window, selected_message_ids: (window_id) => ignore_refusal(selected_message_ids(window_id)).then((ids) => ids ?? []), route: (invocation) => router.route(invocation) });
 const bridge_reads = create_bridge_reads({ api: messenger as unknown as ReadsApi, read_settings: async () => (await config_store.read()).settings, address_books_granted: () => messenger.permissions.contains({ permissions: [ADDRESS_BOOKS_PERMISSION] }) });
 const bridge_drafts = create_bridge_drafts({ api: messenger as unknown as DraftsApi, read_settings: async () => (await config_store.read()).settings, timers: { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) } });
 const bridge_acts = create_bridge_acts({ api: handler_api as unknown as ActsApi, read_settings: async () => (await config_store.read()).settings, request_confirm: (request) => confirm.request_confirm(request), target_window: () => last_focused_main_window() });

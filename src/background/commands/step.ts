@@ -13,6 +13,7 @@ export const step: CommandGroup = {
     commands: {
         ...needing("message", {
             "step.message": {
+                cli_closed: "it steps the list of a message window, and a run reaches only the main window",
                 runs_in: "background",
                 label: "Step to the next or previous message",
                 intent: "Show the next or previous message of the window's list.",

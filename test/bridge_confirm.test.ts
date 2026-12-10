@@ -173,7 +173,7 @@ test("no bridge frame or registry command can answer the prompt", async () => {
         [],
     );
     const routed: unknown[] = [];
-    const bridge = create_bridge_run({ target_window: async () => WINDOW, route: async (invocation) => void routed.push(invocation) });
+    const bridge = create_bridge_run({ target_window: async () => WINDOW, selected_message_ids: async () => [], route: async (invocation) => void routed.push(invocation) });
     for (const text of ["confirm.answer yes", "confirm yes", "y"]) assert.equal((await bridge.run(text)).ok, false, text);
     assert.deepEqual(routed, []);
 });
