@@ -61,8 +61,18 @@ export function create_focus_record(api: FocusRecordApi) {
             if (api.session === undefined) return;
             queue(async () => {
                 const entries = await read();
-                if (entries.some((entry) => entry.id === window_id)) await write(entries.filter((entry) => entry.id !== window_id));
+                const gone = entries.find((entry) => entry.id === window_id);
+                if (gone === undefined) return;
+                // The newest compose window closing drops the older compose entries too: a compose command then refuses for several windows, as it always did, and never picks an older one.
+                const newest_of_type = gone.type === COMPOSE_WINDOW_TYPE && entries.find((entry) => entry.type === gone.type) === gone;
+                await write(entries.filter((entry) => entry.id !== window_id && !(newest_of_type && entry.type === gone.type)));
             });
+        },
+        /** The newest recorded window of the given types, when it is still open and of that type. An older entry never stands in for a closed newest one, so the caller falls back to its own lookup. */
+        async newest(types: readonly string[]): Promise<number | undefined> {
+            await writes;
+            const entry = (await read()).find((each) => types.includes(each.type));
+            return entry !== undefined && (await open_type_of(entry.id)) === entry.type ? entry.id : undefined;
         },
         /** The recorded windows of the given types that are still open and still of that type, the last focused first. A closed window whose removal event was missed is skipped and never throws. */
         async recent(types: readonly string[]): Promise<number[]> {
