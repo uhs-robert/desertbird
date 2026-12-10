@@ -368,7 +368,7 @@ const last_focused_main_window = async (): Promise<number | undefined> => {
     return window?.id !== undefined && window.type === "normal" ? window.id : undefined;
 };
 // The ids of the messages selected in the front tab of a main window, all pages of the list, or the message a message tab shows. Read once per `run`.
-type SelectionApi = { tabs: { query(query: { windowId: number; active: true }): Promise<{ id?: number }[]> }; messageDisplay: { getDisplayedMessages(tab_id: number): Promise<{ id: number }[]> }; mailTabs: { query(query: { windowId: number; active: true }): Promise<{ id?: number }[]>; getSelectedMessages(tab_id: number): Promise<{ id: string | null; messages: { id: number }[] }> }; messages: { continueList(list_id: string): Promise<{ id: string | null; messages: { id: number }[] }> } };
+type SelectionApi = { tabs: { query(query: { windowId: number; active: true }): Promise<{ id?: number; type?: string }[]> }; messageDisplay: { getDisplayedMessages(tab_id: number): Promise<{ id: number }[]> }; mailTabs: { query(query: { windowId: number; active: true }): Promise<{ id?: number }[]>; getSelectedMessages(tab_id: number): Promise<{ id: string | null; messages: { id: number }[] }> }; messages: { continueList(list_id: string): Promise<{ id: string | null; messages: { id: number }[] }> } };
 const selected_message_ids = async (window_id: number): Promise<number[]> => {
     const api = messenger as unknown as SelectionApi;
     const [tab] = await api.mailTabs.query({ windowId: window_id, active: true });
@@ -410,6 +410,12 @@ const bridge_run = create_bridge_run({
         if (!messenger.pages) throw new Error("the pages Experiment is not loaded");
         await messenger.pages.act(args);
     },
+    start_in_list: async (args) => {
+        if (!messenger.keys) throw new Error("the keys Experiment is not loaded");
+        await messenger.keys.act(args);
+    },
+    // A mail tab reports its own type. Every other tab, a message tab included, reports another.
+    front_tab_is_mail: async (window_id) => (await ignore_refusal((messenger as unknown as SelectionApi).tabs.query({ windowId: window_id, active: true })))?.[0]?.type === "mail",
     selected_message_ids: (window_id) => ignore_refusal(selected_message_ids(window_id)).then((ids) => ids ?? []),
     route: (invocation) => router.route(invocation),
 });

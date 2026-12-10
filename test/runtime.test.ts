@@ -1092,6 +1092,94 @@ test("a dot after m z t or u runs nothing, even after a repeatable command", () 
     }
 });
 
+test("keys.act moves the list as its key does and reports no command to the background", () => {
+    const { windows, emitted, runtime } = setup();
+    runtime.install(tree());
+    assert.equal(runtime.act(7, "motion.down"), true);
+    assert.equal(runtime.act(7, "motion.down"), true);
+    assert.equal(windows[0]!.selected, 2);
+    assert.equal(runtime.act(7, "motion.bottom"), true);
+    assert.equal(windows[0]!.selected, 9);
+    assert.equal(runtime.act(7, "motion.top"), true);
+    assert.equal(runtime.act(7, "motion.up"), true);
+    assert.equal(windows[0]!.selected, 0);
+    assert.deepEqual(emitted, []);
+});
+
+test("keys.act visual.toggle and the keys share one visual state, and the mode label follows", () => {
+    const { windows, modes, runtime } = setup();
+    runtime.install(tree());
+    const window = windows[0]!;
+    window.selected = 2;
+    assert.equal(runtime.act(7, "visual.toggle"), true);
+    assert.deepEqual(modes, ["visual"]);
+    assert.equal(window.marked_mode, "visual");
+    press(window, "j");
+    assert.equal(runtime.act(7, "motion.down"), true);
+    assert.deepEqual(window.range, [2, 4], "a key and a run extend the one range");
+    press(window, "v");
+    assert.deepEqual(modes, ["visual", "normal"], "the key ends the mode the run began");
+    runtime.act(7, "motion.down");
+    assert.deepEqual([window.range, window.selected], [[2, 4], 5], "visual mode is off and the range is a pick, so a motion moves only the cursor");
+    press(window, "v");
+    assert.equal(runtime.act(7, "visual.toggle"), true);
+    assert.deepEqual(modes, ["visual", "normal", "visual", "normal"], "the run ends the mode a key began");
+});
+
+test("keys.act select.toggle picks a row and ends visual mode as Space does", () => {
+    const { windows, runtime } = setup();
+    runtime.install(tree());
+    const window = windows[0]!;
+    window.selected = 2;
+    runtime.act(7, "select.toggle");
+    runtime.act(7, "motion.down");
+    assert.deepEqual([window.chosen, window.selected], [[2], 3], "in a pick a motion moves only the cursor");
+    runtime.act(7, "visual.toggle");
+    runtime.act(7, "motion.down");
+    runtime.act(7, "select.toggle");
+    assert.deepEqual(window.chosen, [2, 3, 4], "Space in visual mode leaves it and keeps the range");
+});
+
+test("keys.act never changes what . repeats", () => {
+    const { windows, runtime } = setup();
+    runtime.install(tree());
+    press(windows[0]!, "j");
+    runtime.act(7, "motion.bottom");
+    windows[0]!.selected = 0;
+    press(windows[0]!, ".");
+    assert.equal(windows[0]!.selected, 1, "the dot repeats the key j, not the run");
+    press(windows[0]!, "v");
+    runtime.act(7, "select.toggle");
+    windows[0]!.selected = 0;
+    press(windows[0]!, ".");
+    assert.equal(windows[0]!.selected, 1, "a run that leaves visual mode does not clear the dot");
+});
+
+test("keys.act refuses and runs nothing for an unknown window, before the first install, after shutdown, and with another tab in front", () => {
+    const { windows, runtime } = setup();
+    assert.equal(runtime.act(7, "motion.down"), false, "no install yet: no window is hooked");
+    runtime.install(tree());
+    assert.equal(runtime.act(99, "motion.down"), false);
+    windows[0]!.in_mail_tab = false;
+    assert.equal(runtime.act(7, "motion.down"), false);
+    assert.equal(windows[0]!.selected, 0);
+    windows[0]!.in_mail_tab = true;
+    runtime.shutdown();
+    assert.equal(runtime.act(7, "motion.down"), false, "after shutdown the window is unhooked");
+    assert.equal(windows[0]!.selected, 0);
+});
+
+test("keys.act ends visual mode when the list changed under it, as a key does", () => {
+    const { windows, runtime } = setup();
+    runtime.install(tree());
+    const window = windows[0]!;
+    window.selected = 2;
+    runtime.act(7, "visual.toggle");
+    window.view = {};
+    runtime.act(7, "motion.down");
+    assert.equal(window.range, null, "a rebuilt list ended the mode, so the motion moved one row");
+});
+
 test("visual mode: motions extend the range and a background command acts on it once", () => {
     const { windows, emitted, runtime } = setup();
     runtime.install(tree());

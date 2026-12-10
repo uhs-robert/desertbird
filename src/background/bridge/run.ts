@@ -3,8 +3,8 @@
 import type { CommandDef } from "../../../vendor/desertfox/command.ts";
 import { check_args } from "../../../vendor/desertfox/registry/check_args.ts";
 import { parse_command_line } from "../../../vendor/desertfox/registry/command_line.ts";
-import { PAGES_ACT_IDS } from "../../shared/protocol.ts";
-import type { ComposewinActArgs, JsonValue, KeysInvocation, PagesActArgs } from "../../shared/protocol.ts";
+import { KEYS_ACT_IDS, PAGES_ACT_IDS } from "../../shared/protocol.ts";
+import type { ComposewinActArgs, JsonValue, KeysActArgs, KeysInvocation, PagesActArgs } from "../../shared/protocol.ts";
 import { GROUPS, registry } from "../commands/index.ts";
 import type { ComposeTarget } from "./compose_target.ts";
 import type { MessageTarget } from "./message_target.ts";
@@ -25,7 +25,10 @@ const NEVER_IDS: readonly string[] = ["compose.send", "search.message", "search.
 // The chrome commands of a compose window the bridge may start, each through `composewin.act`. A changed draft still gets Thunderbird's own prompt on close.
 const COMPOSE_ACTIONS: Readonly<Record<string, ComposewinActArgs["action"]>> = { "compose.focus": "focus", "compose.close": "close" };
 // The reading commands of a shown message the bridge may start, each through `pages.act`. The verb answers nothing, so a find step tells no one whether text matched.
-const MESSAGE_ACTIONS: ReadonlySet<string> = new Set(PAGES_ACT_IDS);
+const MESSAGE_ACTIONS: ReadonlySet<string> = new Set(PAGES_ACT_IDS.filter((id) => id.startsWith("message.")));
+// The chrome commands of the front tab of the main window: motions and selection in the mail tab through `keys.act`, and the page scrolls of any other tab through `pages.act`. Which tab is in front is no mail data, so a wrong tab gets a fixed refusal.
+const MAIL_TAB_ACTIONS: ReadonlySet<string> = new Set(KEYS_ACT_IDS);
+const PAGE_TAB_ACTIONS: ReadonlySet<string> = new Set(PAGES_ACT_IDS.filter((id) => id.startsWith("page.")));
 // Commands that open an address taken from mail or typed by the caller.
 const OPENS_URL_IDS: readonly string[] = ["hint.pick", "msg.open", "msg.unsubscribe", "app.open_page", "help.open", "options.open"];
 
@@ -69,8 +72,12 @@ export interface BridgeRunDeps {
     draft_in_progress(): boolean;
     /** Starts a field jump or close in the compose window through `composewin.act`. It throws when the window is gone. */
     start_in_compose(args: ComposewinActArgs): Promise<void>;
-    /** Runs one reading action in the message of that window through `pages.act`. It throws when the window is gone or shows no readable message. */
+    /** Runs one reading action through `pages.act`: in the message of that window, or for a `page.*` id in the page of its front tab. It throws when the window is gone or shows nothing to act on. */
     start_in_message(args: PagesActArgs): Promise<void>;
+    /** Runs one motion or selection command in the thread list of that window through `keys.act`. It throws when the window is gone, not hooked or has no thread list in front. */
+    start_in_list(args: KeysActArgs): Promise<void>;
+    /** Whether the front tab of that window is the mail tab. False when it cannot be read. */
+    front_tab_is_mail(window_id: number): Promise<boolean>;
     /** The ids of the messages selected in that window, read once per `run`. Empty when nothing is selected or the window has no list. */
     selected_message_ids(window_id: number): Promise<number[]>;
     /** Runs one checked invocation through the router. It throws on a refusal or a failure. */
@@ -85,8 +92,8 @@ const DRAFT_BUSY = "a draft is being saved, try again in a moment";
 function refusal_for(command: CommandDef & { cli_closed?: string }): string | undefined {
     if (never_listed(command.id)) return `${command.id} never runs through the bridge`;
     if (command.cli_closed !== undefined) return `${command.id} is closed to the bridge: ${command.cli_closed}`;
-    // A chrome command runs on a key in the window, and the background has no verb to start it, except the compose and message actions.
-    if (command.runs_in !== "background" && !Object.hasOwn(COMPOSE_ACTIONS, command.id) && !MESSAGE_ACTIONS.has(command.id)) return `${command.id} runs on a key in the mail window and cannot run through the bridge`;
+    // A chrome command runs on a key in the window, and the background has no verb to start it, except the compose, message and front tab actions.
+    if (command.runs_in !== "background" && !Object.hasOwn(COMPOSE_ACTIONS, command.id) && !MESSAGE_ACTIONS.has(command.id) && !MAIL_TAB_ACTIONS.has(command.id) && !PAGE_TAB_ACTIONS.has(command.id)) return `${command.id} runs on a key in the mail window and cannot run through the bridge`;
     return undefined;
 }
 
@@ -121,6 +128,21 @@ export function create_bridge_run(deps: BridgeRunDeps) {
         return { ok: true };
     }
 
+    // A motion needs the mail tab in front and a page scroll needs another tab. Both go to the main window the focus record names, so a compose or message window in front does not hide it.
+    async function run_in_front_tab(id: string): Promise<BridgeAnswer> {
+        const window_id = await deps.target_window();
+        if (window_id === undefined) return refuse("no mail window is open");
+        const wants_mail = MAIL_TAB_ACTIONS.has(id);
+        if ((await deps.front_tab_is_mail(window_id)) !== wants_mail) return refuse(wants_mail ? "the front tab is not the mail tab" : "the front tab is the mail tab");
+        try {
+            if (wants_mail) await deps.start_in_list({ windowId: window_id, id: id as KeysActArgs["id"] });
+            else await deps.start_in_message({ windowId: window_id, id: id as PagesActArgs["id"] });
+        } catch {
+            return refuse(`${id} failed`);
+        }
+        return { ok: true };
+    }
+
     async function run(command_text: string): Promise<BridgeAnswer> {
         if (command_text.length > MAX_COMMAND_CHARS) return refuse("the command text is too long");
         // A refused command is refused on its first word, before its args are parsed. A quoted first word skips this and is caught after the parse.
@@ -146,6 +168,7 @@ export function create_bridge_run(deps: BridgeRunDeps) {
         if (arg_refusal !== undefined) return refuse(arg_refusal);
         if (command.needs?.includes("compose")) return run_in_compose(command.id, checked.args);
         if (command.runs_in === "message") return run_in_message(command.id);
+        if (MAIL_TAB_ACTIONS.has(command.id) || PAGE_TAB_ACTIONS.has(command.id)) return run_in_front_tab(command.id);
         const window_id = await deps.target_window();
         if (window_id === undefined) return refuse("no mail window is open");
         try {

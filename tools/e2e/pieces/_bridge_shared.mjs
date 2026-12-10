@@ -1,4 +1,4 @@
-// The bridge host setup shared by the bridge pieces (`bridge.mjs`, `bridge.compose.mjs`, `bridge.message.mjs`).
+// The bridge host setup shared by the bridge pieces (`bridge.mjs`, `bridge.compose.mjs`, `bridge.message.mjs`, `bridge.chrome.mjs`).
 
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";

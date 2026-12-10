@@ -173,7 +173,7 @@ test("no bridge frame or registry command can answer the prompt", async () => {
         [],
     );
     const routed: unknown[] = [];
-    const bridge = create_bridge_run({ target_window: async () => WINDOW, compose_window: async () => ({ ok: false, message: "no compose window is open" }), message_window: async () => ({ ok: false, message: "no message window is open" }), draft_in_progress: () => false, start_in_compose: async (args) => void routed.push(args), start_in_message: async (args) => void routed.push(args), selected_message_ids: async () => [], read_settings: async () => ({ bridge_share_tags: false, bridge_share_folders: false, bridge_allow_drafts: false }), route: async (invocation) => void routed.push(invocation) });
+    const bridge = create_bridge_run({ target_window: async () => WINDOW, compose_window: async () => ({ ok: false, message: "no compose window is open" }), message_window: async () => ({ ok: false, message: "no message window is open" }), draft_in_progress: () => false, start_in_compose: async (args) => void routed.push(args), start_in_message: async (args) => void routed.push(args), start_in_list: async (args) => void routed.push(args), front_tab_is_mail: async () => true, selected_message_ids: async () => [], read_settings: async () => ({ bridge_share_tags: false, bridge_share_folders: false, bridge_allow_drafts: false }), route: async (invocation) => void routed.push(invocation) });
     for (const text of ["confirm.answer yes", "confirm yes", "y"]) assert.equal((await bridge.run(text)).ok, false, text);
     assert.deepEqual(routed, []);
 });

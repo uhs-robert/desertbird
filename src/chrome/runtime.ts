@@ -68,6 +68,8 @@ export interface RuntimeDeps<Window extends KeyTarget> {
 
 export interface Runtime {
     install(tree: { version: number; root: unknown }, hold_commands?: readonly string[]): void;
+    /** Runs one motion or selection command in the thread list of the hooked window with that id, as its key does. False, with nothing run, when no hooked window has the id or its front tab is not the mail tab with a list. */
+    act(window_id: number, id: string): boolean;
     shutdown(): void;
 }
 
@@ -313,6 +315,20 @@ export function create_runtime<Window extends KeyTarget>(deps: RuntimeDeps<Windo
             deps.register_window_listener({ on_load_window: hook, on_unload_window: unhook });
             // The registration reports open windows too. Hooking them again is a no-op and covers a host that does not.
             for (const window of deps.open_windows()) hook(window);
+        },
+        act(window_id, id) {
+            const window = [...hooked.keys()].find((each) => deps.window_id_of(each) === window_id);
+            const port = window && !deps.tab_kind_of(window) ? deps.list_port_of(window) : null;
+            if (!window || !port) return false;
+            // A list that changed since the last key ends visual mode and the pick first, as at a key.
+            if (differs(list_view(port), list_seen)) (visual_anchor = -1), (picking = false);
+            // A run from outside is no key, so `.` keeps what the person last ran.
+            const repeat_before = last;
+            run_leaf({ steps: [{ invocation: { id }, runs_in: "chrome" }] } as unknown as TreeLeaf, port, window);
+            last = repeat_before;
+            list_seen = list_view(port);
+            tell_mode(window);
+            return true;
         },
         shutdown() {
             for (const window of [...hooked.keys()]) unhook(window);

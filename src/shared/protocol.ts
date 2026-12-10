@@ -234,7 +234,7 @@ export interface OverlayClosed {
 
 /** The Experiment namespaces and their verbs. A new verb needs a reason in the commit message. */
 export const EXPERIMENT_VERBS = {
-    keys: { functions: ["install"], events: ["onInvocation"] },
+    keys: { functions: ["install", "act"], events: ["onInvocation"] },
     overlay: { functions: ["mount", "unmount", "setModeLabel", "resize", "releaseStartPage"], events: ["onClosed"] },
     hints: { functions: ["pick"], events: ["onDone"] },
     pages: { functions: ["install", "waitForLoad", "find", "act"], events: ["onInvocation"] },
@@ -256,9 +256,20 @@ export const EXPERIMENT_VERBS = {
     menukeys: { functions: ["install"], events: [] },
 } as const;
 
+/** The motion and selection commands the bridge may start in the mail tab of a main window, each the id of a command the key runtime runs from its own table. The schema enum of `keys.act` lists the same ids. */
+export const KEYS_ACT_IDS = ["motion.down", "motion.up", "motion.top", "motion.bottom", "visual.toggle", "select.toggle"] as const;
+
+/** Runs one motion or selection command in the thread list of a window, as its key does. */
+export interface KeysActArgs {
+    windowId: number;
+    id: (typeof KEYS_ACT_IDS)[number];
+}
+
 /** Call and event shapes as the background sees them on `browser.keys`. */
 export interface KeysApi {
     install(args: KeysInstallArgs): Promise<void>;
+    /** Answers nothing. Rejects when no hooked window has that id or its front tab is not the mail tab with a thread list. */
+    act(args: KeysActArgs): Promise<void>;
     onInvocation: { addListener(listener: (event: KeysEvent) => void): void; removeListener(listener: (event: KeysEvent) => void): void };
 }
 
@@ -307,10 +318,10 @@ export interface PagesFindArgs {
     backwards?: boolean | null;
 }
 
-/** The reading actions the bridge may start in a shown message, each the id of a command that runs in the message. The schema enum of `pages.act` lists the same ids. */
-export const PAGES_ACT_IDS = ["message.scroll_down", "message.scroll_up", "message.half_page_down", "message.half_page_up", "message.page_down", "message.page_up", "message.scroll_left", "message.scroll_right", "message.edge_left", "message.edge_right", "message.top", "message.bottom", "message.find_next", "message.find_prev"] as const;
+/** The reading actions the bridge may start in a shown message (`message.*`), or in the front tab of the main window when it is not the mail tab (`page.*`). Each is the id of a command that scrolls or finds. The schema enum of `pages.act` lists the same ids. */
+export const PAGES_ACT_IDS = ["message.scroll_down", "message.scroll_up", "message.half_page_down", "message.half_page_up", "message.page_down", "message.page_up", "message.scroll_left", "message.scroll_right", "message.edge_left", "message.edge_right", "message.top", "message.bottom", "message.find_next", "message.find_prev", "page.scroll_down", "page.scroll_up", "page.half_down", "page.half_up", "page.page_down", "page.page_up", "page.scroll_left", "page.scroll_right", "page.edge_left", "page.edge_right", "page.top", "page.bottom"] as const;
 
-/** Runs one reading action in the message the front tab of a window shows, as its key does. */
+/** Runs one reading action as its key does: in the message the front tab of a window shows, or for a `page.*` id in the page of its front tab. */
 export interface PagesActArgs {
     windowId: number;
     id: (typeof PAGES_ACT_IDS)[number];
@@ -322,7 +333,7 @@ export interface PagesApi {
     waitForLoad(args: PagesWaitForLoadArgs): Promise<void>;
     /** Answers as the page script answers `body.find`, or null when the front tab of the window shows no message body that `pages.js` can read: a mail tab with no message shown, any other tab, a body of another process that has no finder. A feed item's web page answers through Gecko's remote finder. */
     find(args: PagesFindArgs): Promise<BodyFindReply | null>;
-    /** Answers nothing, never whether a find matched. Rejects when no window has that id or its front tab shows no readable message. */
+    /** Answers nothing, never whether a find matched. Rejects when no window has that id, when a `message.*` id meets a front tab with no readable message, or when a `page.*` id meets the mail tab. */
     act(args: PagesActArgs): Promise<void>;
     onInvocation: KeysApi["onInvocation"];
 }
