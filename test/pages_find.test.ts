@@ -643,3 +643,20 @@ test("pages.act rejects with no scroll where no message is shown: a page tab, an
         stop();
     }
 });
+
+test("pages.act find_next answers the same with a match and with none, so the reply shows nothing of the message", async () => {
+    const answers: unknown[] = [];
+    for (const text of [MARKED, "no such word here"]) {
+        const setup = message_setup(false);
+        const fake = fake_body(text);
+        setup.show(fake);
+        const { pages, stop } = await open_pages(setup.window);
+        try {
+            await pages.find({ windowId: 3, pattern: "marker" });
+            answers.push(await pages.act({ windowId: 3, id: "message.find_next" }));
+        } finally {
+            stop();
+        }
+    }
+    assert.deepEqual(answers, [undefined, undefined]);
+});

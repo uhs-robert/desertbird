@@ -118,3 +118,13 @@ test("a draft frame's own compose window neither replaces the record nor erases 
     tracker.removed(9);
     assert.deepEqual(await tracker.target(), { ok: true, window_id: 5 });
 });
+
+test("three compose windows with the newest closed refuse as several, and never fall back to an older record entry", async () => {
+    const app = fake_app({ [MAIN]: "normal", 5: "messageCompose", 6: "messageCompose", 7: "messageCompose" });
+    const tracker = create_tracker(app.api);
+    for (const id of [5, 6, 7]) tracker.focus_changed(id);
+    assert.deepEqual(await tracker.target(), { ok: true, window_id: 7 });
+    delete app.windows[7];
+    tracker.removed(7);
+    assert.deepEqual(await tracker.target(), { ok: false, message: COMPOSE_TARGET_REFUSALS.several });
+});
