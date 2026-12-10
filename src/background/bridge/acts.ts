@@ -40,6 +40,8 @@ export interface BridgeActsDeps {
     request_confirm(request: ConfirmRequest): Promise<ConfirmResult>;
     /** The last focused main window, where a warning about a move `u` cannot undo shows. */
     target_window(): Promise<number | undefined>;
+    /** Whether the main window the prompt mounts in is the front window. The prompt in a window behind a compose or message window goes unseen. */
+    main_window_in_front(): Promise<boolean>;
 }
 
 type Reply = { ok: true; count: number } | { ok: false; message: string };
@@ -54,6 +56,7 @@ export const ACT_REFUSALS = {
     denied: refuse("denied"),
     timed_out: refuse("timed out"),
     busy: refuse("busy"),
+    not_in_front: refuse("the mail window is not in front"),
 } as const;
 
 const CONFIRM_REFUSALS: Record<Exclude<ConfirmResult, "yes">, Reply> = { no: ACT_REFUSALS.denied, timeout: ACT_REFUSALS.timed_out, busy: ACT_REFUSALS.busy };
@@ -143,6 +146,7 @@ export function create_bridge_acts(deps: BridgeActsDeps) {
         const checked = check_fields(request);
         if (checked === undefined) return ACT_REFUSALS.bad_request;
         if (!allows(await deps.read_settings(), checked)) return ACT_REFUSALS.off;
+        if (!(await deps.main_window_in_front())) return ACT_REFUSALS.not_in_front;
         // Every id and the folder are found before the prompt, so a person never approves a list the add-on cannot act on.
         const headers = await Promise.all(checked.ids.map(header_of));
         if (headers.some((header) => header === undefined)) return ACT_REFUSALS.no_such_message;
