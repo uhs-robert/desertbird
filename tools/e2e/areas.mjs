@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 const pieces_dir = join(import.meta.dirname, "pieces");
 
-export const area_names = ["motions", "mail_keys", "threads", "search", "views", "cmdline", "hud", "hints", "visual", "panes", "tabs", "folders", "message_body", "compose", "quick_reply", "own_pages", "mode_label", "theme", "followup", "pages", "web", "zoom", "popup", "context_menu", "start_page"];
+export const area_names = ["motions", "mail_keys", "threads", "search", "views", "cmdline", "hud", "hints", "visual", "panes", "tabs", "folders", "message_body", "compose", "quick_reply", "own_pages", "mode_label", "theme", "followup", "pages", "web", "zoom", "popup", "context_menu", "start_page", "bridge"];
 
 // Key path and command contract: any change here can break any piece.
 const shared_files = [
@@ -24,8 +24,8 @@ export const area_rules = [
   // Docs carry no behavior a piece reads.
   { globs: ["src/**/README.md"], areas: [] },
   { globs: shared_files, areas: area_names },
-  // The bridge serves an outside client, and no piece drives it, so only its unit tests read it.
-  { globs: ["src/background/bridge/**"], areas: [] },
+  // The bridge serves an outside client. The bridge piece drives its `run` path through the DesertFox host and CLI.
+  { globs: ["src/background/bridge/**"], areas: ["bridge"] },
   // Themed hint labels draw in the hint pieces too.
   { globs: ["src/background/theme/themed_hints.ts"], areas: ["theme", "hints"] },
   { globs: ["src/background/theme/**", "src/shared/{follow_theme,follow_ui_style,theme_choice,theme_css,ui_style_fonts,ui_style_names}.ts"], areas: ["theme"] },
