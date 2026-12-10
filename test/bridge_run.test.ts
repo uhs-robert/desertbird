@@ -178,6 +178,14 @@ test("a front tab command reaches the main window and says so when none is open,
     assert.deepEqual(await failing_page.run("page.top"), { ok: false, message: "page.top failed" });
 });
 
+test("a keys.act refusal code maps to its fixed text, and any other failure stays fixed", async () => {
+    const refusing = (code: string) => run_under_test({ start_in_list: () => Promise.reject(new Error(`keys.act: ${code}`)) });
+    assert.deepEqual(await refusing("focus").run("motion.down"), { ok: false, message: "the thread list does not have the focus" });
+    assert.deepEqual(await refusing("mode").run("visual.toggle"), { ok: false, message: "another mode is active" });
+    assert.deepEqual(await refusing("window").run("motion.down"), { ok: false, message: "motion.down failed" });
+    assert.deepEqual(await refusing("other").run("motion.down"), { ok: false, message: "motion.down failed" });
+});
+
 test("a count is not taken: a motion runs once and a repeat belongs to the caller", async () => {
     const { run, started_in_list } = run_under_test();
     assert.deepEqual(await run("motion.down"), { ok: true });

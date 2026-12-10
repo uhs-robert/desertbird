@@ -94,7 +94,9 @@ export function get_keys_api(context: ExtensionContext) {
             install: guard("keys.install", ({ tree, holdCommands }: KeysInstallArgs): void => ensure_runtime(context).install(tree, holdCommands)),
             // The runtime is not started here: a call before the first install, or after a shutdown, has no window to act in and refuses.
             act: guard("keys.act", ({ windowId, id }: KeysActArgs): void => {
-                if (!runtime?.act(windowId, id)) throw new Error("no mail tab with a thread list in that window");
+                // The code is the whole message: the background maps each known code to a fixed text.
+                const answer = runtime?.act(windowId, id) ?? "window";
+                if (answer !== true) throw new Error(answer);
             }),
             onInvocation: new (load_platform().ExtensionCommon.EventManager)({
                 context,

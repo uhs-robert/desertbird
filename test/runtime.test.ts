@@ -1157,15 +1157,15 @@ test("keys.act never changes what . repeats", () => {
 
 test("keys.act refuses and runs nothing for an unknown window, before the first install, after shutdown, and with another tab in front", () => {
     const { windows, runtime } = setup();
-    assert.equal(runtime.act(7, "motion.down"), false, "no install yet: no window is hooked");
+    assert.equal(runtime.act(7, "motion.down"), "window", "no install yet: no window is hooked");
     runtime.install(tree());
-    assert.equal(runtime.act(99, "motion.down"), false);
+    assert.equal(runtime.act(99, "motion.down"), "window");
     windows[0]!.in_mail_tab = false;
-    assert.equal(runtime.act(7, "motion.down"), false);
+    assert.equal(runtime.act(7, "motion.down"), "window");
     assert.equal(windows[0]!.selected, 0);
     windows[0]!.in_mail_tab = true;
     runtime.shutdown();
-    assert.equal(runtime.act(7, "motion.down"), false, "after shutdown the window is unhooked");
+    assert.equal(runtime.act(7, "motion.down"), "window", "after shutdown the window is unhooked");
     assert.equal(windows[0]!.selected, 0);
 });
 
@@ -1174,17 +1174,17 @@ test("keys.act refuses and runs nothing while the folder pane has the focus, or 
     runtime.install(tree());
     const window = windows[0]!;
     window.folder = { rows: 5, selected: 1 };
-    assert.equal(runtime.act(7, "motion.down"), false);
+    assert.equal(runtime.act(7, "motion.down"), "focus");
     assert.equal(window.folder.selected, 1);
     window.folder = null;
     press(window, "i");
-    assert.equal(runtime.act(7, "visual.toggle"), false, "insert mode");
+    assert.equal(runtime.act(7, "visual.toggle"), "mode", "insert mode");
     assert.equal(window.marked_mode, "insert");
     press(window, "Escape");
     window.selected = 0;
     press(window, "e");
     press(window, "r");
-    assert.equal(runtime.act(7, "motion.down"), false, "resize mode");
+    assert.equal(runtime.act(7, "motion.down"), "mode", "resize mode");
     assert.equal(window.selected, 0);
 });
 

@@ -68,8 +68,8 @@ export interface RuntimeDeps<Window extends KeyTarget> {
 
 export interface Runtime {
     install(tree: { version: number; root: unknown }, hold_commands?: readonly string[]): void;
-    /** Runs one motion or selection command in the thread list of the hooked window with that id, as its key does. False, with nothing run, when no hooked window has the id, its front tab is not the mail tab with a list, the folder pane has the focus, or insert or resize mode is active in it. */
-    act(window_id: number, id: string): boolean;
+    /** Runs one motion or selection command in the thread list of the hooked window with that id, as its key does. Otherwise nothing runs and it answers a fixed code: `window` when no hooked window has the id or its front tab is not the mail tab with a list, `focus` when the folder pane has the focus, `mode` when insert or resize mode is active in it. */
+    act(window_id: number, id: string): true | "window" | "focus" | "mode";
     shutdown(): void;
 }
 
@@ -319,8 +319,10 @@ export function create_runtime<Window extends KeyTarget>(deps: RuntimeDeps<Windo
         act(window_id, id) {
             const window = [...hooked.keys()].find((each) => deps.window_id_of(each) === window_id);
             const port = window && !deps.tab_kind_of(window) ? deps.list_port_of(window) : null;
+            if (!window || !port) return "window";
             // The folder pane, insert mode and resize mode take the keys of the window, so a run there would move another list or make a state keys cannot.
-            if (!window || !port || deps.folder_port_of(window) || insert_window === window || resize_window === window) return false;
+            if (deps.folder_port_of(window)) return "focus";
+            if (insert_window === window || resize_window === window) return "mode";
             // A run between two keys of a sequence ends it, as a tab change does.
             matcher?.reset();
             pend(window);
