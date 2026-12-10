@@ -1,4 +1,5 @@
 {
+  "betterbird/bridge/compose": 48,
   "betterbird/bridge/run": 30,
   "betterbird/compose_editor/main": 23,
   "betterbird/compose_editor/window": 42,
@@ -57,6 +58,7 @@
   "betterbird/web/context_menu": 25,
   "betterbird/web/main": 165,
   "betterbird/zoom/main": 73,
+  "thunderbird/bridge/compose": 48,
   "thunderbird/bridge/run": 30,
   "thunderbird/compose_editor/main": 22,
   "thunderbird/compose_editor/window": 3,
