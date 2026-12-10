@@ -55,6 +55,7 @@ export interface ComposeRuntime {
 
 /** What `act` may start from outside the window. Send is left out on purpose: no caller outside the keys may send. */
 export type ComposeAction = "focus" | "close";
+const ACT_LEAVES: Record<ComposeAction, string> = { focus: "compose.focus", close: "compose.close" };
 
 /** The leaves the runtime runs itself. Each other leaf goes to the background. */
 export const COMPOSE_CHROME_IDS = ["compose.focus", "compose.close", "compose.send"] as const;
@@ -182,7 +183,11 @@ export function create_compose_runtime<Window>(deps: ComposeDeps<Window>): Compo
         },
         act(window_id, action, field) {
             const window = [...hooked.keys()].find((each) => deps.window_id_of(each) === window_id);
-            if (window === undefined || !run_chrome_leaf(window, action === "close" ? "compose.close" : "compose.focus", field)) throw new Error("no such compose window or field");
+            const leaf = Object.hasOwn(ACT_LEAVES, action) ? ACT_LEAVES[action] : undefined;
+            if (window === undefined || leaf === undefined) throw new Error("no such compose window or action");
+            // A half-typed sequence in another window ends, as a key in this window ends it, so that window's hud hears the end.
+            if (sequence_window !== window) set_pending(sequence_window, null);
+            if (!run_chrome_leaf(window, leaf, field)) throw new Error("no such field");
         },
         shutdown() {
             for (const window of [...hooked.keys()]) unhook(window);
