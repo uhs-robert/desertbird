@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { check_args } from "../vendor/desertfox/registry/check_args.ts";
 import { summary_problems } from "../vendor/desertfox/registry/summary.ts";
 import { DEFAULT_KEYMAP, GROUPS, registry } from "../src/background/commands/index.ts";
+import { list_bridge_commands, never_listed } from "../src/background/bridge/run.ts";
 import { default_keymap_of } from "../src/background/commands/tab_keymaps.ts";
 
 /** One row per group file: the side it runs on and the command ids it holds. Add a row with each new group. */
@@ -54,7 +55,6 @@ for (const [name, row] of Object.entries(GROUP_TABLE)) {
             const side = row.background_ids?.includes(id) ? "background" : row.chrome_ids?.includes(id) ? "chrome" : row.runs_in;
             assert.equal(command?.runs_in, side, id);
             assert.equal(typeof command?.run, side === "background" ? "function" : "undefined", id);
-            assert.equal(typeof command?.bridge, "boolean", id);
         }
     });
 
@@ -115,25 +115,27 @@ test("the message and compose commands keep their default keys", () => {
     assert.equal(bound_ids.includes("msg.tag") || bound_ids.includes("msg.move"), false);
 });
 
-/** The commands as shipped: their default key, args, side and bridge value. A refactor of the table must keep every row. */
+const cli_closed_of = (id: string) => (registry.get(id) as { cli_closed?: string } | undefined)?.cli_closed;
+
+/** The commands as shipped: their default key, args and side. A refactor of the table must keep every row. */
 const PHASE_1_COMMANDS = [
-    { id: "motion.down", keys: "j", args: undefined, runs_in: "chrome", bridge: true },
-    { id: "motion.up", keys: "k", args: undefined, runs_in: "chrome", bridge: true },
-    { id: "motion.top", keys: "gg", args: undefined, runs_in: "chrome", bridge: true },
-    { id: "motion.bottom", keys: "G", args: undefined, runs_in: "chrome", bridge: true },
-    { id: "repeat.last", keys: ".", args: undefined, runs_in: "chrome", bridge: true },
-    { id: "msg.archive", keys: "a", args: undefined, runs_in: "background", bridge: false },
-    { id: "msg.delete", keys: "dd", args: undefined, runs_in: "background", bridge: false },
-    { id: "msg.reply", keys: "r", args: { to: "sender" }, runs_in: "background", bridge: false },
-    { id: "msg.yank", keys: "yy", args: { field: "content" }, runs_in: "background", bridge: false },
-    { id: "msg.yank", keys: "ys", args: { field: "subject" }, runs_in: "background", bridge: false },
-    { id: "msg.yank", keys: "yf", args: { field: "sender" }, runs_in: "background", bridge: false },
-    { id: "msg.yank", keys: "ya", args: { field: "address" }, runs_in: "background", bridge: false },
-    { id: "msg.yank", keys: "yi", args: { field: "message_id" }, runs_in: "background", bridge: false },
-    { id: "msg.open", keys: "<C-l>", args: undefined, runs_in: "background", bridge: false },
+    { id: "motion.down", keys: "j", args: undefined, runs_in: "chrome" },
+    { id: "motion.up", keys: "k", args: undefined, runs_in: "chrome" },
+    { id: "motion.top", keys: "gg", args: undefined, runs_in: "chrome" },
+    { id: "motion.bottom", keys: "G", args: undefined, runs_in: "chrome" },
+    { id: "repeat.last", keys: ".", args: undefined, runs_in: "chrome" },
+    { id: "msg.archive", keys: "a", args: undefined, runs_in: "background" },
+    { id: "msg.delete", keys: "dd", args: undefined, runs_in: "background" },
+    { id: "msg.reply", keys: "r", args: { to: "sender" }, runs_in: "background" },
+    { id: "msg.yank", keys: "yy", args: { field: "content" }, runs_in: "background" },
+    { id: "msg.yank", keys: "ys", args: { field: "subject" }, runs_in: "background" },
+    { id: "msg.yank", keys: "yf", args: { field: "sender" }, runs_in: "background" },
+    { id: "msg.yank", keys: "ya", args: { field: "address" }, runs_in: "background" },
+    { id: "msg.yank", keys: "yi", args: { field: "message_id" }, runs_in: "background" },
+    { id: "msg.open", keys: "<C-l>", args: undefined, runs_in: "background" },
 ];
 
-test("the phase 1 commands keep their keys, args, side and bridge value", () => {
+test("the phase 1 commands keep their keys, args and side", () => {
     const normal = DEFAULT_KEYMAP.normal ?? {};
     for (const row of PHASE_1_COMMANDS) {
         const binding = normal[row.keys];
@@ -141,7 +143,6 @@ test("the phase 1 commands keep their keys, args, side and bridge value", () => 
         assert.equal(binding.id, row.id);
         assert.deepEqual(binding.args, row.args, row.id);
         assert.equal(registry.get(row.id)?.runs_in, row.runs_in, row.id);
-        assert.equal(registry.get(row.id)?.bridge, row.bridge, row.id);
     }
 });
 
@@ -173,7 +174,7 @@ test("the view keys run the planned commands with the planned args", () => {
     for (const [keys, binding] of Object.entries(planned)) assert.deepEqual(normal[keys], binding, keys);
 });
 
-test("the tab commands keep their keys and bridge values: moving between tabs is harmless, closing one is not", () => {
+test("the tab commands keep their keys and stay open to the bridge", () => {
     const normal = DEFAULT_KEYMAP.normal ?? {};
     const bound = (keys: string) => (normal[keys] as { id: string } | undefined)?.id;
     for (const keys of ["J", "<A-j>", "tn"]) assert.equal(bound(keys), "tab.next", keys);
@@ -186,8 +187,7 @@ test("the tab commands keep their keys and bridge values: moving between tabs is
     assert.deepEqual(normal["tM"], { id: "cmdline.open", args: { text: "tab.move --offset=" }, label: "Move tab by offset" });
     for (const keys of ["<C-j>", "<C-k>", "tf"]) assert.equal(normal[keys], undefined, keys);
     assert.equal(bound("q"), "tab.close");
-    for (const id of ["tab.next", "tab.prev", "tab.switch", "tab.goto", "tab.alternate"]) assert.equal(registry.get(id)?.bridge, true, id);
-    for (const id of ["tab.close", "tab.move"]) assert.equal(registry.get(id)?.bridge, false, id);
+    for (const id of ["tab.next", "tab.prev", "tab.switch", "tab.goto", "tab.alternate", "tab.close", "tab.move"]) assert.equal(cli_closed_of(id), undefined, id);
 });
 
 test("tab.switch takes a typed value, so its default keys are t0, g0 and [T and its validator needs a value", () => {
@@ -221,19 +221,28 @@ test("the message keymap carries the mail keys of the message-capable groups wit
     for (const keys of ["mR", "bt", "bf", "ss", ";;", "<C-x>", "<C-c>", "<C-h>", "zz", "]u", "eM", "eE", "er", "e=", "gi"]) assert.equal(message[keys], undefined, keys);
 });
 
-// Every id here was audited for the bridge: it moves the view or the selection and does no harm doing so. A command newly marked `bridge: true` fails this test until it is reviewed and added. The bridge rules still refuse `repeat.last` and `hint.pick`, and every command that does not run in the background.
-test("the bridge: true set is the audited one", () => {
-    const audited = [
-        "motion.down", "motion.up", "motion.top", "motion.bottom", "repeat.last", "visual.toggle",
-        "filter.set", "search.threads", "sort.set", "pane.toggle",
-        "tab.next", "tab.prev", "tab.switch", "tab.goto", "tab.alternate",
-        "message.scroll_down", "message.scroll_up", "message.half_page_down", "message.half_page_up", "message.page_down", "message.page_up", "message.scroll_left", "message.scroll_right", "message.edge_left", "message.edge_right", "message.top", "message.bottom", "message.find_next", "message.find_prev", "hint.pick", "search.message",
-        "folder.open", "folder.collapse", "mark.jump", "jump.back", "jump.forward",
-        "motion.left", "motion.right", "step.thread_root", "view.reposition", "view.half_page", "thread.fold_all",
-        "step.unread", "step.starred", "step.attachment",
-        "pane.focus", "pane.left", "pane.right", "pane.down", "pane.up",
-        "search.open", "search.next", "search.prev",
+// The ids a program outside Thunderbird can run: not never-listed, not `cli_closed` and run in the background. A command is open unless it gives a reason, so a new command shows up here without anyone asking for it. This test fails until a reviewer reads the new id, decides it is safe with no person at the keys (a `run` asks nobody) and adds it. If it is not safe, give the command a `cli_closed` reason or add it to the never-list in `bridge/run.ts`.
+test("the reachable-ids snapshot is the reviewed one", () => {
+    const reviewed = [
+        "app.get_mail", "app.go_start_page", "filter.by", "filter.set", "folder.collapse", "folder.open",
+        "folder.read_all", "help.whichkey", "jump.back", "jump.forward", "mark.jump", "motion.left",
+        "motion.right", "msg.flag", "msg.read", "msg.remind", "msg.remind_cancel", "msg.save_attachments",
+        "msg.tag", "pane.down", "pane.focus", "pane.left", "pane.resize", "pane.right",
+        "pane.toggle", "pane.up", "search.next", "search.open", "search.prev", "sort.set",
+        "step.attachment", "step.message", "step.starred", "step.thread_root", "step.unread", "tab.alternate",
+        "tab.close", "tab.close_mail", "tab.goto", "tab.move", "tab.next", "tab.prev",
+        "tab.switch", "thread.fold_all", "thread.open_conversation", "view.half_page", "view.reposition", "window.close",
+        "window.close_others", "window.new", "zoom.by", "zoom.set",
     ];
-    const marked = registry.list().filter((command) => (command as { bridge?: boolean }).bridge === true).map((command) => command.id);
-    assert.deepEqual([...marked].sort(), [...audited].sort());
+    const reachable = list_bridge_commands().map((command) => command.id);
+    assert.deepEqual([...reachable].sort(), [...reviewed].sort());
+});
+
+test("every cli_closed is a written reason, and no never-listed command carries one", () => {
+    for (const command of registry.list()) {
+        const reason = cli_closed_of(command.id);
+        if (reason === undefined) continue;
+        assert.ok(typeof reason === "string" && reason.trim().length > 0, command.id);
+        assert.equal(never_listed(command.id), false, `${command.id} is never-listed, so its cli_closed reason is dead text`);
+    }
 });

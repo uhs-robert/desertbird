@@ -9,7 +9,6 @@ import type { CommandGroup } from "./define.ts";
 export const setting_commands: CommandGroup = {
     commands: needing("main", {
         "settings.set": {
-            bridge: false,
             runs_in: "background",
             name: "set",
             label: "Set a setting",
@@ -22,7 +21,6 @@ export const setting_commands: CommandGroup = {
             run: scoped<SettingsApi>((scope, args) => set_setting(scope, args as { name: string; value?: string })),
         },
         "settings.toggle": {
-            bridge: false,
             runs_in: "background",
             name: "toggle",
             label: "Toggle a setting",
@@ -32,7 +30,6 @@ export const setting_commands: CommandGroup = {
             run: scoped<SettingsApi>((scope, args) => toggle_setting(scope, args as { name: string })),
         },
         "settings.unset": {
-            bridge: false,
             runs_in: "background",
             name: "unset",
             label: "Unset a setting",

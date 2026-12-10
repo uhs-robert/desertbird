@@ -9,7 +9,6 @@ const slots = Array.from({ length: QUICK_REPLY_SLOT_COUNT }, (_, index) => index
 export const quick_reply: CommandGroup = {
     commands: needing("message", {
         "msg.reply_with": {
-            bridge: false,
             repeatable: false,
             runs_in: "background",
             label: "Reply with quick reply",

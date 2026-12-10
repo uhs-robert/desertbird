@@ -16,7 +16,7 @@ function run_under_test(options: { window_id?: number | undefined; route?: (invo
     return { run: bridge.run, routed };
 }
 
-const bridge_flag = (id: string) => (registry.get(id) as { bridge?: boolean } | undefined)?.bridge;
+const cli_closed_of = (id: string) => (registry.get(id) as { cli_closed?: string } | undefined)?.cli_closed;
 
 test("a bridge command runs through the router in the last focused main window, with no selection and a count of 1", async () => {
     const { run, routed } = run_under_test();
@@ -35,10 +35,10 @@ test("send, delete, move and the other mail changes are refused before their arg
     assert.deepEqual(routed, []);
 });
 
-test("repeat.last, every hint command, mark.set and msg.undo are refused, whatever their bridge field says", async () => {
+test("repeat.last, every hint command, mark.set and msg.undo are refused, whatever their cli_closed field says", async () => {
     const { run, routed } = run_under_test();
-    assert.equal(bridge_flag("repeat.last"), true, "the never-list must hold even for a bridge: true command");
-    assert.equal(bridge_flag("hint.pick"), true);
+    assert.equal(cli_closed_of("repeat.last"), undefined, "the never-list must hold even for an open command");
+    assert.equal(cli_closed_of("hint.pick"), undefined);
     for (const id of ["repeat.last", "hint.pick", "mark.set", "msg.undo"]) assert.deepEqual(await run(id), { ok: false, message: `${id} never runs through the bridge` });
     assert.deepEqual(routed, []);
 });
@@ -52,19 +52,31 @@ test("the clipboard group and the commands that open an address never run", asyn
     for (const id of ["config.reload", "settings.set", "native.call", "permissions.request", "clipboard.read", "hint.any"]) assert.ok(never_listed(id), id);
 });
 
-test("every never-listed and every bridge: false command is refused and reaches no router", async () => {
+test("every never-listed and every cli_closed command is refused and reaches no router", async () => {
     const { run, routed } = run_under_test();
     for (const command of registry.list()) {
-        if (!never_listed(command.id) && bridge_flag(command.id) === true) continue;
+        if (!never_listed(command.id) && cli_closed_of(command.id) === undefined) continue;
         const answer = await run(command.id);
         assert.equal(answer.ok, false, command.id);
     }
     assert.deepEqual(routed, []);
 });
 
-test("a bridge: false command names the bridge field in its refusal", async () => {
-    const { run } = run_under_test();
-    assert.deepEqual(await run("notify.toggle"), { ok: false, message: "notify.toggle is not allowed through the bridge" });
+test("a cli_closed command names its reason in its refusal, and the never-list answers first", async () => {
+    const { run, routed } = run_under_test();
+    const reason = cli_closed_of("notify.toggle");
+    assert.ok(reason);
+    assert.deepEqual(await run("notify.toggle"), { ok: false, message: `notify.toggle is closed to the bridge: ${reason}` });
+    assert.deepEqual(await run("msg.copy"), { ok: false, message: "msg.copy never runs through the bridge" });
+    assert.deepEqual(routed, []);
+});
+
+test("an open background command runs, and tab.move takes only a tab number", async () => {
+    const { run, routed } = run_under_test();
+    assert.deepEqual(await run("msg.read"), { ok: true });
+    assert.equal((await run("tab.move Inbox")).ok, false);
+    assert.deepEqual(await run("tab.move 2"), { ok: true });
+    assert.deepEqual(routed.map((invocation) => invocation.command), ["msg.read", "tab.move"]);
 });
 
 test("a chrome or message command is refused: the background cannot start a key command", async () => {

@@ -500,7 +500,7 @@ test("compose.edit_external is :edit, runs in the background and never on the br
     const command = registry.get("compose.edit_external");
     assert.equal(registry.find("edit"), command);
     assert.equal(command?.runs_in, "background");
-    assert.equal((command as { bridge?: boolean } | undefined)?.bridge, false);
+    assert.ok((command as { cli_closed?: string } | undefined)?.cli_closed);
 });
 
 function router_with(open: (window_id: number) => Promise<void>) {

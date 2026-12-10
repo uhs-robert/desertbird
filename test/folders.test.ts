@@ -9,6 +9,7 @@ import { start_jump_history } from "../src/background/handlers/jump_history.ts";
 import { create_router } from "../src/background/router.ts";
 import type { RouterApi } from "../src/background/router.ts";
 import { fake_api } from "./fake_api.ts";
+import { never_listed } from "../src/background/bridge/run.ts";
 
 const folder = (account: string, path: string, special?: string): MailFolder => ({ id: `${account}:${path}`, accountId: account, path, ...(special && { specialUse: [special] }) });
 const FOLDERS = [folder("a1", "/Inbox", "inbox"), folder("a1", "/Trash", "trash"), folder("a2", "/Inbox", "inbox"), folder("a2", "/Trash", "trash"), folder("a2", "/Archives", "archives"), folder("a1", "/Work/Plans")];
@@ -85,9 +86,8 @@ test("m p stays unbound in the default keymap and g p holds the Thunderbird page
     assert.equal(normal.children["m"]?.children?.["p"], undefined);
 });
 
-test("the bridge flags are folder.open, jump.* and mark.jump true, mark.set false", () => {
-    const flag = (id: string) => (registry.get(id) as unknown as { bridge: boolean }).bridge;
-    assert.deepEqual(["folder.open", "jump.back", "jump.forward", "mark.jump", "mark.set"].map(flag), [true, true, true, true, false]);
+test("folder.open, jump.* and mark.jump reach the bridge, mark.set does not", () => {
+    assert.deepEqual(["folder.open", "jump.back", "jump.forward", "mark.jump", "mark.set"].map((id) => !never_listed(id)), [true, true, true, true, false]);
 });
 
 test("folder.open uses the shown folder's account first", async () => {

@@ -6,7 +6,6 @@ import type { CommandGroup } from "./define.ts";
 export const attachments: CommandGroup = {
     commands: needing("message", {
         "msg.save_attachments": {
-            bridge: false,
             runs_in: "background",
             label: "Save attachments",
             intent: "Save the attachments to a Downloads folder. Nothing is opened.",

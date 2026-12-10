@@ -8,7 +8,6 @@ import type { CommandGroup } from "./define.ts";
 export const snooze: CommandGroup = {
     commands: needing("message", {
         "msg.snooze": {
-            bridge: false,
             repeatable: false,
             runs_in: "background",
             label: "Snooze",

@@ -10,10 +10,9 @@ const FOLDER_PARAM = { name: "folder", type: "string", main: true, values: { fro
 
 export const messages: CommandGroup = {
     commands: needing("message", {
-        "msg.archive": { bridge: false, runs_in: "background", label: "Archive", intent: "Archive the selected messages. A count archives that many rows from the current one.", count: "repeat", run: scoped<TrashApi>(archive) },
-        "msg.delete": { bridge: false, runs_in: "background", label: "Delete", intent: "Move the selected messages to Trash. A count deletes that many rows from the current one.", count: "repeat", run: scoped<TrashApi>(delete_messages) },
+        "msg.archive": { runs_in: "background", label: "Archive", intent: "Archive the selected messages. A count archives that many rows from the current one.", count: "repeat", run: scoped<TrashApi>(archive) },
+        "msg.delete": { runs_in: "background", label: "Delete", intent: "Move the selected messages to Trash. A count deletes that many rows from the current one.", count: "repeat", run: scoped<TrashApi>(delete_messages) },
         "msg.read": {
-            bridge: false,
             keeps_selection: true,
             runs_in: "background",
             label: "Read state",
@@ -23,17 +22,15 @@ export const messages: CommandGroup = {
             run: scoped<TrashApi>(set_read),
         },
         "folder.read_all": {
-            bridge: false,
             runs_in: "background",
             needs: ["list"],
             label: "Mark folder read",
             intent: "Mark every message in the shown folder read.",
             run: scoped(read_all),
         },
-        "msg.flag": { bridge: false, keeps_selection: true, runs_in: "background", label: "Flag", intent: "Star the selected messages, or clear the star. The first message decides which.", run: scoped(toggle_flag) },
-        "msg.junk": { bridge: false, keeps_selection: true, runs_in: "background", label: "Junk", intent: "Mark the selected messages as junk without moving them. The first message decides between junk and not junk.", run: scoped(toggle_junk) },
+        "msg.flag": { keeps_selection: true, runs_in: "background", label: "Flag", intent: "Star the selected messages, or clear the star. The first message decides which.", run: scoped(toggle_flag) },
+        "msg.junk": { keeps_selection: true, runs_in: "background", label: "Junk", intent: "Mark the selected messages as junk without moving them. The first message decides between junk and not junk.", run: scoped(toggle_junk) },
         "msg.tag": {
-            bridge: false,
             keeps_selection: true,
             runs_in: "background",
             name: "tag",
@@ -43,7 +40,6 @@ export const messages: CommandGroup = {
             run: scoped(toggle_tag),
         },
         "msg.move": {
-            bridge: false,
             repeatable: false,
             runs_in: "background",
             name: "move",
@@ -53,7 +49,6 @@ export const messages: CommandGroup = {
             run: scoped(move_messages),
         },
         "msg.copy": {
-            bridge: false,
             keeps_selection: true,
             repeatable: false,
             runs_in: "background",

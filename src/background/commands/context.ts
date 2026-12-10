@@ -7,7 +7,7 @@ import type { CommandGroup } from "./define.ts";
 export const context: CommandGroup = {
     commands: needing("main", {
         "context.menu": {
-            bridge: false,
+            cli_closed: "it opens a native menu that waits for a person, and its items include delete and move",
             runs_in: "background",
             label: "Context menu",
             intent: "Open the context menu of what has the focus.",

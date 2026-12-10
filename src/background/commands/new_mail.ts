@@ -7,7 +7,7 @@ import type { NotificationsApi } from "../notify.ts";
 export const new_mail: CommandGroup = {
     commands: needing("tab", {
         "notify.toggle": {
-            bridge: false,
+            cli_closed: "it changes a stored setting and would silence new mail notices from outside",
             runs_in: "background",
             label: "Toggle new-mail notifications",
             intent: "Turn desktop notifications for new mail on or off. They are off by default.",

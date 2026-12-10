@@ -6,18 +6,17 @@ import type { CommandGroup } from "./define.ts";
 export const compose: CommandGroup = {
     commands: needing("message", {
         "msg.reply": {
-            bridge: false,
             runs_in: "background",
             label: "Reply",
             intent: "Reply to the sender, to all, or to the list.",
             params: [{ name: "to", type: "enum", values: ["sender", "all", "list"], default: "sender", short: { all: "a", list: "l" }, description: { all: "Reply to every recipient.", list: "Reply to the mailing list." } }],
             run: scoped(reply),
         },
-        "msg.forward": { bridge: false, runs_in: "background", label: "Forward", intent: "Forward the selected message.", run: scoped(forward) },
-        "msg.new": { bridge: false, runs_in: "background", needs: ["main"], label: "New message", intent: "Write a new message.", run: scoped(new_message) },
+        "msg.forward": { runs_in: "background", label: "Forward", intent: "Forward the selected message.", run: scoped(forward) },
+        "msg.new": { runs_in: "background", needs: ["main"], label: "New message", intent: "Write a new message.", run: scoped(new_message) },
         // Ctrl+E in the compose body runs it through the compose script. It has no key in the mail window, which has no message being written.
         "compose.edit_external": {
-            bridge: false,
+            cli_closed: "it starts an external program and needs a compose window the bridge does not target",
             runs_in: "background",
             needs: ["compose"],
             name: "edit",
@@ -27,7 +26,7 @@ export const compose: CommandGroup = {
         },
         // A save keeps the window open and leaves the text where it is.
         "compose.save": {
-            bridge: false,
+            cli_closed: "it needs a compose window the bridge does not target, and the draft frame saves drafts",
             runs_in: "background",
             needs: ["compose"],
             name: "save",
@@ -37,7 +36,6 @@ export const compose: CommandGroup = {
         },
         // The three below run in the chrome runtime of the compose window (`composewin`), which takes the leaf from its fixed table.
         "compose.focus": {
-            bridge: false,
             runs_in: "chrome",
             needs: ["compose"],
             label: "Go to field",
@@ -45,9 +43,8 @@ export const compose: CommandGroup = {
             params: [{ name: "field", type: "enum", values: ["to", "cc", "bcc", "subject", "body"], description: { to: "Go to the To field.", cc: "Go to the Cc field and show its row.", bcc: "Go to the Bcc field and show its row.", subject: "Go to the subject.", body: "Go to the message body." } }],
         },
         // Thunderbird's own close command, so a changed draft asks to save. `windows.remove` would drop it with no prompt (measured).
-        "compose.close": { bridge: false, runs_in: "chrome", needs: ["compose"], label: "Close", intent: "Close the compose window. Thunderbird asks first when the draft has unsaved changes." },
+        "compose.close": { runs_in: "chrome", needs: ["compose"], label: "Close", intent: "Close the compose window. Thunderbird asks first when the draft has unsaved changes." },
         "compose.send": {
-            bridge: false,
             runs_in: "chrome",
             needs: ["compose"],
             label: "Send",

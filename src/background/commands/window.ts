@@ -6,9 +6,8 @@ import type { CommandGroup } from "./define.ts";
 // The `W` keys. A compose window gets none of them: `COMPOSE_COMMANDS` leaves them out, so `q` there keeps Thunderbird's save prompt. A message window gets `Wn` and `Wc` but no `Wo`, which needs the tab bar.
 export const window_commands: CommandGroup = {
     commands: {
-        "window.new": { bridge: false, runs_in: "background", needs: ["main"], label: "New window", intent: "Open a new main window, as Thunderbird shows it by default.", repeatable: false, run: scoped<WindowApi>(new_window) },
+        "window.new": { runs_in: "background", needs: ["main"], label: "New window", intent: "Open a new main window, as Thunderbird shows it by default.", repeatable: false, run: scoped<WindowApi>(new_window) },
         "window.close": {
-            bridge: false,
             runs_in: "background",
             needs: ["main", "app.appCloseWindow"],
             label: "Close window",
@@ -17,7 +16,6 @@ export const window_commands: CommandGroup = {
             run: scoped<WindowApi>(close_window),
         },
         "window.close_others": {
-            bridge: false,
             runs_in: "background",
             needs: ["main", "tab", "app.appCloseWindow"],
             label: "Close other windows",

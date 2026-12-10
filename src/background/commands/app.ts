@@ -7,7 +7,7 @@ import type { MainWindowApi } from "../handlers/tabs.ts";
 import { needing, scoped } from "./define.ts";
 import type { CommandGroup } from "./define.ts";
 
-// `msg.undo` reverses DesertBird's own changes from its undo log, never Thunderbird's: Thunderbird records no step for an API change, and mixing the two stacks would undo in the wrong order. It and the two commands that open a tab or a window change mail or open pages, so `bridge` is false. The pane commands only move the focus.
+// `msg.undo` reverses DesertBird's own changes from its undo log, never Thunderbird's: Thunderbird records no step for an API change, and mixing the two stacks would undo in the wrong order.
 // The relative pair `pane.left` and `pane.right` step by pane order. `pane.down` and `pane.up` go by position on screen, on `e j` and `e k`. The pair sit on `H` and `L`, `<A-h>` and `<A-l>`, and on `e h` and `e l` under the `e` prefix of the pane keys. Each stops at the edge and never wraps. The fixed jumps are `g f`, `g e`, `e e` and `e m`.
 const PANE_CHORDS = {
     H: { id: "pane.left", label: "Pane left" },
@@ -25,7 +25,6 @@ const MESSAGE_ACTIONS = {
 export const app: CommandGroup = {
     commands: needing("message", {
         "msg.undo": {
-            bridge: false,
             repeatable: false,
             runs_in: "background",
             name: "undo",
@@ -35,7 +34,6 @@ export const app: CommandGroup = {
             run: scoped<UndoApi>(undo),
         },
         "thread.open_conversation": {
-            bridge: false,
             runs_in: "background",
             label: "Open the conversation",
             intent: "Open the conversation view of the selected message.",
@@ -43,7 +41,6 @@ export const app: CommandGroup = {
             run: scoped<AppHandlerApi>(open_conversation),
         },
         "app.get_mail": {
-            bridge: false,
             runs_in: "background",
             name: "fetch",
             label: "Fetch new mail",
@@ -53,7 +50,6 @@ export const app: CommandGroup = {
             run: scoped<AppHandlerApi>(get_mail),
         },
         "app.open_page": {
-            bridge: false,
             runs_in: "background",
             label: "Open a Thunderbird page",
             intent: "Open a Thunderbird page, or switch to its open tab.",
@@ -63,7 +59,6 @@ export const app: CommandGroup = {
         },
         // The Experiment verb is `startpage.goStartPage`, not `app.appCommand`: `experiment/app.js` has no room for the name.
         "app.go_start_page": {
-            bridge: false,
             runs_in: "background",
             name: "startpage",
             label: "Show the start page",
@@ -72,7 +67,6 @@ export const app: CommandGroup = {
             run: scoped<{ startpage: StartPageApi }>(go_start_page),
         },
         "pane.focus": {
-            bridge: true,
             runs_in: "background",
             label: "Focus a pane",
             intent: "Move the focus to a pane. A hidden pane, or a message pane that shows neither a single message nor the start page, is refused.",
@@ -81,7 +75,6 @@ export const app: CommandGroup = {
             run: scoped<AppHandlerApi>(focus_pane),
         },
         "pane.left": {
-            bridge: true,
             runs_in: "background",
             label: "Focus the pane to the left",
             intent: "Move the focus to the pane left of the focused one. From the message pane it goes to the thread list, from the thread list to the folder pane. It stops at the folder pane, and a hidden folder pane counts as the end.",
@@ -89,7 +82,6 @@ export const app: CommandGroup = {
             run: scoped<AppHandlerApi>(focus_pane_beside("left")),
         },
         "pane.right": {
-            bridge: true,
             runs_in: "background",
             label: "Focus the pane to the right",
             intent: "Move the focus to the pane right of the focused one. From the folder pane it goes to the thread list, from the thread list to the message pane. It stops at the message pane, and a hidden message pane or one with neither a message nor the start page counts as the end.",
@@ -97,7 +89,6 @@ export const app: CommandGroup = {
             run: scoped<AppHandlerApi>(focus_pane_beside("right")),
         },
         "pane.down": {
-            bridge: true,
             runs_in: "background",
             label: "Focus the pane below",
             intent: "Move the focus to the pane below the focused one on screen.",
@@ -105,7 +96,6 @@ export const app: CommandGroup = {
             run: scoped<AppHandlerApi>(focus_pane_beside("down")),
         },
         "pane.up": {
-            bridge: true,
             runs_in: "background",
             label: "Focus the pane above",
             intent: "Move the focus to the pane above the focused one on screen.",
@@ -113,7 +103,6 @@ export const app: CommandGroup = {
             run: scoped<AppHandlerApi>(focus_pane_beside("up")),
         },
         "pane.resize": {
-            bridge: false,
             runs_in: "background",
             label: "Resize the focused pane",
             intent: "Move the border of the focused pane by 24 CSS pixels. A count multiplies the step. A pane that sits between two borders moves the one after it. The size is stored as a drag stores it, so it stays after a restart. `reset` puts both splitters back to their default sizes. It refuses a pane that is hidden, or a layout with no border on that axis, and it never collapses a pane. The resize mode of `e r` types these as `h`, `l`, `j`, `k` and `=`.",
