@@ -7,7 +7,6 @@ import type { CommandGroup } from "./define.ts";
 export const zoom: CommandGroup = {
     commands: needing("main", {
         "zoom.by": {
-            bridge: false,
             runs_in: "background",
             label: "Zoom by",
             intent: "Zoom the message or the page in or out by an amount. A value of 0.1 is ten percent. A count multiplies it. The level stays within 0.3 and 5.",
@@ -17,7 +16,6 @@ export const zoom: CommandGroup = {
             run: scoped<ZoomHandlerApi>(zoom_by),
         },
         "zoom.set": {
-            bridge: false,
             runs_in: "background",
             name: "zoom",
             label: "Set zoom",

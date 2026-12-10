@@ -3,11 +3,10 @@ import type { HintWindowApi } from "../handlers/hint_window.ts";
 import { needing, scoped } from "./define.ts";
 import type { CommandGroup } from "./define.ts";
 
-// `f` in a message document is `hint.pick` of the reading group, which labels the links of the message. This one labels the mail window itself: folders, messages, buttons, tabs and the quick filter. In a page tab it labels the window's controls and those of the tab's own page (calendar, settings, the address book, `about:` pages). A message document and an own page keep `hint.pick`, so the command needs a page tab and not just any tab. The Experiment holds the keys while the labels show, so the key runtime never sees a hint letter. `; f` focuses, `; C` activates like `f`, `; c` opens the context menu of the target and `; y` yanks, so `;` is a prefix and which-key lists the four. Typed as `hint` on the command line, which `; ;` opens with the word in place. `.` never replays it: the pick would replace the action `.` should repeat. A pick selects a row and acts on nothing else, so `bridge` is false.
+// `f` in a message document is `hint.pick` of the reading group, which labels the links of the message. This one labels the mail window itself: folders, messages, buttons, tabs and the quick filter. In a page tab it labels the window's controls and those of the tab's own page (calendar, settings, the address book, `about:` pages). A message document and an own page keep `hint.pick`, so the command needs a page tab and not just any tab. The Experiment holds the keys while the labels show, so the key runtime never sees a hint letter. `; f` focuses, `; C` activates like `f`, `; c` opens the context menu of the target and `; y` yanks, so `;` is a prefix and which-key lists the four. Typed as `hint` on the command line, which `; ;` opens with the word in place. `.` never replays it: the pick would replace the action `.` should repeat.
 export const hints: CommandGroup = {
     commands: needing("list", {
         "hint.window": {
-            bridge: false,
             repeatable: false,
             runs_in: "background",
             name: "hint",

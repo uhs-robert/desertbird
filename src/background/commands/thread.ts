@@ -3,13 +3,12 @@ import type { ThreadViewApi } from "../handlers/thread_view.ts";
 import { needing, scoped } from "./define.ts";
 import type { CommandGroup } from "./define.ts";
 
-// All five move the selection or the fold state of the list and never touch mail, so `bridge` is true. Each reads the rows through the chrome verbs in `needs`.
+// All five move the selection or the fold state of the list and never touch mail, so the bridge may run them. Each reads the rows through the chrome verbs in `needs`.
 export const thread: CommandGroup = {
     commands: needing("list", {
-        "motion.left": { bridge: true, runs_in: "background", label: "Close thread or go to its root", intent: "Close the open thread, or go from a reply to its root.", needs: ["app.viewRows", "app.viewThread"], run: scoped<ThreadViewApi>(move_left) },
-        "motion.right": { bridge: true, runs_in: "background", label: "Open thread or go to its first reply", intent: "Open the closed thread, or go to its first reply.", needs: ["app.viewRows", "app.viewThread"], run: scoped<ThreadViewApi>(move_right) },
+        "motion.left": { runs_in: "background", label: "Close thread or go to its root", intent: "Close the open thread, or go from a reply to its root.", needs: ["app.viewRows", "app.viewThread"], run: scoped<ThreadViewApi>(move_left) },
+        "motion.right": { runs_in: "background", label: "Open thread or go to its first reply", intent: "Open the closed thread, or go to its first reply.", needs: ["app.viewRows", "app.viewThread"], run: scoped<ThreadViewApi>(move_right) },
         "step.thread_root": {
-            bridge: true,
             runs_in: "background",
             label: "Step to a thread root",
             intent: "Select the root of the next or previous thread.",
@@ -19,7 +18,6 @@ export const thread: CommandGroup = {
             run: scoped<ThreadViewApi>(step_thread_root),
         },
         "view.reposition": {
-            bridge: true,
             runs_in: "background",
             label: "Scroll the current row to a place",
             intent: "Scroll the list so the current row sits at a chosen place.",
@@ -28,7 +26,6 @@ export const thread: CommandGroup = {
             run: scoped<ThreadViewApi>(reposition),
         },
         "view.half_page": {
-            bridge: true,
             runs_in: "background",
             label: "Move half a page",
             intent: "Select the row half a page down or up in the thread list.",
@@ -37,7 +34,6 @@ export const thread: CommandGroup = {
             run: scoped<ThreadViewApi>(half_page),
         },
         "thread.fold_all": {
-            bridge: true,
             runs_in: "background",
             label: "Open or close every thread or folder",
             intent: "Open every thread in the list, or close them all. In the folder pane it opens or closes every folder.",

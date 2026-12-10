@@ -6,6 +6,7 @@ import type { MailtoTarget } from "../src/background/list_unsubscribe.ts";
 import { CONFIRM_WINDOW_MS, unsubscribe } from "../src/background/handlers/unsubscribe.ts";
 import { create_router } from "../src/background/router.ts";
 import { fake_api } from "./fake_api.ts";
+import { never_listed } from "../src/background/bridge/run.ts";
 
 test("the parser reads angle brackets, several URIs, comments and folding", () => {
     const parsed = parse_list_unsubscribe("(comment <http://evil.invalid/>) <mailto:leave@list.invalid?subject=unsub>,\r\n <https://list.invalid/u?id=1>");
@@ -115,7 +116,7 @@ test("refusals call nothing: no header, only unsafe links, no selection, several
 
 test("msg.unsubscribe takes no argument and is not replayed by dot", () => {
     const command = registry.get("msg.unsubscribe");
-    assert.equal(command?.bridge, false);
+    assert.ok(never_listed("msg.unsubscribe"));
     assert.equal(command?.params, undefined);
 });
 

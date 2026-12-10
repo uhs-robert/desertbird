@@ -8,11 +8,10 @@ const UNTAGGED_STATES = ["unread", "all", "starred", "toggle_starred", "attachme
 // A sort key names its order because the column alone leaves it open: dates read newest first and every other column reads smallest first.
 const sort_key = (by: string, order: string, label: string) => ({ id: "sort.set", args: { by, order }, label });
 
-// All five change only what the list shows, never mail. `bridge` is true except for `filter.by`.
+// All five change only what the list shows, never mail. The bridge may run all of them.
 export const view: CommandGroup = {
     commands: needing("list", {
         "filter.set": {
-            bridge: true,
             runs_in: "background",
             name: "filter",
             label: "Filter the list",
@@ -41,9 +40,7 @@ export const view: CommandGroup = {
             ],
             run: scoped<ViewApi>(set_filter),
         },
-        // Off the bridge: a filter on the text of a message, then a step, would tell a caller what mail it holds.
         "filter.by": {
-            bridge: false,
             runs_in: "background",
             name: "filter-by",
             label: "Filter by the message",
@@ -67,7 +64,6 @@ export const view: CommandGroup = {
             run: scoped<ViewApi>(filter_by_message),
         },
         "search.threads": {
-            bridge: true,
             runs_in: "background",
             name: "search",
             label: "Search the list",
@@ -76,7 +72,6 @@ export const view: CommandGroup = {
             run: scoped<ViewApi>(search_threads),
         },
         "sort.set": {
-            bridge: true,
             runs_in: "background",
             name: "sort",
             label: "Sort the list",
@@ -113,7 +108,6 @@ export const view: CommandGroup = {
             run: scoped<ViewApi>(set_sort),
         },
         "pane.toggle": {
-            bridge: true,
             runs_in: "background",
             label: "Toggle a pane",
             intent: "Show or hide the message pane or the folder pane.",

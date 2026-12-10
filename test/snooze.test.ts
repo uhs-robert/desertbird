@@ -10,6 +10,7 @@ import { create_snooze_store } from "../src/background/snooze_store.ts";
 import type { SnoozeItem } from "../src/background/snooze_store.ts";
 import { create_router } from "../src/background/router.ts";
 import { fake_alarms, fake_api, fake_storage } from "./fake_api.ts";
+import { never_listed } from "../src/background/bridge/run.ts";
 
 const NOW = new Date(2026, 10, 18, 10, 15);
 const MINUTE = 60_000;
@@ -626,7 +627,7 @@ test("a tick during start does not wake the message twice", async () => {
 test("msg.snooze is registered with its four presets, runs in the background and is not bridge safe", async () => {
     const command = registry.get("msg.snooze");
     assert.equal(command?.runs_in, "background");
-    assert.equal(command?.bridge, false);
+    assert.ok(never_listed("msg.snooze"));
     const { api, calls } = fake_api({ messages: [{ id: 1, headerMessageId: "<a@x>", folder: { accountId: "a1", path: "/INBOX" } }], now: NOW });
     await create_router(registry, api).run({ command: "msg.snooze", args: { until: "someday" }, count: 1, windowId: 3, messageIds: [1] });
     assert.equal(calls.some((call) => call.startsWith("messages.move")), false);

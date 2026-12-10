@@ -8,7 +8,6 @@ const yank_key = (field: string, label: string) => ({ id: "msg.yank", args: { fi
 export const clipboard: CommandGroup = {
     commands: needing("message", {
         "msg.yank": {
-            bridge: false,
             runs_in: "background",
             label: "Yank",
             intent: "Copy a field of the selected message as plain text.",
@@ -24,7 +23,7 @@ export const clipboard: CommandGroup = {
             ],
             run: scoped<ClipboardApi>((scope, args) => yank(scope, args)),
         },
-        "msg.open": { bridge: false, runs_in: "background", label: "Open", intent: "Open the selected message in a tab.", run: scoped<ClipboardApi>(open_message) },
+        "msg.open": { runs_in: "background", label: "Open", intent: "Open the selected message in a tab.", run: scoped<ClipboardApi>(open_message) },
     }),
     normal_keys: {
         yy: yank_key("content", "Message"),

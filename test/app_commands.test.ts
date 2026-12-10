@@ -5,6 +5,7 @@ import { DEFAULT_KEYMAP, UNREPEATABLE_IDS, compile_default_keymap, registry } fr
 import { default_keymap_of } from "../src/background/commands/tab_keymaps.ts";
 import { create_router } from "../src/background/router.ts";
 import type { RouterApi } from "../src/background/router.ts";
+import { never_listed } from "../src/background/bridge/run.ts";
 
 const ok = (id: string, args: Record<string, unknown>) => check_args(registry.get(id)!, args).ok;
 
@@ -50,7 +51,7 @@ test("the app keys bind their commands and add no warning, and u undoes", () => 
 });
 
 test("msg.undo changes mail, so the bridge refuses it and . never repeats it", () => {
-    assert.equal(registry.get("msg.undo")?.bridge, false);
+    assert.ok(never_listed("msg.undo"));
     assert.ok(UNREPEATABLE_IDS.has("msg.undo"));
     assert.ok(!UNREPEATABLE_IDS.has("pane.focus"));
 });
@@ -91,8 +92,8 @@ test("the pane chords bind in the message document too, so focus can leave the m
 });
 
 test("the pane commands only move the focus, so the bridge may run them", () => {
-    for (const id of ["pane.focus", "pane.left", "pane.right", "pane.down", "pane.up"]) assert.equal(registry.get(id)?.bridge, true, id);
-    for (const id of ["motion.down", "motion.up", "motion.top", "motion.bottom"]) assert.equal(registry.get(id)?.bridge, true, id);
+    for (const id of ["pane.focus", "pane.left", "pane.right", "pane.down", "pane.up"]) assert.equal(never_listed(id), false, id);
+    for (const id of ["motion.down", "motion.up", "motion.top", "motion.bottom"]) assert.equal(never_listed(id), false, id);
 });
 
 test("pane.left and pane.right ask for the pane beside the focused one and stay quiet at the end", async () => {
@@ -194,7 +195,7 @@ test("app.get_mail has the default keys gm (selected account) and gM (all accoun
     assert.deepEqual(DEFAULT_KEYMAP.normal?.["gm"], { id: "app.get_mail", label: "Fetch mail" });
     assert.deepEqual(DEFAULT_KEYMAP.normal?.["gM"], { id: "app.get_mail", args: { all: true }, label: "Fetch all mail" });
     assert.equal(DEFAULT_KEYMAP.normal?.["e"], undefined, "bare e is the pane prefix");
-    assert.equal(registry.get("app.get_mail")?.bridge, false);
+    assert.equal(never_listed("app.get_mail"), false);
     const fake = app_fake(false);
     await fake.run("app.get_mail");
     assert.deepEqual(fake.calls, ["appCommand cmd_getNewMessages", "notify Thunderbird cannot fetch mail now. There may be no mail account."]);
@@ -213,7 +214,7 @@ test("app.go_start_page calls the startpage verb with no arguments, and refuses 
 
 test("gh shows the start page in the mail tab only", () => {
     assert.deepEqual((DEFAULT_KEYMAP.normal ?? {})["gh"], { id: "app.go_start_page", label: "Start page" });
-    assert.equal(registry.get("app.go_start_page")?.bridge, false);
+    assert.equal(never_listed("app.go_start_page"), false);
     assert.ok(registry.get("app.go_start_page")?.needs?.includes("list"));
     assert.equal(default_keymap_of("message").normal?.["gh"], undefined);
     assert.equal(default_keymap_of("page").normal?.["gh"], undefined);

@@ -6,14 +6,13 @@ import type { StepApi } from "../handlers/step.ts";
 import { needing, scoped } from "./define.ts";
 import type { CommandGroup } from "./define.ts";
 
-// Each only moves the selection, so `bridge` is true. They find a row through `folderpane.viewFindRow`, which walks the list in the order shown, and read it through `app.viewRows`.
+// Each only moves the selection, so the bridge may run them. They find a row through `folderpane.viewFindRow`, which walks the list in the order shown, and read it through `app.viewRows`.
 const direction = { name: "direction", type: "enum", values: ["next", "previous"], short: { next: "n", previous: "p" }, description: { next: "Go to the next one.", previous: "Go to the previous one." } } as const;
 
 export const step: CommandGroup = {
     commands: {
         ...needing("message", {
             "step.message": {
-                bridge: false,
                 runs_in: "background",
                 label: "Step to the next or previous message",
                 intent: "Show the next or previous message of the window's list.",
@@ -25,7 +24,6 @@ export const step: CommandGroup = {
         }),
         ...needing("list", {
             "step.unread": {
-                bridge: true,
                 runs_in: "background",
                 label: "Step to an unread message",
                 intent: "Select the next or previous unread message. In all_folders scope, with none left in this folder, open the next folder that has unread mail, with the message list focused.",
@@ -34,8 +32,8 @@ export const step: CommandGroup = {
                 params: [direction, { name: "scope", type: "enum", values: ["folder", "all_folders"], default: "folder", short: { all_folders: "U" }, description: { all_folders: "Go on to another folder when this one has no more." } }],
                 run: scoped<StepApi>(step_unread),
             },
-            "step.starred": { bridge: true, runs_in: "background", label: "Step to a starred message", intent: "Select the next or previous starred message.", count: "repeat", needs: ["app.viewRows", "folderpane.viewFindRow", "folderpane.viewRowCount"], params: [direction], run: scoped<StepApi>(step_starred) },
-            "step.attachment": { bridge: true, runs_in: "background", label: "Step to a message with an attachment", intent: "Select the next or previous message that has an attachment.", count: "repeat", needs: ["app.viewRows", "folderpane.viewFindRow", "folderpane.viewRowCount"], params: [direction], run: scoped<StepApi>(step_attachment) },
+            "step.starred": { runs_in: "background", label: "Step to a starred message", intent: "Select the next or previous starred message.", count: "repeat", needs: ["app.viewRows", "folderpane.viewFindRow", "folderpane.viewRowCount"], params: [direction], run: scoped<StepApi>(step_starred) },
+            "step.attachment": { runs_in: "background", label: "Step to a message with an attachment", intent: "Select the next or previous message that has an attachment.", count: "repeat", needs: ["app.viewRows", "folderpane.viewFindRow", "folderpane.viewRowCount"], params: [direction], run: scoped<StepApi>(step_attachment) },
         }),
     },
     window_keys: {

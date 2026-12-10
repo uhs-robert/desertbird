@@ -8,7 +8,6 @@ import type { CommandGroup } from "./define.ts";
 export const followup: CommandGroup = {
     commands: needing("message", {
         "msg.remind": {
-            bridge: false,
             repeatable: false,
             runs_in: "background",
             label: "Remind",
@@ -25,7 +24,6 @@ export const followup: CommandGroup = {
             run: scoped<FollowupApi & NotificationsApi>(remind_messages),
         },
         "msg.remind_cancel": {
-            bridge: false,
             repeatable: false,
             runs_in: "background",
             label: "Cancel reminder",

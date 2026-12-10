@@ -4,6 +4,7 @@ import { check_args } from "../vendor/desertfox/registry/check_args.ts";
 import { registry } from "../src/background/commands/index.ts";
 import { create_router } from "../src/background/router.ts";
 import { fake_api } from "./fake_api.ts";
+import { never_listed } from "../src/background/bridge/run.ts";
 
 const invoke = (command: string, args: Record<string, string> = {}, message_ids: number[] = []) => ({ command, args, count: 1, windowId: 3, messageIds: message_ids });
 const notifications = (calls: string[]) => calls.filter((call) => call.startsWith("notify"));
@@ -231,8 +232,9 @@ test("msg.junk says in its intent that it moves nothing", () => {
     assert.match(registry.get("msg.junk")?.intent ?? "", /without moving/);
 });
 
-test("every command of this group states bridge false", () => {
-    for (const id of ["msg.read", "folder.read_all", "msg.flag", "msg.junk", "msg.tag", "msg.move", "msg.forward", "msg.new"]) assert.equal(registry.get(id)?.bridge, false, id);
+test("the mail-changing commands of this group are never-listed, and the reversible ones are open", () => {
+    for (const id of ["msg.junk", "msg.move", "msg.copy", "msg.forward", "msg.new"]) assert.ok(never_listed(id), id);
+    for (const id of ["msg.read", "folder.read_all", "msg.flag", "msg.tag"]) assert.equal(never_listed(id) || (registry.get(id) as { cli_closed?: string } | undefined)?.cli_closed !== undefined, false, id);
 });
 
 const two_accounts = { accounts: [{ id: "a1", type: "imap", name: "Work" }, { id: "a2", type: "imap", name: "Home" }], folders: [{ id: "f1", accountId: "a1", path: "/Archive" }, { id: "fx", accountId: "a2", path: "/Archive" }] };

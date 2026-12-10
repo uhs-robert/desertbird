@@ -6,7 +6,6 @@ import type { CommandGroup } from "./define.ts";
 export const unsubscribe: CommandGroup = {
     commands: needing("message", {
         "msg.unsubscribe": {
-            bridge: false,
             runs_in: "background",
             label: "Unsubscribe",
             intent: "Unsubscribe from the mailing list of the selected message. The first press previews, the second acts.",

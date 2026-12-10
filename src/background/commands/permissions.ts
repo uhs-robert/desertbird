@@ -7,7 +7,6 @@ import type { CommandGroup } from "./define.ts";
 export const permissions: CommandGroup = {
     commands: needing("tab", {
         "permissions.grant": {
-            bridge: false,
             runs_in: "background",
             needs: ["main"],
             label: "Grant a permission",

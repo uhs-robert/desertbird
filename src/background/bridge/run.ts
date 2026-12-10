@@ -11,13 +11,14 @@ export type BridgeCommand = Pick<CommandDef, "id" | "label"> & Partial<Pick<Comm
 
 export type BridgeAnswer = { ok: true } | { ok: false; message: string };
 
-// Whole groups that never run through the bridge, whatever a command's `bridge` field says. A name counts both as an id prefix (`config.reload`) and as a group file (`clipboard` holds `msg.yank` and `msg.open`).
+// Whole groups that never run through the bridge, whatever a command's `cli_closed` field says. A name counts both as an id prefix (`config.reload`) and as a group file (`clipboard` holds `msg.yank` and `msg.open`).
 // `hint` covers every hint command: a picked hint opens a link, and a link address comes from mail the user did not write.
 const NEVER_GROUPS: readonly string[] = ["config", "settings", "native", "permissions", "clipboard", "hint"];
 // `repeat.last` replays the last command of the window, which can be any command a key ran. `mark.set` writes stored state and `msg.undo` moves mail back.
-// Send, delete and move (archive, junk and snooze move too) are on the list as well as `bridge: false`, so a later flag change alone cannot let them through.
+// Send, delete and move (archive, junk, snooze and copy move or copy mail) are on this list and not behind `cli_closed`, because a command is open unless it gives a reason and the list holds whatever its definition says.
+// `msg.copy` and `msg.move` take a typed folder name, so the ok or failed answer would show which folders exist.
 // `search.message` succeeds only when its text is in the shown message, so its answer would leak the body one probe at a time. `search.threads` narrows the list to subjects and senders that match, and a step after it answers whether any did.
-const NEVER_IDS: readonly string[] = ["search.message", "search.threads", "repeat.last", "mark.set", "msg.undo", "msg.delete", "msg.move", "msg.archive", "msg.junk", "msg.snooze", "msg.reply", "msg.forward", "msg.new", "msg.reply_with"];
+const NEVER_IDS: readonly string[] = ["search.message", "search.threads", "repeat.last", "mark.set", "msg.undo", "msg.delete", "msg.move", "msg.copy", "msg.archive", "msg.junk", "msg.snooze", "msg.reply", "msg.forward", "msg.new", "msg.reply_with"];
 // Commands that open an address taken from mail or typed by the caller.
 const OPENS_URL_IDS: readonly string[] = ["hint.pick", "msg.open", "msg.unsubscribe", "app.open_page", "help.open", "options.open"];
 
@@ -29,6 +30,8 @@ const ARG_RULES: Record<string, (args: Record<string, unknown>) => string | unde
     "tab.switch": (args) => (/^\d+$/.test(String(args["tab"]).trim()) ? undefined : "tab.switch takes only a tab number through the bridge"),
     // A tag filter followed by a step answers whether a tag of that name exists and is in use.
     "filter.set": (args) => (args["state"] !== "tag" && !args["tag"] ? undefined : "filter.set takes no tag through the bridge"),
+    // A title would be matched against tab titles, which are message subjects.
+    "tab.move": (args) => (!args["tab"] || /^\d+$/.test(String(args["tab"]).trim()) ? undefined : "tab.move takes only a tab number through the bridge"),
     "folder.open": (args) => (args["folder"] === "" && !args["account"] ? undefined : "folder.open takes only a special folder through the bridge"),
 };
 
@@ -46,16 +49,16 @@ export interface BridgeRunDeps {
 
 const refuse = (message: string): BridgeAnswer => ({ ok: false, message });
 
-// The rules that hold before any arg is read.
-function refusal_for(command: CommandDef & { bridge?: boolean }): string | undefined {
+// The rules that hold before any arg is read. The never-list comes first so a command's own `cli_closed` text never reaches a caller for a command that is never allowed.
+function refusal_for(command: CommandDef & { cli_closed?: string }): string | undefined {
     if (never_listed(command.id)) return `${command.id} never runs through the bridge`;
-    if (command.bridge !== true) return `${command.id} is not allowed through the bridge`;
+    if (command.cli_closed !== undefined) return `${command.id} is closed to the bridge: ${command.cli_closed}`;
     // A chrome or message command runs on a key in the window, and the background has no verb to start it.
     if (command.runs_in !== "background") return `${command.id} runs on a key in the mail window and cannot run through the bridge`;
     return undefined;
 }
 
-const bridge_command = (id: string) => registry.get(id) as (CommandDef & { bridge?: boolean }) | undefined;
+const bridge_command = (id: string) => registry.get(id) as (CommandDef & { cli_closed?: string }) | undefined;
 
 export function create_bridge_run(deps: BridgeRunDeps) {
     async function run(command_text: string): Promise<BridgeAnswer> {

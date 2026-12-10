@@ -7,7 +7,7 @@ import type { CommandGroup } from "./define.ts";
 export const cmdline: CommandGroup = {
     commands: needing("line", {
         "cmdline.open": {
-            bridge: false,
+            cli_closed: "it opens the command line with the caller text in place, and a person who presses Enter would run it without a confirm",
             // A `.` that reopened the line would only startle. The line has its own history.
             repeatable: false,
             runs_in: "background",
