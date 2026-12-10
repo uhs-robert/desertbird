@@ -5,7 +5,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { sleep, compose_opens, mail_window_ready, selects_inbox_s2, normal_window_focused } from "../predicates.mjs";
 import { DESERTFOX_HOST } from "../seed.mjs";
-import { BASE_SETTINGS, BRIDGE_HOST, DESERTFOX_CLI, SETTINGS_SCRIPT, install_bridge_host } from "./bridge.mjs";
+import { BASE_SETTINGS, BRIDGE_HOST, DESERTFOX_CLI, SETTINGS_SCRIPT, install_bridge_host } from "./_bridge_shared.mjs";
 
 export const areas = ["bridge", "compose"];
 
@@ -35,10 +35,12 @@ async function run_bridge_compose(instance, ctx) {
   // The same call without waiting, so probes can run while a draft frame is in flight.
   const desertfox_async = (words, input) =>
     new Promise((resolve) => {
-      const child = spawn(DESERTFOX_CLI, ["--app", "thunderbird", ...words], { env });
+      // The same 60 s limit as the sync call, so a host that never answers cannot hold the piece. A failed start settles as a failed answer, and `close` after it changes nothing.
+      const child = spawn(DESERTFOX_CLI, ["--app", "thunderbird", ...words], { env, timeout: 60000 });
       let out = "";
       child.stdout.on("data", (chunk) => (out += chunk));
       child.stderr.on("data", (chunk) => (out += chunk));
+      child.on("error", (error) => resolve({ status: null, out: `spawn failed: ${error.message}` }));
       child.on("close", (status) => resolve({ status, out: out.trim() }));
       child.stdin.end(input ?? "");
     });
