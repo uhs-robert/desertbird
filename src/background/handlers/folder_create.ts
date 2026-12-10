@@ -57,8 +57,8 @@ export interface FolderCreateApi extends FolderMakeApi, DisplayedFolderApi, Acco
 
 const segments_of = (path: string): string[] => path.split("/").filter((segment) => segment !== "");
 
-/** Where a child named `name` of `parent` can sit. The root's children sit under `/INBOX` on a server whose personal namespace is `INBOX.`, so the walk follows the path the API returned for the parent and never builds one from the typed text. */
-const child_paths = (parent: MailFolder, name: string): string[] => (parent.isRoot === true ? [`/${name}`, `/INBOX/${name}`] : [`${parent.path}/${name}`]);
+/** Where a child named `name` of `parent` sits. The walk follows the path the API returned for the parent and never builds one from the typed text. */
+const child_path = (parent: MailFolder, name: string): string => `${parent.isRoot === true ? "" : parent.path}/${name}`;
 
 /** The folder at `path`, made level by level like `mkdir -p`. An existing level is used as it is, so a repeat is a quiet success. */
 async function ensure_path(api: FolderCreateApi, account_id: string, segments: string[]): Promise<{ folder: MailFolder; created: boolean }> {
@@ -68,14 +68,11 @@ async function ensure_path(api: FolderCreateApi, account_id: string, segments: s
     let created = false;
     for (const name of segments) {
         const under: MailFolder = parent;
-        const level_path = child_paths(under, name)[0] as string;
-        const find_existing = async () => {
-            for (const path of child_paths(under, name)) {
-                const [found] = await api.folders.query({ accountId: account_id, path });
-                if (found !== undefined) return found;
-            }
-            return undefined;
-        };
+        const level_path = child_path(under, name);
+        const find_at = async (path: string) => (await api.folders.query({ accountId: account_id, path }))[0];
+        const find_existing = () => find_at(level_path);
+        // Only after a failed create: a root child of a server with the `INBOX.` namespace sits at `/INBOX/<name>`. Looking there first would take `/INBOX/Archive` for a top-level `Archive` on an account where INBOX is a normal folder.
+        const find_after_failed_create = async () => (await find_at(level_path)) ?? (under.isRoot === true ? await find_at(`/INBOX/${name}`) : undefined);
         const existing = await find_existing();
         if (existing !== undefined) {
             parent = existing;
@@ -85,7 +82,7 @@ async function ensure_path(api: FolderCreateApi, account_id: string, segments: s
             // Another call can have made the level while this one waited for its turn.
             const made_meanwhile = await find_existing();
             if (made_meanwhile !== undefined) return { folder: made_meanwhile, made: false };
-            return create_or_find(api, under, name, { ms: api.snooze.create_timeout_ms, message: `Creating the folder ${level_path} timed out.` }, find_existing);
+            return create_or_find(api, under, name, { ms: api.snooze.create_timeout_ms, message: `Creating the folder ${level_path} timed out.` }, find_after_failed_create);
         });
         parent = level.folder;
         created ||= level.made;

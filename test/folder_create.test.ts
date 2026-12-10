@@ -111,7 +111,8 @@ test("on a server that holds new folders under /INBOX, a repeat and a deeper lev
     const { run, creates, notices } = setup({ inbox_namespace_in: ["a1"] });
     await run({ path: "/Projects/2026" });
     await run({ path: "/Projects/2026" });
-    assert.deepEqual(creates(), ["folders.create a1:root Projects", "folders.create a1:/INBOX/Projects 2026"]);
+    // The rerun costs one failed create per root child, and says nothing.
+    assert.deepEqual(creates(), ["folders.create a1:root Projects", "folders.create a1:/INBOX/Projects 2026", "folders.create a1:root Projects"]);
     assert.deepEqual(notices(), ["Created the folder /INBOX/Projects/2026."]);
 });
 
@@ -158,4 +159,11 @@ test("a . or .. segment refuses", async () => {
     await run({ path: "./X" });
     assert.deepEqual(notices(), ["A folder name cannot be . or ..", "A folder name cannot be . or .."]);
     assert.deepEqual(creates(), []);
+});
+
+test("where INBOX is a normal folder, a child of it does not stand for the top-level folder of that name", async () => {
+    const { run, creates, notices } = setup({ folders: [...FOLDERS, folder("a1", "/INBOX"), folder("a1", "/INBOX/Archive")] });
+    await run({ path: "/Archive" });
+    assert.deepEqual(creates(), ["folders.create a1:root Archive"]);
+    assert.deepEqual(notices(), ["Created the folder /Archive."]);
 });
