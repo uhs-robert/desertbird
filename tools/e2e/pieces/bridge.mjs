@@ -1,10 +1,11 @@
 // The bridge `run` path through the real DesertFox bridge host and its command line: a command acts on the mail window's selection, on the message a message tab shows, and the two commands that share mail data need their settings.
 
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { sleep, main_window_tabs, active_is, tab_count_is } from "../predicates.mjs";
 import { DESERTFOX_HOST } from "../seed.mjs";
+import { E2E_SETTINGS } from "../profile.mjs";
 
 export const areas = ["bridge"];
 
@@ -19,7 +20,7 @@ function install_bridge_host(work_dir) {
 }
 
 const SETTINGS_SCRIPT = `messenger.runtime.onMessageExternal.addListener((message) => (message?.desertbird_settings ? messenger.storage.local.set({ desertbird_settings: message.desertbird_settings }).then(() => true) : false));\n`;
-const BASE_SETTINGS = { toast_error_ms: 3000, bridge: true, bridge_share_tags: false };
+const BASE_SETTINGS = { ...E2E_SETTINGS, bridge: true, bridge_share_tags: false };
 
 const header = (name) => `${name}@fixture.invalid`;
 
@@ -27,8 +28,9 @@ async function run_bridge(instance, ctx) {
   const { check, note, open_inbox, wait_for_state, piece_dir } = ctx;
   const app = instance.app;
   const kind = "bridge";
-  if (!existsSync(DESERTFOX_HOST) || !existsSync(BRIDGE_HOST) || !existsSync(DESERTFOX_CLI)) {
-    note(app, kind, "bridge not run", `no DesertFox bridge host or CLI beside ${DESERTFOX_HOST}; set E2E_DESERTFOX_HOST`);
+  const missing = [DESERTFOX_HOST, BRIDGE_HOST, DESERTFOX_CLI].find((path) => !existsSync(path));
+  if (missing) {
+    note(app, kind, "bridge not run", `no ${missing}; set E2E_DESERTFOX_HOST to the DesertFox host beside the bridge host and the CLI`);
     return;
   }
   const env = { PATH: process.env.PATH, HOME: join(piece_dir, "home"), XDG_RUNTIME_DIR: join(piece_dir, "runtime"), LANG: "C.UTF-8" };
@@ -77,7 +79,7 @@ async function run_bridge(instance, ctx) {
   state = await wait_for_state(instance, { what: "no selection", until: (now) => now.selected.length === 0, show: (now) => `${now.selected.length} selected`, timeout_ms: 10000 });
   const flags_none = JSON.stringify(state.flags);
   answer = run("msg.flag");
-  check(app, kind, "run msg.flag with nothing selected answers failed", answer.status !== 0 && /failed/.test(answer.out), show(answer));
+  check(app, kind, "run msg.flag with nothing selected answers failed", answer.status !== 0 && answer.out.includes("msg.flag failed"), show(answer));
   await sleep(1500);
   check(app, kind, "run msg.flag with nothing selected changes no flag", JSON.stringify((await instance.ask("state")).flags) === flags_none);
 
@@ -108,24 +110,23 @@ async function run_bridge(instance, ctx) {
   state = await select("inbox-s12");
   const tags_before = JSON.stringify(flags_of(state, "inbox-s12").tags ?? []);
   await tell_settings({ bridge_share_tags: false });
-  await sleep(1500);
   answer = run("msg.tag", "Important");
   check(app, kind, "run msg.tag is refused with bridge_share_tags off", answer.status !== 0 && /bridge_share_tags/.test(answer.out), show(answer));
   await sleep(1500);
   check(app, kind, "the refused run msg.tag changed no tag", JSON.stringify(flags_of(await instance.ask("state"), "inbox-s12").tags ?? []) === tags_before, `tags before ${tags_before}`);
   await tell_settings({ bridge_share_tags: true });
-  await sleep(1500);
   answer = run("msg.tag", "Important");
   check(app, kind, "run msg.tag answers ok with bridge_share_tags on", answer.status === 0, show(answer));
   state = await wait_for_state(instance, { what: "the tag on inbox-s12", until: (now) => JSON.stringify(flags_of(now, "inbox-s12").tags ?? []) !== tags_before, show: (now) => `tags ${JSON.stringify(flags_of(now, "inbox-s12").tags)}`, timeout_ms: 10000 });
   check(app, kind, "run msg.tag toggled the tag on the selected message", JSON.stringify(flags_of(state, "inbox-s12").tags ?? []) !== tags_before, `tags ${JSON.stringify(flags_of(state, "inbox-s12").tags)}, before ${tags_before}`);
 
-  // 4. msg.save_attachments with -a is refused. Nothing may land in a folder the caller names.
+  // 4. msg.save_attachments -a is refused, and nothing lands in the session's HOME where a download would go.
+  state = await select("inbox-s12");
   answer = run("msg.save_attachments", "-a");
-  check(app, kind, "run msg.save_attachments -a is refused", answer.status !== 0, show(answer));
-  note(app, kind, "msg.save_attachments -a answer", show(answer));
-  answer = run("msg.save_attachments");
-  note(app, kind, "msg.save_attachments with no flag answer", show(answer));
+  check(app, kind, "run msg.save_attachments -a is refused with the bridge's text", answer.status !== 0 && answer.out.includes("msg.save_attachments saves only to Downloads through the bridge"), show(answer));
+  await sleep(1500);
+  const downloads = join(env.HOME, "Downloads");
+  check(app, kind, "the refused run msg.save_attachments wrote no file", !existsSync(downloads) || readdirSync(downloads).length === 0);
 }
 
 export const piece = {
