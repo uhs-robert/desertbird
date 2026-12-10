@@ -108,11 +108,11 @@ async function run_bridge_compose(instance, ctx) {
   state = await wait_for_state(instance, { what: "the typed y in the body", until: (now) => (compose_of(now, reply_id)?.body ?? "").length > body_before.length, show: (now) => `body length ${(compose_of(now, reply_id)?.body ?? "").length}`, timeout_ms: 8000 });
   check(app, kind, "after run compose.focus body a letter types in the body", (compose_of(state, reply_id)?.body ?? "").length === body_before.length + 1, `body length ${body_before.length} -> ${(compose_of(state, reply_id)?.body ?? "").length}`);
 
-  // 3. The main window in front: the last focused compose window is still the target, which shows that getLastFocused honours its windowTypes filter. Whether the jump raises the compose window is a measurement.
+  // 3. The main window in front: the recorded compose window is still the target. Whether the jump raises the compose window is a measurement.
   state = await focus_window(main_id(state));
   check(app, kind, "the main window has the focus before the background jump", normal_window_focused(state), `focused ${focused_id(state)}`);
   answer = run("compose.focus", "to");
-  check(app, kind, "run compose.focus with the main window in front reaches the last focused compose window (getLastFocused honours windowTypes messageCompose)", answer.status === 0, show(answer));
+  check(app, kind, "run compose.focus with the main window in front reaches the last focused compose window", answer.status === 0, show(answer));
   await sleep(1500);
   state = await instance.ask("state");
   note(app, kind, "a field jump in a background compose window", focused_id(state) === reply_id ? "raises the compose window" : `leaves the focus on window ${focused_id(state)} (main ${main_id(state)}, compose ${reply_id})`);
@@ -159,21 +159,22 @@ async function run_bridge_compose(instance, ctx) {
   await instance.ask("close_compose");
   await wait_for_state(instance, { what: "no compose window", until: (now) => compose_windows(now).length === 0, timeout_ms: 10000 });
 
-  // 7. A draft frame in flight: its own compose window holds the focus, so every compose run is refused with fixed text and none closes that window.
-  const draft = desertfox_async(["mail", "draft", "--to", "ann@example.org", "--subject", "Bridge compose probe", "--body-file", "-"], "probe body\n");
-  let draft_done = false;
-  void draft.then(() => (draft_done = true));
+  // 7. Draft frames in flight: a draft's own compose window holds the focus, so every compose run is refused with fixed text and none closes that window. No test-side hook can hold one draft open, so three drafts queue back to back to widen the window the probes land in.
+  const draft_words = (n) => ["mail", "draft", "--to", "ann@example.org", "--subject", `Bridge compose probe ${n}`, "--body-file", "-"];
+  const drafts = Promise.all([1, 2, 3].map((n) => desertfox_async(draft_words(n), "probe body\n")));
+  let drafts_done = false;
+  void drafts.then(() => (drafts_done = true));
   const probes = [];
-  for (let tries = 0; tries < 100 && !draft_done; tries++) {
+  for (let tries = 0; tries < 100 && !drafts_done; tries++) {
     probes.push(desertfox_async(["run", "compose.close"]));
     await sleep(100);
   }
-  const draft_answer = await draft;
+  const draft_answers = await drafts;
   const answers = await Promise.all(probes);
   const busy = answers.filter((each) => refused_with(each, DRAFT_BUSY)).length;
-  const closed = answers.filter((each) => each.status === 0).length;
-  check(app, kind, "the draft frame saves while compose runs probe it", draft_answer.status === 0, show(draft_answer));
-  check(app, kind, "no compose run acts while a draft frame runs", closed === 0, `${answers.length} probes: ${closed} ok, ${busy} busy, others ${JSON.stringify([...new Set(answers.map((each) => each.out))])}`);
+  const acted = answers.filter((each) => each.status === 0).length;
+  check(app, kind, "the draft frames save while compose runs probe them", draft_answers.every((each) => each.status === 0), draft_answers.map(show).join("; "));
+  check(app, kind, "no compose run acts while a draft frame runs", acted === 0, `${answers.length} probes: ${acted} ok, ${busy} busy, others ${JSON.stringify([...new Set(answers.map((each) => each.out))])}`);
   check(app, kind, "a compose run during a draft frame answers the fixed draft refusal", busy > 0, `${answers.length} probes, ${busy} busy`);
 }
 
