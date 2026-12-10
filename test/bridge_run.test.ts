@@ -241,3 +241,13 @@ test("msg.tag is gated through a quoted first word too, and save_attachments tak
     assert.deepEqual(routed, []);
     assert.deepEqual(await run("msg.save_attachments"), { ok: true });
 });
+
+// A path under a folder that cannot hold subfolders fails, and an unknown account fails, so the answer would show that a folder or account of that name exists.
+test("folder.create runs only while folder names are shared", async () => {
+    const off = run_under_test();
+    assert.deepEqual(await off.run("folder.create /Projects"), { ok: false, message: "folder.create needs bridge_share_folders through the bridge" });
+    assert.deepEqual(off.routed, []);
+    const on = run_under_test({ settings: { bridge_share_folders: true } });
+    assert.deepEqual(await on.run("folder.create /Projects/2026"), { ok: true });
+    assert.deepEqual(on.routed.map((invocation) => invocation.args), [{ path: "/Projects/2026" }]);
+});

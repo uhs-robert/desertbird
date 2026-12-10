@@ -4,6 +4,7 @@ import { for_each_message } from "./each_message.ts";
 import type { MailFolder } from "./displayed_folder.ts";
 import type { HandlerScope, MessageHeader } from "./message.ts";
 import { past_start_grace } from "./followup.ts";
+import { account_root, create_or_find, once_per_key } from "./folder_create.ts";
 import { notify_refusal, notify_result } from "../notify.ts";
 import type { NotificationsApi } from "../notify.ts";
 import { preset_due_ms } from "../snooze_presets.ts";
@@ -68,41 +69,22 @@ async function existing_snoozed(api: SpecialFolderApi, account_id: string): Prom
     return (await folders_at_snoozed_paths(api, account_id))[0];
 }
 
-function with_timeout<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<never>((_resolve, reject) => void (timer = setTimeout(() => reject(new Error(`${what} timed out. The message stays where it is.`)), ms)));
-    return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
-}
-
-// One lookup-and-create per account at a time: two quick snoozes in an account with no Snoozed folder yet would otherwise both create it, and the second create fails with "already exists".
-const resolving = new Map<string, Promise<MailFolder | undefined>>();
-
 async function create_snoozed(api: SnoozeApi, root: MailFolder): Promise<MailFolder> {
-    try {
-        return await with_timeout(api.folders.create(root.id, SNOOZED_NAME), api.snooze.create_timeout_ms, "Creating the Snoozed folder");
-    } catch (error) {
-        // A create that lost a race fails because the folder now exists.
-        const raced = await existing_snoozed(api, root.accountId);
-        if (raced !== undefined) return raced;
-        throw error;
-    }
+    return (await create_or_find(api, root, SNOOZED_NAME, { ms: api.snooze.create_timeout_ms, message: "Creating the Snoozed folder timed out. The message stays where it is." }, () => existing_snoozed(api, root.accountId))).folder;
 }
 
 async function resolve_snoozed(api: SnoozeApi, account_id: string): Promise<MailFolder | undefined> {
     const existing = await existing_snoozed(api, account_id);
     if (existing !== undefined) return existing;
     // `canAddSubfolders` is a query filter, not a field of the folder the query returns. A root that cannot hold subfolders (a news account) matches nothing, and that is the one case that falls back. Any other failure refuses the snooze.
-    const [root] = await api.folders.query({ accountId: account_id, isRoot: true, canAddSubfolders: true });
+    const root = await account_root(api, account_id);
     if (root === undefined) return undefined;
     return create_snoozed(api, root);
 }
 
+// One lookup-and-create per account at a time: see `once_per_key`.
 function find_or_create_snoozed(api: SnoozeApi, account_id: string): Promise<MailFolder | undefined> {
-    const pending = resolving.get(account_id);
-    if (pending !== undefined) return pending;
-    const started = resolve_snoozed(api, account_id).finally(() => resolving.delete(account_id));
-    resolving.set(account_id, started);
-    return started;
+    return once_per_key(`snoozed:${account_id}`, () => resolve_snoozed(api, account_id));
 }
 
 // The Snoozed folder stays in the message's own account, so an IMAP message stays on its server. An account that cannot hold the folder falls back to Local Folders.

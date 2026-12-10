@@ -17,7 +17,7 @@ const GROUP_TABLE: Record<string, { runs_in: "chrome" | "background" | "message"
     tabs: { runs_in: "background", ids: ["tab.next", "tab.prev", "tab.switch", "tab.goto", "tab.alternate", "tab.move", "tab.close", "tab.close_mail"] },
     cmdline: { runs_in: "background", ids: ["cmdline.open"] },
     reading: { runs_in: "message", ids: ["message.scroll_down", "message.scroll_up", "message.half_page_down", "message.half_page_up", "message.page_down", "message.page_up", "message.scroll_left", "message.scroll_right", "message.edge_left", "message.edge_right", "message.top", "message.bottom", "message.find_next", "message.find_prev", "hint.pick", "search.message", "search.word"], background_ids: ["search.message", "search.word"] },
-    folders: { runs_in: "background", ids: ["folder.open", "folder.collapse", "mark.set", "mark.jump", "jump.back", "jump.forward"] },
+    folders: { runs_in: "background", ids: ["folder.open", "folder.create", "folder.collapse", "mark.set", "mark.jump", "jump.back", "jump.forward"] },
     unsubscribe: { runs_in: "background", ids: ["msg.unsubscribe"] },
     attachments: { runs_in: "background", ids: ["msg.save_attachments"] },
     quick_reply: { runs_in: "background", ids: ["msg.reply_with"] },
@@ -224,7 +224,7 @@ test("the message keymap carries the mail keys of the message-capable groups wit
 // The ids a program outside Thunderbird can run: not never-listed, not `cli_closed` and run in the background. A command is open unless it gives a reason, so a new command shows up here without anyone asking for it. This test fails until a reviewer reads the new id, decides it is safe with no person at the keys (a `run` asks nobody) and adds it. If it is not safe, give the command a `cli_closed` reason or add it to the never-list in `bridge/run.ts`.
 test("the reachable-ids snapshot is the reviewed one", () => {
     const reviewed = [
-        "app.get_mail", "app.go_start_page", "filter.by", "filter.set", "folder.collapse", "folder.open",
+        "app.get_mail", "app.go_start_page", "filter.by", "filter.set", "folder.collapse", "folder.create", "folder.open",
         "folder.read_all", "help.whichkey", "jump.back", "jump.forward", "mark.jump", "motion.left",
         "motion.right", "msg.flag", "msg.read", "msg.remind", "msg.remind_cancel", "msg.save_attachments",
         "msg.tag", "pane.down", "pane.focus", "pane.left", "pane.resize", "pane.right",
