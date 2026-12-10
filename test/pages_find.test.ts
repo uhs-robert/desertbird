@@ -632,13 +632,35 @@ test("pages.act rejects with no scroll where no message is shown: a page tab, an
     try {
         setup.tab.mode.name = "contentTab";
         (setup.tab as { browser?: unknown }).browser = { id: "content", contentDocument: scroller.contentDocument };
-        await assert.rejects(async () => pages.act({ windowId: 3, id: "message.scroll_down" }), /no message is shown/);
+        await assert.rejects(async () => pages.act({ windowId: 3, id: "message.scroll_down" }), /no tab to act on/);
         delete (setup.tab as { browser?: unknown }).browser;
         setup.tab.mode.name = "mailMessageTab";
-        await assert.rejects(async () => pages.act({ windowId: 4, id: "message.scroll_down" }), /no message is shown/);
+        await assert.rejects(async () => pages.act({ windowId: 4, id: "message.scroll_down" }), /no tab to act on/);
         (setup.tab as { chromeBrowser: unknown }).chromeBrowser = null;
-        await assert.rejects(async () => pages.act({ windowId: 3, id: "message.scroll_down" }), /no message is shown/);
+        await assert.rejects(async () => pages.act({ windowId: 3, id: "message.scroll_down" }), /no tab to act on/);
         assert.deepEqual(scroller.scrolls, []);
+    } finally {
+        stop();
+    }
+});
+
+test("pages.act with a page id scrolls the page of a tab that is not the mail tab, and rejects in the mail tab and for an unknown window", async () => {
+    const setup = message_setup(false);
+    const fake = fake_body(MARKED);
+    setup.show(fake);
+    const scroller = scrolling_body(fake);
+    const { pages, stop } = await open_pages(setup.window);
+    try {
+        setup.tab.mode.name = "contentTab";
+        (setup.tab as { browser?: unknown }).browser = { id: "content", contentDocument: scroller.contentDocument };
+        // The focus sits on the window body, so the scroll acts on the document of the tab's own browser.
+        (setup.window["document"] as { activeElement: unknown }).activeElement = { localName: "body" };
+        assert.equal(await pages.act({ windowId: 3, id: "page.bottom" }), undefined);
+        assert.equal(scroller.scrolls.length, 1, "the page scrolled");
+        await assert.rejects(async () => pages.act({ windowId: 4, id: "page.bottom" }), /no tab to act on/);
+        setup.tab.mode.name = "mail3PaneTab";
+        await assert.rejects(async () => pages.act({ windowId: 3, id: "page.bottom" }), /no tab to act on/);
+        assert.equal(scroller.scrolls.length, 1, "the mail tab scrolled nothing");
     } finally {
         stop();
     }

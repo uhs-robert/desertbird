@@ -1,4 +1,5 @@
 {
+  "betterbird/bridge/chrome": 60,
   "betterbird/bridge/compose": 48,
   "betterbird/bridge/message": 40,
   "betterbird/bridge/run": 30,
@@ -59,6 +60,7 @@
   "betterbird/web/context_menu": 25,
   "betterbird/web/main": 165,
   "betterbird/zoom/main": 73,
+  "thunderbird/bridge/chrome": 60,
   "thunderbird/bridge/compose": 48,
   "thunderbird/bridge/message": 40,
   "thunderbird/bridge/run": 30,

@@ -6,7 +6,7 @@ import type { ExtensionContext, MainWindow } from "./platform.ts";
 import { create_runtime } from "./runtime.ts";
 import { load_shared_key_matcher } from "./shared_key_matcher.ts";
 import { KEYS_MODE_ATTRIBUTE } from "../shared/protocol.ts";
-import type { KeysInstallArgs, KeysEvent } from "../shared/protocol.ts";
+import type { KeysActArgs, KeysEvent, KeysInstallArgs } from "../shared/protocol.ts";
 import type { KeydownEvent, Runtime, WindowListener } from "./runtime.ts";
 import { create_list_port, front_about_3pane, tab_kind } from "./view.ts";
 import type { About3PaneLike, FolderTreeLike } from "./view.ts";
@@ -92,6 +92,10 @@ export function get_keys_api(context: ExtensionContext) {
     return {
         keys: {
             install: guard("keys.install", ({ tree, holdCommands }: KeysInstallArgs): void => ensure_runtime(context).install(tree, holdCommands)),
+            // The runtime is not started here: a call before the first install, or after a shutdown, has no window to act in and refuses.
+            act: guard("keys.act", ({ windowId, id }: KeysActArgs): void => {
+                if (!runtime?.act(windowId, id)) throw new Error("no mail tab with a thread list in that window");
+            }),
             onInvocation: new (load_platform().ExtensionCommon.EventManager)({
                 context,
                 name: "keys.onInvocation",

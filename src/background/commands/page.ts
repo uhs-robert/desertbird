@@ -16,9 +16,9 @@ export const page: CommandGroup = {
         "page.edge_right": { runs_in: "chrome", label: "Scroll to the right edge", intent: "Scroll the page of the current tab to its right edge." },
         "page.top": { runs_in: "chrome", label: "Go to top", intent: "Scroll the page of the current tab to the top." },
         "page.bottom": { runs_in: "chrome", label: "Go to bottom", intent: "Scroll the page of the current tab to the bottom." },
-        "mode.insert": { runs_in: "chrome", needs: ["typing"], label: "Insert mode", intent: "Pass plain keys to Thunderbird or the page until Escape." },
+        "mode.insert": { runs_in: "chrome", needs: ["typing"], cli_closed: "it hands the keys of the window to a text field until a person presses Escape, and a run has no key to end it", label: "Insert mode", intent: "Pass plain keys to Thunderbird or the page until Escape." },
         // Thunderbird sees Escape first, so a field that uses it (clearing the quick filter, cancelling an inline edit) keeps it and stays focused.
-        "mode.escape": { runs_in: "chrome", needs: ["typing"], label: "Leave insert mode", intent: "Leave insert mode and the text field." },
+        "mode.escape": { runs_in: "chrome", needs: ["typing"], cli_closed: "it acts on the text field that has the focus, which a run cannot know", label: "Leave insert mode", intent: "Leave insert mode and the text field." },
     }),
     // `i` is a normal key, so the mail tab and every other tab kind that offers `typing` take it.
     normal_keys: { i: { id: "mode.insert" } },

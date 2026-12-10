@@ -44,6 +44,34 @@
             }
           }
         ]
+      },
+      {
+        "name": "act",
+        "type": "function",
+        "async": true,
+        "description": "Runs one motion or selection command in the thread list of the window, through the same table as its keys, so visual mode and the pick stay in the one place the keys keep them. Answers nothing. Rejects when no hooked window has that id or its front tab is not the mail tab.",
+        "parameters": [
+          {
+            "name": "args",
+            "type": "object",
+            "properties": {
+              "windowId": {
+                "type": "integer"
+              },
+              "id": {
+                "type": "string",
+                "enum": [
+                  "motion.down",
+                  "motion.up",
+                  "motion.top",
+                  "motion.bottom",
+                  "visual.toggle",
+                  "select.toggle"
+                ]
+              }
+            }
+          }
+        ]
       }
     ],
     "events": [

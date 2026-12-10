@@ -144,7 +144,7 @@
         "name": "act",
         "type": "function",
         "async": true,
-        "description": "Runs one reading action (a scroll, or a step of the last find) in the message the front tab of the window shows, through the same table as its keys. Answers nothing, so a caller learns nothing about the message. Rejects when no window has that id or its front tab shows no readable message.",
+        "description": "Runs one reading action through the same table as its keys: a message id (a scroll, or a step of the last find) in the message the front tab of the window shows, a page id in the page of its front tab. Answers nothing, so a caller learns nothing about the message. Rejects when no window has that id, when a message id meets a front tab with no readable message, or when a page id meets the mail tab.",
         "parameters": [
           {
             "name": "args",
@@ -169,7 +169,19 @@
                   "message.top",
                   "message.bottom",
                   "message.find_next",
-                  "message.find_prev"
+                  "message.find_prev",
+                  "page.scroll_down",
+                  "page.scroll_up",
+                  "page.half_down",
+                  "page.half_up",
+                  "page.page_down",
+                  "page.page_up",
+                  "page.scroll_left",
+                  "page.scroll_right",
+                  "page.edge_left",
+                  "page.edge_right",
+                  "page.top",
+                  "page.bottom"
                 ]
               }
             }

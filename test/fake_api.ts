@@ -192,6 +192,7 @@ export function fake_api(options: FakeOptions = {}): { api: RouterApi; calls: st
                 ? undefined
                 : {
                       install: async () => {},
+                      act: async () => {},
                       onInvocation: { addListener: () => {}, removeListener: () => {} },
                   },
         app:

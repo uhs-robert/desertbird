@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type BridgeRunSettings, MAX_COMMAND_CHARS, create_bridge_run, list_bridge_commands, never_listed } from "../src/background/bridge/run.ts";
 import { registry } from "../src/background/commands/index.ts";
-import type { ComposewinActArgs, KeysInvocation, PagesActArgs } from "../src/shared/protocol.ts";
+import type { ComposewinActArgs, KeysActArgs, KeysInvocation, PagesActArgs } from "../src/shared/protocol.ts";
 
 interface RunOptions {
     window_id?: number | undefined;
@@ -17,12 +17,16 @@ interface RunOptions {
     /** The message window target: a window id, or the refusal text. */
     message_window?: number | string;
     start_in_message?: (args: PagesActArgs) => Promise<void>;
+    /** Whether the front tab of the main window is the mail tab. Defaults to true. */
+    mail_tab_in_front?: boolean;
+    start_in_list?: (args: KeysActArgs) => Promise<void>;
 }
 
 function run_under_test(options: RunOptions = {}) {
     const routed: KeysInvocation[] = [];
     const started: ComposewinActArgs[] = [];
     const started_in_message: PagesActArgs[] = [];
+    const started_in_list: KeysActArgs[] = [];
     const lookups = { main: 0, compose: 0 };
     const drafting = [...(options.drafting ?? [false])];
     const bridge = create_bridge_run({
@@ -40,6 +44,11 @@ function run_under_test(options: RunOptions = {}) {
             started_in_message.push(args);
             await options.start_in_message?.(args);
         },
+        start_in_list: async (args) => {
+            started_in_list.push(args);
+            await options.start_in_list?.(args);
+        },
+        front_tab_is_mail: async () => options.mail_tab_in_front ?? true,
         draft_in_progress: () => (drafting.length > 1 ? drafting.shift()! : drafting[0]!),
         start_in_compose: async (args) => {
             started.push(args);
@@ -55,7 +64,7 @@ function run_under_test(options: RunOptions = {}) {
             await options.route?.(invocation);
         },
     });
-    return { run: bridge.run, routed, started, started_in_message, lookups };
+    return { run: bridge.run, routed, started, started_in_message, started_in_list, lookups };
 }
 
 const cli_closed_of = (id: string) => (registry.get(id) as { cli_closed?: string } | undefined)?.cli_closed;
@@ -122,11 +131,68 @@ test("an open background command runs, and tab.move takes only a tab number", as
     assert.deepEqual(routed.map((invocation) => invocation.command), ["msg.read", "tab.move", "tab.move"]);
 });
 
-test("a chrome command is refused: the background cannot start a key command", async () => {
-    const { run, routed, started_in_message } = run_under_test();
-    assert.deepEqual(await run("motion.down"), { ok: false, message: "motion.down runs on a key in the mail window and cannot run through the bridge" });
+test("a chrome command with no verb is refused: the background cannot start a key command", async () => {
+    const { run, routed, started_in_message, started_in_list } = run_under_test();
+    assert.deepEqual(await run("repeat.last"), { ok: false, message: "repeat.last never runs through the bridge" });
+    const unreached = registry.list().filter((command) => command.runs_in === "chrome" && !command.id.startsWith("message.") && !never_listed(command.id) && cli_closed_of(command.id) === undefined && !/^(motion\.(down|up|top|bottom)|visual\.toggle|select\.toggle|page\.|compose\.)/.test(command.id));
+    assert.deepEqual(unreached.map((command) => command.id), [], "every other chrome command is closed with a reason or never-listed");
     assert.deepEqual(routed, []);
     assert.deepEqual(started_in_message, []);
+    assert.deepEqual(started_in_list, []);
+});
+
+test("each motion and selection command starts keys.act in the main window with the mail tab in front, never the router", async () => {
+    const { run, routed, started_in_list, started_in_message } = run_under_test();
+    const ids = ["motion.down", "motion.up", "motion.top", "motion.bottom", "visual.toggle", "select.toggle"];
+    for (const id of ids) assert.deepEqual(await run(id), { ok: true }, id);
+    assert.deepEqual(started_in_list, ids.map((id) => ({ windowId: 4, id })));
+    assert.deepEqual(routed, []);
+    assert.deepEqual(started_in_message, []);
+});
+
+test("each page command starts pages.act in the main window when another tab is in front", async () => {
+    const { run, routed, started_in_list, started_in_message } = run_under_test({ mail_tab_in_front: false });
+    const ids = registry.list().filter((command) => command.id.startsWith("page.")).map((command) => command.id);
+    assert.equal(ids.length, 12);
+    for (const id of ids) assert.deepEqual(await run(id), { ok: true }, id);
+    assert.deepEqual(started_in_message, ids.map((id) => ({ windowId: 4, id })));
+    assert.deepEqual(routed, []);
+    assert.deepEqual(started_in_list, []);
+});
+
+test("a wrong front tab refuses with fixed text and starts nothing: motions need the mail tab, page scrolls need another", async () => {
+    const page_front = run_under_test({ mail_tab_in_front: false });
+    assert.deepEqual(await page_front.run("motion.down"), { ok: false, message: "the front tab is not the mail tab" });
+    assert.deepEqual(await page_front.run("visual.toggle"), { ok: false, message: "the front tab is not the mail tab" });
+    const mail_front = run_under_test();
+    assert.deepEqual(await mail_front.run("page.scroll_down"), { ok: false, message: "the front tab is the mail tab" });
+    for (const each of [page_front, mail_front]) assert.deepEqual([each.started_in_list, each.started_in_message, each.routed], [[], [], []]);
+});
+
+test("a front tab command reaches the main window and says so when none is open, and a failed verb answers fixed text", async () => {
+    assert.deepEqual(await run_under_test({ window_id: undefined }).run("motion.down"), { ok: false, message: "no mail window is open" });
+    assert.deepEqual(await run_under_test({ window_id: undefined, mail_tab_in_front: false }).run("page.top"), { ok: false, message: "no mail window is open" });
+    const failing = run_under_test({ start_in_list: () => Promise.reject(new Error("Subject: Secret Plans")), start_in_message: () => Promise.reject(new Error("Subject: Secret Plans")) });
+    assert.deepEqual(await failing.run("motion.down"), { ok: false, message: "motion.down failed" });
+    const failing_page = run_under_test({ mail_tab_in_front: false, start_in_message: () => Promise.reject(new Error("Subject: Secret Plans")) });
+    assert.deepEqual(await failing_page.run("page.top"), { ok: false, message: "page.top failed" });
+});
+
+test("a count is not taken: a motion runs once and a repeat belongs to the caller", async () => {
+    const { run, started_in_list } = run_under_test();
+    assert.deepEqual(await run("motion.down"), { ok: true });
+    assert.equal(started_in_list.length, 1);
+    assert.deepEqual(Object.keys(started_in_list[0]!).sort(), ["id", "windowId"]);
+});
+
+test("the closed chrome commands answer their written reason", async () => {
+    const { run, started_in_list, started_in_message } = run_under_test();
+    for (const id of ["pane.resize_mode", "mode.insert", "mode.escape", "menu.down", "menu.up", "menu.left", "menu.right"]) {
+        const reason = cli_closed_of(id);
+        assert.ok(reason, id);
+        assert.deepEqual(await run(id), { ok: false, message: `${id} is closed to the bridge: ${reason}` });
+    }
+    assert.deepEqual([started_in_list, started_in_message], [[], []]);
 });
 
 test("each reading command of a message starts pages.act in the message window, never the router", async () => {

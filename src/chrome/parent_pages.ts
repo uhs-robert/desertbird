@@ -271,8 +271,9 @@ export function get_pages_api(context: ExtensionContext) {
             }),
             act: guard("pages.act", ({ windowId, id }: PagesActArgs): void => {
                 const window = open_label_windows().find((each) => context.extension.windowManager.getWrapper(each)?.id === windowId) as PagesWindow | undefined;
-                // A page tab has no message pane, and a scroll there would move that page, so only a shown message is acted on. The verb returns nothing: a find step would otherwise tell whether text exists.
-                if (!window || !shows_message(window) || !message_pane_of(window)) throw new Error("no message is shown in that window");
+                // A message id acts on a shown message only: a page tab has no message pane, and a scroll there would move that page. A page id takes any tab but the mail tab, whose keys are the list's. The verb returns nothing: a find step would otherwise tell whether text exists.
+                const page_id = id.startsWith("page.");
+                if (!window || (page_id ? front_tab_of(window)?.mode.name === MAIL_TAB_MODE : !shows_message(window) || !message_pane_of(window))) throw new Error("no tab to act on in that window");
                 scroll_in(window, id, 1);
             }),
             onInvocation: new (load_platform().ExtensionCommon.EventManager)({
