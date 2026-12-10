@@ -174,6 +174,11 @@ async function select_message(header_id) {
   await browser.mailTabs.setSelectedMessages(mail_tab.id, [message.id]);
 }
 
+// DesertBird as the management API lists it.
+async function own_addon() {
+  return (await browser.management.getAll()).find((addon) => addon.name === "DesertBird");
+}
+
 // Tab commands for the tab checks. They drive tabs the way a mouse click does, with no key.
 async function tab_command(command) {
   const [window] = await browser.windows.getAll({ populate: true, windowTypes: ["normal"] });
@@ -184,12 +189,12 @@ async function tab_command(command) {
   if (command.name === "open_helper_page") return { opened: (await browser.tabs.create({ url: browser.runtime.getURL(`page.html?log=${command.args.log}`) })).id };
   // The tabs API refuses another add-on's page, so the own_pages kind installs a copy of DesertBird that opens its pages on this message.
   if (command.name === "open_own_page") {
-    const own = (await browser.management.getAll()).find((addon) => addon.name === "DesertBird");
+    const own = await own_addon();
     return { opened: await browser.runtime.sendMessage(own.id, command.args.page) };
   }
   // The start_page kind installs a copy of DesertBird that uninstalls itself on this message. management.setEnabled is refused for it, and an uninstall runs the same shutdown (`isAppShutdown` false) as a disable.
   if (command.name === "uninstall_desertbird") {
-    const own = (await browser.management.getAll()).find((addon) => addon.name === "DesertBird");
+    const own = await own_addon();
     return { sent: await browser.runtime.sendMessage(own.id, "uninstall").catch((error) => String(error)) };
   }
   if (command.name === "open_popup_window") return { opened: (await browser.windows.create({ type: "popup", url: "about:blank" })).id };
@@ -308,6 +313,7 @@ async function poll_forever() {
         const [mail_tab] = await browser.mailTabs.query({ active: true, currentWindow: true });
         const listed = await all_messages(await browser.mailTabs.getListedMessages(mail_tab.id));
         const wanted = listed.filter((message) => command.args.header_ids.includes(message.headerMessageId));
+        if (wanted.length !== command.args.header_ids.length) throw new Error(`select_many found ${wanted.length} of ${command.args.header_ids.length} ids in the shown folder`);
         await browser.mailTabs.setSelectedMessages(mail_tab.id, wanted.map((message) => message.id));
         await post({ seq: command.seq, selected: wanted.length });
       } else if (command.name === "deselect_all") {
@@ -316,7 +322,7 @@ async function poll_forever() {
         await post({ seq: command.seq, deselected: true });
       } else if (command.name === "tell_desertbird") {
         // The seeded xpi of the piece listens for this message (`onMessageExternal`), as the own pages piece does.
-        const own = (await browser.management.getAll()).find((addon) => addon.name === "DesertBird");
+        const own = await own_addon();
         await post({ seq: command.seq, answer: await browser.runtime.sendMessage(own.id, command.args.message) });
       } else if (command.name === "selection") {
         // A light read for timing: the shown folder and the selected ids, with none of the folder listing that "state" does.
