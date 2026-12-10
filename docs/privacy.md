@@ -30,7 +30,7 @@ The external editor sends the text of the message you are composing to the progr
 
 The setting `bridge` is off by default. Nothing connects to the host while it is off. When it is on, programs on your own computer that connect to the bridge socket of the host (readable by your user only) can read the state of Thunderbird and run any command that is not closed to them. With nobody at the keys, that includes marking a message read, starring it, setting a reminder, tagging, saving attachments, marking a whole folder read, filtering the list, moving between tabs and closing a tab or a window. While the sharing settings below are off, no text a program sends is matched against your mail: `msg.tag` needs `bridge_share_tags` and `filter.by` needs `bridge_share_folders`. Commands that send mail, delete it, move or copy it, or open a link never run through the bridge. Archive, trash and move run only when `bridge_allow_actions` is on and you press `y` on a prompt in Thunderbird.
 
-With `bridge` on and nothing else, a program sees the mode of the focused window, the ids of that window and its active tab and the list of allowed commands. Six more settings, each off by default, let a program read mail or contacts. Two more let a program write. The table lists what each one passes.
+With `bridge` on and nothing else, a program sees the mode of the focused window, the ids of that window and its active tab and the list of allowed commands. Six more settings, each off by default, let a program read mail or contacts. One of them, `bridge_share_tags`, also lets a program add or remove a tag. Two more let a program write. The table lists what each one passes.
 
 | Setting | What leaves Thunderbird for a program on your computer |
 | --- | --- |

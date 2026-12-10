@@ -295,7 +295,7 @@ Six more settings, each off by default and each inert while `bridge` is off, let
 | `bridge_share_tags` | A program can add or remove a tag by name on the selected messages. The ok or failed answer shows whether a tag of that name exists |
 | `bridge_share_contacts` | Name and email address of at most 20 contacts that match a search of at least 2 characters per word, in the address books on your device (LDAP books are not searched, and a synced CardDAV book is). Needs the optional `addressBooks` permission, which Thunderbird asks for when you set this setting to true on DesertBird's Settings page. No phone, address, note, photo or mailing list |
 
-With all five off, the bridge sends no mail, no folder names, no tags and no contacts.
+With all six off, the bridge sends no mail, no folder names, no tags and no contacts, and no program can tag a message. `bridge_share_tags` also allows a write: it lets a program add or remove a tag.
 
 Two settings let a script write, each off by default and inert while `bridge` is off:
 

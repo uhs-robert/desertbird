@@ -359,12 +359,16 @@ const last_focused_main_window = async (): Promise<number | undefined> => {
     const window = await ignore_refusal(messenger.windows.getLastFocused({ windowTypes: ["normal"] }));
     return window?.id !== undefined && window.type === "normal" ? window.id : undefined;
 };
-// The ids of the messages selected in the front tab of a main window, all pages of the list. Read once per `run`.
-type SelectionApi = { mailTabs: { query(query: { windowId: number; active: true }): Promise<{ id?: number }[]>; getSelectedMessages(tab_id: number): Promise<{ id: string | null; messages: { id: number }[] }> }; messages: { continueList(list_id: string): Promise<{ id: string | null; messages: { id: number }[] }> } };
+// The ids of the messages selected in the front tab of a main window, all pages of the list, or the message a message tab shows. Read once per `run`.
+type SelectionApi = { tabs: { query(query: { windowId: number; active: true }): Promise<{ id?: number }[]> }; messageDisplay: { getDisplayedMessages(tab_id: number): Promise<{ id: number }[]> }; mailTabs: { query(query: { windowId: number; active: true }): Promise<{ id?: number }[]>; getSelectedMessages(tab_id: number): Promise<{ id: string | null; messages: { id: number }[] }> }; messages: { continueList(list_id: string): Promise<{ id: string | null; messages: { id: number }[] }> } };
 const selected_message_ids = async (window_id: number): Promise<number[]> => {
     const api = messenger as unknown as SelectionApi;
     const [tab] = await api.mailTabs.query({ windowId: window_id, active: true });
-    if (tab?.id === undefined) return [];
+    // A message tab in front has no mail tab to query. Its shown message is the selection, as for a key there.
+    if (tab?.id === undefined) {
+        const [front] = await api.tabs.query({ windowId: window_id, active: true });
+        return front?.id === undefined ? [] : (await api.messageDisplay.getDisplayedMessages(front.id)).map((message) => message.id);
+    }
     const ids: number[] = [];
     let page = await api.mailTabs.getSelectedMessages(tab.id);
     for (;;) {

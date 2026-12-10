@@ -32,6 +32,8 @@ const ARG_RULES: Record<string, (args: Record<string, unknown>) => string | unde
     "filter.set": (args) => (args["state"] !== "tag" && !args["tag"] ? undefined : "filter.set takes no tag through the bridge"),
     // A title would be matched against tab titles, which are message subjects.
     "tab.move": (args) => (!args["tab"] || /^-?\d+$/.test(String(args["tab"]).trim()) ? undefined : "tab.move takes only a tab number through the bridge"),
+    // `where=ask` opens one modal save dialog per attachment, and a run has no person to answer them.
+    "msg.save_attachments": (args) => (args["where"] === "ask" ? "msg.save_attachments saves only to Downloads through the bridge" : undefined),
     "folder.open": (args) => (args["folder"] === "" && !args["account"] ? undefined : "folder.open takes only a special folder through the bridge"),
 };
 
