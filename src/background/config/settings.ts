@@ -15,7 +15,7 @@ export type Settings = VendoredSettings & { message_scroll_step_px: number; noti
 export type StartPageSettings = { start_page: boolean; newtab_favorite_folders: boolean; newtab_favorite_folders_max: number; newtab_recent_folders: boolean; newtab_recent_folders_max: number };
 
 /** What the bridge may read. Each is inert while `bridge` is off. */
-export type BridgeShareSettings = { bridge_share_headers: boolean; bridge_share_bodies: boolean; bridge_share_attachments: boolean; bridge_share_folders: boolean; bridge_share_contacts: boolean };
+export type BridgeShareSettings = { bridge_share_headers: boolean; bridge_share_bodies: boolean; bridge_share_attachments: boolean; bridge_share_folders: boolean; bridge_share_tags: boolean; bridge_share_contacts: boolean };
 
 /** What the bridge may write. Each is inert while `bridge` is off. */
 export type BridgeAllowSettings = { bridge_allow_drafts: boolean; bridge_allow_actions: boolean };
@@ -77,6 +77,7 @@ export const SETTING_KINDS: Record<SettingName, SettingKind> = {
     bridge_share_bodies: { kind: "boolean" },
     bridge_share_attachments: { kind: "boolean" },
     bridge_share_folders: { kind: "boolean" },
+    bridge_share_tags: { kind: "boolean" },
     bridge_share_contacts: { kind: "boolean" },
     bridge_allow_drafts: { kind: "boolean" },
     bridge_allow_actions: { kind: "boolean" },
@@ -118,6 +119,7 @@ export const SETTING_EXPECTATIONS: Record<SettingName, string> = {
     bridge_share_bodies: "true or false",
     bridge_share_attachments: "true or false",
     bridge_share_folders: "true or false",
+    bridge_share_tags: "true or false",
     bridge_share_contacts: "true or false",
     bridge_allow_drafts: "true or false",
     bridge_allow_actions: "true or false",
@@ -176,7 +178,7 @@ export function sanitize_settings(raw: unknown, on_problem: (message: string) =>
 }
 
 /** Every setting at its default: the vendored defaults plus DesertBird's own. */
-export const SETTING_DEFAULTS: Settings = { ...DEFAULT_SETTINGS, message_scroll_step_px: MESSAGE_SCROLL_STEP_PX, notify_new_mail: false, notice_show_subject: true, mode_indicator: "always", mode_indicator_style: "classic", theme: DEFAULT_THEME, ui_style: DEFAULT_UI_STYLE, external_editor: false, compose_send: false, cmdline_prompt: "caret", statusbar_widgets: ["folder", "position"], hint_letters: "asdfghjkl", start_page: false, newtab_favorite_folders: false, newtab_favorite_folders_max: 8, newtab_recent_folders: false, newtab_recent_folders_max: 8, bridge_share_headers: false, bridge_share_bodies: false, bridge_share_attachments: false, bridge_share_folders: false, bridge_share_contacts: false, bridge_allow_drafts: false, bridge_allow_actions: false };
+export const SETTING_DEFAULTS: Settings = { ...DEFAULT_SETTINGS, message_scroll_step_px: MESSAGE_SCROLL_STEP_PX, notify_new_mail: false, notice_show_subject: true, mode_indicator: "always", mode_indicator_style: "classic", theme: DEFAULT_THEME, ui_style: DEFAULT_UI_STYLE, external_editor: false, compose_send: false, cmdline_prompt: "caret", statusbar_widgets: ["folder", "position"], hint_letters: "asdfghjkl", start_page: false, newtab_favorite_folders: false, newtab_favorite_folders_max: 8, newtab_recent_folders: false, newtab_recent_folders_max: 8, bridge_share_headers: false, bridge_share_bodies: false, bridge_share_attachments: false, bridge_share_folders: false, bridge_share_tags: false, bridge_share_contacts: false, bridge_allow_drafts: false, bridge_allow_actions: false };
 
 export const settings_with_defaults = (overrides: Partial<Settings>): Settings => ({ ...SETTING_DEFAULTS, ...overrides });
 

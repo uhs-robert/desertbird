@@ -369,11 +369,11 @@ const selected_message_ids = async (window_id: number): Promise<number[]> => {
     let page = await api.mailTabs.getSelectedMessages(tab.id);
     for (;;) {
         ids.push(...page.messages.map((message) => message.id));
-        if (page.id === null) return ids;
+        if (!page.id) return ids;
         page = await api.messages.continueList(page.id);
     }
 };
-const bridge_run = create_bridge_run({ target_window: last_focused_main_window, selected_message_ids: (window_id) => ignore_refusal(selected_message_ids(window_id)).then((ids) => ids ?? []), route: (invocation) => router.route(invocation) });
+const bridge_run = create_bridge_run({ read_settings: async () => (await config_store.read()).settings, target_window: last_focused_main_window, selected_message_ids: (window_id) => ignore_refusal(selected_message_ids(window_id)).then((ids) => ids ?? []), route: (invocation) => router.route(invocation) });
 const bridge_reads = create_bridge_reads({ api: messenger as unknown as ReadsApi, read_settings: async () => (await config_store.read()).settings, address_books_granted: () => messenger.permissions.contains({ permissions: [ADDRESS_BOOKS_PERMISSION] }) });
 const bridge_drafts = create_bridge_drafts({ api: messenger as unknown as DraftsApi, read_settings: async () => (await config_store.read()).settings, timers: { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) } });
 const bridge_acts = create_bridge_acts({ api: handler_api as unknown as ActsApi, read_settings: async () => (await config_store.read()).settings, request_confirm: (request) => confirm.request_confirm(request), target_window: () => last_focused_main_window() });

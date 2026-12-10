@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MAX_COMMAND_CHARS, create_bridge_run, list_bridge_commands, never_listed } from "../src/background/bridge/run.ts";
+import { type BridgeRunSettings, MAX_COMMAND_CHARS, create_bridge_run, list_bridge_commands, never_listed } from "../src/background/bridge/run.ts";
 import { registry } from "../src/background/commands/index.ts";
 import type { KeysInvocation } from "../src/shared/protocol.ts";
 
-function run_under_test(options: { window_id?: number | undefined; selection?: number[]; route?: (invocation: KeysInvocation) => Promise<void> } = {}) {
+function run_under_test(options: { window_id?: number | undefined; selection?: number[]; settings?: Partial<BridgeRunSettings>; settings_reads?: { count: number }; route?: (invocation: KeysInvocation) => Promise<void> } = {}) {
     const routed: KeysInvocation[] = [];
     const bridge = create_bridge_run({
         target_window: async () => ("window_id" in options ? options.window_id : 4),
         selected_message_ids: async () => options.selection ?? [],
+        read_settings: async () => {
+            if (options.settings_reads) options.settings_reads.count++;
+            return { bridge_share_tags: false, bridge_share_folders: false, ...options.settings };
+        },
         route: async (invocation) => {
             routed.push(invocation);
             await options.route?.(invocation);
@@ -123,7 +127,7 @@ test("list holds exactly the commands run accepts", async () => {
     for (const id of listed) {
         const answer = await run(id);
         // A command with a required value refuses in the validator, never in the bridge rules.
-        if (!answer.ok) assert.doesNotMatch(answer.message, /bridge|runs on a key/, id);
+        if (!answer.ok && !/ needs bridge_share_/.test(answer.message)) assert.doesNotMatch(answer.message, /bridge|runs on a key/, id);
     }
     for (const command of registry.list()) if (!listed.includes(command.id)) assert.match(((await run(command.id)) as { message: string }).message, /bridge/, command.id);
 });
@@ -206,4 +210,23 @@ test("with an empty selection msg.flag still refuses and changes nothing", async
 test("step.message is closed: a run reaches only the main window", async () => {
     const { run } = run_under_test();
     assert.match(((await run("step.message")) as { message: string }).message, /closed to the bridge/);
+});
+
+test("msg.tag needs bridge_share_tags and filter.by needs bridge_share_folders, refused before the router and any lookup", async () => {
+    for (const [text, setting, other] of [["msg.tag work", "bridge_share_tags", "bridge_share_folders"], ["filter.by from", "bridge_share_folders", "bridge_share_tags"]] as const) {
+        const id = text.split(" ")[0]!;
+        const off = run_under_test({ selection: [1], settings: { [other]: true } });
+        assert.deepEqual(await off.run(text), { ok: false, message: `${id} needs ${setting} through the bridge` });
+        assert.deepEqual(off.routed, []);
+        const on = run_under_test({ selection: [1], settings: { [setting]: true } });
+        assert.deepEqual(await on.run(text), { ok: true });
+        assert.deepEqual(on.routed.map((invocation) => invocation.command), [id]);
+    }
+});
+
+test("a command with no sharing rule does not read the settings", async () => {
+    const settings_reads = { count: 0 };
+    const { run } = run_under_test({ settings_reads, selection: [1] });
+    assert.deepEqual(await run("msg.read"), { ok: true });
+    assert.equal(settings_reads.count, 0);
 });

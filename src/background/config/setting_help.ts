@@ -39,6 +39,7 @@ export const SETTING_HELP: Record<SettingName, SettingHelp> = {
     bridge_share_bodies: { label: "Share message text over the bridge", summary: "Programs on the bridge can read the text of a message. Turn it on to read mail from outside Thunderbird." },
     bridge_share_attachments: { label: "Share attachment names over the bridge", summary: "Programs on the bridge can list the names, sizes and types of the attachments of a message, but never their contents." },
     bridge_share_folders: { label: "Share folders over the bridge", summary: "Programs on the bridge can list your folders with their unread and total counts. Lists of messages and moves need it too." },
+    bridge_share_tags: { label: "Let the bridge tag mail", summary: "Programs on the bridge can add or remove a tag by name. The answer tells whether the tag exists, so it needs this setting." },
     bridge_share_contacts: { label: "Share address books over the bridge", summary: "Programs on the bridge can search your address books for names and email addresses. Turn it on to complete addresses from outside Thunderbird." },
     bridge_allow_drafts: { label: "Let the bridge save drafts", summary: "Programs on the bridge can write a new message or a reply and save it to Drafts. DesertBird never sends it." },
     bridge_allow_actions: { label: "Let the bridge archive, trash and move mail", summary: "Programs on the bridge can archive, trash or move messages after you answer yes to a prompt in Thunderbird." },

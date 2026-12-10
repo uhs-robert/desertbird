@@ -35,12 +35,19 @@ const ARG_RULES: Record<string, (args: Record<string, unknown>) => string | unde
     "folder.open": (args) => (args["folder"] === "" && !args["account"] ? undefined : "folder.open takes only a special folder through the bridge"),
 };
 
+// A command that matches a typed name or the shown sender against mail answers ok or failed, and that answer shows whether such mail exists. These run only while the sharing setting that covers what the answer reveals is on.
+const NEEDS_SHARING: Record<string, keyof BridgeRunSettings> = { "msg.tag": "bridge_share_tags", "filter.by": "bridge_share_folders" };
+
+export type BridgeRunSettings = { bridge_share_tags: boolean; bridge_share_folders: boolean };
+
 export const never_listed = (id: string): boolean => NEVER_GROUPS.includes(id.split(".")[0] ?? "") || NEVER_GROUP_IDS.has(id) || NEVER_IDS.includes(id) || OPENS_URL_IDS.includes(id);
 
 // The caller's own text comes back in a parse refusal, so its length is capped before anything reads it.
 export const MAX_COMMAND_CHARS = 4096;
 
 export interface BridgeRunDeps {
+    /** The stored sharing settings, read again at each `run`. */
+    read_settings(): Promise<BridgeRunSettings>;
     /** The main window a command acts on: the last focused normal window, or undefined when none is open. */
     target_window(): Promise<number | undefined>;
     /** The ids of the messages selected in that window, read once per `run`. Empty when nothing is selected or the window has no list. */
@@ -78,6 +85,8 @@ export function create_bridge_run(deps: BridgeRunDeps) {
         if (command === undefined) return refuse(`unknown command "${parsed.invocation.id}"`);
         const refusal = refusal_for(command);
         if (refusal !== undefined) return refuse(refusal);
+        const sharing = NEEDS_SHARING[command.id];
+        if (sharing !== undefined && (await deps.read_settings())[sharing] !== true) return refuse(`${command.id} needs ${sharing} through the bridge`);
         // An `@source` parses to an object. DesertBird has no context sources.
         if (Object.values(parsed.invocation.args ?? {}).some((value) => typeof value === "object" && value !== null)) return refuse(`${command.id} does not take @sources through the bridge`);
         const checked = check_args(command, parsed.invocation.args);
