@@ -749,9 +749,26 @@ test("act never sends, even with compose_send on: an unknown action runs nothing
     const a = compose_window(1);
     const { api, done } = await setup([a], { allow_send: true });
     try {
-        await assert.rejects(api.act({ windowId: 1, action: "send" as never }));
+        await assert.rejects(api.act({ windowId: 1, action: "send" as never, field: "body" }));
+        a.focus("subject");
         a.run_timers();
-        assert.deepEqual(a.commands, []);
+        assert.deepEqual([a.commands, a.window.document.activeElement?.id], [[], "msgSubject"], "no send and no jump");
+    } finally {
+        done();
+    }
+});
+
+test("act in one window ends a half-typed sequence of another window, so that window's hud hears the end", async () => {
+    const a = compose_window(1);
+    const b = compose_window(2);
+    const { api, reports, done } = await setup([a, b]);
+    try {
+        a.press("Escape");
+        a.press("g");
+        assert.deepEqual(reports.at(-1), { command: "pending", keys: ["g"], windowId: 1, source: "compose" });
+        await api.act({ windowId: 2, action: "focus", field: "to" });
+        assert.deepEqual(reports.at(-1), { command: "pending", keys: [], windowId: 1, source: "compose" });
+        assert.equal(b.window.document.activeElement?.id, "toAddrInput");
     } finally {
         done();
     }
