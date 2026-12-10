@@ -84,6 +84,9 @@ export interface BridgeRunDeps {
     route(invocation: KeysInvocation): Promise<void>;
 }
 
+// The codes `keys.act` rejects with, each as the end of the message `guard` gives the error.
+const KEYS_ACT_REFUSALS: Readonly<Record<string, string>> = { focus: "the thread list does not have the focus", mode: "another mode is active" };
+
 const refuse = (message: string): BridgeAnswer => ({ ok: false, message });
 
 const DRAFT_BUSY = "a draft is being saved, try again in a moment";
@@ -137,8 +140,9 @@ export function create_bridge_run(deps: BridgeRunDeps) {
         try {
             if (wants_mail) await deps.start_in_list({ windowId: window_id, id: id as KeysActArgs["id"] });
             else await deps.start_in_message({ windowId: window_id, id: id as PagesActArgs["id"] });
-        } catch {
-            return refuse(`${id} failed`);
+        } catch (error) {
+            const code = /^keys\.act: (\w+)$/.exec(error instanceof Error ? error.message : "")?.[1];
+            return refuse((wants_mail && code !== undefined && KEYS_ACT_REFUSALS[code]) || `${id} failed`);
         }
         return { ok: true };
     }
