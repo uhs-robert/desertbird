@@ -1,26 +1,13 @@
 // The bridge `run` path through the real DesertFox bridge host and its command line: a command acts on the mail window's selection, on the message a message tab shows, and the two commands that share mail data need their settings.
 
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { sleep, main_window_tabs, active_is, tab_count_is } from "../predicates.mjs";
 import { DESERTFOX_HOST } from "../seed.mjs";
-import { E2E_SETTINGS } from "../profile.mjs";
+import { BASE_SETTINGS, BRIDGE_HOST, DESERTFOX_CLI, SETTINGS_SCRIPT, install_bridge_host } from "./_bridge_shared.mjs";
 
 export const areas = ["bridge"];
-
-export const BRIDGE_HOST = join(DESERTFOX_HOST, "..", "desertfox-bridge");
-export const DESERTFOX_CLI = join(DESERTFOX_HOST, "..", "desertfox");
-
-// Shared with the bridge compose piece. The host, the CLI and the xpi's seeded setting all live in the session's own HOME and XDG_RUNTIME_DIR, so nothing reaches the owner's bridge.
-export function install_bridge_host(work_dir) {
-  const manifests = join(work_dir, "home", ".mozilla", "native-messaging-hosts");
-  mkdirSync(manifests, { recursive: true });
-  writeFileSync(join(manifests, "desertbird_bridge.json"), JSON.stringify({ name: "desertbird_bridge", description: "DesertBird e2e bridge host", path: BRIDGE_HOST, type: "stdio", allowed_extensions: ["desertbird@uhs-robert"] }));
-}
-
-export const SETTINGS_SCRIPT = `messenger.runtime.onMessageExternal.addListener((message) => (message?.desertbird_settings ? messenger.storage.local.set({ desertbird_settings: message.desertbird_settings }).then(() => true) : false));\n`;
-export const BASE_SETTINGS = { ...E2E_SETTINGS, bridge: true, bridge_share_tags: false };
 
 const header = (name) => `${name}@fixture.invalid`;
 

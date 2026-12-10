@@ -140,6 +140,7 @@ const piece_file = (glob) => `tools/e2e/pieces/${glob}.mjs`;
 const support_rules = [
   { globs: ["tools/e2e/{README.md,timings.mjs,measure_concurrent.mjs,piece_seconds.json}", "tools/e2e/pieces/README.md"], pieces: [] },
   { globs: ["tools/e2e/pieces/_default_shared.mjs"], pieces: [piece_file("default.*")] },
+  { globs: ["tools/e2e/pieces/_bridge_shared.mjs"], pieces: [piece_file("bridge"), piece_file("bridge.*")] },
   { globs: ["tools/e2e/pieces/_mode_label.mjs"], pieces: [piece_file("default.mode_label"), piece_file("default.visual"), piece_file("mode_label")] },
   { globs: ["tools/e2e/pieces/_panes_shared.mjs", "tools/e2e/panes_checks.mjs"], pieces: [piece_file("default.panes_*"), piece_file("panes_layouts")] },
   { globs: ["tools/e2e/page_hints_checks.mjs"], pieces: [piece_file("pages.page_hints")] },
