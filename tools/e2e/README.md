@@ -119,7 +119,7 @@ Departures from DesertFox `test/key/areas.mjs`, each on purpose:
 - The pieces are read per file (`areas` sits in the piece file, not the piece object), because one file can hold several pieces (`mode_label.mjs`, `compose_editor.mjs`). The choice is a set of files, and the registry keeps the pieces from those files.
 - The selection hook is `E2E_CHANGED=1` in the registry and `just e2e-changed` sets it (the base is `E2E_BASE`), in place of DesertFox's `key-test-changed` taking the base as an argument.
 - Betterbird only, because the owner chose one app for a changed-only run.
-- The bridge (`src/background/bridge/`) maps to the `bridge` area, which only the `bridge/run` and `bridge/compose` pieces drive.
+- The bridge (`src/background/bridge/`) maps to the `bridge` area, which the `bridge/run`, `bridge/compose` and `bridge/message` pieces drive.
 - The harness rule is wider than DesertFox's list: any file of `tools/e2e/` that has no narrower rule selects every piece, so a new harness file errs to the safe side. No src file is unplaced in DesertFox either way, and a src file with no rule selects every piece.
 - There is no host rule and no `{setup:true}` case, since DesertBird has neither.
 

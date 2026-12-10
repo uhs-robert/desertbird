@@ -59,6 +59,8 @@ import { create_confirm_service } from "./bridge/confirm.ts";
 import type { ReadsApi } from "./bridge/reads.ts";
 import { create_bridge_drafts } from "./bridge/drafts.ts";
 import { create_compose_target } from "./bridge/compose_target.ts";
+import { create_focus_record } from "./bridge/focus_record.ts";
+import { create_message_target } from "./bridge/message_target.ts";
 import { create_bridge_acts } from "./bridge/acts.ts";
 import type { ActsApi } from "./bridge/acts.ts";
 import type { DraftsApi } from "./bridge/drafts.ts";
@@ -356,7 +358,12 @@ const handler_api = { ...messenger, hints: themed_hints(messenger.hints, async (
 const router = create_router(registry, handler_api);
 
 // The bridge to the native host. It connects only while the `bridge` setting is on, and runs a command only through the bridge rules and the router.
+// The shared record of the last focused windows per type. `windows.getLastFocused` ignores its type filter, so a compose or message window in front would hide every main window from it.
+const focus_record = create_focus_record({ windows: messenger.windows, session: messenger.storage.session, draft_in_progress: () => bridge_drafts.in_progress() });
 const last_focused_main_window = async (): Promise<number | undefined> => {
+    const [recorded] = await focus_record.recent(["normal"]);
+    if (recorded !== undefined) return recorded;
+    // Nothing recorded yet, as just after the application started.
     const window = await ignore_refusal(messenger.windows.getLastFocused({ windowTypes: ["normal"] }));
     return window?.id !== undefined && window.type === "normal" ? window.id : undefined;
 };
@@ -378,15 +385,30 @@ const selected_message_ids = async (window_id: number): Promise<number[]> => {
         page = await api.messages.continueList(page.id);
     }
 };
-const compose_target = create_compose_target({ windows: messenger.windows, session: messenger.storage.session, draft_in_progress: () => bridge_drafts.in_progress() });
+const compose_target = create_compose_target({ focus: focus_record, windows: messenger.windows });
+const message_target = create_message_target({
+    focus: focus_record,
+    windows: messenger.windows,
+    async shows_one_message(window_id) {
+        const api = messenger as unknown as SelectionApi;
+        const [front] = await api.tabs.query({ windowId: window_id, active: true });
+        if (front?.id === undefined) return false;
+        return (await api.messageDisplay.getDisplayedMessages(front.id)).length === 1;
+    },
+});
 const bridge_run = create_bridge_run({
     read_settings: async () => (await config_store.read()).settings,
     target_window: last_focused_main_window,
     compose_window: () => compose_target.target(),
+    message_window: () => message_target.target(),
     draft_in_progress: () => bridge_drafts.in_progress(),
     start_in_compose: async (args) => {
         if (!messenger.composewin) throw new Error("the composewin Experiment is not loaded");
         await messenger.composewin.act(args);
+    },
+    start_in_message: async (args) => {
+        if (!messenger.pages) throw new Error("the pages Experiment is not loaded");
+        await messenger.pages.act(args);
     },
     selected_message_ids: (window_id) => ignore_refusal(selected_message_ids(window_id)).then((ids) => ids ?? []),
     route: (invocation) => router.route(invocation),
@@ -487,7 +509,7 @@ messenger.tabs.onActivated.addListener(() => hud.close_which_key());
 // `tl` goes back to the tab this event says the window just left.
 messenger.tabs.onActivated.addListener((info) => void record_activation(messenger.storage.session, info).catch(console.error));
 messenger.windows.onFocusChanged.addListener((window_id) => {
-    compose_target.focus_changed(window_id);
+    focus_record.focus_changed(window_id);
     hud.close_which_key(window_id === NO_WINDOW ? undefined : window_id);
     if (window_id !== NO_WINDOW) void bridge.mode_changed();
 });
@@ -502,7 +524,7 @@ const track_window = (window: { id?: number; type?: string }) => {
 };
 messenger.windows.onCreated.addListener(track_window);
 messenger.windows.onRemoved.addListener((window_id) => {
-    compose_target.removed(window_id);
+    focus_record.removed(window_id);
     confirm.surface_gone(window_id);
     hud.forget(window_id);
 });

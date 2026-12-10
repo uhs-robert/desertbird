@@ -233,6 +233,8 @@ test("the reachable-ids snapshot is the reviewed one", () => {
         "tab.close", "tab.close_mail", "tab.goto", "tab.move", "tab.next", "tab.prev",
         "tab.switch", "thread.fold_all", "thread.open_conversation", "view.half_page", "view.reposition", "window.close",
         "window.close_others", "window.new", "zoom.by", "zoom.set",
+        "message.scroll_down", "message.scroll_up", "message.half_page_down", "message.half_page_up", "message.page_down", "message.page_up", "message.scroll_left",
+        "message.scroll_right", "message.edge_left", "message.edge_right", "message.top", "message.bottom", "message.find_next", "message.find_prev",
     ];
     const reachable = list_bridge_commands().map((command) => command.id);
     assert.deepEqual([...reachable].sort(), [...reviewed].sort());

@@ -1,5 +1,6 @@
-// The bridge host setup shared by the bridge pieces (`bridge.mjs`, `bridge.compose.mjs`).
+// The bridge host setup shared by the bridge pieces (`bridge.mjs`, `bridge.compose.mjs`, `bridge.message.mjs`).
 
+import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DESERTFOX_HOST } from "../seed.mjs";
@@ -17,3 +18,18 @@ export function install_bridge_host(work_dir) {
 
 export const SETTINGS_SCRIPT = `messenger.runtime.onMessageExternal.addListener((message) => (message?.desertbird_settings ? messenger.storage.local.set({ desertbird_settings: message.desertbird_settings }).then(() => true) : false));\n`;
 export const BASE_SETTINGS = { ...E2E_SETTINGS, bridge: true, bridge_share_tags: false };
+
+// The `desertfox` CLI of one piece, in the session's own HOME and XDG_RUNTIME_DIR.
+export function bridge_cli(piece_dir) {
+  const env = { PATH: process.env.PATH, HOME: join(piece_dir, "home"), XDG_RUNTIME_DIR: join(piece_dir, "runtime"), LANG: "C.UTF-8" };
+  const desertfox = (...words) => {
+    const result = spawnSync(DESERTFOX_CLI, ["--app", "thunderbird", ...words], { env, encoding: "utf8", timeout: 60000 });
+    return { status: result.status, out: `${result.stdout ?? ""}${result.stderr ?? ""}`.trim() };
+  };
+  return {
+    desertfox,
+    run: (...words) => desertfox("run", ...words),
+    show: (answer) => `exit ${answer.status}, ${JSON.stringify(answer.out)}`,
+    refused_with: (answer, text) => answer.status !== 0 && answer.out.includes(text),
+  };
+}

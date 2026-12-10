@@ -237,7 +237,7 @@ export const EXPERIMENT_VERBS = {
     keys: { functions: ["install"], events: ["onInvocation"] },
     overlay: { functions: ["mount", "unmount", "setModeLabel", "resize", "releaseStartPage"], events: ["onClosed"] },
     hints: { functions: ["pick"], events: ["onDone"] },
-    pages: { functions: ["install", "waitForLoad", "find"], events: ["onInvocation"] },
+    pages: { functions: ["install", "waitForLoad", "find", "act"], events: ["onInvocation"] },
     // Loaded on first use, so the folder pane verbs stay out of the key script, which loads at startup.
     folderpane: { functions: ["fold", "focused", "viewRowCount", "viewFindRow", "indexFolder"], events: [] },
     // Loaded on first use, so the thread list, pane focus and app verbs stay out of the key script.
@@ -307,12 +307,23 @@ export interface PagesFindArgs {
     backwards?: boolean | null;
 }
 
+/** The reading actions the bridge may start in a shown message, each the id of a command that runs in the message. The schema enum of `pages.act` lists the same ids. */
+export const PAGES_ACT_IDS = ["message.scroll_down", "message.scroll_up", "message.half_page_down", "message.half_page_up", "message.page_down", "message.page_up", "message.scroll_left", "message.scroll_right", "message.edge_left", "message.edge_right", "message.top", "message.bottom", "message.find_next", "message.find_prev"] as const;
+
+/** Runs one reading action in the message the front tab of a window shows, as its key does. */
+export interface PagesActArgs {
+    windowId: number;
+    id: (typeof PAGES_ACT_IDS)[number];
+}
+
 /** Call and event shapes as the background sees them on `browser.pages`. Its events carry the same payloads as `keys.onInvocation`. */
 export interface PagesApi {
     install(args: PagesInstallArgs): Promise<void>;
     waitForLoad(args: PagesWaitForLoadArgs): Promise<void>;
     /** Answers as the page script answers `body.find`, or null when the front tab of the window shows no message body that `pages.js` can read: a mail tab with no message shown, any other tab, a body of another process that has no finder. A feed item's web page answers through Gecko's remote finder. */
     find(args: PagesFindArgs): Promise<BodyFindReply | null>;
+    /** Answers nothing, never whether a find matched. Rejects when no window has that id or its front tab shows no readable message. */
+    act(args: PagesActArgs): Promise<void>;
     onInvocation: KeysApi["onInvocation"];
 }
 
