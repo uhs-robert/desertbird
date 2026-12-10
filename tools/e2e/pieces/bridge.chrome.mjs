@@ -120,15 +120,15 @@ async function run_rows(instance, { check, note, open_inbox, barrier, wait_for_s
   await wait_for_state(instance, { what: "a second main window", until: (now) => main_windows(now).length === 2, timeout_ms: 20000 });
   await focus_window(second_main);
   await sleep(1500);
-  answer = run("motion.down");
+  const second_answer = run("motion.down");
   await sleep(1500);
-  note(app, kind, "run motion.down with a second main window in front", show(answer));
+  note(app, kind, "run motion.down with a second main window in front", show(second_answer));
   await instance.ask("close_normal_window", 20000, { id: second_main });
   await wait_for_state(instance, { what: "the second main window to close", until: (now) => main_windows(now).length === 1, timeout_ms: 10000 });
   await focus_window(first_main);
   await sleep(1500);
   state = await instance.ask("state");
-  check(app, kind, "run motion.down with the second window in front left the first window's selection alone", same(ids_of(state), [rows[0]]), `selected ${ids_of(state).join(" ")}`);
+  check(app, kind, "run motion.down with the second window in front answered ok and left the first window's selection alone", second_answer.status === 0 && same(ids_of(state), [rows[0]]), `selected ${ids_of(state).join(" ")}`);
   answer = run("motion.down");
   state = await wait_for_state(instance, selects("the second row in the first window", [rows[1]]));
   check(app, kind, "with the first window the last focused again, run motion.down moves its list", answer.status === 0 && same(ids_of(state), [rows[1]]), `${show(answer)}, selected ${ids_of(state).join(" ")}`);

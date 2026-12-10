@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { EXPERIMENT_VERBS, OVERLAY_SURFACES } from "../src/shared/protocol.ts";
+import { EXPERIMENT_VERBS, KEYS_ACT_IDS, OVERLAY_SURFACES, PAGES_ACT_IDS } from "../src/shared/protocol.ts";
 import { stub_platform } from "./chrome_stubs.ts";
 
 interface SchemaNode {
@@ -76,6 +76,12 @@ test("the schema matches the contract's verb table", () => {
         assert.deepEqual((entry.functions ?? []).map((fn) => fn.name), [...verbs.functions], `${name} functions`);
         assert.deepEqual((entry.events ?? []).map((event) => event.name), [...verbs.events], `${name} events`);
     }
+});
+
+test("the keys.act and pages.act enums are exactly the ids of the protocol lists", () => {
+    const enum_of = (name: string, verb: string) => namespace_named(name).functions?.find((fn) => fn.name === verb)?.parameters?.[0]?.properties?.["id"]?.enum;
+    assert.deepEqual(enum_of("keys", "act"), [...KEYS_ACT_IDS]);
+    assert.deepEqual(enum_of("pages", "act"), [...PAGES_ACT_IDS]);
 });
 
 test("no function parameter is a free string", () => {

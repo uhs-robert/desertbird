@@ -268,7 +268,7 @@ export interface KeysActArgs {
 /** Call and event shapes as the background sees them on `browser.keys`. */
 export interface KeysApi {
     install(args: KeysInstallArgs): Promise<void>;
-    /** Answers nothing. Rejects when no hooked window has that id or its front tab is not the mail tab with a thread list. */
+    /** Answers nothing. Rejects when no hooked window has that id, its front tab is not the mail tab with a thread list, the folder pane has the focus, or insert or resize mode is active. */
     act(args: KeysActArgs): Promise<void>;
     onInvocation: { addListener(listener: (event: KeysEvent) => void): void; removeListener(listener: (event: KeysEvent) => void): void };
 }
