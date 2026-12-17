@@ -28,7 +28,7 @@ const GUIDE: Entry[] = [
     { paragraph: "Press {archive} to archive the selected message. {undo} undoes the last delete, archive, move or mark." },
     { heading: "Open and read a message" },
     { paragraph: "Press {open} to open the selected message in a tab. In a message, {read_down} scrolls down a line and {read_up} scrolls up a line. {read_half_page} scrolls down half a page." },
-    { paragraph: "Press {reply} to reply to the sender and {new_message} to write a new message." },
+    { paragraph: "Press {reply} to reply to the sender (or to the Reply-To address when the message sets one) and {new_message} to write a new message." },
     { heading: "Click with hints" },
     { paragraph: "Press {hint} to label what is on screen. Type the letters of a label to act on it. Press Escape to cancel." },
     { heading: "The command line" },

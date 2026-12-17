@@ -111,7 +111,7 @@ A `draft` frame needs `bridge` and `bridge_allow_drafts`, both off by default an
 | `subject` | At most 998 characters, no control characters. Format characters (zero-width and bidirectional marks) are removed |
 | `body` | At most 64 KiB of UTF-8. It goes in as plain text, never as HTML. Line breaks and tabs stay, other controls and format characters go |
 | `from` | Optional. It must equal an identity's address exactly, else `no such identity`. Without it a new draft takes the default identity and a reply the identity the original was addressed to, as the keys do |
-| `reply_to_id` | Optional message id. It must resolve, else `no such message`. The draft is a reply to the sender |
+| `reply_to_id` | Optional message id. It must resolve, else `no such message`. The draft is a reply to the sender, or to the Reply-To address when the message sets one |
 
 - Each address is a bare `local@domain` with a dotted domain. A display name, a comma or a group is `bad address`, so one entry never carries more recipients past the cap.
 - Any other field is refused, Bcc and attachments among them.

@@ -2,6 +2,7 @@
 
 import { compose_opens, compose_tab, reply_is_loaded, mail_window_ready, selects_inbox_s2 } from "../predicates.mjs";
 import { QUICK_REPLY_SEED } from "../seed.mjs";
+import { REPLY_TO_S2 } from "../../measure/fixtures.mjs";
 
 export const areas = ["quick_reply", "compose", "hud", "mode_label"];
 
@@ -21,7 +22,11 @@ async function run_quick_replies(instance, ctx) {
   const at_text = body.indexOf("Quick reply one.");
   const at_quote = body.indexOf("Body of inbox-s2.");
   const at_signature = body.indexOf("E2E signature line");
-  check(app, kind, "g r 1 opens a reply to the sender with the slot text", tab?.subject?.startsWith("Re: ") === true && at_text >= 0, `subject ${JSON.stringify(tab?.subject)}, body ${JSON.stringify(body)}`);
+  check(app, kind, "g r 1 opens a reply with the slot text", tab?.subject?.startsWith("Re: ") === true && at_text >= 0, `subject ${JSON.stringify(tab?.subject)}, body ${JSON.stringify(body)}`);
+  // Single 2 carries a Reply-To that differs from its sender: gr1 must answer the Reply-To, as the plain Reply command does.
+  const to_text = JSON.stringify(tab?.to ?? "");
+  note(app, kind, "g r 1 recipient", `To ${to_text}`);
+  check(app, kind, "g r 1 answers the Reply-To address and not the sender", to_text.includes("reply-to-s2@fixture.invalid") && !to_text.includes("single2@fixture.invalid"), `To ${to_text}, Reply-To ${REPLY_TO_S2}`);
   check(app, kind, "the slot text sits above the quote and the quote survives", at_text >= 0 && at_quote > at_text, `text at ${at_text}, quote at ${at_quote}`);
   check(app, kind, "the compose is plain or HTML as the identity says", tab?.is_plain === (kind === "quick_reply_plain"), `isPlainText ${tab?.is_plain}`);
   if (kind === "quick_reply_html") check(app, kind, "markup in the slot text is escaped and not live", /&lt;b&gt;line&lt;\/b&gt;/.test(tab?.html ?? "") && !/<b>line/.test(tab?.html ?? ""), `html ${JSON.stringify(tab?.html)}`);
