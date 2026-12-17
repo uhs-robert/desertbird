@@ -8,7 +8,7 @@ export const compose: CommandGroup = {
         "msg.reply": {
             runs_in: "background",
             label: "Reply",
-            intent: "Reply to the sender, to all, or to the list.",
+            intent: "Reply to the sender (the Reply-To address when the message sets one), to all, or to the list.",
             params: [{ name: "to", type: "enum", values: ["sender", "all", "list"], default: "sender", short: { all: "a", list: "l" }, description: { all: "Reply to every recipient.", list: "Reply to the mailing list." } }],
             run: scoped(reply),
         },

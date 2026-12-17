@@ -26,7 +26,7 @@ test("the slot is checked by the param schema", () => {
     assert.equal(check_args(command, {}).ok, false);
 });
 
-test("a filled slot opens a reply to the sender and puts the text above the quote in plain compose", async () => {
+test("a filled slot opens a reply and puts the text above the quote in plain compose", async () => {
     const { api, calls } = fake_api({ messages: MESSAGES, quick_replies: ["", "Thanks.\nI will look."] });
     await create_router(registry, api).run(invocation(2));
     assert.deepEqual(calls.filter((call) => call.startsWith("compose.")), [

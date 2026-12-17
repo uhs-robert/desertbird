@@ -229,7 +229,7 @@ export function build_profile(profile_dir, { kind = "default" } = {}) {
   mkdirSync(join(profile_dir, "extensions"), { recursive: true });
   // E2E_SCALE=1 adds the 10,000-message Big folder and keeps the 50 Bulk folders, for the step timing run.
   const scale = process.env.E2E_SCALE === "1";
-  const folder_dir = write_fixtures(profile_dir, { big: scale, header: kind === "message_header" });
+  const folder_dir = write_fixtures(profile_dir, { big: scale, header: kind === "message_header", reply_to_s2: kind === "quick_reply_plain" || kind === "quick_reply_html" });
   writeFileSync(join(folder_dir, "Views"), views_text());
   if (kind === "lists" || kind === "owner") {
     writeFileSync(join(folder_dir, "Lists"), lists_text());

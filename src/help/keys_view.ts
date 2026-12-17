@@ -229,7 +229,7 @@ export function create_keys_view(deps: KeysViewDeps) {
                 "section",
                 undefined,
                 section_heading("settings", quick_replies),
-                el("p", undefined, "Keys g r 1 to g r 9 open a reply to the sender with the text of that slot above the quote. The reply is never sent. An empty slot shows a refusal."),
+                el("p", undefined, "Keys g r 1 to g r 9 open a reply, to the sender or to the Reply-To address when the message sets one, with the text of that slot above the quote. The reply is never sent. An empty slot shows a refusal."),
                 make("form", { id: "quick_replies_form", onsubmit: (event) => event.preventDefault() }, ...slots.map(quick_reply_row)),
             ),
         ];
