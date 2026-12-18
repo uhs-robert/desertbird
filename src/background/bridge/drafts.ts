@@ -23,6 +23,10 @@ interface DraftDetails {
     identityId: string;
 }
 
+const RECIPIENT_FIELDS = ["to", "cc", "bcc"] as const;
+type Recipients = Record<(typeof RECIPIENT_FIELDS)[number], string[]>;
+type ComposeDetailsRead = ComposeDetails & Partial<Recipients>;
+
 interface ComposeTab {
     id?: number;
     windowId?: number;
@@ -34,8 +38,8 @@ export interface DraftsApi extends IdentityApi {
     compose: {
         beginNew(message_id: undefined, details: DraftDetails): Promise<ComposeTab>;
         beginReply(message_id: number, reply_type: "replyToSender", details: DraftDetails): Promise<ComposeTab>;
-        getComposeDetails(tab_id: number): Promise<ComposeDetails>;
-        setComposeDetails(tab_id: number, details: { body: string } | { plainTextBody: string }): Promise<unknown>;
+        getComposeDetails(tab_id: number): Promise<ComposeDetailsRead>;
+        setComposeDetails(tab_id: number, details: { body: string } | { plainTextBody: string } | Partial<Recipients>): Promise<unknown>;
         saveMessage(tab_id: number, options: { mode: "draft" }): Promise<unknown>;
     };
     windows: {
@@ -67,6 +71,7 @@ export const DRAFT_REFUSALS = {
     identities_unread: refuse("the identities could not be read"),
     no_such_message: refuse("no such message"),
     not_saved: refuse("the draft could not be saved"),
+    recipients_unconfirmed: refuse("a draft was saved but its recipients could not be confirmed, so check it in Drafts and delete it if they are wrong"),
     timed_out: refuse("timed out"),
 } as const;
 
@@ -128,6 +133,14 @@ function check_fields(request: Record<string, unknown>): CheckedDraft | Reply {
 
 const is_refusal = (checked: CheckedDraft | Reply): checked is Reply => "ok" in checked;
 
+/** The address of a recipient as a compose window gives it, `Name <address>` or bare. Names are left out, since Thunderbird adds the one of a contact by itself. */
+const address_of = (recipient: string): string => (/<([^<>]*)>\s*$/.exec(recipient)?.[1] ?? recipient).trim().toLowerCase();
+
+function same_addresses(one: string[], other: string[]): boolean {
+    const [first, second] = [new Set(one.map(address_of)), new Set(other.map(address_of))];
+    return first.size === second.size && [...first].every((address) => second.has(address));
+}
+
 export function create_bridge_drafts(deps: BridgeDraftsDeps) {
     const { api } = deps;
     // One draft at a time, so a second compose window never opens while the first is still up, and the focus each one gives back is the one it found. `SAVE_TIMEOUT_MS` frees the queue from a save that never ends.
@@ -152,7 +165,26 @@ export function create_bridge_drafts(deps: BridgeDraftsDeps) {
         return Promise.race([work, expired]).finally(() => deps.timers.clear(timer));
     }
 
-    /** Opens the compose window, inserts the body, saves it to Drafts and closes that window. Gives the focus back to the window that had it, when Thunderbird had it. */
+    /** The expected fields whose addresses differ from the ones in the window. */
+    async function wrong_recipients(tab_id: number, expected: Recipients): Promise<Partial<Recipients>> {
+        const saved = await api.compose.getComposeDetails(tab_id);
+        return Object.fromEntries(RECIPIENT_FIELDS.filter((field) => !same_addresses(saved[field] ?? [], expected[field])).map((field) => [field, expected[field]]));
+    }
+
+    /**
+     * Keys the user types while the window is open can land in an address field, and the save turns them into a recipient, a whole contact when autocomplete has a match. So the recipients are checked after the save: typed text is in no read before it.
+     * One correction in the same window, whose second save replaces the draft of the first. Setting the recipients can itself pick up typed text, so the second save is checked as well.
+     */
+    async function confirm_recipients(tab_id: number, expected: Recipients): Promise<Reply> {
+        const wrong = await wrong_recipients(tab_id, expected);
+        if (Object.keys(wrong).length === 0) return { ok: true };
+        await api.compose.setComposeDetails(tab_id, wrong);
+        await api.compose.saveMessage(tab_id, { mode: "draft" });
+        const still_wrong = await wrong_recipients(tab_id, expected);
+        return Object.keys(still_wrong).length === 0 ? { ok: true } : DRAFT_REFUSALS.recipients_unconfirmed;
+    }
+
+    /** Opens the compose window, inserts the body, saves it to Drafts, checks its recipients and closes that window. Gives the focus back to the window that had it, when Thunderbird had it. */
     async function save_to_drafts(draft: CheckedDraft, identity_id: string): Promise<Reply> {
         const details: DraftDetails = { subject: draft.subject, identityId: identity_id };
         // An empty `to` or `cc` on a reply keeps the recipients Thunderbird picks for it.
@@ -165,9 +197,11 @@ export function create_bridge_drafts(deps: BridgeDraftsDeps) {
             tab = draft.reply_to_id === undefined ? await api.compose.beginNew(undefined, details) : await api.compose.beginReply(draft.reply_to_id, "replyToSender", details);
             if (tab.id === undefined) return DRAFT_REFUSALS.not_saved;
             const opened = await api.compose.getComposeDetails(tab.id);
+            // A field the request leaves out keeps what Thunderbird put there: the recipients of a reply, or the Cc and Bcc an identity adds to every message.
+            const expected: Recipients = { to: details.to ?? opened.to ?? [], cc: details.cc ?? opened.cc ?? [], bcc: opened.bcc ?? [] };
             await api.compose.setComposeDetails(tab.id, details_with_text(opened, draft.body, { link_urls: true, no_empty_tail: true, ...(draft.markdown && { markdown_nodes: (target: Document) => deps.markdown.nodes_of(draft.body, target) }) }));
             await api.compose.saveMessage(tab.id, { mode: "draft" });
-            return { ok: true };
+            return await refused_as(confirm_recipients(tab.id, expected), DRAFT_REFUSALS.recipients_unconfirmed);
         };
         const outcome = await within(SAVE_TIMEOUT_MS, refused_as(compose_and_save(), DRAFT_REFUSALS.not_saved));
         // The window stays open after a timeout: closing it under a pending save could drop the draft, and the user can still see and save it.

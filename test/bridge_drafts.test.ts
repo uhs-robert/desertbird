@@ -29,11 +29,18 @@ const HOME = { id: "id2", email: "me@home.example" };
 const ORIGINAL = { id: 42, recipients: ["me@home.example"], folder: { accountId: "a2" } };
 
 type Call = [string, ...unknown[]];
+type Recipients = Record<"to" | "cc" | "bcc", string[]>;
 
-function drafts_under_test(options: { settings?: Partial<DraftSettings>; save_fails?: boolean; begin_fails?: boolean; tab?: { id?: number; windowId?: number }; remove_fails?: boolean; identities_fail?: boolean; hung_saves?: number; html?: boolean; plain_tail?: string; details_fail?: "get" | "set"; focused?: { id?: number; focused?: boolean } } = {}) {
+function drafts_under_test(options: { settings?: Partial<DraftSettings>; save_fails?: boolean; begin_fails?: boolean; tab?: { id?: number; windowId?: number }; remove_fails?: boolean; identities_fail?: boolean; hung_saves?: number; hung_second_save?: boolean; html?: boolean; plain_tail?: string; details_fail?: "get" | "set"; focused?: { id?: number; focused?: boolean }; auto?: Partial<Recipients>; reply_recipients?: Partial<Recipients>; on_save?: (recipients: Recipients, save: number) => void; saved_read_fails?: boolean } = {}) {
     const calls: Call[] = [];
     const timers = fake_timers();
     let hung_saves = options.hung_saves ?? 0;
+    // What the address fields of the open window hold, as a read gives it: an identity's own Cc and Bcc from the start, and whatever `on_save` turns into a recipient.
+    const recipients: Recipients = { to: [], cc: [], bcc: [], ...options.auto };
+    const set_recipients = (change: Partial<Recipients>) => {
+        for (const field of ["to", "cc", "bcc"] as const) if (change[field] !== undefined) recipients[field] = [...change[field]];
+    };
+    let saves = 0;
     const settings: DraftSettings = { bridge: true, bridge_allow_drafts: true, ...options.settings };
     const api = {
         accounts: { getDefault: async () => (calls.push(["accounts.getDefault"]), { id: "a1" }) },
@@ -43,26 +50,37 @@ function drafts_under_test(options: { settings?: Partial<DraftSettings>; save_fa
             beginNew: async (...args: unknown[]) => {
                 calls.push(["compose.beginNew", ...args]);
                 if (options.begin_fails) throw new Error("beginNew failed: me@work.example");
+                set_recipients(args[1] as Partial<Recipients>);
                 return options.tab ?? { id: 70, windowId: 9 };
             },
-            beginReply: async (...args: unknown[]) => (calls.push(["compose.beginReply", ...args]), { id: 71, windowId: 10 }),
+            beginReply: async (...args: unknown[]) => {
+                calls.push(["compose.beginReply", ...args]);
+                set_recipients(options.reply_recipients ?? { to: ["Sender <sender@example.org>"] });
+                set_recipients(args[2] as Partial<Recipients>);
+                return { id: 71, windowId: 10 };
+            },
             getComposeDetails: async (tab_id: number) => {
                 calls.push(["compose.getComposeDetails", tab_id]);
                 if (options.details_fail === "get") throw new Error("getComposeDetails failed: me@work.example");
+                if (options.saved_read_fails && saves > 0) throw new Error("Invalid compose tab: 70");
                 const reply = tab_id === 71;
-                return options.html ? { isPlainText: false, body: reply ? REPLY_HTML : SIGNATURE_HTML } : { isPlainText: true, plainTextBody: reply ? REPLY_PLAIN : (options.plain_tail ?? NEW_PLAIN) };
+                return { ...structuredClone(recipients), ...(options.html ? { isPlainText: false, body: reply ? REPLY_HTML : SIGNATURE_HTML } : { isPlainText: true, plainTextBody: reply ? REPLY_PLAIN : (options.plain_tail ?? NEW_PLAIN) }) };
             },
             setComposeDetails: async (...args: unknown[]) => {
                 calls.push(["compose.setComposeDetails", ...args]);
                 if (options.details_fail === "set") throw new Error("setComposeDetails failed: me@work.example");
+                set_recipients(args[1] as Partial<Recipients>);
             },
             saveMessage: async (...args: unknown[]) => {
                 calls.push(["compose.saveMessage", ...args]);
                 if (options.save_fails) throw new Error("compose.saveMessage failed: me@work.example");
+                if (options.hung_second_save && saves === 1) return new Promise(() => {});
                 if (hung_saves > 0) {
                     hung_saves--;
                     return new Promise(() => {});
                 }
+                saves++;
+                options.on_save?.(recipients, saves);
                 return { mode: "draft", messages: [{ id: 99, subject: "secret" }] };
             },
             // Present on the stub so a call to it would be seen. The drafts must never reach it.
@@ -113,6 +131,7 @@ test("a good draft opens a compose with no body and no format, inserts the body,
         ["compose.getComposeDetails", 70],
         ["compose.setComposeDetails", 70, { plainTextBody: `Steps\n1. open\n\n${NEW_PLAIN.replace(/^\n+/, "")}` }],
         ["compose.saveMessage", 70, { mode: "draft" }],
+        ["compose.getComposeDetails", 70],
         ["windows.remove", 9],
         ["windows.update", 1, { focused: true }],
     ]);
@@ -485,4 +504,81 @@ test("without format an HTML draft keeps its Markdown characters as lines of tex
     const document = new JSDOM(set_details(calls).body!).window.document;
     assert.equal(document.querySelector("strong, ul, li"), null);
     assert.equal(document.querySelector("div")!.textContent, "**bold**");
+});
+
+const saves_of = (calls: Call[]) => calls.filter(([name]) => name === "compose.saveMessage").length;
+const corrections_of = (calls: Call[]) => calls.filter(([name]) => name === "compose.setComposeDetails").slice(1).map((call) => call[2]);
+const STRAY = "Carl Contact <carl@example.org>";
+
+test("a recipient that typing added at the save is taken off in the same window and the draft is saved again", async () => {
+    for (const field of ["to", "cc", "bcc"] as const) {
+        const { draft, calls } = drafts_under_test({ on_save: (recipients, save) => void (save === 1 && recipients[field].push(STRAY)) });
+        assert.deepEqual(await draft({ ...GOOD, cc: ["bob@example.org"] }), { ok: true }, field);
+        const asked = { to: GOOD.to, cc: ["bob@example.org"], bcc: [] };
+        assert.deepEqual(corrections_of(calls), [{ [field]: asked[field] }], "only the wrong field is set, and never the body");
+        assert.equal(saves_of(calls), 2);
+        assert.equal(calls.filter(([name]) => name === "compose.beginNew").length, 1);
+        const order = calls.map(([name]) => name);
+        assert.ok(order.lastIndexOf("compose.getComposeDetails") > order.lastIndexOf("compose.saveMessage"), "the second check reads after the second save");
+    }
+});
+
+test("letters left as a recipient and a requested address swapped for a contact are corrected too", async () => {
+    for (const saved of [["ann@example.org", "ali"], [STRAY], []]) {
+        const { draft, calls } = drafts_under_test({ on_save: (recipients, save) => void (save === 1 && (recipients.to = saved)) });
+        assert.deepEqual(await draft(GOOD), { ok: true });
+        assert.deepEqual(corrections_of(calls), [{ to: GOOD.to }]);
+    }
+});
+
+test("a recipient that is still wrong after one correction is refused, and the window closes", async () => {
+    const { draft, calls } = drafts_under_test({ on_save: (recipients) => void recipients.to.push(STRAY) });
+    assert.deepEqual(await draft(GOOD), DRAFT_REFUSALS.recipients_unconfirmed);
+    assert.equal(saves_of(calls), 2);
+    assert.ok(calls.some(([name, id]) => name === "windows.remove" && id === 9));
+});
+
+test("a window that closes before the check, or a second save that fails, never answers ok or that nothing was saved", async () => {
+    const closed = drafts_under_test({ saved_read_fails: true });
+    assert.deepEqual(await closed.draft(GOOD), DRAFT_REFUSALS.recipients_unconfirmed);
+    const failed = drafts_under_test({
+        on_save: (recipients, save) => {
+            if (save === 2) throw new Error("compose.saveMessage failed");
+            recipients.to.push(STRAY);
+        },
+    });
+    assert.deepEqual(await failed.draft(GOOD), DRAFT_REFUSALS.recipients_unconfirmed);
+});
+
+test("a second save that never ends answers timed out", async () => {
+    const { draft, timers } = drafts_under_test({ hung_second_save: true, on_save: (recipients) => void recipients.to.push(STRAY) });
+    const answer = draft(GOOD);
+    await settle();
+    timers.advance(SAVE_TIMEOUT_MS);
+    assert.deepEqual(await answer, DRAFT_REFUSALS.timed_out);
+});
+
+test("a reply keeps the recipients Thunderbird picked, and a stray one is taken off without touching them", async () => {
+    const picked = { to: ["List Owner <reply-to@example.org>", "two@example.org"], cc: ["Team <team@example.org>"] };
+    const clean = drafts_under_test({ reply_recipients: picked });
+    assert.deepEqual(await clean.draft({ ...GOOD, to: [], reply_to_id: 42 }), { ok: true });
+    assert.equal(saves_of(clean.calls), 1);
+    const stray = drafts_under_test({ reply_recipients: picked, on_save: (recipients, save) => void (save === 1 && recipients.to.push(STRAY)) });
+    assert.deepEqual(await stray.draft({ ...GOOD, to: [], reply_to_id: 42 }), { ok: true });
+    assert.deepEqual(corrections_of(stray.calls), [{ to: picked.to }]);
+});
+
+test("a name, letter case, order or mailing list entry Thunderbird writes its own way is no mismatch", async () => {
+    const named = drafts_under_test({ on_save: (recipients) => void (recipients.to = ['"Bee, Bob" <BOB@example.org>', "Ann <ann@example.org>"]) });
+    assert.deepEqual(await named.draft({ ...GOOD, to: ["ann@example.org", "bob@example.org"] }), { ok: true });
+    assert.equal(saves_of(named.calls), 1);
+    const list = drafts_under_test({ reply_recipients: { to: ["Friends <Friends>"] } });
+    assert.deepEqual(await list.draft({ ...GOOD, to: [], reply_to_id: 42 }), { ok: true });
+    assert.equal(saves_of(list.calls), 1);
+});
+
+test("the Cc and Bcc an identity adds by itself stay", async () => {
+    const { draft, calls } = drafts_under_test({ auto: { cc: ["boss@work.example"], bcc: ["archive@work.example"] } });
+    assert.deepEqual(await draft(GOOD), { ok: true });
+    assert.equal(saves_of(calls), 1);
 });
