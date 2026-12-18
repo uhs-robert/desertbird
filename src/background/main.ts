@@ -420,7 +420,7 @@ const bridge_run = create_bridge_run({
     route: (invocation) => router.route(invocation),
 });
 const bridge_reads = create_bridge_reads({ api: messenger as unknown as ReadsApi, read_settings: async () => (await config_store.read()).settings, address_books_granted: () => messenger.permissions.contains({ permissions: [ADDRESS_BOOKS_PERMISSION] }) });
-const bridge_drafts = create_bridge_drafts({ api: messenger as unknown as DraftsApi, read_settings: async () => (await config_store.read()).settings, timers: { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) } });
+const bridge_drafts = create_bridge_drafts({ api: messenger as unknown as DraftsApi, read_settings: async () => (await config_store.read()).settings, markdown: create_compose_markdown(globalThis as unknown as MarkdownGlobals), timers: { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) } });
 // The prompt of a write mounts in the last focused main window. A compose or message window in front hides it, so the write refuses unless the main window is the newest focused window of any type. With nothing recorded the main window counts as front.
 const main_window_in_front = async (): Promise<boolean> => {
     const [front] = await focus_record.recent(["normal", "messageDisplay", "messageCompose"]);

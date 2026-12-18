@@ -45,15 +45,31 @@ function line_nodes(document: Document, line: string): Node[] {
     return nodes;
 }
 
+const ELEMENT_NODE = 1;
+const TEXT_NODE = 3;
+const NO_LINKS_INSIDE = new Set(["a", "pre", "code"]);
+
+/** Turns the bare `https://` addresses in the text nodes under `nodes` into links, except inside a link or code. Returns the nodes to use in place of `nodes`. */
+function link_bare_urls(document: Document, nodes: Node[]): Node[] {
+    return nodes.flatMap((node) => {
+        if (node.nodeType === TEXT_NODE) return line_nodes(document, node.nodeValue ?? "");
+        const element = node as Element;
+        if (node.nodeType === ELEMENT_NODE && !NO_LINKS_INSIDE.has(element.localName)) element.replaceChildren(...link_bare_urls(document, Array.from(element.childNodes)));
+        return [node];
+    });
+}
+
 /**
  * HTML compose: one `div` per line, then an empty paragraph, before the first quote node or at the top when there is no quote. Lines are set as text nodes or `textContent`, so the text is escaped when the document is written out and never read as markup. The empty paragraph is Thunderbird's own blank line, which survives `setComposeDetails` where an empty `div` does not.
  * `link_urls` turns bare `https://` addresses into links, still without any string HTML.
+ * `markdown_nodes` replaces the per-line divs with nodes the caller built from an allowlist (`compose_markdown.ts`). They are DOM nodes and never a string, so the body is still never read as markup.
  * Known limit: with reply on top and the signature above the quote, the text lands below the signature.
  */
-export function insert_into_html(html: string, text: string, options: { link_urls?: boolean } = {}): string {
+export function insert_into_html(html: string, text: string, options: { link_urls?: boolean; markdown_nodes?: (target: Document) => Node[] } = {}): string {
     const document = new DOMParser().parseFromString(html, "text/html");
     const anchor = document.body.querySelector(QUOTE_SELECTOR) ?? document.body.firstChild;
-    const lines = text.split("\n").map((line) => {
+    const built = options.markdown_nodes?.(document);
+    const lines = built !== undefined ? (options.link_urls ? link_bare_urls(document, built) : built) : text.split("\n").map((line) => {
         const block = document.createElement("div");
         if (line === "") block.append(document.createElement("br"));
         else if (options.link_urls) block.append(...line_nodes(document, line));
@@ -67,7 +83,7 @@ export function insert_into_html(html: string, text: string, options: { link_url
 }
 
 /** The details that put `text` above the quote of an open compose window, in the window's own format. */
-export function details_with_text(details: ComposeDetails, text: string, options: { link_urls?: boolean; no_empty_tail?: boolean } = {}): { plainTextBody: string } | { body: string } {
+export function details_with_text(details: ComposeDetails, text: string, options: { link_urls?: boolean; no_empty_tail?: boolean; markdown_nodes?: (target: Document) => Node[] } = {}): { plainTextBody: string } | { body: string } {
     const plain_body = details.plainTextBody ?? "";
     // `no_empty_tail` keeps a plain window with nothing after the text (no signature, no quote) at exactly the text, with no separator after it.
     if (details.isPlainText && options.no_empty_tail && plain_body.trim() === "") return { plainTextBody: text };

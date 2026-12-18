@@ -205,3 +205,14 @@ test("a mailbox or imap image the original did not hold is dropped, and a mailbo
     assert.match(part, /<a>c<\/a>/);
     assert.equal(markdown.dropped_images(body, typed), 2);
 });
+
+test("nodes_of builds allowlisted nodes in the target document and refuses when the libraries are missing", () => {
+    const { window } = new JSDOM("<body></body>");
+    const nodes = markdown.nodes_of("**a** <script>x</script>\n\n[l](javascript:y)", window.document);
+    assert.ok(nodes.every((node) => node.ownerDocument === window.document));
+    const holder = window.document.createElement("div");
+    holder.append(...nodes);
+    assert.equal(holder.innerHTML, "<p><strong>a</strong> </p>\n<p><a>l</a></p>");
+    const missing = create_compose_markdown({ DOMParser: window.DOMParser });
+    assert.match(refusal_of(() => missing.nodes_of("x", window.document)), /did not load/);
+});

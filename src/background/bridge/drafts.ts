@@ -1,10 +1,11 @@
-// The `draft` frame of the bridge: a program outside Thunderbird asks for a draft, and the add-on saves it to the Drafts folder of the chosen identity, in that identity's own compose format with its signature and, on a reply, the quote. The body goes in the way a quick reply does, as text that is never read as markup, with bare https:// addresses as links in an HTML draft. It never sends. Every field is checked before the first compose call, and every refusal is a fixed text that never echoes the request.
+// The `draft` frame of the bridge: a program outside Thunderbird asks for a draft, and the add-on saves it to the Drafts folder of the chosen identity, in that identity's own compose format with its signature and, on a reply, the quote. The body goes in the way a quick reply does, as text that is never read as markup, with bare https:// addresses as links in an HTML draft. With `format: "markdown"` an HTML draft instead gets DOM nodes rebuilt from the allowlist of `compose_markdown.ts`, never a string of HTML; a plain-text draft keeps the Markdown source as text. It never sends. Every field is checked before the first compose call, and every refusal is a fixed text that never echoes the request.
 
 import { best_effort, ignore_refusal, keep_chain, refused_as } from "../../shared/swallow.ts";
 import { RuntimeRefusal } from "../../../vendor/desertfox/command.ts";
 import type { Timers } from "../hud/toasts.ts";
 import { details_with_text } from "../compose_insert.ts";
 import type { ComposeDetails } from "../compose_insert.ts";
+import type { MarkdownNodes } from "../compose_markdown.ts";
 import { resolve_identity } from "../handlers/identity.ts";
 import type { Identity, IdentityApi, IdentityContext } from "../handlers/identity.ts";
 import { MAX_BODY_BYTES, clean_body, cut_to_bytes, is_message_id } from "./reads.ts";
@@ -47,6 +48,7 @@ export interface DraftsApi extends IdentityApi {
 export interface BridgeDraftsDeps {
     api: DraftsApi;
     read_settings(): Promise<DraftSettings>;
+    markdown: MarkdownNodes;
     timers: Timers;
 }
 
@@ -76,7 +78,7 @@ const MAX_ADDRESS_CHARS = 254;
 export const SAVE_TIMEOUT_MS = 30_000;
 
 // Bcc and attachments are left out on purpose, so a field the frame does not name is refused rather than ignored.
-const DRAFT_FIELDS = new Set(["verb", "request_id", "to", "cc", "subject", "body", "from", "reply_to_id"]);
+const DRAFT_FIELDS = new Set(["verb", "request_id", "to", "cc", "subject", "body", "from", "reply_to_id", "format"]);
 
 // A bare address only. A display name, a comma or a group would let one entry carry several recipients past the count cap, so they are refused.
 const ADDRESS = /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$/;
@@ -94,12 +96,14 @@ interface CheckedDraft {
     body: string;
     from?: string;
     reply_to_id?: number;
+    markdown?: true;
 }
 
 /** The checks that need no API call. */
 function check_fields(request: Record<string, unknown>): CheckedDraft | Reply {
     if (Object.keys(request).some((field) => !DRAFT_FIELDS.has(field))) return DRAFT_REFUSALS.bad_request;
-    const { to, cc = [], subject, body, from, reply_to_id } = request;
+    const { to, cc = [], subject, body, from, reply_to_id, format } = request;
+    if (format !== undefined && format !== "markdown") return DRAFT_REFUSALS.bad_request;
     if (reply_to_id !== undefined && !is_message_id(reply_to_id)) return DRAFT_REFUSALS.bad_request;
     if (!is_address_list(to, reply_to_id === undefined ? 1 : 0) || !is_address_list(cc, 0)) return DRAFT_REFUSALS.bad_request;
     if (typeof subject !== "string" || typeof body !== "string") return DRAFT_REFUSALS.bad_request;
@@ -107,7 +111,7 @@ function check_fields(request: Record<string, unknown>): CheckedDraft | Reply {
     if (![...to, ...cc].every(is_address)) return DRAFT_REFUSALS.bad_address;
     if (Array.from(subject).length > MAX_SUBJECT_CHARS || SUBJECT_CONTROL.test(subject)) return DRAFT_REFUSALS.bad_subject;
     if (cut_to_bytes(body, MAX_BODY_BYTES).cut) return DRAFT_REFUSALS.body_too_long;
-    return { to, cc, subject: subject.replace(FORMAT, ""), body: clean_body(body), ...(from !== undefined && { from }), ...(reply_to_id !== undefined && { reply_to_id }) };
+    return { to, cc, subject: subject.replace(FORMAT, ""), body: clean_body(body), ...(from !== undefined && { from }), ...(reply_to_id !== undefined && { reply_to_id }), ...(format === "markdown" && { markdown: true as const }) };
 }
 
 const is_refusal = (checked: CheckedDraft | Reply): checked is Reply => "ok" in checked;
@@ -149,7 +153,7 @@ export function create_bridge_drafts(deps: BridgeDraftsDeps) {
             tab = draft.reply_to_id === undefined ? await api.compose.beginNew(undefined, details) : await api.compose.beginReply(draft.reply_to_id, "replyToSender", details);
             if (tab.id === undefined) return DRAFT_REFUSALS.not_saved;
             const opened = await api.compose.getComposeDetails(tab.id);
-            await api.compose.setComposeDetails(tab.id, details_with_text(opened, draft.body, { link_urls: true, no_empty_tail: true }));
+            await api.compose.setComposeDetails(tab.id, details_with_text(opened, draft.body, { link_urls: true, no_empty_tail: true, ...(draft.markdown && { markdown_nodes: (target: Document) => deps.markdown.nodes_of(draft.body, target) }) }));
             await api.compose.saveMessage(tab.id, { mode: "draft" });
             return { ok: true };
         };
