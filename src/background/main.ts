@@ -55,6 +55,8 @@ import { create_bridge_run, list_bridge_commands } from "./bridge/run.ts";
 import { BRIDGE_HOST_NAME, create_bridge_port } from "./bridge/port.ts";
 import type { NativePort } from "./bridge/port.ts";
 import { create_bridge_reads } from "./bridge/reads.ts";
+import { create_compose_read } from "./bridge/compose_read.ts";
+import type { ComposeReadApi } from "./bridge/compose_read.ts";
 import { create_confirm_service } from "./bridge/confirm.ts";
 import type { ReadsApi } from "./bridge/reads.ts";
 import { create_bridge_drafts } from "./bridge/drafts.ts";
@@ -420,7 +422,13 @@ const bridge_run = create_bridge_run({
     selected_message_ids: (window_id) => ignore_refusal(selected_message_ids(window_id)).then((ids) => ids ?? []),
     route: (invocation) => router.route(invocation),
 });
-const bridge_reads = create_bridge_reads({ api: messenger as unknown as ReadsApi, read_settings: async () => (await config_store.read()).settings, address_books_granted: () => messenger.permissions.contains({ permissions: [ADDRESS_BOOKS_PERMISSION] }) });
+const bridge_compose_read = create_compose_read({
+    api: messenger as unknown as ComposeReadApi,
+    target: () => compose_target.target(),
+    draft_in_progress: () => bridge_drafts.in_progress(),
+    parse_html: (html) => new DOMParser().parseFromString(html, "text/html"),
+});
+const bridge_reads = create_bridge_reads({ api: messenger as unknown as ReadsApi, compose: () => bridge_compose_read.read(), read_settings: async () => (await config_store.read()).settings, address_books_granted: () => messenger.permissions.contains({ permissions: [ADDRESS_BOOKS_PERMISSION] }) });
 const bridge_drafts = create_bridge_drafts({ api: messenger as unknown as DraftsApi, read_settings: async () => (await config_store.read()).settings, markdown: compose_markdown, timers: { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) } });
 // The prompt of a write mounts in the last focused main window. A compose or message window in front hides it, so the write refuses unless the main window is the newest focused window of any type. With nothing recorded the main window counts as front.
 const main_window_in_front = async (): Promise<boolean> => {

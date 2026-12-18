@@ -1,0 +1,55 @@
+// Where the owner's own text sits in a plain-text compose body. The HTML side is `user_part()` in `compose_markdown.ts`; this is its plain counterpart.
+// A quote is the run of lines starting with `>` with its attribution line (the line above that ends with a colon). The signature is everything from the last `-- ` line. The owner's text is the non-blank run above or below the quote.
+
+const SIGNATURE_LINE = /^-- ?$/;
+const QUOTE_LINE = /^>/;
+
+/** `before + own + after` is always the whole body. `own` is empty when nothing is written, and then `before` ends where the owner's cursor line goes: below the quote when there is one, else at the top. */
+export interface PlainSplit {
+    before: string;
+    own: string;
+    after: string;
+}
+
+/** The text of the quote and the signature, without the owner's text, the two sides a blank line apart. */
+export const rest_of = ({ before, after }: PlainSplit): string => [before.trim(), after.trim()].filter((part) => part !== "").join("\n\n");
+
+const is_blank = (line: string): boolean => line.trim() === "";
+
+/** Splits `body`, or returns undefined when the owner wrote on both sides of the quote or inside it. */
+export function split_plain_text(body: string): PlainSplit | undefined {
+    const lines = body.split("\n");
+    const offsets: number[] = [];
+    let offset = 0;
+    for (const line of lines) {
+        offsets.push(offset);
+        offset += line.length + 1;
+    }
+    const slice = (from_line: number, to_line: number): string => body.slice(offsets[from_line] ?? body.length, to_line >= lines.length ? body.length : offsets[to_line]);
+
+    const signature_at = lines.findLastIndex((line) => SIGNATURE_LINE.test(line.replace(/\r$/, "")));
+    const text_end = signature_at === -1 ? lines.length : signature_at;
+    const quoted = lines.flatMap((line, index) => (index < text_end && QUOTE_LINE.test(line) ? [index] : []));
+    let quote_start = quoted[0] ?? text_end;
+    const quote_end = (quoted.at(-1) ?? text_end - 1) + 1;
+    // Only a line that closes with a colon is an attribution line, so ordinary text above the quote stays the owner's.
+    if (quoted.length > 0 && quote_start > 0 && lines[quote_start - 1]!.trim().endsWith(":")) quote_start -= 1;
+    // A line between two quote lines that is not a quote line is an answer written inside the quote.
+    for (let index = quote_start; index < quote_end; index++) if (!QUOTE_LINE.test(lines[index]!) && !is_blank(lines[index]!) && index !== quote_start) return undefined;
+
+    const written = (from_line: number, to_line: number): { first: number; last: number } | undefined => {
+        const inside = Array.from({ length: Math.max(0, to_line - from_line) }, (_, step) => from_line + step).filter((index) => !is_blank(lines[index]!));
+        return inside.length === 0 ? undefined : { first: inside[0]!, last: inside.at(-1)! };
+    };
+    const above = written(0, quote_start);
+    const below = written(quote_end, text_end);
+    if (above !== undefined && below !== undefined) return undefined;
+    const own = above ?? below;
+    if (own !== undefined) {
+        const own_start = offsets[own.first]!;
+        const own_end = offsets[own.last]! + lines[own.last]!.length;
+        return { before: body.slice(0, own_start), own: body.slice(own_start, own_end), after: body.slice(own_end) };
+    }
+    const cursor_line = quoted.length > 0 ? quote_end : 0;
+    return { before: slice(0, cursor_line), own: "", after: slice(cursor_line, lines.length) };
+}

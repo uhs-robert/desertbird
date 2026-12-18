@@ -89,7 +89,7 @@ const KEYS_ACT_REFUSALS: Readonly<Record<string, string>> = { focus: "the thread
 
 const refuse = (message: string): BridgeAnswer => ({ ok: false, message });
 
-const DRAFT_BUSY = "a draft is being saved, try again in a moment";
+export const DRAFT_BUSY = "a draft is being saved, try again in a moment";
 
 // The rules that hold before any arg is read. The never-list comes first so a command's own `cli_closed` text never reaches a caller for a command that is never allowed.
 function refusal_for(command: CommandDef & { cli_closed?: string }): string | undefined {

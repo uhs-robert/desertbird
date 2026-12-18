@@ -5,12 +5,12 @@ import type { ReadVerb, ReadsApi, ShareSettings } from "../src/background/bridge
 import { SETTING_DEFAULTS } from "../src/background/config/settings.ts";
 import { fake_reads_api } from "./fake_api.ts";
 
-const ALL_ON: ShareSettings = { bridge: true, bridge_share_headers: true, bridge_share_bodies: true, bridge_share_attachments: true, bridge_share_folders: true, bridge_share_contacts: true };
+const ALL_ON: ShareSettings = { bridge: true, bridge_share_headers: true, bridge_share_bodies: true, bridge_share_attachments: true, bridge_share_folders: true, bridge_share_contacts: true, bridge_allow_drafts: true };
 
 function reads_under_test(options: Parameters<typeof fake_reads_api>[0] = {}, settings: Partial<ShareSettings> = {}, address_books = true) {
     const { api, calls } = fake_reads_api(options);
     const current = { ...ALL_ON, ...settings };
-    const reads = create_bridge_reads({ api: api as unknown as ReadsApi, read_settings: async () => current, address_books_granted: async () => (calls.push("permission"), address_books) });
+    const reads = create_bridge_reads({ api: api as unknown as ReadsApi, compose: async () => ({ ok: true, compose: {} }), read_settings: async () => current, address_books_granted: async () => (calls.push("permission"), address_books) });
     return { read: (verb: ReadVerb, request: Record<string, unknown> = {}) => reads.read(verb, request), calls, settings: current };
 }
 
@@ -261,7 +261,7 @@ test("contacts refuses while the addressBooks permission is missing, and makes n
 test("contacts checks the permission at each request", async () => {
     const { api } = fake_reads_api({ contacts: [card()] });
     let granted = true;
-    const reads = create_bridge_reads({ api: api as unknown as ReadsApi, read_settings: async () => ALL_ON, address_books_granted: async () => granted });
+    const reads = create_bridge_reads({ api: api as unknown as ReadsApi, compose: async () => ({ ok: true, compose: {} }), read_settings: async () => ALL_ON, address_books_granted: async () => granted });
     assert.equal((await reads.read("contacts", { query: "ann" })).ok, true);
     granted = false;
     assert.equal((await reads.read("contacts", { query: "ann" })).ok, false);
@@ -272,6 +272,6 @@ test("contacts answers a fixed refusal when the search throws", async () => {
     api.contacts.quickSearch = async () => {
         throw new Error("secret detail ann");
     };
-    const reads = create_bridge_reads({ api: api as unknown as ReadsApi, read_settings: async () => ALL_ON, address_books_granted: async () => true });
+    const reads = create_bridge_reads({ api: api as unknown as ReadsApi, compose: async () => ({ ok: true, compose: {} }), read_settings: async () => ALL_ON, address_books_granted: async () => true });
     assert.deepEqual(await reads.read("contacts", { query: "ann" }), { ok: false, message: "the address book could not be searched" });
 });
