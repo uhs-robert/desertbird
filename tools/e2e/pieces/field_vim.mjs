@@ -30,6 +30,8 @@ async function open_reply(instance, ctx) {
 // Types in the focused field the way a person does, then checks the field through the compose details.
 async function run_field_vim(instance, ctx, { escape }) {
   const { app, kind, check, report, wait_for_state, wait_pixels, close_compose } = ctx;
+  // The contacts give the address popup something to show for "ali".
+  await instance.ask("make_contacts");
   const { insert_label } = await open_reply(instance, ctx);
   const subject_now = async () => compose_tab(await instance.ask("state"))?.subject ?? null;
   const subject_becomes = async (what, expected) => {
@@ -110,6 +112,20 @@ async function run_field_vim(instance, ctx, { escape }) {
   await press_all(["u"]);
   check(app, kind, "Escape ends vim's typing and u restores the subject", (await subject_becomes("restored", before)) === before);
 
+  // , is vim's reverse find, though the compose keys bind it as a prefix: f e finds the e of Re, ; goes on to the e of Single, and , comes back, so x deletes the e of Re.
+  await press_all(["0", "f", "e", ";", ",", "x"]);
+  check(app, kind, "f e ; , then x: the comma is the reverse find, and x deletes the e of Re", (await subject_becomes("without the e of Re", without_colon)) === without_colon);
+  await press_all(["u"]);
+  check(app, kind, "u restores the subject after the reverse find", (await subject_becomes("restored", before)) === before);
+
+  // An arrow key moves the caret as l does: 0, Right, x deletes the e of Re.
+  await press_all(["0"]);
+  await instance.press(["-k", "Right"]);
+  await press_all(["x"]);
+  check(app, kind, "Right moves the caret in vim normal mode: 0 Right x deletes the e of Re", (await subject_becomes("without the e of Re", without_colon)) === without_colon);
+  await press_all(["u"]);
+  check(app, kind, "u restores the subject after the arrow key", (await subject_becomes("restored", before)) === before);
+
   // g c still jumps to Cc: it leaves vim for insert mode in that field, so the first letters type there and never reach the subject.
   await jump("c");
   await instance.press(["c@e2e.invalid"]);
@@ -147,6 +163,46 @@ async function run_field_vim(instance, ctx, { escape }) {
   const to = compose_tab(await instance.ask("state"))?.to ?? [];
   check(app, kind, "in the To field, 0 x u x leaves the address without its first letter", JSON.stringify(to).includes("a@e2e.invalid") && !JSON.stringify(to).includes("aa@e2e.invalid"), `to ${JSON.stringify(to)}`);
   check(app, kind, "no pill came out of the keys vim held back", (compose_tab(await instance.ask("state"))?.subject ?? null) === before);
+  // The address popup open under a field while vim edits it: Alt+N from typing, 0 x on "ali" (the popup is showing its contacts), then A and the rest of an address that no contact matches.
+  await instance.press(ESCAPE);
+  await sleep(300);
+  await jump("b");
+  await instance.press(["ali"]);
+  await sleep(2000);
+  report.shots.push({ app, kind, path: await instance.shot(`${app}_${kind}_popup_open`), name: "popup_open", line: "the address popup open under Bcc before vim starts" });
+  await instance.press(ALT_N);
+  await sleep(500);
+  await press_all(["0", "x"]);
+  report.shots.push({ app, kind, path: await instance.shot(`${app}_${kind}_popup_vim`), name: "popup_vim", line: "Bcc after vim deleted the first letter with the popup open" });
+  await press_all(["A"]);
+  await instance.press(["ce@fixture.invalid"]);
+  await instance.press(["-k", "Return"]);
+  await sleep(700);
+  const bcc = compose_tab(await instance.ask("state"))?.bcc ?? [];
+  check(app, kind, "vim on an address with the popup open: x took the first letter of the autofilled name, and Enter made the pill of what the field held", JSON.stringify(bcc).includes("lice Fixture") && !JSON.stringify(bcc).includes("Alice Fixture"), `bcc ${JSON.stringify(bcc)}`);
+
+  // From VIM [I] in the subject Tab leads to the body, where every key types: a q, a g S and a ? are text there and never compose commands.
+  await instance.press(ESCAPE);
+  await sleep(300);
+  await jump("s");
+  if (!escape) {
+    await instance.press(ESCAPE);
+    await sleep(300);
+    await instance.press(ALT_N);
+  } else {
+    await instance.press(ESCAPE);
+  }
+  await sleep(300);
+  await press_all(["i"]);
+  await label_pixels("vim_typing");
+  await instance.press(["-k", "Tab"]);
+  await sleep(700);
+  await instance.press(["-k", "Tab"]);
+  await sleep(700);
+  await instance.press(["see q gS e s ?"]);
+  const body_state = await wait_for_state(instance, { what: "the body to hold the typed text", until: (current) => (compose_tab(current)?.body ?? "").includes("see q gS e s ?"), timeout_ms: 5000, soft: true });
+  check(app, kind, "after Tab from VIM [I] the body types: q, g S, e, s and ? are text, not commands", (compose_tab(body_state)?.body ?? "").includes("see q gS e s ?"), `body ${JSON.stringify((compose_tab(body_state)?.body ?? "").slice(0, 80))} subject ${JSON.stringify(compose_tab(body_state)?.subject)}`);
+  report.shots.push({ app, kind, path: await instance.shot(`${app}_${kind}_body_typing`), name: "body_typing", line: "compose window after Tab from VIM [I] in the subject and typing in the body" });
   await close_compose(instance);
   check(app, kind, "the app survived", instance.exited() === null);
 }

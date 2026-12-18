@@ -152,35 +152,44 @@ export function create_compose_runtime<Window>(deps: ComposeDeps<Window>): Compo
         if (target === "other") return;
         const take = () => void (event.preventDefault(), event.stopPropagation());
         const mode = modes.get(window)!;
-        // Only a text field of the header has a vim box yet. With the focus in the body a window in vim mode reads its keys as normal mode does, and keeps its vim mode, because the mode never changes on focus.
-        const in_vim = is_vim(mode) && target === "field";
         const token = compose_token(event);
         // A held key repeats. Only the first press runs, so a held `q` asks to close once.
         const next = token === null || event.repeat ? undefined : (pending ?? root).children?.[token];
+        // The half-typed sequence as the Escape below finds it, before it ends the sequence.
+        const prefix = typed;
+        // An unbound chord stays Thunderbird's (Ctrl+Enter, Ctrl+S).
+        const chord = event.ctrlKey || event.altKey || event.metaKey;
         if (event.key === "Escape") {
             set_pending(window, null);
             // Escape in normal mode passes, so Thunderbird still closes the find bar and a notification with it. An open address popup and a pill being edited keep their Escape in every mode.
             if (deps.field_takes_escape(window)) return;
             if (mode === "insert") {
-                if (vim_on_escape && target === "field") enter_vim(window, true);
-                else set_mode(window, "normal");
-                return take();
+                take();
+                // A vim module that does not load leaves Escape what it was before vim.
+                if (vim_on_escape && target === "field") {
+                    try {
+                        enter_vim(window, true);
+                    } catch (error) {
+                        set_mode(window, "normal");
+                        throw error;
+                    }
+                } else set_mode(window, "normal");
+                return;
             }
-            if (!in_vim) return void (is_vim(mode) && (take(), set_mode(window, "normal")));
         } else if (mode === "insert") {
-            // The vim key starts vim mode from typing too, and is the only key that does.
-            if (next?.steps?.[0]?.invocation.id === "vim.enter") (enter_vim(window, false), take());
+            // The vim key starts vim mode from typing too, with a modifier held: a plain key bound to it still types.
+            if (chord && next?.steps?.[0]?.invocation.id === "vim.enter") (enter_vim(window, false), take());
             return;
         }
-        if (in_vim) {
-            const verdict = vim!.press(window, event, !!next, !!pending);
+        // A window in vim mode asks vim about every key. In the body vim has no box: it reads keys as normal mode does, or as typing in VIM [I].
+        if (is_vim(mode)) {
+            const verdict = vim!.press(window, event, !!next, prefix, target);
             if (verdict !== "tree") return void (verdict === "take" && (take(), set_pending(window, null)));
         }
         if (token === "i" && !pending) return void (take(), set_mode(window, "insert"));
         if (!event.repeat && (token !== null || EDITING_KEYS.test(event.key))) set_pending(window, next?.children ? next : null, [...typed, token ?? ""]);
         if (next?.steps) run_leaf(window, next.steps);
-        // An unbound chord stays Thunderbird's (Ctrl+Enter, Ctrl+S). Any other key that would type is held back.
-        const chord = event.ctrlKey || event.altKey || event.metaKey;
+        // Any other key that would type is held back.
         if (next || (!chord && (token !== null || EDITING_KEYS.test(event.key) || (event.key === "Tab" && target === "body")))) take();
     }
 
@@ -200,7 +209,7 @@ export function create_compose_runtime<Window>(deps: ComposeDeps<Window>): Compo
         const entry = hooked.get(window);
         if (entry) entry.target.removeEventListener("keydown", entry.handler, true);
         hooked.delete(window);
-        vim?.exit(window);
+        vim?.exit(window, true);
         modes.delete(window);
         deps.show_mode(window, null);
         if (sequence_window === window) (set_pending(window, null), (sequence_window = null));

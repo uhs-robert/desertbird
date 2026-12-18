@@ -36,13 +36,16 @@ export interface VimHost<Window> {
     set_label(window: Window, label: VimLabel | "normal"): void;
 }
 
+/** Where the focus of the window sits, for a key that reaches vim: a text field of the header, or the body, where vim has no box. */
+export type VimTarget = "field" | "body";
+
 export interface FieldVim<Window> {
     /** Starts vim in the field that has the focus, and sets the label of the window. `back` is the entry from typing, which steps the caret left of the last typed character as Escape does in vim. */
     enter(window: Window, back: boolean): void;
-    /** `bound` is whether the compose keys bind this key now, and `pending` whether they wait for the rest of a sequence (a `g`). */
-    press(window: Window, event: VimKeyEvent, bound: boolean, pending: boolean): VimVerdict;
-    /** Drops the vim state of the window: it closed, or a compose key took it out of vim. */
-    exit(window: Window): void;
+    /** `bound` is whether the compose keys bind this key now, and `prefix` the keys of the sequence they wait on (`["g"]`), empty when none. */
+    press(window: Window, event: VimKeyEvent, bound: boolean, prefix: readonly string[], target: VimTarget): VimVerdict;
+    /** Takes the window out of vim mode. The session stays, with its dot, last find and registers, until the window `closed`. */
+    exit(window: Window, closed?: boolean): void;
 }
 
 // The registers of every compose window, in this one module instance. Memory only: they die with the app. Only the unnamed register and `a` to `z` are kept, as DesertFox's store does.
@@ -53,6 +56,9 @@ const TOAST_MS = 4000;
 // Keys that move the focus or the caret of the field the way the field itself does, so vim leaves them alone.
 const NATIVE_KEYS = /^<(?:S-)?(?:Tab|F\d+|Home|End|PageUp|PageDown)>$/;
 const G_KEYS = /^[geE]$/;
+// Keys that vim claims although the compose keys bind them. `e` and `s` have Ctrl+E and Ctrl+S for the same jobs, and `,` is the reverse find, so the compose `,` prefix works in the compose normal mode only. The other prefixes, `g` apart, stay the compose keys'.
+const VIM_OVER_COMPOSE = /^[es,]$/;
+const ARROWS: Record<string, string> = { "<ArrowLeft>": "h", "<ArrowRight>": "l", "<ArrowUp>": "k", "<ArrowDown>": "j" };
 const PUT_KEYS = /^[pP]$/;
 
 type Phase = "normal" | "insert";
@@ -65,8 +71,10 @@ interface Entry {
     part: Part;
     /** Set while a command waits for a register: the keys after it wait too, so none overtakes it. */
     reading: Promise<void> | null;
-    /** False once the window left vim or closed, so an answer that arrives late does nothing. */
-    alive: boolean;
+    /** The field a `"` was typed in while it waits for the letter of a register name: the session is told both together, so it can read the register first. A focus in another field drops it. */
+    quote: Element | null;
+    /** False while the window is out of vim mode, so an answer that arrives late does nothing. */
+    active: boolean;
 }
 
 export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>): FieldVim<Window> {
@@ -87,15 +95,15 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
         void held.then(() => void (entry.reading === held && (entry.reading = null)));
     }
 
-    function end(window: Window, entry: Entry): void {
-        entry.alive = false;
+    // The session outlives vim mode, so the dot, the last find and the registers of the window survive a return. `exit` with `closed` drops it.
+    function end(entry: Entry): void {
+        Object.assign(entry, { active: false, phase: "normal", part: undefined, quote: null });
         entry.session.exit();
-        if (entries.get(window) === entry) entries.delete(window);
     }
 
     function create_entry(window: Window): Entry {
         const field = () => window.document.activeElement;
-        const entry: Entry = { session: undefined as never, phase: "normal", part: undefined, reading: null, alive: true };
+        const entry: Entry = { session: undefined as never, phase: "normal", part: undefined, reading: null, quote: null, active: true };
         entry.session = create_session<Element>({
             focused: field,
             as_box: (element) => adapt(window, element)?.box,
@@ -103,14 +111,14 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             show_toast: (message) => show_toast(window, message),
             // `insert` is the typing of the field itself. `normal` is the session ending vim, as when the focus has left every box it covers.
             set_mode: (mode) => {
-                if (!entry.alive) return;
-                if (mode === "normal") return (end(window, entry), host.set_label(window, "normal"));
+                if (!entry.active) return;
+                if (mode === "normal") return (end(entry), host.set_label(window, "normal"));
                 entry.phase = "insert";
                 host.set_label(window, label_of(entry));
             },
             set_part: (part) => {
                 entry.part = part;
-                if (entry.alive) host.set_label(window, label_of(entry));
+                if (entry.active) host.set_label(window, label_of(entry));
             },
             // A field of one line has no block to work on, so Ctrl-V stays the paste of Thunderbird and `<` and `>` in a visual mode refuse.
             block: () => undefined,
@@ -134,38 +142,48 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
     };
 
     // The key of a vim mode that is not in insert. The session reads a key while a command is half typed, or in visual and Replace mode. With nothing half typed the key is a command of the compose keys (a bound key that vim does not claim) or of the engine.
-    function normal_key(window: Window, entry: Entry, token: string, bound: boolean, pending: boolean): VimVerdict {
+    function normal_key(window: Window, entry: Entry, token: string, bound: boolean, prefix: readonly string[]): VimVerdict {
+        // `"` and the letter of a register name go to the session together, which reads the register from the store first: another window may have filled it.
+        if (entry.quote) {
+            const same_field = entry.quote === window.document.activeElement;
+            entry.quote = null;
+            if (same_field && /^[a-zA-Z]$/.test(token)) return (report(window, entry.session.run([], token, undefined)), "take");
+            if (same_field) report(window, entry.session.run(['"'], undefined, undefined));
+        }
         // A put reads the register store first, so it always goes through `run`: with a count in front (`3p`) the session's sink would put from the window's own copy, which another window may have left behind.
-        if (PUT_KEYS.test(token) && !pending) return (report(window, entry.session.run([token], undefined, undefined)), "take");
+        if (PUT_KEYS.test(token) && !prefix.length) return (report(window, entry.session.run([token], undefined, undefined)), "take");
         if (entry.session.on_token(token) === "handled") return "take";
-        if (token === "<Escape>") return (end(window, entry), host.set_label(window, "normal"), "take");
-        // The compose keys wait on a `g`. `gg`, `ge` and `gE` are vim's, and every other key after it is theirs.
-        const after_g = pending && G_KEYS.test(token);
-        if (pending && !after_g) return bound ? "tree" : "take";
-        // Vim claims `e` and `s`: Ctrl+E and Ctrl+S do the same jobs.
-        if (bound && token !== "e" && token !== "s") return "tree";
+        if (token === "<Escape>") return prefix.length ? "take" : (end(entry), host.set_label(window, "normal"), "take");
+        // With nothing half typed an arrow moves the caret as h, l, k and j do. After an operator or in visual mode the session has already read the key.
+        if (!prefix.length && token in ARROWS) token = ARROWS[token]!;
+        if (token === '"' && !prefix.length) return ((entry.quote = window.document.activeElement), "take");
+        // The compose keys wait on a prefix. After a `g`, `ge`, `gE` and `gg` are vim's and every other key is theirs. After any other prefix the key is theirs too.
+        const after_g = prefix.length === 1 && prefix[0] === "g" && G_KEYS.test(token);
+        if (prefix.length && !after_g) return bound ? "tree" : "take";
+        if (bound && !VIM_OVER_COMPOSE.test(token)) return "tree";
         report(window, entry.session.run(after_g ? ["g", token] : [token], undefined, undefined));
         return "take";
     }
 
     return {
         enter(window, back) {
-            const old = entries.get(window);
-            if (old) end(window, old);
-            const entry = create_entry(window);
+            const entry = entries.get(window) ?? create_entry(window);
             entries.set(window, entry);
+            entry.active = true;
             entry.session.start(back);
             host.set_label(window, NORMAL);
         },
-        press(window, event, bound, pending) {
+        press(window, event, bound, prefix, target) {
             const entry = entries.get(window);
-            if (!entry) return "tree";
+            if (!entry?.active) return "tree";
             // Ctrl+[ is Escape in vim. The other chords are Thunderbird's or the compose keys', except Ctrl+R, the redo of vim.
             const typed = event_to_token(event);
             const token = typed === "<C-[>" ? "<Escape>" : typed;
+            // In the body vim has no box. VIM [I] is typing there, and the other modes read their keys as the compose normal mode does. Escape ends vim, or ends the half-typed sequence.
+            if (target === "body") return token === "<Escape>" ? (prefix.length || (end(entry), host.set_label(window, "normal")), "take") : label_of(entry).color === "insert" ? "pass" : "tree";
+            if (entry.phase === "insert" && token !== "<Escape>") return (entry.session.caret_key(event as never), "pass");
             if (token === null || NATIVE_KEYS.test(token)) return "pass";
             if (entry.phase === "insert") {
-                if (token !== "<Escape>") return (entry.session.caret_key(event as never), "pass");
                 entry.phase = "normal";
                 entry.session.start(true);
                 host.set_label(window, label_of(entry));
@@ -174,14 +192,15 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             if (is_chord(token) && token !== "<C-r>") return "tree";
             // A key that arrives while a command waits for its register runs after it, in the order typed.
             if (entry.reading) {
-                hold(entry, entry.reading.then(() => void (entry.alive && normal_key(window, entry, token, false, false))));
+                hold(entry, entry.reading.then(() => void (entry.active && normal_key(window, entry, token, false, []))));
                 return "take";
             }
-            return normal_key(window, entry, token, bound, pending);
+            return normal_key(window, entry, token, bound, prefix);
         },
-        exit(window) {
+        exit(window, closed) {
             const entry = entries.get(window);
-            if (entry) end(window, entry);
+            if (entry?.active) end(entry);
+            if (closed) entries.delete(window);
         },
     };
 }
