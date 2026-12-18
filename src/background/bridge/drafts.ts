@@ -1,8 +1,10 @@
-// The `draft` frame of the bridge: a program outside Thunderbird asks for a plain-text draft, and the add-on saves it to the Drafts folder of the chosen identity. It never sends. Every field is checked before the first compose call, and every refusal is a fixed text that never echoes the request.
+// The `draft` frame of the bridge: a program outside Thunderbird asks for a draft, and the add-on saves it to the Drafts folder of the chosen identity, in that identity's own compose format with its signature and, on a reply, the quote. The body goes in the way a quick reply does, as text that is never read as markup, with bare https:// addresses as links in an HTML draft. It never sends. Every field is checked before the first compose call, and every refusal is a fixed text that never echoes the request.
 
 import { best_effort, ignore_refusal, keep_chain, refused_as } from "../../shared/swallow.ts";
 import { RuntimeRefusal } from "../../../vendor/desertfox/command.ts";
 import type { Timers } from "../hud/toasts.ts";
+import { details_with_text } from "../compose_insert.ts";
+import type { ComposeDetails } from "../compose_insert.ts";
 import { resolve_identity } from "../handlers/identity.ts";
 import type { Identity, IdentityApi, IdentityContext } from "../handlers/identity.ts";
 import { MAX_BODY_BYTES, clean_body, cut_to_bytes, is_message_id } from "./reads.ts";
@@ -12,13 +14,11 @@ export interface DraftSettings {
     bridge_allow_drafts: boolean;
 }
 
-/** What a compose call takes. The body is always plain text, never HTML. */
+/** What a compose call takes. It carries no body and no format, so Thunderbird opens the window as the identity says and the body goes in afterwards. */
 interface DraftDetails {
     to?: string[];
     cc?: string[];
     subject: string;
-    plainTextBody: string;
-    isPlainText: true;
     identityId: string;
 }
 
@@ -33,6 +33,8 @@ export interface DraftsApi extends IdentityApi {
     compose: {
         beginNew(message_id: undefined, details: DraftDetails): Promise<ComposeTab>;
         beginReply(message_id: number, reply_type: "replyToSender", details: DraftDetails): Promise<ComposeTab>;
+        getComposeDetails(tab_id: number): Promise<ComposeDetails>;
+        setComposeDetails(tab_id: number, details: { body: string } | { plainTextBody: string }): Promise<unknown>;
         saveMessage(tab_id: number, options: { mode: "draft" }): Promise<unknown>;
     };
     windows: {
@@ -134,9 +136,9 @@ export function create_bridge_drafts(deps: BridgeDraftsDeps) {
         return Promise.race([work, expired]).finally(() => deps.timers.clear(timer));
     }
 
-    /** Opens the compose window, saves it to Drafts and closes that window. Gives the focus back to the window that had it, when Thunderbird had it. */
+    /** Opens the compose window, inserts the body, saves it to Drafts and closes that window. Gives the focus back to the window that had it, when Thunderbird had it. */
     async function save_to_drafts(draft: CheckedDraft, identity_id: string): Promise<Reply> {
-        const details: DraftDetails = { subject: draft.subject, plainTextBody: draft.body, isPlainText: true, identityId: identity_id };
+        const details: DraftDetails = { subject: draft.subject, identityId: identity_id };
         // An empty `to` or `cc` on a reply keeps the recipients Thunderbird picks for it.
         if (draft.to.length > 0) details.to = draft.to;
         if (draft.cc.length > 0) details.cc = draft.cc;
@@ -146,6 +148,8 @@ export function create_bridge_drafts(deps: BridgeDraftsDeps) {
         const compose_and_save = async (): Promise<Reply> => {
             tab = draft.reply_to_id === undefined ? await api.compose.beginNew(undefined, details) : await api.compose.beginReply(draft.reply_to_id, "replyToSender", details);
             if (tab.id === undefined) return DRAFT_REFUSALS.not_saved;
+            const opened = await api.compose.getComposeDetails(tab.id);
+            await api.compose.setComposeDetails(tab.id, details_with_text(opened, draft.body, { link_urls: true }));
             await api.compose.saveMessage(tab.id, { mode: "draft" });
             return { ok: true };
         };

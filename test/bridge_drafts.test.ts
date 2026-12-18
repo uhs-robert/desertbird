@@ -1,10 +1,19 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { JSDOM } from "jsdom";
 import { DRAFT_REFUSALS, SAVE_TIMEOUT_MS, create_bridge_drafts } from "../src/background/bridge/drafts.ts";
 import type { DraftSettings, DraftsApi } from "../src/background/bridge/drafts.ts";
 import { SETTING_DEFAULTS } from "../src/background/config/settings.ts";
 import { fake_timers } from "./hud_fakes.ts";
+
+// The compose insert parses the HTML body with the page's `DOMParser`.
+(globalThis as { DOMParser?: unknown }).DOMParser = new JSDOM("").window.DOMParser;
+
+const SIGNATURE_HTML = '<html><head></head><body><br><div class="moz-signature">-- <br>Sig</div></body></html>';
+const REPLY_HTML = '<html><head></head><body><div class="moz-cite-prefix">On x wrote:</div><blockquote type="cite"><p>quoted</p></blockquote><div class="moz-signature">-- <br>Sig</div></body></html>';
+const REPLY_PLAIN = "\n\nOn x wrote:\n> quoted\n\n-- \nSig";
+const NEW_PLAIN = "\n\n-- \nSig";
 
 const WORK = { id: "id1", email: "me@work.example" };
 const HOME = { id: "id2", email: "me@home.example" };
@@ -12,7 +21,7 @@ const ORIGINAL = { id: 42, recipients: ["me@home.example"], folder: { accountId:
 
 type Call = [string, ...unknown[]];
 
-function drafts_under_test(options: { settings?: Partial<DraftSettings>; save_fails?: boolean; begin_fails?: boolean; tab?: { id?: number; windowId?: number }; remove_fails?: boolean; identities_fail?: boolean; hung_saves?: number; focused?: { id?: number; focused?: boolean } } = {}) {
+function drafts_under_test(options: { settings?: Partial<DraftSettings>; save_fails?: boolean; begin_fails?: boolean; tab?: { id?: number; windowId?: number }; remove_fails?: boolean; identities_fail?: boolean; hung_saves?: number; html?: boolean; details_fail?: "get" | "set"; focused?: { id?: number; focused?: boolean } } = {}) {
     const calls: Call[] = [];
     const timers = fake_timers();
     let hung_saves = options.hung_saves ?? 0;
@@ -28,6 +37,16 @@ function drafts_under_test(options: { settings?: Partial<DraftSettings>; save_fa
                 return options.tab ?? { id: 70, windowId: 9 };
             },
             beginReply: async (...args: unknown[]) => (calls.push(["compose.beginReply", ...args]), { id: 71, windowId: 10 }),
+            getComposeDetails: async (tab_id: number) => {
+                calls.push(["compose.getComposeDetails", tab_id]);
+                if (options.details_fail === "get") throw new Error("getComposeDetails failed: me@work.example");
+                const reply = tab_id === 71;
+                return options.html ? { isPlainText: false, body: reply ? REPLY_HTML : SIGNATURE_HTML } : { isPlainText: true, plainTextBody: reply ? REPLY_PLAIN : NEW_PLAIN };
+            },
+            setComposeDetails: async (...args: unknown[]) => {
+                calls.push(["compose.setComposeDetails", ...args]);
+                if (options.details_fail === "set") throw new Error("setComposeDetails failed: me@work.example");
+            },
             saveMessage: async (...args: unknown[]) => {
                 calls.push(["compose.saveMessage", ...args]);
                 if (options.save_fails) throw new Error("compose.saveMessage failed: me@work.example");
@@ -75,18 +94,86 @@ test("the settings are read at each request, so a setting turned off refuses the
     assert.deepEqual(await draft(GOOD), DRAFT_REFUSALS.off);
 });
 
-test("a good draft opens a plain-text compose, saves it as a draft, closes that window, gives the focus back and answers only ok", async () => {
+test("a good draft opens a compose with no body and no format, inserts the body, saves it, closes that window, gives the focus back and answers only ok", async () => {
     const { draft, calls } = drafts_under_test();
     assert.deepEqual(await draft({ ...GOOD, cc: ["bob@example.org"] }), { ok: true });
     const opened = calls.find(([name]) => name === "compose.beginNew")!;
-    assert.deepEqual(opened, ["compose.beginNew", undefined, { to: ["ann@example.org"], cc: ["bob@example.org"], subject: "Bug report", plainTextBody: "Steps\n1. open", isPlainText: true, identityId: "id1" }]);
-    assert.ok(!("body" in (opened[2] as object)), "the text never goes in as HTML");
+    assert.deepEqual(opened, ["compose.beginNew", undefined, { to: ["ann@example.org"], cc: ["bob@example.org"], subject: "Bug report", identityId: "id1" }]);
     const tail = calls.slice(calls.indexOf(opened) + 1);
     assert.deepEqual(tail, [
+        ["compose.getComposeDetails", 70],
+        ["compose.setComposeDetails", 70, { plainTextBody: `Steps\n1. open\n\n${NEW_PLAIN.replace(/^\n+/, "")}` }],
         ["compose.saveMessage", 70, { mode: "draft" }],
         ["windows.remove", 9],
         ["windows.update", 1, { focused: true }],
     ]);
+});
+
+const set_details = (calls: Call[]) => calls.find(([name]) => name === "compose.setComposeDetails")![2] as { body?: string; plainTextBody?: string };
+
+test("an HTML new message gets the body above the signature as escaped text", async () => {
+    const { draft, calls } = drafts_under_test({ html: true });
+    assert.deepEqual(await draft({ ...GOOD, body: "a <b>bold</b> & more\n\nlast" }), { ok: true });
+    const details = set_details(calls);
+    assert.equal(details.plainTextBody, undefined);
+    const document = new JSDOM(details.body!).window.document;
+    assert.equal(document.querySelector("b"), null, "no live markup");
+    const divs = [...document.body.querySelectorAll("div:not(.moz-signature)")];
+    assert.equal(divs[0]!.textContent, "a <b>bold</b> & more");
+    assert.match(details.body!, /a &lt;b&gt;bold&lt;\/b&gt; &amp; more/);
+    assert.ok(details.body!.indexOf("last") < details.body!.indexOf("moz-signature"));
+});
+
+test("an HTML reply keeps the quote and the signature and puts the body above the quote", async () => {
+    const { draft, calls } = drafts_under_test({ html: true });
+    assert.deepEqual(await draft({ ...GOOD, to: [], reply_to_id: 42, body: "x <i>y</i> & z" }), { ok: true });
+    const body = set_details(calls).body!;
+    assert.ok(body.indexOf("x &lt;i&gt;y&lt;/i&gt; &amp; z") < body.indexOf("moz-cite-prefix"));
+    assert.ok(body.indexOf("quoted") > body.indexOf("moz-cite-prefix") && body.indexOf("moz-signature") > body.indexOf("quoted"));
+    assert.ok(!/<i>/.test(body));
+});
+
+test("a plain reply puts the body above the quote and the signature, with markup and ampersands as typed", async () => {
+    const { draft, calls } = drafts_under_test();
+    assert.deepEqual(await draft({ ...GOOD, to: [], reply_to_id: 42, body: "<b>hi</b> & bye" }), { ok: true });
+    assert.deepEqual(set_details(calls), { plainTextBody: `<b>hi</b> & bye\n\n${REPLY_PLAIN.replace(/^\n+/, "")}` });
+});
+
+test("a bare https address in an HTML draft becomes a link built from the DOM, and nothing else does", async () => {
+    const body = ["see https://example.org/a?b=1&c=<2>.", "javascript:alert(1) http://example.org ftp://x.example data:text/html,<b>", 'https://example.org/"onmouseover="x'].join("\n");
+    const { draft, calls } = drafts_under_test({ html: true });
+    await draft({ ...GOOD, body });
+    const document = new JSDOM(set_details(calls).body!).window.document;
+    const links = [...document.querySelectorAll("a")];
+    assert.deepEqual(
+        links.map((link) => [link.getAttribute("href"), link.textContent]),
+        [
+            ["https://example.org/a?b=1&c=", "https://example.org/a?b=1&c="],
+            ["https://example.org/", "https://example.org/"],
+        ],
+    );
+    assert.ok(document.body.textContent!.includes("javascript:alert(1) http://example.org ftp://x.example"), "other schemes stay text");
+    assert.ok(document.body.textContent!.includes("onmouseover="), "the rest of a quoted address stays text");
+    assert.equal(document.querySelector("[onmouseover]"), null);
+});
+
+test("a URL in a plain draft stays text", async () => {
+    const { draft, calls } = drafts_under_test();
+    await draft({ ...GOOD, body: "https://example.org" });
+    assert.ok(set_details(calls).plainTextBody!.startsWith("https://example.org\n\n"));
+});
+
+test("a failed insert closes the compose window and answers the not-saved refusal, without saving", async () => {
+    for (const details_fail of ["get", "set"] as const) {
+        const { draft, calls } = drafts_under_test({ details_fail });
+        const answer = await draft(GOOD);
+        assert.deepEqual(answer, DRAFT_REFUSALS.not_saved);
+        assert.ok(!calls.some(([name]) => name === "compose.saveMessage"));
+        assert.deepEqual(
+            calls.filter(([name]) => name === "windows.remove"),
+            [["windows.remove", 9]],
+        );
+    }
 });
 
 test("a failed save still closes the compose window it opened and answers fixed text", async () => {
@@ -158,9 +245,9 @@ test("the limits themselves pass: 10 recipients, 998 characters of subject and 6
 test("format characters leave the subject and controls leave the body, but line breaks and tabs stay", async () => {
     const { draft, calls } = drafts_under_test();
     await draft({ ...GOOD, subject: "Re\u202eport", body: "a\r\nb\tc\u0007\u200b" });
-    const details = calls.find(([name]) => name === "compose.beginNew")![2] as { subject: string; plainTextBody: string };
+    const details = calls.find(([name]) => name === "compose.beginNew")![2] as { subject: string };
     assert.equal(details.subject, "Report");
-    assert.equal(details.plainTextBody, "a\nb\tc");
+    assert.ok(set_details(calls).plainTextBody!.startsWith("a\nb\tc\n\n"));
 });
 
 test("from picks the identity with exactly that address, and an unknown one is refused before any compose call", async () => {
@@ -177,7 +264,8 @@ test("from picks the identity with exactly that address, and an unknown one is r
 test("a reply draft resolves the original, takes the identity it was addressed to, and keeps Thunderbird's recipients when to is empty", async () => {
     const { draft, calls } = drafts_under_test();
     assert.deepEqual(await draft({ ...GOOD, to: [], reply_to_id: 42 }), { ok: true });
-    assert.deepEqual(calls.find(([name]) => name === "compose.beginReply"), ["compose.beginReply", 42, "replyToSender", { subject: "Bug report", plainTextBody: "Steps\n1. open", isPlainText: true, identityId: "id2" }]);
+    assert.deepEqual(calls.find(([name]) => name === "compose.beginReply"), ["compose.beginReply", 42, "replyToSender", { subject: "Bug report", identityId: "id2" }]);
+    assert.deepEqual(set_details(calls), { plainTextBody: `Steps\n1. open\n\n${REPLY_PLAIN.replace(/^\n+/, "")}` });
     assert.ok(calls.some(([name, id]) => name === "windows.remove" && id === 10));
 });
 

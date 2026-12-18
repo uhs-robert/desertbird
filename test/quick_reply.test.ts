@@ -5,7 +5,7 @@ import { create_body_requests } from "../src/background/body_requests.ts";
 import type { BodyRequestApi } from "../src/background/body_requests.ts";
 import { DEFAULT_KEYMAP, registry } from "../src/background/commands/index.ts";
 import { message_background_commands } from "../src/background/commands/tab_keymaps.ts";
-import { insert_into_plain } from "../src/background/handlers/quick_reply.ts";
+import { insert_into_plain } from "../src/background/compose_insert.ts";
 import { create_quick_reply_store, migrate_quick_reply_record, QUICK_REPLY_STORAGE_KEY } from "../src/background/quick_reply_store.ts";
 import { create_router } from "../src/background/router.ts";
 import { fake_api, fake_storage } from "./fake_api.ts";
