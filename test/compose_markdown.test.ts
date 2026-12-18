@@ -162,6 +162,7 @@ test("underlined or struck text survives an edit elsewhere, and a table comes ba
 
 // --- the add-on's own table and quote styling
 
+const OWN_TABLE_STYLE = "border-collapse: collapse;";
 const SIGNED_TABLE_MARKDOWN = "Intro\n\n> quoted *line*\n\n| Name | Qty | Note |\n|:--|--:|:-:|\n| a | 1 | x |\n";
 
 function styled_part(markdown_text: string): Document {
@@ -206,6 +207,27 @@ test("the editor never sees the add-on's styles, and a Markdown quote turns back
     assert.doesNotMatch(sent, /style=/);
     assert.match(sent, /^> quoted \*line\*$/m);
     assert.match(sent, /<table>/);
+});
+
+test("a nested quote and a table inside a quote are styled", () => {
+    const document = styled_part("> outer\n>\n> > inner\n>\n> | a | b |\n> |---|---|\n> | 1 | 2 |\n");
+    const quotes = [...document.querySelectorAll("blockquote:not([type=cite])")];
+    assert.equal(quotes.length, 2);
+    for (const quote of quotes) assert.match(quote.getAttribute("style")!, /border-left/);
+    assert.match(document.querySelector("blockquote table")!.getAttribute("style")!, /border-collapse/);
+    assert.match(document.querySelector("blockquote td")!.getAttribute("style")!, /border: 1px solid/);
+});
+
+test("a hand-styled table comes back with the add-on's look, and a cite quote inside the user's text comes back as a plain styled quote", () => {
+    const hand = '<table class="x" style="border: 2px solid red; background: #eee"><tbody><tr><td style="color: red">a</td></tr></tbody></table>';
+    const nested_cite = '<div><blockquote type="cite"><p>inner</p></blockquote></div>';
+    const body = body_of("<p>Hi.</p>", hand, nested_cite);
+    const sent = markdown.markdown_of(body);
+    assert.doesNotMatch(sent, /style=/);
+    const document = new JSDOM(markdown.body_with(body, sent)).window.document;
+    assert.equal(document.querySelector("table")!.getAttribute("style"), OWN_TABLE_STYLE);
+    assert.doesNotMatch(document.body.innerHTML, /red|#eee|class="x"|type="cite"/);
+    assert.match(document.querySelector("blockquote")!.getAttribute("style")!, /border-left/);
 });
 
 test("the styling is stable over two edits", () => {
