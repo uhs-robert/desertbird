@@ -36,6 +36,7 @@ const GUIDE: Entry[] = [
     { paragraph: "The Commands page lists every command and its keys." },
     { heading: "Write a message" },
     { paragraph: "A compose window starts in typing mode. Press Escape to switch to keys, and press [i] to type again. In keys mode, {compose_to}, {compose_subject} and {compose_body} move to the To field, the Subject field and the body. {compose_edit} edits the body in your own editor and {compose_save} saves a draft." },
+    { paragraph: "{compose_vim} starts vim editing in the Subject or an address field, where Escape ends it. The [vim_on_escape] setting makes Escape from typing start it. In it, [e], [s], [gg], [ge] and [gE] are vim's." },
     { paragraph: "{compose_send} sends the message. It works only while the [compose_send] setting is on." },
     { heading: "Help and Settings" },
     { paragraph: "Press {help} to open this help. Press {whichkey} to show the first key of each sequence. Press {settings} to open Settings, where you change keys and options." },

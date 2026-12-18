@@ -1,8 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { COMPILED_KEYMAP_VERSION } from "../vendor/desertfox/prefix_tree.ts";
-import { mark_steps } from "../src/background/config/keymap.ts";
-import { compile_tab_keymap } from "../src/background/commands/tab_keymaps.ts";
 import { registry } from "../src/background/commands/index.ts";
 import { COMPOSE_CHROME_IDS, compose_token } from "../src/chrome/compose_runtime.ts";
 import type { ComposeKeyEvent } from "../src/chrome/compose_runtime.ts";
@@ -10,89 +7,8 @@ import { get_composewin_api, shutdown } from "../src/chrome/parent_composewin.ts
 import type { KeysEvent } from "../src/shared/protocol.ts";
 import { stub_platform } from "./chrome_stubs.ts";
 import type { PlatformStub } from "./chrome_stubs.ts";
-
-// The compose tree the background installs, compiled from the real defaults.
-function compose_tree(user: Parameters<typeof compile_tab_keymap>[1] = {}) {
-    const root = JSON.parse(JSON.stringify(compile_tab_keymap("compose", user).compiled.modes.normal));
-    mark_steps(root);
-    return { version: COMPILED_KEYMAP_VERSION, root };
-}
-
-const LABEL = { labelLook: { badge: "font: 14px sans-serif;", classic: "font-family: sans-serif;", bracketed: false }, labelStyle: "classic" as const, labelColors: { dark: { normal: "#111111", visual: "#222222", insert: "#333333", resize: "#444444", on_badge: "#000000" }, light: { normal: "#aaaaaa", visual: "#bbbbbb", insert: "#cccccc", resize: "#dddddd", on_badge: "#ffffff" } } };
-
-type Listener = (event: ComposeKeyEvent) => void;
-
-interface FakeElement {
-    id: string;
-    localName: string;
-    popupOpen?: boolean;
-    popup?: { state: string };
-    in_pill?: boolean;
-    closest?(selector: string): unknown;
-}
-
-// A compose window as the parent sees it: a window root that holds the key listeners, the focused element, the status bar, the Thunderbird globals for the jumps and the commands, and a timer queue the test runs by hand.
-function compose_window(id: number) {
-    const listeners = new Set<Listener>();
-    const element = (element_id: string, localName: string): FakeElement => ({ id: element_id, localName, closest(selector: string) { return selector === "mail-address-pill" && this.in_pill ? {} : null; } });
-    const fields = { to: element("toAddrInput", "input"), cc: element("ccAddrInput", "input"), bcc: element("bccAddrInput", "input"), subject: element("msgSubject", "input"), body: element("messageEditor", "editor"), from: element("msgIdentity", "menulist") };
-    const fonts: unknown[] = [];
-    const bar_children: { id: string; textContent: string; style: { cssText: string }; remove(): void }[] = [];
-    const status_bar = { append: (node: (typeof bar_children)[number]) => void bar_children.push(node) };
-    const document = {
-        activeElement: fields.body as FakeElement | null,
-        documentElement: { getAttribute: () => "msgcompose" },
-        fonts: { add: (face: unknown) => void fonts.push(face) },
-        getElementById: (wanted: string) => (wanted === "status-bar" ? status_bar : wanted === "msgSubject" ? { focus: () => void (document.activeElement = fields.subject) } : (bar_children.find((child) => child.id === wanted) ?? null)),
-        createElementNS: () => {
-            const node = { id: "", textContent: "", style: { cssText: "" }, remove: () => void bar_children.splice(bar_children.indexOf(node), 1) };
-            return node;
-        },
-    };
-    const commands: string[] = [];
-    const timers: (() => void)[] = [];
-    const revealed: string[] = [];
-    const scheme = { dark: false };
-    const window = {
-        id,
-        FontFace: class {},
-        matchMedia: () => ({ matches: scheme.dark }),
-        windowRoot: { addEventListener: (_type: string, listener: Listener) => void listeners.add(listener), removeEventListener: (_type: string, listener: Listener) => void listeners.delete(listener) },
-        document,
-        focusMsgBody: () => void (document.activeElement = fields.body),
-        showAndFocusAddressRow(row_id: string) {
-            revealed.push(row_id);
-            document.activeElement = { addressRowTo: fields.to, addressRowCc: fields.cc, addressRowBcc: fields.bcc }[row_id]!;
-        },
-        goDoCommand: (command: string) => void commands.push(command),
-        setTimeout: (callback: () => void) => void timers.push(callback),
-    };
-    const press = (key: string, modifiers: Partial<ComposeKeyEvent> = {}) => {
-        const event = { key, code: "", ctrlKey: false, altKey: false, metaKey: false, shiftKey: false, repeat: false, isComposing: false, target: null, cancelled: false, preventDefault() { this.cancelled = true; }, stopPropagation() {}, ...modifiers };
-        for (const listener of [...listeners]) listener(event);
-        return event;
-    };
-    const run_timers = () => timers.splice(0).forEach((callback) => callback());
-    const label = () => bar_children.find((child) => child.id === "desertbird-compose-mode")?.textContent ?? null;
-    const label_css = () => bar_children.find((child) => child.id === "desertbird-compose-mode")?.style.cssText ?? null;
-    const focus = (name: keyof typeof fields) => void (document.activeElement = fields[name]);
-    return { window, scheme, fonts, label_css, fields, press, run_timers, label, focus, commands, timers, revealed, listener_count: () => listeners.size, label_count: () => bar_children.length };
-}
-
-type FakeCompose = ReturnType<typeof compose_window>;
-
-async function setup(open: FakeCompose[] = [compose_window(1)], { tree = compose_tree(), allow_send = false } = {}) {
-    const platform = stub_platform(open.map((each) => each.window));
-    // `emitted` holds the finished commands and `reports` the pending-prefix events for the hud.
-    const emitted: KeysEvent[] = [];
-    const reports: KeysEvent[] = [];
-    const context = { extension: { windowManager: { getWrapper: (window: { id: number }) => ({ id: window.id }) }, messageManager: { convert: () => null }, baseURI: { resolve: (path: string) => `moz-extension://x/${path}` } } };
-    const api = get_composewin_api(context as never).composewin;
-    (api.onInvocation as unknown as { subscribe(listener: (event: KeysEvent) => void): void }).subscribe((event) => void (event.command === "pending" ? reports : emitted).push(event));
-    await api.install({ composeTree: tree as never, allowSend: allow_send, ...LABEL });
-    const listener = () => platform.window_listeners.get("desertbird@uhs-robert/composewin");
-    return { api, platform, emitted, reports, listener, done: () => (shutdown(), platform.restore()) };
-}
+import { LABEL, compose_tree, compose_window, setup } from "./support/compose_window.ts";
+import type { FakeCompose, FakeElement } from "./support/compose_window.ts";
 
 const taken = (event: { cancelled: boolean }) => event.cancelled;
 const passed = (event: { cancelled: boolean }) => !event.cancelled;
@@ -512,7 +428,7 @@ test("a tree of another version fails the install and hooks nothing", async () =
 });
 
 test("every chrome command of the compose group is one the runtime runs", () => {
-    const chrome_compose = registry.list().filter((command) => command.runs_in === "chrome" && command.id.startsWith("compose.")).map((command) => command.id).sort();
+    const chrome_compose = registry.list().filter((command) => command.runs_in === "chrome" && /^(?:compose|vim)\./.test(command.id)).map((command) => command.id).sort();
     assert.deepEqual(chrome_compose, [...COMPOSE_CHROME_IDS].sort());
 });
 
@@ -564,7 +480,7 @@ test("the label takes the mode color of the scheme the window shows, and a new i
         a.press("i");
         a.press("Escape");
         assert.match(a.label_css()!, /color: #111111;/);
-        await api.install({ composeTree: compose_tree() as never, allowSend: false, labelStyle: "badge", labelColors: LABEL.labelColors, labelLook: LABEL.labelLook });
+        await api.install({ composeTree: compose_tree() as never, allowSend: false, vimOnEscape: false, labelStyle: "badge", labelColors: LABEL.labelColors, labelLook: LABEL.labelLook });
         assert.match(a.label_css()!, /background-color: #111111; color: #000000;/);
         assert.equal(a.label(), "NORMAL");
     } finally {

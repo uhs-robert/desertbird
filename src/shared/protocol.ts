@@ -343,6 +343,8 @@ export interface ComposewinInstallArgs {
     composeTree: KeymapTree;
     /** The `compose_send` setting. While it is false the send key runs nothing. */
     allowSend: boolean;
+    /** The `vim_on_escape` setting. While it is true, Escape from typing in a text field of the header starts vim mode. */
+    vimOnEscape: boolean;
     /** The look of the mode label in the status bar: the `mode_indicator_style` setting and the colors of the `theme` setting, as for the label of the main window. */
     labelStyle: ModeLabelStyle;
     labelColors: ModeLabelColors;

@@ -59,6 +59,10 @@ const COMPOSE_CEILING_BYTES = 1024;
 const COMPOSEWIN_MAX_BYTES = 6656;
 const COMPOSEWIN_CEILING_BYTES = 9216;
 
+// `experiment/fieldvim.sys.mjs`, vim editing in the text fields of a compose window, which `composewin.js` loads on the first key that starts vim mode. See docs/design.md, "Field vim bundle".
+const FIELDVIM_MAX_BYTES = 57344;
+const FIELDVIM_CEILING_BYTES = 86016;
+
 // `experiment/menukeys.js`, the keys that move an open native menu, hooked into every window at startup. See docs/design.md, "Menu keys bundle".
 const MENUKEYS_MAX_BYTES = 3072;
 const MENUKEYS_CEILING_BYTES = 5120;
@@ -131,7 +135,7 @@ const PARENTS = [
     { name: "folderpane", entry: "src/chrome/parent_folderpane.ts", max_bytes: FOLDERPANE_MAX_BYTES },
     { name: "zoom", entry: "src/chrome/parent_zoom.ts", max_bytes: ZOOM_MAX_BYTES },
     { name: "startpage", entry: "src/chrome/parent_start.ts", max_bytes: STARTPAGE_MAX_BYTES },
-    { name: "composewin", entry: "src/chrome/parent_composewin.ts", max_bytes: COMPOSEWIN_MAX_BYTES },
+    { name: "composewin", entry: "src/chrome/parent_composewin.ts", max_bytes: COMPOSEWIN_MAX_BYTES, plain_export: true },
     { name: "filter", entry: "src/chrome/parent_filter.ts", max_bytes: FILTER_MAX_BYTES },
     { name: "menukeys", entry: "src/chrome/parent_menukeys.ts", max_bytes: MENUKEYS_MAX_BYTES },
     { name: "context", entry: "src/chrome/parent_context.ts", max_bytes: CONTEXT_MAX_BYTES },
@@ -146,12 +150,21 @@ var ${parent.name} = class extends ExtensionAPI {
 `,
 }));
 
-// The ES modules the chrome loads by URL: the actor halves and their hint module, which the actor system finds by class name, and the shared key matcher. They build with no IIFE and no footer.
+// A parent with `plain_export` sets its global from a stand-in entry that names the two functions the footer calls. The usual `globalName` build wraps a module's exports in helper code (about 430 minified bytes) so that the global holds the module namespace, and `composewin.js` has no bytes to spare for it.
+const plain_export_entry = (parent) => ({
+    contents: `import { get_${parent.name}_api, shutdown } from "./${parent.entry}"; globalThis.${parent.global_name} = { get_${parent.name}_api, shutdown };`,
+    resolveDir: root,
+    loader: "ts",
+    sourcefile: `src/chrome/${parent.name}_entry.ts`,
+});
+
+// The ES modules the chrome loads by URL: the actor halves and their hint module, the compose window's vim module, which the actor system finds by class name, and the shared key matcher. They build with no IIFE and no footer.
 const ACTORS = [
     { name: "page_actor_child", entry: "src/chrome/page_actor_child.ts", max_bytes: ACTOR_CHILD_MAX_BYTES },
     { name: "page_actor_parent", entry: "src/chrome/page_actor_parent.ts", max_bytes: ACTOR_PARENT_MAX_BYTES },
     { name: "page_hints_child", entry: "src/chrome/page_hints_child.ts", max_bytes: ACTOR_HINTS_MAX_BYTES },
     { name: "context_actor_child", entry: "src/chrome/context_actor_child.ts", max_bytes: CONTEXT_ACTOR_MAX_BYTES },
+    { name: "fieldvim", entry: "src/chrome/field_vim.ts", max_bytes: FIELDVIM_MAX_BYTES },
     { name: "key_matcher", entry: "src/shared/key_matcher.ts", max_bytes: KEY_MATCHER_MAX_BYTES },
 ];
 
@@ -192,7 +205,7 @@ const background = await build({ ...shared_options, entryPoints: ["src/backgroun
 const parent_sizes = [];
 for (const parent of PARENTS) {
     const outfile = join(out_dir, "experiment", `${parent.name}.js`);
-    const options = { ...shared_options, entryPoints: [parent.entry], outfile, globalName: parent.global_name, footer: { js: parent.footer }, plugins: SHARED_KEY_MATCHER_PARENTS.has(parent.name) ? [PARENT_MATCHER_SWAP] : [] };
+    const options = { ...shared_options, ...(parent.plain_export ? { stdin: plain_export_entry(parent) } : { entryPoints: [parent.entry], globalName: parent.global_name }), outfile, footer: { js: parent.footer }, plugins: SHARED_KEY_MATCHER_PARENTS.has(parent.name) ? [PARENT_MATCHER_SWAP] : [] };
     const result = await build(options);
     writeFileSync(join(out_dir, "meta", `parent_${parent.name}.json`), JSON.stringify(result.metafile));
     copyFileSync(join(root, "src", "experiment", `${parent.name}.schema.json`), join(out_dir, "experiment", `${parent.name}.schema.json`));

@@ -19,6 +19,7 @@ export const SETTING_HELP: Record<SettingName, SettingHelp> = {
     theme: { label: "Color theme", summary: "The colors of everything DesertBird draws, such as the command line, hints and the mode label. Light or dark follows the theme of Thunderbird." },
     ui_style: { label: "Look of the panels", summary: "The shapes, lines and fonts of the command line, the which-key panel, messages and the Settings and help pages. The color theme sets their colors." },
     external_editor: { label: "Edit messages in an external editor", summary: "The external editor key in a compose window opens the message in your own text editor. DesertBird writes the text back when the editor closes." },
+    vim_on_escape: { label: "Start vim editing with Escape", summary: "Escape from typing in the subject or an address field of a compose window starts vim editing. While this setting is off, the vim key (Alt+N) starts it and Escape enters the compose normal mode." },
     compose_send: { label: "Send from compose normal mode", summary: "The send key sends the message from the normal mode of a compose window. While this setting is off, that key does nothing." },
     cmdline_prompt: { label: "Mark before the command line", summary: "The mark shown before the text you type on the command line. Change it to the style you know from your editor or shell." },
     statusbar_widgets: { label: "Status items on the command line", summary: "The items on the right of the command line, such as the current folder. Remove the ones you do not need." },

@@ -8,7 +8,7 @@ A command shows in the long form the command line takes. A note "(prompts)" mean
 
 <!-- BEGIN generated -->
 
-bound: 670 (Mail tab 200, Message 140, Message window 108, Compose window 25, Own pages 100, Other tabs 89, Text fields 4, Open menus 4)
+bound: 671 (Mail tab 200, Message 140, Message window 108, Compose window 26, Own pages 100, Other tabs 89, Text fields 4, Open menus 4)
 
 ### Mail tab
 
@@ -742,6 +742,7 @@ A message being written, in normal mode: the body and the To, Cc, Bcc and Subjec
 | `s` | `save` |
 | `?` | `help` |
 | `<A-?>` | `help.whichkey` |
+| `<A-n>` | `vim.enter` |
 | `q` | `compose.close` |
 | `<F1>` | `help` |
 

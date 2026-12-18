@@ -4,11 +4,15 @@
 import { create_compose_runtime } from "./compose_runtime.ts";
 import type { ComposeCommand, ComposeField, ComposeMode, ComposeRuntime, ComposeTarget } from "./compose_runtime.ts";
 import { guard, load_platform, open_windows } from "./platform.ts";
+import type * as FieldVimModule from "./field_vim.ts";
+import type { VimLabel } from "./field_vim.ts";
 import type { ExtensionContext, MainWindow } from "./platform.ts";
 import type { KeyTarget } from "./runtime.ts";
 import { label_look } from "./mode_label.ts";
 import { label_font_loader } from "../shared/label_font.ts";
 import type { ComposewinActArgs, ComposewinInstallArgs, KeysEvent } from "../shared/protocol.ts";
+
+declare const ChromeUtils: { importESModule(url: string): typeof FieldVimModule };
 
 const COMPOSE_WINDOW_URL = "chrome://messenger/content/messengercompose/messengercompose.xhtml";
 const COMPOSE_WINDOW_TYPE = "msgcompose";
@@ -67,7 +71,8 @@ function show_mode(window: ComposeWindow, mode: ComposeMode | null): void {
         bar.append(label);
     }
     if (!label || !label_args) return;
-    const look = label_look(mode, label_args.labelStyle, label_args.labelColors[window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"], label_args.labelLook);
+    // A vim label brings the color of its part and its own text.
+    const look = label_look((mode as VimLabel).color ?? (mode as "insert" | "normal"), label_args.labelStyle, label_args.labelColors[window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"], label_args.labelLook, (mode as VimLabel).name);
     label_args.font(window);
     label.textContent = look.text;
     label.style.cssText = look.css + "align-self: center;";
@@ -89,7 +94,7 @@ function ensure_runtime(context: ExtensionContext): ComposeRuntime {
         target_of,
         field_takes_escape(window) {
             const focused = window.document.activeElement;
-            return target_of(window) === "field" && (focused?.popupOpen === true || focused?.popup?.state === "open" || !!focused?.closest?.("mail-address-pill"));
+            return target_of(window) === "field" && !!(focused?.popupOpen || focused?.popup?.state === "open" || focused?.closest?.("mail-address-pill"));
         },
         focus_field(window, field) {
             const row_id = ADDRESS_ROWS[field];
@@ -100,6 +105,8 @@ function ensure_runtime(context: ExtensionContext): ComposeRuntime {
         },
         run_command: (window, command: ComposeCommand) => void window.setTimeout(() => window.goDoCommand(command), 0),
         show_mode,
+        // `keys.js` named the root when it loaded the shared key matcher at startup, long before a key can start vim mode. The default parameter reads it then.
+        load_vim: (host, root = (context.extension as { desertbird_key_matcher_root?: string }).desertbird_key_matcher_root) => ChromeUtils.importESModule(`resource://${root}/experiment/fieldvim.sys.mjs`).create_field_vim(host as never) as never,
         window_id_of: (window) => context.extension.windowManager.getWrapper(window)?.id ?? NO_WINDOW_ID,
         emit: (invocation) => {
             for (const listener of invocation_listeners) listener(invocation);
@@ -111,7 +118,7 @@ function ensure_runtime(context: ExtensionContext): ComposeRuntime {
 export function get_composewin_api(context: ExtensionContext) {
     return {
         composewin: {
-            install: guard("composewin.install", (args: ComposewinInstallArgs): void => ((label_args = { ...args, font: label_font_loader((context.extension as unknown as { baseURI: { resolve(path: string): string } }).baseURI) }), ensure_runtime(context).install(args.composeTree, args.allowSend))),
+            install: guard("composewin.install", (args: ComposewinInstallArgs): void => ((label_args = { ...args, font: label_font_loader((context.extension as unknown as { baseURI: { resolve(path: string): string } }).baseURI) }), ensure_runtime(context).install(args.composeTree, args.allowSend, args.vimOnEscape))),
             // A window not yet hooked (no install yet, or still loading) throws like a closed one, so the caller answers a failure.
             act: guard("composewin.act", (args: ComposewinActArgs): void => ensure_runtime(context).act(args.windowId, args.action, args.field ?? undefined)),
             onInvocation: new (load_platform().ExtensionCommon.EventManager)({

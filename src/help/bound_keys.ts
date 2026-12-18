@@ -35,6 +35,7 @@ export const BINDINGS = {
     compose_save: { scope: "compose", id: "compose.save" },
     compose_edit: { scope: "compose", id: "compose.edit_external" },
     compose_send: { scope: "compose", id: "compose.send" },
+    compose_vim: { scope: "compose", id: "vim.enter" },
     compose_to: { scope: "compose", id: "compose.focus", args: { field: "to" } },
     compose_subject: { scope: "compose", id: "compose.focus", args: { field: "subject" } },
     compose_body: { scope: "compose", id: "compose.focus", args: { field: "body" } },

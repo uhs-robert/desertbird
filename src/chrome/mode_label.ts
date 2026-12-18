@@ -45,11 +45,10 @@ export interface ModeLabel {
 /** Whether the indicator setting shows the label in the mode. */
 export const label_shows = (indicator: ModeIndicator, mode: ModeName): boolean => indicator === "always" || (indicator === "not_normal" && mode !== "normal");
 
-/** The text and the inline style of the label for a mode, a style and a look. The badge text color comes with the scheme and holds at least 4.5 to 1 on all three mode colors (`test/theme.test.ts`). The look strings carry the font, the weight, the spacing and, for a badge, the shape: classic text takes the font only. */
-export function label_look(mode: ModeName, style: ModeLabelStyle, scheme: ModeLabelScheme, look: ModeLabelLook): { text: string; css: string } {
-    const name = mode.toUpperCase();
+/** The text and the inline style of the label for a mode, a style and a look. The badge text color comes with the scheme and holds at least 4.5 to 1 on all three mode colors (`test/theme.test.ts`). The look strings carry the font, the weight, the spacing and, for a badge, the shape: classic text takes the font only. `name` replaces the mode's name in the text, and a name with its own brackets (`VIM [N]`) takes no more. */
+export function label_look(mode: ModeName, style: ModeLabelStyle, scheme: ModeLabelScheme, look: ModeLabelLook, name = mode.toUpperCase()): { text: string; css: string } {
     const classic = style === "classic";
-    return { text: classic ? `-- ${name} --` : look.bracketed ? `[${name}]` : name, css: classic ? `color: ${scheme[mode]}; ${look.classic}` : `background-color: ${scheme[mode]}; color: ${scheme.on_badge}; ${look.badge}` };
+    return { text: classic ? `-- ${name} --` : look.bracketed && !name.includes("[") ? `[${name}]` : name, css: classic ? `color: ${scheme[mode]}; ${look.classic}` : `background-color: ${scheme[mode]}; color: ${scheme.on_badge}; ${look.badge}` };
 }
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/;
