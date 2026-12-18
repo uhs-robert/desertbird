@@ -1,0 +1,60 @@
+export interface ComposeDetails {
+    isPlainText?: boolean;
+    body?: string;
+    plainTextBody?: string;
+}
+
+const QUOTE_SELECTOR = "div.moz-cite-prefix, blockquote[type=cite]";
+// A link starts at `https://` and runs to the next space or quote. Trailing sentence punctuation is cut off the end afterwards.
+const BARE_URL = /(?<![\w/])https:\/\/[^\s<>"']+/g;
+const URL_TAIL = /[.,;:!?)\]}]+$/;
+
+/** Plain compose: the text goes first and the quote follows after a blank line. */
+export function insert_into_plain(body: string, text: string): string {
+    return `${text}\n\n${body.replace(/^\n+/, "")}`;
+}
+
+/** The pieces of one line: text, and each bare `https://` address that parses as a URL as a link. Built with DOM calls, so neither href nor text is ever read as markup. */
+function line_nodes(document: Document, line: string): Node[] {
+    const nodes: Node[] = [];
+    let from = 0;
+    for (const found of line.matchAll(BARE_URL)) {
+        const address = found[0].replace(URL_TAIL, "");
+        if (!URL.canParse(address)) continue;
+        const start = found.index;
+        if (start > from) nodes.push(document.createTextNode(line.slice(from, start)));
+        const link = document.createElement("a");
+        link.href = new URL(address).href;
+        link.textContent = address;
+        nodes.push(link);
+        from = start + address.length;
+    }
+    if (from < line.length) nodes.push(document.createTextNode(line.slice(from)));
+    return nodes;
+}
+
+/**
+ * HTML compose: one `div` per line, then an empty paragraph, before the first quote node or at the top when there is no quote. Lines are set as text nodes or `textContent`, so the text is escaped when the document is written out and never read as markup. The empty paragraph is Thunderbird's own blank line, which survives `setComposeDetails` where an empty `div` does not.
+ * `link_urls` turns bare `https://` addresses into links, still without any string HTML.
+ * Known limit: with reply on top and the signature above the quote, the text lands below the signature.
+ */
+export function insert_into_html(html: string, text: string, options: { link_urls?: boolean } = {}): string {
+    const document = new DOMParser().parseFromString(html, "text/html");
+    const anchor = document.body.querySelector(QUOTE_SELECTOR) ?? document.body.firstChild;
+    const lines = text.split("\n").map((line) => {
+        const block = document.createElement("div");
+        if (line === "") block.append(document.createElement("br"));
+        else if (options.link_urls) block.append(...line_nodes(document, line));
+        else block.textContent = line;
+        return block;
+    });
+    const blank_line = document.createElement("p");
+    blank_line.append(document.createElement("br"));
+    for (const block of [...lines, blank_line]) document.body.insertBefore(block, anchor);
+    return document.documentElement.outerHTML;
+}
+
+/** The details that put `text` above the quote of an open compose window, in the window's own format. */
+export function details_with_text(details: ComposeDetails, text: string, options: { link_urls?: boolean } = {}): { plainTextBody: string } | { body: string } {
+    return details.isPlainText ? { plainTextBody: insert_into_plain(details.plainTextBody ?? "", text) } : { body: insert_into_html(details.body ?? "", text, options) };
+}

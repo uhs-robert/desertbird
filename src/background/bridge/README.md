@@ -10,7 +10,7 @@ The add-on's end of the native bridge host. A program outside Thunderbird, such 
 | `message_target.ts` | Which window a message command acts on: the last focused main or message window whose front tab shows one message |
 | `reads.ts` | The five read frames, each behind its own share setting: `folders`, `messages`, `message`, `attachments` and `contacts`. It cleans every string a sender controls and refuses an encrypted body |
 | `confirm.ts` | The y or n prompt a write waits on: `request_confirm` resolves `yes`, `no`, `timeout` or `busy`. One request at a time, in memory only. It mounts the command line surface in the last focused main window, and only that page's `confirm.answer` with the prompt's token counts |
-| `drafts.ts` | The `draft` frame behind `bridge_allow_drafts`: checks every field, picks the identity, opens a plain-text compose, saves it to Drafts and closes that window. It never sends. `in_progress` tells `run.ts` and `focus_record.ts` that a draft's compose window may hold the focus |
+| `drafts.ts` | The `draft` frame behind `bridge_allow_drafts`: checks every field, picks the identity, opens a compose in the identity's own format, inserts the body through `compose_insert.ts`, saves it to Drafts and closes that window. It never sends. `in_progress` tells `run.ts` and `focus_record.ts` that a draft's compose window may hold the focus |
 | `acts.ts` | The `act` frame behind `bridge_allow_actions`: archive, trash or move after a yes on the confirm prompt, through the same handlers as the keys, so `u` reverses it. It never deletes |
 | `port.ts` | The port: connect while `bridge` is on, the `ready` handshake, the backoff, the answers to `list`, `run` and `state`, and the `mode` frames |
 
