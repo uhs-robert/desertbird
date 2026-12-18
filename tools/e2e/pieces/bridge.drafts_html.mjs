@@ -10,7 +10,7 @@ export const areas = ["bridge", "compose"];
 const BODY = "Hello <b>there</b> & welcome\nSee https://example.org/path?a=1&b=2. Not javascript:alert(1) or http://example.org\n";
 
 async function run_bridge_drafts_html(instance, ctx) {
-  const { check, note, wait_for_state } = ctx;
+  const { check, note, wait_for_state, report } = ctx;
   const app = instance.app;
   const kind = "bridge_draft_html";
   const missing = [DESERTFOX_HOST, BRIDGE_HOST, DESERTFOX_CLI].find((path) => !existsSync(path));
@@ -55,6 +55,23 @@ async function run_bridge_drafts_html(instance, ctx) {
   const at_signature = raw.indexOf("E2E signature line");
   check(app, kind, "the reply draft holds the body, the quote and the signature in that order", at_body >= 0 && at_quote > at_body && at_signature > at_quote, `body ${at_body}, quote ${at_quote}, signature ${at_signature}`);
   check(app, kind, "the reply draft goes to the Reply-To address", /^To:.*reply-to-s2@fixture\.invalid/im.test(raw), JSON.stringify(raw.slice(0, 400)));
+
+  // Markdown: the saved draft must still hold the add-on's inline styles after Thunderbird's save, since a recipient sees only that.
+  const markdown_path = `${ctx.piece_dir}/body.md`;
+  writeFileSync(markdown_path, "Quote and table:\n\n> a quoted line\n\n| Name | Qty |\n|:--|--:|\n| apple | 3 |\n");
+  answer = desertfox("mail", "draft", "--to", "ann@example.org", "--subject", "E2E markdown draft", "--markdown", "--body-file", markdown_path);
+  check(app, kind, "mail draft --markdown answers ok", answer.status === 0, show(answer));
+  raw = (await instance.ask("newest_draft_raw", 30000)).raw ?? "";
+  const style_of = (tag) => new RegExp(`<${tag}\\s[^>]*style="([^"]*)"`).exec(raw)?.[1] ?? "";
+  check(app, kind, "the saved Markdown draft is HTML with a table and a quote", /<table\b/.test(raw) && /<blockquote\b/.test(raw), JSON.stringify(raw.slice(-900)));
+  check(app, kind, "the saved table keeps its collapsed borders", /border-collapse:\s*collapse/.test(style_of("table")), JSON.stringify(style_of("table")));
+  check(app, kind, "the saved cells keep border and padding, and the header is bold", /border:\s*1px solid/.test(style_of("td")) && /padding/.test(style_of("td")) && /font-weight:\s*bold/.test(style_of("th")), `td ${style_of("td")} th ${style_of("th")}`);
+  check(app, kind, "the saved quote keeps its bar and is not a cite quote", /border-left/.test(style_of("blockquote")) && !/<blockquote[^>]*type=/.test(raw), JSON.stringify(style_of("blockquote")));
+  await instance.ask("open_newest_draft", 20000);
+  await sleep(2500);
+  report.shots.push({ app, kind, path: await instance.shot(`${app}_bridge_draft_markdown`), name: "bridge_draft_markdown", line: "the saved Markdown draft shown as a message, with a table and a quote" });
+  check(app, kind, "the saved Markdown draft sets no text color or background", !/(?:^|[;"\s])(?:color|background(?:-color)?):/.test([style_of("table"), style_of("td"), style_of("th"), style_of("blockquote")].join(";")));
+
   check(app, kind, "the app survived the drafts", instance.exited() === null);
 }
 
