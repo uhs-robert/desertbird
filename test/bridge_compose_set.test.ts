@@ -22,8 +22,8 @@ const parse_html = (html: string) => new dom.DOMParser().parseFromString(html, "
 const REVISION = /^[0-9a-f]{32}$/;
 type Hooks = Parameters<typeof fake_compose_windows>[2];
 
-function under_test(details: FakeComposeDetails, options: { drafts?: boolean; busy?: () => boolean; target?: () => Promise<{ ok: true; window_id: number } | { ok: false; message: string }>; hooks?: Hooks; extra_windows?: Record<number, { tab_id: number; details: FakeComposeDetails }> } = {}) {
-    const fake = fake_compose_windows({ 7: { tab_id: 70, details }, ...options.extra_windows }, {}, options.hooks);
+function under_test(details: FakeComposeDetails, options: { signature?: string; drafts?: boolean; busy?: () => boolean; target?: () => Promise<{ ok: true; window_id: number } | { ok: false; message: string }>; hooks?: Hooks; extra_windows?: Record<number, { tab_id: number; details: FakeComposeDetails }> } = {}) {
+    const fake = fake_compose_windows({ 7: { tab_id: 70, details }, ...options.extra_windows }, {}, { ...options.hooks, ...(options.signature !== undefined && { signature: options.signature }) });
     const reader = create_compose_read({ api: fake.api as unknown as ComposeReadApi, target: options.target ?? (async () => ({ ok: true, window_id: 7 })), draft_in_progress: options.busy ?? (() => false), parse_html });
     const setter = create_compose_set({ api: fake.api as unknown as ComposeSetApi, read_settings: async () => ({ bridge: true, bridge_allow_drafts: options.drafts ?? true }), snapshot: () => reader.snapshot(), current: () => reader.current(), markdown, parse_html });
     const revision = async () => ((await reader.read()) as unknown as { compose: { revision: string } }).compose.revision;
@@ -311,4 +311,23 @@ test("a window with identical text but another id is another revision, so a focu
     window_id = 8;
     assert.deepEqual(await t.set({ revision: read_from_seven, body: "x" }), { ok: false, message: COMPOSE_SET_REFUSALS.changed });
     assert.deepEqual(t.sets, []);
+});
+
+test("a signature without a marker line above the quote survives a set, empty or with typed text, and the quote stays byte for byte", async () => {
+    const SIG = "E2E signature line";
+    const tail = `${SIG}\n\nOn x wrote:\n> quoted`;
+    const empty = under_test(plain_details(`\n\n${tail}`), { signature: SIG });
+    await empty.set({ revision: await empty.revision(), body: "reply" });
+    assert.deepEqual(empty.sets, [{ plainTextBody: `reply\n\n${tail}` }]);
+    const typed = under_test(plain_details(`hello\n\n${tail}`), { signature: SIG });
+    const answer = await typed.set({ revision: await typed.revision(), body: "reply" });
+    assert.deepEqual(typed.sets, [{ plainTextBody: `reply\n\n${tail}` }]);
+    assert.equal((answer as { previous_own_text: string }).previous_own_text, "hello");
+});
+
+test("the signature is fetched before the re-read, so no identity lookup sits between the re-read and the set", async () => {
+    const t = under_test(plain_details("\n\nSig\n\nOn x wrote:\n> q"), { signature: "Sig" });
+    await t.set({ revision: await t.revision(), body: "x" });
+    const at_set = t.calls.indexOf("set 70");
+    assert.deepEqual(t.calls.slice(at_set - 2, at_set + 1), ["tabs 7", "get 70", "set 70"]);
 });

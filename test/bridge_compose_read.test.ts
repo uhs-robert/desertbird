@@ -16,9 +16,9 @@ const ALL_ON: ShareSettings = { bridge: true, bridge_share_headers: true, bridge
 type Compose = Record<string, unknown>;
 const UNTRUSTED = ["to", "cc", "subject", "quoted_text"];
 
-function compose_under_test(details: FakeComposeDetails, options: { messages?: Record<number, object>; settings?: Partial<ShareSettings>; target?: { ok: false; message: string }; busy?: () => boolean } = {}) {
+function compose_under_test(details: FakeComposeDetails, options: { signature?: string; messages?: Record<number, object>; settings?: Partial<ShareSettings>; target?: { ok: false; message: string }; busy?: () => boolean } = {}) {
     const windows = { 7: { tab_id: 70, details } };
-    const fake = fake_compose_windows(windows, options.messages);
+    const fake = fake_compose_windows(windows, options.messages, options.signature === undefined ? {} : { signature: options.signature });
     const reader = create_compose_read({
         api: fake.api as unknown as ComposeReadApi,
         target: async () => options.target ?? { ok: true, window_id: 7 },
@@ -204,4 +204,38 @@ test("no sender text reaches own_text in any body shape", async () => {
         assert.match(compose["quoted_text"] as string, new RegExp(EVE), name);
         assert.equal(compose["own_text"], name.includes("empty") ? "" : "mine", name);
     }
+});
+
+const SIGNATURE = "E2E signature line";
+const SIGNATURE_TOP_EMPTY = `\n\n${SIGNATURE}\n\nOn x wrote:\n> quoted`;
+
+test("a signature without a marker line above the quote is not the own text, empty or with text typed above it", async () => {
+    const empty = compose_of(await compose_under_test(plain_details(SIGNATURE_TOP_EMPTY), { signature: SIGNATURE }).read());
+    assert.equal(empty["own_text"], "");
+    assert.equal(empty["quoted_text"], `${SIGNATURE}\n\nOn x wrote:\n> quoted`);
+    const typed = compose_of(await compose_under_test(plain_details(`hello\n\n${SIGNATURE}\n\nOn x wrote:\n> quoted`), { signature: SIGNATURE }).read());
+    assert.equal(typed["own_text"], "hello");
+    assert.equal(typed["quoted_text"], `${SIGNATURE}\n\nOn x wrote:\n> quoted`);
+});
+
+test("a multi-line signature above the quote is recognised whole, and a signature below the quote with its marker line is unchanged", async () => {
+    const two_lines = "Ann\nWork Inc.";
+    const above = compose_of(await compose_under_test(plain_details(`\n\n${two_lines}\n\nOn x wrote:\n> q`), { signature: two_lines }).read());
+    assert.equal(above["own_text"], "");
+    const below = compose_of(await compose_under_test(plain_details(`On x wrote:\n> q\n\nmine\n\n-- \n${SIGNATURE}`), { signature: SIGNATURE }).read());
+    assert.deepEqual([below["own_text"], below["quoted_text"]], ["mine", `On x wrote:\n> q\n\n-- \n${SIGNATURE}`]);
+});
+
+test("owner text that only contains the signature's words stays the own text, and so does a signature that is not directly above the quote", async () => {
+    const words = compose_of(await compose_under_test(plain_details(`I like the E2E signature line a lot\n\nOn x wrote:\n> q`), { signature: SIGNATURE }).read());
+    assert.equal(words["own_text"], "I like the E2E signature line a lot");
+    const apart = compose_of(await compose_under_test(plain_details(`${SIGNATURE}\nmore words\n\nOn x wrote:\n> q`), { signature: SIGNATURE }).read());
+    assert.equal(apart["own_text"], `${SIGNATURE}\nmore words`);
+    const none = compose_of(await compose_under_test(plain_details(SIGNATURE_TOP_EMPTY)).read());
+    assert.equal(none["own_text"], SIGNATURE);
+});
+
+test("an HTML signature of the identity is not guessed at in a plain window", async () => {
+    const compose = compose_of(await compose_under_test(plain_details(SIGNATURE_TOP_EMPTY), { signature: "<b>E2E signature line</b>" }).read());
+    assert.equal(compose["own_text"], SIGNATURE);
 });

@@ -17,17 +17,31 @@ export const rest_of = ({ before, after }: PlainSplit): string => [before.trim()
 
 const is_blank = (line: string): boolean => line.trim() === "";
 
-/** Splits `body`, or returns undefined when the owner wrote on both sides of the quote or inside it. */
-export function split_plain_text(body: string): PlainSplit | undefined {
+/**
+ * Splits `body`, or returns undefined when the owner wrote on both sides of the quote or inside it.
+ * `signature` is the identity's own plain-text signature. With reply on top and the signature above the quote, Thunderbird writes it with no `-- ` line, so it counts as the signature, and not as the owner's text, only when its lines stand whole and exactly directly above the quote (or the forward), with nothing but blank lines between. It is never searched for.
+ */
+export function split_plain_text(body: string, signature = ""): PlainSplit | undefined {
     // The forwarded message has no `>` prefix and may hold its own signature line, so it is cut off before the quote and signature rules look at the body.
     const separator_at = body.split("\n").findIndex((line) => FORWARD_SEPARATOR.test(line));
-    if (separator_at === -1) return split_head(body);
+    if (separator_at === -1) return split_head(body, signature, false);
     const head_length = body.split("\n").slice(0, separator_at).reduce((length, line) => length + line.length + 1, 0);
-    const split = split_head(body.slice(0, head_length));
+    const split = split_head(body.slice(0, head_length), signature, true);
     return split === undefined ? undefined : { ...split, after: split.after + body.slice(head_length) };
 }
 
-function split_head(body: string): PlainSplit | undefined {
+/** The first line of the signature block that ends the last written line above `anchor_line`, or undefined when those lines are not exactly the signature. */
+function signature_start_above(lines: string[], anchor_line: number, signature: string): number | undefined {
+    const wanted = signature.replace(/\r\n?/g, "\n").trim().split("\n").map((line) => line.trimEnd());
+    if (wanted.length === 1 && wanted[0] === "") return undefined;
+    let last = anchor_line - 1;
+    while (last >= 0 && is_blank(lines[last]!)) last--;
+    const first = last - wanted.length + 1;
+    if (first < 0) return undefined;
+    return wanted.every((line, step) => lines[first + step]!.replace(/\r$/, "").trimEnd() === line) ? first : undefined;
+}
+
+function split_head(body: string, signature: string, forwarded: boolean): PlainSplit | undefined {
     const lines = body.split("\n");
     const offsets: number[] = [];
     let offset = 0;
@@ -51,7 +65,9 @@ function split_head(body: string): PlainSplit | undefined {
         const inside = Array.from({ length: Math.max(0, to_line - from_line) }, (_, step) => from_line + step).filter((index) => !is_blank(lines[index]!));
         return inside.length === 0 ? undefined : { first: inside[0]!, last: inside.at(-1)! };
     };
-    const above = written(0, quote_start);
+    const anchor_line = quoted.length > 0 ? quote_start : forwarded ? lines.length : undefined;
+    const signature_start = anchor_line === undefined ? undefined : signature_start_above(lines, anchor_line, signature);
+    const above = written(0, signature_start ?? quote_start);
     const below = written(quote_end, text_end);
     if (above !== undefined && below !== undefined) return undefined;
     const own = above ?? below;

@@ -84,3 +84,11 @@ test("a signature above the quote leaves the own text above it", () => {
     const split = split_plain_text(`mine\n\n-- \nSig\n\n${QUOTE}`)!;
     assert.deepEqual([split.own, rest_of(split)], ["mine", `-- \nSig\n\n${QUOTE}`]);
 });
+
+test("a signature without a marker line directly above the quote or the forward is kept out of the own text", () => {
+    const quote = split_plain_text("hello\n\nSig line\n\nOn x wrote:\n> q", "Sig line")!;
+    assert.deepEqual([quote.own, quote.before + quote.own + quote.after], ["hello", "hello\n\nSig line\n\nOn x wrote:\n> q"]);
+    const forward = split_plain_text("\n\nSig line\n\n-------- Forwarded Message --------\nFrom: Eve", "Sig line")!;
+    assert.equal(forward.own, "");
+    assert.equal(split_plain_text("Sig line\n\nOn x wrote:\n> q")!.own, "Sig line");
+});

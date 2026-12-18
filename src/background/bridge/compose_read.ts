@@ -35,7 +35,7 @@ export interface ComposeDetails {
 export interface ComposeReadApi {
     compose: { getComposeDetails(tab_id: number): Promise<ComposeDetails> };
     messages: { getFull(id: number, options: { decrypt: false }): Promise<Parameters<typeof is_encrypted>[0]> };
-    identities: { get(identity_id: string): Promise<{ email?: string } | null | undefined> };
+    identities: { get(identity_id: string): Promise<{ email?: string; signature?: string; signatureIsPlainText?: boolean } | null | undefined> };
     tabs: { query(query: { windowId: number }): Promise<{ id?: number }[]> };
     messengerUtilities: { convertToPlainText(html: string): Promise<string> };
 }
@@ -57,6 +57,8 @@ export interface Snapshot {
     own_raw: string;
     rest_raw: string;
     revision: string;
+    /** The identity of the window, with the plain-text signature the plain split needs. Empty when unknown or not plain text. */
+    identity: { email: string; signature: string };
 }
 
 export type ComposeReply = { ok: true; compose: Record<string, unknown> } | { ok: false; message: string };
@@ -115,16 +117,19 @@ export function create_compose_read(deps: ComposeReadDeps) {
             if (details.relatedMessageId !== undefined && is_encrypted(await api.messages.getFull(details.relatedMessageId, { decrypt: false }))) return deny(COMPOSE_READ_REFUSALS.encrypted);
             let own_raw: string;
             let rest_raw: string;
+            // Before the reads that matter: the plain split needs the signature, and the write's final re-read must have no await of this kind.
+            const found = details.identityId === undefined ? undefined : await refused_as(api.identities.get(details.identityId), undefined);
+            const identity = { email: found?.email ?? "", signature: found?.signatureIsPlainText === false ? "" : (found?.signature ?? "") };
             if (details.isPlainText === false) {
                 const split = await split_html(details.body ?? "");
                 if (split === undefined) return deny(COMPOSE_READ_REFUSALS.both_sides);
                 [own_raw, rest_raw] = await Promise.all([to_text(split.own_html), to_text(split.rest_html)]);
             } else {
-                const split = split_plain_text(details.plainTextBody ?? "");
+                const split = split_plain_text(details.plainTextBody ?? "", identity.signature);
                 if (split === undefined) return deny(COMPOSE_READ_REFUSALS.both_sides);
                 [own_raw, rest_raw] = [split.own, rest_of(split)];
             }
-            return { ok: true, window_id: target.window_id, tab_id, details, own_raw, rest_raw, revision: await revision_of_details(details, target.window_id, tab_id) };
+            return { ok: true, window_id: target.window_id, tab_id, details, own_raw, rest_raw, identity, revision: await revision_of_details(details, target.window_id, tab_id) };
         } catch {
             return deny(COMPOSE_READ_REFUSALS.unreadable);
         }
@@ -135,13 +140,12 @@ export function create_compose_read(deps: ComposeReadDeps) {
         if (!shot.ok) return shot;
         const { details } = shot;
         const is_html = details.isPlainText === false;
-        const identity = details.identityId === undefined ? undefined : await refused_as(api.identities.get(details.identityId), undefined);
         const own = cut_to_bytes(clean_body(shot.own_raw).trim(), MAX_BODY_BYTES);
         const rest = cut_to_bytes(clean_body(shot.rest_raw).trim(), MAX_BODY_BYTES);
         return {
             ok: true,
             compose: {
-                identity: clean_line(identity?.email),
+                identity: clean_line(shot.identity.email),
                 to: addresses_of(details.to),
                 cc: addresses_of(details.cc),
                 subject: clean_line(details.subject),

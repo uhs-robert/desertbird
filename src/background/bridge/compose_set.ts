@@ -76,7 +76,7 @@ export function create_compose_set(deps: ComposeSetDeps) {
     function replaced_body(shot: Snapshot, checked: CheckedSet): { body: string } | { plainTextBody: string } {
         const was_empty = shot.own_raw.trim() === "";
         if (shot.details.isPlainText !== false) {
-            const split = split_plain_text(shot.details.plainTextBody ?? "");
+            const split = split_plain_text(shot.details.plainTextBody ?? "", shot.identity.signature);
             if (split === undefined) throw new RuntimeRefusal(COMPOSE_READ_REFUSALS.both_sides);
             if (!was_empty) return { plainTextBody: split.before + checked.body + split.after };
             // The cursor line: a blank line between the new text and what follows, and between the quote above and the text.
