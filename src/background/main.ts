@@ -326,6 +326,8 @@ const cmdline = create_cmdline_service({
     pages: messenger.pages,
     run: (invocation) => router.run(invocation),
 });
+// One converter for the external editor and the bridge drafts. The manifest loads the vendored `turndown` and `marked` before this bundle, and they leave their globals here.
+const compose_markdown = create_compose_markdown(globalThis as unknown as MarkdownGlobals);
 // The external editor of a compose window, behind the `external_editor` setting. Its jobs live in session storage, so a restart of this page resumes them. A build without session storage refuses the editor.
 const COMPOSE_WINDOW_TYPE = "messageCompose";
 const no_session = async (): Promise<never> => {
@@ -338,8 +340,7 @@ const external_editor = create_external_editor({
         return messenger.runtime.sendNativeMessage(EDITOR_HOST_NAME, message);
     }),
     compose: messenger.compose,
-    // The manifest loads the vendored `turndown` and `marked` before this bundle, and they leave their globals here.
-    markdown: create_compose_markdown(globalThis as unknown as MarkdownGlobals),
+    markdown: compose_markdown,
     async compose_tab_in(window_id) {
         if ((await ignore_refusal(messenger.windows.get(window_id)))?.type !== COMPOSE_WINDOW_TYPE) return undefined;
         // A compose window holds exactly one tab.
@@ -420,7 +421,7 @@ const bridge_run = create_bridge_run({
     route: (invocation) => router.route(invocation),
 });
 const bridge_reads = create_bridge_reads({ api: messenger as unknown as ReadsApi, read_settings: async () => (await config_store.read()).settings, address_books_granted: () => messenger.permissions.contains({ permissions: [ADDRESS_BOOKS_PERMISSION] }) });
-const bridge_drafts = create_bridge_drafts({ api: messenger as unknown as DraftsApi, read_settings: async () => (await config_store.read()).settings, markdown: create_compose_markdown(globalThis as unknown as MarkdownGlobals), timers: { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) } });
+const bridge_drafts = create_bridge_drafts({ api: messenger as unknown as DraftsApi, read_settings: async () => (await config_store.read()).settings, markdown: compose_markdown, timers: { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) } });
 // The prompt of a write mounts in the last focused main window. A compose or message window in front hides it, so the write refuses unless the main window is the newest focused window of any type. With nothing recorded the main window counts as front.
 const main_window_in_front = async (): Promise<boolean> => {
     const [front] = await focus_record.recent(["normal", "messageDisplay", "messageCompose"]);
