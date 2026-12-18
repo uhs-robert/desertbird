@@ -15,16 +15,31 @@ export interface FakeComposeDetails {
     plainTextBody: string;
 }
 
-export function fake_compose_windows(windows: Record<number, { tab_id: number; details: FakeComposeDetails }>, messages: Record<number, object> = {}) {
+export function fake_compose_windows(windows: Record<number, { tab_id: number; details: FakeComposeDetails }>, messages: Record<number, object> = {}, hooks: { before_get?: (count: number) => void; fail_set?: boolean; before_set?: () => void } = {}) {
     const calls: string[] = [];
+    const sets: object[] = [];
+    let gets = 0;
     const by_tab = new Map(Object.values(windows).map((entry) => [entry.tab_id, entry.details]));
     const api = {
         compose: {
             getComposeDetails: async (tab_id: number) => {
                 calls.push(`get ${tab_id}`);
+                hooks.before_get?.(++gets);
                 const details = by_tab.get(tab_id);
                 if (details === undefined) throw new Error("no such tab");
                 return structuredClone(details);
+            },
+            // Like Thunderbird, a plain window ignores `body` and an HTML window ignores `plainTextBody`.
+            setComposeDetails: async (tab_id: number, change: Partial<FakeComposeDetails>) => {
+                calls.push(`set ${tab_id}`);
+                hooks.before_set?.();
+                if (hooks.fail_set) throw new Error("window closed");
+                sets.push(change);
+                const details = by_tab.get(tab_id)!;
+                const { body, plainTextBody, ...rest } = change;
+                Object.assign(details, rest);
+                if (details.isPlainText && plainTextBody !== undefined) details.plainTextBody = plainTextBody;
+                if (!details.isPlainText && body !== undefined) details.body = body;
             },
         },
         messages: { getFull: async (id: number) => (calls.push(`getFull ${id}`), messages[id] ?? { contentType: "message/rfc822", parts: [{ contentType: "text/plain", body: "x" }] }) },
@@ -41,7 +56,7 @@ export function fake_compose_windows(windows: Record<number, { tab_id: number; d
             },
         },
     };
-    return { api, calls, type_in: (window_id: number, change: Partial<FakeComposeDetails>) => Object.assign(windows[window_id]!.details, change) };
+    return { api, calls, sets, type_in: (window_id: number, change: Partial<FakeComposeDetails>) => Object.assign(windows[window_id]!.details, change) };
 }
 
 export const plain_details = (plain_text_body: string, extra: Partial<FakeComposeDetails> = {}): FakeComposeDetails => ({ identityId: "id1", to: ["ann@x.invalid"], cc: [], subject: "Re: hi", isPlainText: true, body: "", plainTextBody: plain_text_body, ...extra });

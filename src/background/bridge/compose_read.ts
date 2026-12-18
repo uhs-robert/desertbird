@@ -20,7 +20,7 @@ export const COMPOSE_READ_REFUSALS = {
     encrypted: "the message being answered is encrypted, so its text never leaves Thunderbird",
 } as const;
 
-interface ComposeDetails {
+export interface ComposeDetails {
     identityId?: string;
     to?: unknown[];
     cc?: unknown[];
@@ -48,15 +48,28 @@ export interface ComposeReadDeps {
     parse_html(html: string): Document;
 }
 
+/** What `snapshot` read of one compose window. `own_raw` and `rest_raw` are as the converter gave them, before cleaning and the byte cap. */
+export interface Snapshot {
+    ok: true;
+    window_id: number;
+    tab_id: number;
+    details: ComposeDetails;
+    own_raw: string;
+    rest_raw: string;
+    revision: string;
+}
+
 export type ComposeReply = { ok: true; compose: Record<string, unknown> } | { ok: false; message: string };
 
-const refuse = (message: string): ComposeReply => ({ ok: false, message });
+const deny = (message: string) => ({ ok: false as const, message });
 
 // A recipient of a mailing list or a contact id is an object, not an address, and has no text to show.
 const addresses_of = (entries: unknown[] | undefined): string[] => (entries ?? []).filter((entry): entry is string => typeof entry === "string").slice(0, MAX_RECIPIENTS).map(clean_line);
 
 /** A hash of everything a later replace must still find unchanged: the recipients, the subject, the format and the body as Thunderbird holds it. */
-async function revision_of(parts: unknown[]): Promise<string> {
+export async function revision_of_details(details: ComposeDetails): Promise<string> {
+    const is_html = details.isPlainText === false;
+    const parts = [details.to, details.cc, details.subject, is_html, is_html ? details.body : details.plainTextBody];
     const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(parts)));
     return Array.from(new Uint8Array(digest).slice(0, 16), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
@@ -87,38 +100,44 @@ export function create_compose_read(deps: ComposeReadDeps) {
         return html.trim() === "" ? "" : api.messengerUtilities.convertToPlainText(html);
     }
 
-    async function read(): Promise<ComposeReply> {
-        if (deps.draft_in_progress()) return refuse(COMPOSE_READ_REFUSALS.busy);
+    /** The window the target picks, read once: its details, the own text and the rest as text, and the revision. A refusal is the fixed text of the read. */
+    async function snapshot(): Promise<Snapshot | { ok: false; message: string }> {
+        if (deps.draft_in_progress()) return deny(COMPOSE_READ_REFUSALS.busy);
         const target = await deps.target();
-        if (!target.ok) return refuse(target.message);
+        if (!target.ok) return deny(target.message);
         // A draft may have started while the target was looked up.
-        if (deps.draft_in_progress()) return refuse(COMPOSE_READ_REFUSALS.busy);
-        let details: ComposeDetails;
-        let own_raw: string;
-        let rest_raw: string;
+        if (deps.draft_in_progress()) return deny(COMPOSE_READ_REFUSALS.busy);
         try {
             const tab_id = (await api.tabs.query({ windowId: target.window_id }))[0]?.id;
-            if (tab_id === undefined) return refuse(COMPOSE_READ_REFUSALS.unreadable);
-            details = await api.compose.getComposeDetails(tab_id);
+            if (tab_id === undefined) return deny(COMPOSE_READ_REFUSALS.unreadable);
+            const details = await api.compose.getComposeDetails(tab_id);
             // The quote of an answer to an encrypted message is decrypted text, and an encrypted body never leaves. The check is the one the other body reads make.
-            if (details.relatedMessageId !== undefined && is_encrypted(await api.messages.getFull(details.relatedMessageId, { decrypt: false }))) return refuse(COMPOSE_READ_REFUSALS.encrypted);
+            if (details.relatedMessageId !== undefined && is_encrypted(await api.messages.getFull(details.relatedMessageId, { decrypt: false }))) return deny(COMPOSE_READ_REFUSALS.encrypted);
+            let own_raw: string;
+            let rest_raw: string;
             if (details.isPlainText === false) {
                 const split = await split_html(details.body ?? "");
-                if (split === undefined) return refuse(COMPOSE_READ_REFUSALS.both_sides);
+                if (split === undefined) return deny(COMPOSE_READ_REFUSALS.both_sides);
                 [own_raw, rest_raw] = await Promise.all([to_text(split.own_html), to_text(split.rest_html)]);
             } else {
                 const split = split_plain_text(details.plainTextBody ?? "");
-                if (split === undefined) return refuse(COMPOSE_READ_REFUSALS.both_sides);
+                if (split === undefined) return deny(COMPOSE_READ_REFUSALS.both_sides);
                 [own_raw, rest_raw] = [split.own, rest_of(split)];
             }
+            return { ok: true, window_id: target.window_id, tab_id, details, own_raw, rest_raw, revision: await revision_of_details(details) };
         } catch {
-            return refuse(COMPOSE_READ_REFUSALS.unreadable);
+            return deny(COMPOSE_READ_REFUSALS.unreadable);
         }
+    }
+
+    async function read(): Promise<ComposeReply> {
+        const shot = await snapshot();
+        if (!shot.ok) return shot;
+        const { details } = shot;
         const is_html = details.isPlainText === false;
         const identity = details.identityId === undefined ? undefined : await refused_as(api.identities.get(details.identityId), undefined);
-        const own = cut_to_bytes(clean_body(own_raw).trim(), MAX_BODY_BYTES);
-        const rest = cut_to_bytes(clean_body(rest_raw).trim(), MAX_BODY_BYTES);
-        const revision = await revision_of([details.to, details.cc, details.subject, is_html, is_html ? details.body : details.plainTextBody]);
+        const own = cut_to_bytes(clean_body(shot.own_raw).trim(), MAX_BODY_BYTES);
+        const rest = cut_to_bytes(clean_body(shot.rest_raw).trim(), MAX_BODY_BYTES);
         return {
             ok: true,
             compose: {
@@ -131,10 +150,10 @@ export function create_compose_read(deps: ComposeReadDeps) {
                 quoted_text: rest.text,
                 untrusted_fields: UNTRUSTED_FIELDS,
                 truncated: own.cut || rest.cut,
-                revision,
+                revision: shot.revision,
             },
         };
     }
 
-    return { read };
+    return { read, snapshot };
 }

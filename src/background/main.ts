@@ -56,6 +56,8 @@ import { BRIDGE_HOST_NAME, create_bridge_port } from "./bridge/port.ts";
 import type { NativePort } from "./bridge/port.ts";
 import { create_bridge_reads } from "./bridge/reads.ts";
 import { create_compose_read } from "./bridge/compose_read.ts";
+import { create_compose_set } from "./bridge/compose_set.ts";
+import type { ComposeSetApi } from "./bridge/compose_set.ts";
 import type { ComposeReadApi } from "./bridge/compose_read.ts";
 import { create_confirm_service } from "./bridge/confirm.ts";
 import type { ReadsApi } from "./bridge/reads.ts";
@@ -428,6 +430,13 @@ const bridge_compose_read = create_compose_read({
     draft_in_progress: () => bridge_drafts.in_progress(),
     parse_html: (html) => new DOMParser().parseFromString(html, "text/html"),
 });
+const bridge_compose_set = create_compose_set({
+    api: messenger as unknown as ComposeSetApi,
+    read_settings: async () => (await config_store.read()).settings,
+    snapshot: () => bridge_compose_read.snapshot(),
+    markdown: compose_markdown,
+    parse_html: (html) => new DOMParser().parseFromString(html, "text/html"),
+});
 const bridge_reads = create_bridge_reads({ api: messenger as unknown as ReadsApi, compose: () => bridge_compose_read.read(), read_settings: async () => (await config_store.read()).settings, address_books_granted: () => messenger.permissions.contains({ permissions: [ADDRESS_BOOKS_PERMISSION] }) });
 const bridge_drafts = create_bridge_drafts({ api: messenger as unknown as DraftsApi, read_settings: async () => (await config_store.read()).settings, markdown: compose_markdown, timers: { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) } });
 // The prompt of a write mounts in the last focused main window. A compose or message window in front hides it, so the write refuses unless the main window is the newest focused window of any type. With nothing recorded the main window counts as front.
@@ -451,6 +460,7 @@ const bridge = create_bridge_port({
     list_commands: list_bridge_commands,
     read: (verb, request) => bridge_reads.read(verb, request),
     draft: (request) => bridge_drafts.draft(request),
+    compose_set: (request) => bridge_compose_set.compose_set(request),
     act: (request) => bridge_acts.act(request),
     async current_mode() {
         const window_id = await last_focused_main_window();
