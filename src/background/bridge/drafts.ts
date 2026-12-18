@@ -82,12 +82,12 @@ const DRAFT_FIELDS = new Set(["verb", "request_id", "to", "cc", "subject", "body
 
 // A bare address only. A display name, a comma or a group would let one entry carry several recipients past the count cap, so they are refused.
 const ADDRESS = /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$/;
-const SUBJECT_CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u;
+export const SUBJECT_CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u;
 // Zero-width and bidirectional marks can hide or reorder text in the subject line, as in the reads.
-const FORMAT = /\p{Cf}/gu;
+export const FORMAT = /\p{Cf}/gu;
 
-const is_address_list = (value: unknown, min: number): value is string[] => Array.isArray(value) && value.length >= min && value.length <= MAX_RECIPIENTS && value.every((entry) => typeof entry === "string");
-const is_address = (entry: string): boolean => entry.length <= MAX_ADDRESS_CHARS && ADDRESS.test(entry);
+export const is_address_list = (value: unknown, min: number): value is string[] => Array.isArray(value) && value.length >= min && value.length <= MAX_RECIPIENTS && value.every((entry) => typeof entry === "string");
+export const is_address = (entry: string): boolean => entry.length <= MAX_ADDRESS_CHARS && ADDRESS.test(entry);
 
 interface CheckedDraft {
     to: string[];

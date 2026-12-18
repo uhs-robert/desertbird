@@ -9,6 +9,7 @@ The add-on's end of the native bridge host. A program outside Thunderbird, such 
 | `compose_target.ts` | Which compose window a compose command acts on: the last focused one from the focus record, else the only open one |
 | `message_target.ts` | Which window a message command acts on: the last focused main or message window whose front tab shows one message |
 | `compose_read.ts` | The `compose` read frame: the target compose window's recipients, subject, format, own text and quote, with a revision token. `compose_plain_split.ts` (in `src/background/`) finds the own text in a plain body, `user_part()` of `compose_markdown.ts` in an HTML one |
+| `compose_set.ts` | The `compose_set` write frame behind `bridge_allow_drafts`: replaces the own text of the target compose window in place when the revision still matches, using the read's split (`compose_read.ts`). It never saves or sends |
 | `reads.ts` | The six read frames, each behind its own share setting: `folders`, `messages`, `message`, `attachments`, `contacts` and `compose` (answered by `compose_read.ts`). It cleans every string a sender controls and refuses an encrypted body |
 | `confirm.ts` | The y or n prompt a write waits on: `request_confirm` resolves `yes`, `no`, `timeout` or `busy`. One request at a time, in memory only. It mounts the command line surface in the last focused main window, and only that page's `confirm.answer` with the prompt's token counts |
 | `drafts.ts` | The `draft` frame behind `bridge_allow_drafts`: checks every field, picks the identity, opens a compose in the identity's own format, inserts the body through `compose_insert.ts`, saves it to Drafts and closes that window. It never sends. `in_progress` tells `run.ts` and `focus_record.ts` that a draft's compose window may hold the focus |
@@ -126,6 +127,30 @@ A `draft` frame needs `bridge` and `bridge_allow_drafts`, both off by default an
 - Thunderbird saves only from a compose window. The add-on opens one, saves it with `compose.saveMessage` in `draft` mode, and closes that window, matched by the id the compose call returned, on every path, a failed save included. The window shows for that moment and takes the focus. Then the add-on gives the focus back to the Thunderbird window that had it. When another program had the focus, it raises no Thunderbird window.
 - Drafts run one at a time, so a second compose window never opens while the first is still up.
 - A draft that is not saved within 30 s answers `timed out` and frees the next draft. Its window stays open, because a save can wait on a Thunderbird prompt (a failed copy to an IMAP Drafts folder, a passphrase), and closing it could drop the draft. Check Drafts before you retry.
+
+## Compose set
+
+A `compose_set` frame replaces the owner's own text in the open compose window. It needs `bridge` and `bridge_allow_drafts`, read from storage at each request (either off answers `off`), and no prompt: the revision check is the guard.
+
+```json
+{ "verb": "compose_set", "request_id": 9, "revision": "0123456789abcdef0123456789abcdef", "body": "...", "to": ["ann@example.org"], "cc": [], "subject": "...", "format": "markdown" }
+{ "verb": "reply", "request_id": 9, "ok": true, "revision": "fedcba9876543210fedcba9876543210", "previous_own_text": "..." }
+```
+
+| Field | Rule |
+| --- | --- |
+| `revision` | Required, 32 lowercase hex characters, the one a `compose` read returned |
+| `body` | Required, the draft frame's limits (64 KiB, controls and format characters removed). It may be empty |
+| `to`, `cc` | Optional, 0 to 10 bare addresses, as in a draft. Given, they replace the field. Absent, the field is left alone |
+| `subject` | Optional, as in a draft |
+| `format` | Optional, only `"markdown"`, as in a draft. An HTML window gets the allowlisted nodes, a plain window keeps the source as text |
+
+- The target window, the busy check and the split of own text from quote come from the `compose` read (`compose_read.ts` `snapshot`), so the same refusals apply: `no compose window is open`, `several compose windows are open, focus one`, `a draft is being saved, try again in a moment`, `text on both sides of the quote`, `the compose window could not be read` and the encrypted-source refusal.
+- Own text is replaced where it is, above or below the quote. The quote, signature and forwarded message are not rewritten. An HTML body is set as DOM nodes (a `div` per line from `textContent`, bare `https://` addresses as links, or the Markdown nodes), never as a string of HTML. An empty reply gets the text at the cursor line, below the quote when there is one.
+- The window is read, compared with `revision`, and read again just before `setComposeDetails`. A revision that differs, a window that is no longer the target, or a draft that started in between answers `the draft changed since it was read` or the busy text, and nothing is set. A read whose own text was cut at 64 KiB answers `the own text is over 64 KiB, so it was read cut off and is not replaced`.
+- The reply carries a `revision` read back from the window after the set (setting a body and reading it back is not the identity), and `previous_own_text`, the text that was replaced, as the `compose` read would have returned it. An HTML window loses its Ctrl+Z history on a set, so a caller restores the old text with another replace. Other refusals: `the text could not be set`, `the text was set, but the window could not be read again`, and the draft frame's `bad address`, `the subject is over 998 characters or holds a control character`, `the body is over 64 KiB` and `the request has a missing or bad field` (any other field, a bad revision).
+- Keystrokes typed between the second read and the set are lost. The add-on cannot close that gap.
+- Replaces run one at a time. The frame never saves and never sends.
 
 ## Acts
 

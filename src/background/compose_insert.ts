@@ -68,18 +68,28 @@ function link_bare_urls(document: Document, nodes: Node[]): Node[] {
 export function insert_into_html(html: string, text: string, options: { link_urls?: boolean; markdown_nodes?: (target: Document) => Node[] } = {}): string {
     const document = new DOMParser().parseFromString(html, "text/html");
     const anchor = document.body.querySelector(QUOTE_SELECTOR) ?? document.body.firstChild;
+    for (const block of [...text_nodes(document, text, options), blank_paragraph(document)]) document.body.insertBefore(block, anchor);
+    return document.documentElement.outerHTML;
+}
+
+/** The nodes of `text`: one `div` per line, or the markdown nodes. Built with DOM calls, so nothing is read as markup. */
+export function text_nodes(document: Document, text: string, options: { link_urls?: boolean; markdown_nodes?: (target: Document) => Node[] } = {}): Node[] {
     const built = options.markdown_nodes?.(document);
-    const lines = built !== undefined ? (options.link_urls ? link_bare_urls(document, built) : built) : text.split("\n").map((line) => {
+    if (built !== undefined) return options.link_urls ? link_bare_urls(document, built) : built;
+    return text.split("\n").map((line) => {
         const block = document.createElement("div");
         if (line === "") block.append(document.createElement("br"));
         else if (options.link_urls) block.append(...line_nodes(document, line));
         else block.textContent = line;
         return block;
     });
+}
+
+/** Thunderbird's own blank line, which survives `setComposeDetails` where an empty `div` does not. */
+export function blank_paragraph(document: Document): HTMLElement {
     const blank_line = document.createElement("p");
     blank_line.append(document.createElement("br"));
-    for (const block of [...lines, blank_line]) document.body.insertBefore(block, anchor);
-    return document.documentElement.outerHTML;
+    return blank_line;
 }
 
 /** The details that put `text` above the quote of an open compose window, in the window's own format. */
