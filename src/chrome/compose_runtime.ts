@@ -4,8 +4,10 @@ import { COMPILED_KEYMAP_VERSION } from "../shared/protocol.ts";
 import type { JsonValue, KeysInvocation, KeysPending } from "../shared/protocol.ts";
 import type { LeafStep } from "../../vendor/desertfox/prefix_tree.ts";
 import type { KeydownEvent, KeyTarget, WindowListener } from "./runtime.ts";
+import type { FieldVim, VimHost, VimLabel } from "./field_vim.ts";
 
-export type ComposeMode = "insert" | "normal";
+/** `insert` and `normal` are the compose window's own modes. A vim label is vim mode: it is the mode and the text of the status bar label at once. */
+export type ComposeMode = "insert" | "normal" | VimLabel;
 
 /** Where the focus of a compose window sits: the body editor, a text field of the header (an address input, a pill being edited, the subject), or anything else (From, the attachment list, a sidebar, the find bar), where every key passes. */
 export type ComposeTarget = "body" | "field" | "other";
@@ -42,12 +44,14 @@ export interface ComposeDeps<Window> {
     /** Draws the mode label of the window, or removes it for null. */
     show_mode(window: Window, mode: ComposeMode | null): void;
     window_id_of(window: Window): number;
+    /** Reads the vim module, on the first key that starts vim mode in any window. The same module serves every window. Throws when it does not load, and the key then does what it did before vim. */
+    load_vim(host: VimHost<Window>): FieldVim<Window>;
     emit(event: KeysInvocation | KeysPending): void;
 }
 
 export interface ComposeRuntime {
-    /** `allow_send` is the `compose_send` setting: while it is off the send key runs nothing. */
-    install(tree: { version: number; root: unknown }, allow_send: boolean): void;
+    /** `allow_send` is the `compose_send` setting: while it is off the send key runs nothing. `vim_on_escape` is the setting of that name: while it is on, Escape from typing in a field starts vim mode. */
+    install(tree: { version: number; root: unknown }, allow_send: boolean, vim_on_escape: boolean): void;
     /** Runs a field jump or close in the hooked window of that id, as its key does. Throws when no such window is hooked or a jump names no field. */
     act(window_id: number, action: ComposeAction, field?: ComposeField): void;
     shutdown(): void;
@@ -58,7 +62,7 @@ export type ComposeAction = "focus" | "close";
 const ACT_LEAVES: Record<ComposeAction, string> = { focus: "compose.focus", close: "compose.close" };
 
 /** The leaves the runtime runs itself. Each other leaf goes to the background. */
-export const COMPOSE_CHROME_IDS = ["compose.focus", "compose.close", "compose.send"] as const;
+export const COMPOSE_CHROME_IDS = ["compose.focus", "compose.close", "compose.send", "vim.enter"] as const;
 
 /** The token of the compiled tree for a typed character or a chord on one (`j`, `<CS-t>`), or null for a named key, which no compose key binds. Shift on a chord with a letter shows as `S` with the letter in lower case: Ctrl+Shift+T arrives as `t` with Shift held (measured), and as `T` under Caps Lock. */
 export function compose_token(event: ComposeKeyEvent): string | null {
@@ -70,7 +74,9 @@ export function compose_token(event: ComposeKeyEvent): string | null {
 }
 
 // What would change the draft in normal mode. Tab and Shift+Tab move the focus in a field, and make a pill of a typed address there, so only the body holds them back (a plain-text body inserts a tab).
-const EDITING_KEYS = new Set(["Enter", "Backspace", "Delete"]);
+const EDITING_KEYS = /^(?:Enter|Backspace|Delete)$/;
+
+const no_such = () => new Error("no such compose window, action or field");
 
 export function create_compose_runtime<Window>(deps: ComposeDeps<Window>): ComposeRuntime {
     const hooked = new Map<Window, { target: KeyTarget; handler: (event: ComposeKeyEvent) => void }>();
@@ -84,7 +90,13 @@ export function create_compose_runtime<Window>(deps: ComposeDeps<Window>): Compo
     let typed: string[] = [];
     let told = "";
     let allow_send = false;
+    let vim_on_escape = false;
     let listening = false;
+    // Loaded on the first key that starts vim mode.
+    let vim: FieldVim<Window> | null = null;
+    const is_vim = (mode: ComposeMode | undefined) => typeof mode === "object";
+
+    const report = (window: Window, keys: string[], root?: true) => deps.emit({ command: "pending", keys, ...(root && { root }), windowId: deps.window_id_of(window), source: "compose" });
 
     // Sets the half-typed sequence and reports it to the hud of its window. An empty report ends the panel.
     const set_pending = (window: Window | null, node: ComposeNode | null, tokens: string[] = []) => {
@@ -94,10 +106,11 @@ export function create_compose_runtime<Window>(deps: ComposeDeps<Window>): Compo
         // `told` is empty until a prefix is reported, and a prefix is reported only for a window, so a null window never reaches the emit.
         if (keys === told) return;
         told = keys;
-        deps.emit({ command: "pending", keys: typed, windowId: deps.window_id_of(window!), source: "compose" });
+        report(window!, typed);
     };
 
     const set_mode = (window: Window, mode: ComposeMode) => {
+        if (is_vim(modes.get(window)) && !is_vim(mode)) vim?.exit(window);
         modes.set(window, mode);
         set_pending(window, null);
         deps.show_mode(window, mode);
@@ -108,7 +121,7 @@ export function create_compose_runtime<Window>(deps: ComposeDeps<Window>): Compo
             const id = invocation.id;
             const args = (invocation.args ?? {}) as Record<string, JsonValue>;
             // The key list panel is the hud's, so the runtime asks for it with a root report. `told` then differs from every real sequence, so the next key reports an end.
-            if (id === "help.whichkey") (deps.emit({ command: "pending", keys: [], root: true, windowId: deps.window_id_of(window), source: "compose" }), (told = "root"));
+            if (id === "help.whichkey") (report(window, [], true), (told = "root"));
             else if (runs_in === "background") deps.emit({ command: id, args, count: invocation.count ?? 1, windowId: deps.window_id_of(window), messageIds: [] });
             else run_chrome_leaf(window, id, args["field"]);
         }
@@ -116,11 +129,19 @@ export function create_compose_runtime<Window>(deps: ComposeDeps<Window>): Compo
 
     // The fixed table of chrome leaves, shared by the keys and `act`. Answers false when the leaf runs nothing.
     function run_chrome_leaf(window: Window, id: string, field: unknown): boolean {
-        if (id === "compose.focus" && COMPOSE_FIELDS.includes(field as ComposeField)) (deps.focus_field(window, field as ComposeField), set_mode(window, "insert"));
+        if (id === "vim.enter") enter_vim(window, false);
+        else if (id === "compose.focus" && COMPOSE_FIELDS.includes(field as ComposeField)) (deps.focus_field(window, field as ComposeField), set_mode(window, "insert"));
         else if (id === "compose.close") deps.run_command(window, "cmd_close");
         else if (id === "compose.send" && allow_send) deps.run_command(window, "cmd_sendWithCheck");
         else return false;
         return true;
+    }
+
+    // `back` is the entry from typing.
+    function enter_vim(window: Window, back: boolean): void {
+        if (is_vim(modes.get(window)) || deps.target_of(window) !== "field") return;
+        vim ??= deps.load_vim({ set_label: set_mode });
+        vim.enter(window, back);
     }
 
     function on_keydown(window: Window, event: ComposeKeyEvent): void {
@@ -130,28 +151,44 @@ export function create_compose_runtime<Window>(deps: ComposeDeps<Window>): Compo
         sequence_window = window;
         if (target === "other") return;
         const take = () => void (event.preventDefault(), event.stopPropagation());
-        if (event.key === "Escape") {
-            set_pending(window, null);
-            // Escape in normal mode passes, so Thunderbird still closes the find bar and a notification with it.
-            if (!deps.field_takes_escape(window) && modes.get(window) !== "normal") (take(), set_mode(window, "normal"));
-            return;
-        }
-        if (modes.get(window) !== "normal") return;
+        const mode = modes.get(window)!;
+        // Only a text field of the header has a vim box yet. With the focus in the body a window in vim mode reads its keys as normal mode does, and keeps its vim mode, because the mode never changes on focus.
+        const in_vim = is_vim(mode) && target === "field";
         const token = compose_token(event);
-        if (token === "i" && !pending) return void (take(), set_mode(window, "insert"));
         // A held key repeats. Only the first press runs, so a held `q` asks to close once.
         const next = token === null || event.repeat ? undefined : (pending ?? root).children?.[token];
-        if (!event.repeat && (token !== null || EDITING_KEYS.has(event.key))) set_pending(window, next?.children ? next : null, [...typed, token ?? ""]);
+        if (event.key === "Escape") {
+            set_pending(window, null);
+            // Escape in normal mode passes, so Thunderbird still closes the find bar and a notification with it. An open address popup and a pill being edited keep their Escape in every mode.
+            if (deps.field_takes_escape(window)) return;
+            if (mode === "insert") {
+                if (vim_on_escape && target === "field") enter_vim(window, true);
+                else set_mode(window, "normal");
+                return take();
+            }
+            if (!in_vim) return void (is_vim(mode) && (take(), set_mode(window, "normal")));
+        } else if (mode === "insert") {
+            // The vim key starts vim mode from typing too, and is the only key that does.
+            if (next?.steps?.[0]?.invocation.id === "vim.enter") (enter_vim(window, false), take());
+            return;
+        }
+        if (in_vim) {
+            const verdict = vim!.press(window, event, !!next, !!pending);
+            if (verdict !== "tree") return void (verdict === "take" && (take(), set_pending(window, null)));
+        }
+        if (token === "i" && !pending) return void (take(), set_mode(window, "insert"));
+        if (!event.repeat && (token !== null || EDITING_KEYS.test(event.key))) set_pending(window, next?.children ? next : null, [...typed, token ?? ""]);
         if (next?.steps) run_leaf(window, next.steps);
         // An unbound chord stays Thunderbird's (Ctrl+Enter, Ctrl+S). Any other key that would type is held back.
         const chord = event.ctrlKey || event.altKey || event.metaKey;
-        if (next || (!chord && (token !== null || EDITING_KEYS.has(event.key) || (event.key === "Tab" && target === "body")))) take();
+        if (next || (!chord && (token !== null || EDITING_KEYS.test(event.key) || (event.key === "Tab" && target === "body")))) take();
     }
 
     function hook(window: Window): void {
-        if (!modes.has(window)) modes.set(window, "insert");
+        const mode = modes.get(window) ?? "insert";
+        modes.set(window, mode);
         // The listener may run once for a window that was open at the install and again when the window listener reports it, so only the label is drawn again.
-        deps.show_mode(window, modes.get(window)!);
+        deps.show_mode(window, mode);
         if (hooked.has(window)) return;
         const target = deps.key_target_of(window);
         const handler = (event: ComposeKeyEvent) => on_keydown(window, event);
@@ -163,16 +200,18 @@ export function create_compose_runtime<Window>(deps: ComposeDeps<Window>): Compo
         const entry = hooked.get(window);
         if (entry) entry.target.removeEventListener("keydown", entry.handler, true);
         hooked.delete(window);
+        vim?.exit(window);
         modes.delete(window);
         deps.show_mode(window, null);
         if (sequence_window === window) (set_pending(window, null), (sequence_window = null));
     }
 
     return {
-        install(tree, send) {
-            if (tree.version !== COMPILED_KEYMAP_VERSION) throw new Error(`keymap version ${tree.version} is not ${COMPILED_KEYMAP_VERSION}`);
+        install(tree, send, on_escape) {
+            if (tree.version !== COMPILED_KEYMAP_VERSION) throw new Error(`keymap version ${tree.version}`);
             root = tree.root as ComposeNode;
             allow_send = send;
+            vim_on_escape = on_escape;
             set_pending(sequence_window, null);
             // A change of the label look redraws the open windows.
             hooked.forEach((_, window) => deps.show_mode(window, modes.get(window)!));
@@ -183,17 +222,17 @@ export function create_compose_runtime<Window>(deps: ComposeDeps<Window>): Compo
         },
         act(window_id, action, field) {
             const window = [...hooked.keys()].find((each) => deps.window_id_of(each) === window_id);
-            const leaf = Object.hasOwn(ACT_LEAVES, action) ? ACT_LEAVES[action] : undefined;
-            if (window === undefined || leaf === undefined) throw new Error("no such compose window or action");
+            const leaf = ACT_LEAVES[action];
+            if (window === undefined || leaf === undefined) throw no_such();
             // A half-typed sequence in another window ends, as a key in this window ends it, so that window's hud hears the end.
             if (sequence_window !== window) set_pending(sequence_window, null);
-            if (!run_chrome_leaf(window, leaf, field)) throw new Error("no such field");
+            if (!run_chrome_leaf(window, leaf, field)) throw no_such();
         },
         shutdown() {
             for (const window of [...hooked.keys()]) unhook(window);
             if (listening) deps.unregister_window_listener();
             listening = false;
-            root = sequence_window = pending = null;
+            root = sequence_window = pending = vim = null;
             typed = [];
             told = "";
         },

@@ -32,6 +32,10 @@
                 "type": "boolean",
                 "description": "Whether the send key may run Thunderbird's send command. The `compose_send` setting, off by default."
               },
+              "vimOnEscape": {
+                "type": "boolean",
+                "description": "Whether Escape from typing in a text field of the header starts vim mode. The `vim_on_escape` setting, off by default."
+              },
               "labelStyle": {
                 "type": "string",
                 "enum": [

@@ -15,14 +15,14 @@ function bound_ids(kind: Parameters<typeof default_keymap_of>[0], user = {}): st
     return Object.values(keymap_of(kind, user).normal ?? {}).flatMap((binding) => (Array.isArray(binding) ? binding : binding ? [binding] : []).map((invocation) => invocation.id));
 }
 
-test("the default compose keys are e, s, ?, the field jumps, q, g S and the zoom keys", () => {
+test("the default compose keys are e, s, ?, the field jumps, q, g S, Alt+N and the zoom keys", () => {
     const keys = default_keymap_of("compose").normal ?? {};
     const binding = (key: string) => keys[key] as { id: string; args?: unknown } | null | undefined;
     assert.deepEqual([binding("e")?.id, binding("s")?.id, binding("?")?.id, binding("q")?.id, binding("gS")?.id], ["compose.edit_external", "compose.save", "help.open", "compose.close", "compose.send"]);
     for (const [key, field] of [["gt", "to"], ["gc", "cc"], ["gb", "bcc"], ["gs", "subject"], ["gm", "body"]] as const) assert.deepEqual([binding(key)?.id, binding(key)?.args], ["compose.focus", { field }], key);
     for (const key of ["zi", "zo", "z+", "z-", "zm", "zr", "z=", "zI", "zO"]) assert.match(binding(key)?.id ?? "", /^zoom\./, key);
-    assert.deepEqual([...new Set(bound_ids("compose"))].sort(), ["compose.close", "compose.edit_external", "compose.focus", "compose.save", "compose.send", "context.menu", "help.open", "help.whichkey", "zoom.by", "zoom.set"]);
-    assert.deepEqual([binding("g?")?.id, binding("<A-?>")?.id], ["help.open", "help.whichkey"]);
+    assert.deepEqual([...new Set(bound_ids("compose"))].sort(), ["compose.close", "compose.edit_external", "compose.focus", "compose.save", "compose.send", "context.menu", "help.open", "help.whichkey", "vim.enter", "zoom.by", "zoom.set"]);
+    assert.deepEqual([binding("g?")?.id, binding("<A-?>")?.id, binding("<A-n>")?.id], ["help.open", "help.whichkey", "vim.enter"]);
 });
 
 test("no default key of a compose window removes it, deletes or opens the command line, and its close and send are Thunderbird's own commands", () => {

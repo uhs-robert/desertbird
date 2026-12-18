@@ -42,7 +42,7 @@ export const GROUPS: SettingsGroup[] = [
     { title: "Command line", intro: "How the command line looks and what it shows at its right end.", prefixes: ["cmdline_", "statusbar_"] },
     { title: "Keys and hints", intro: "How far a key scrolls, which letters label hints and how other layouts type keys.", prefixes: ["message_scroll_", "hint_", "layout_"] },
     { title: "Notices", intro: "Which events show a notice and how long it stays.", prefixes: ["toast_", "notify_", "notice_"] },
-    { title: "Compose", intro: "Writing and sending in a compose window.", prefixes: ["external_editor", "compose_"] },
+    { title: "Compose", intro: "Writing and sending in a compose window.", prefixes: ["external_editor", "compose_", "vim_"] },
     { title: "Bridge", intro: "What outside programs may read and do through the native host, an optional small Linux program.", prefixes: ["bridge"] },
 ];
 

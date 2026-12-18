@@ -21,7 +21,7 @@ export type BridgeShareSettings = { bridge_share_headers: boolean; bridge_share_
 export type BridgeAllowSettings = { bridge_allow_drafts: boolean; bridge_allow_actions: boolean };
 
 
-export type SettingName = "message_scroll_step_px" | "which_key_delay_ms" | "toast_ms" | "toast_error_ms" | "which_key_border" | "which_key_skip" | "layout_fallback" | "mode_indicator" | "mode_indicator_style" | "notify_new_mail" | "notice_show_subject" | "theme" | "ui_style" | "external_editor" | "compose_send" | "cmdline_prompt" | "statusbar_widgets" | "hint_letters" | StartPageSettingName | "bridge" | keyof BridgeShareSettings | keyof BridgeAllowSettings;
+export type SettingName = "message_scroll_step_px" | "which_key_delay_ms" | "toast_ms" | "toast_error_ms" | "which_key_border" | "which_key_skip" | "layout_fallback" | "mode_indicator" | "mode_indicator_style" | "notify_new_mail" | "notice_show_subject" | "theme" | "ui_style" | "external_editor" | "compose_send" | "vim_on_escape" | "cmdline_prompt" | "statusbar_widgets" | "hint_letters" | StartPageSettingName | "bridge" | keyof BridgeShareSettings | keyof BridgeAllowSettings;
 
 /** The settings of the start page, its own and the ones it shares with DesertFox's New Tab page. */
 export type StartPageSettingName = keyof StartPageSettings | "newtab_clock" | "newtab_clock_format" | "newtab_date" | "newtab_command_hint" | "newtab_recent_tabs" | "newtab_recent_tabs_max";
@@ -58,6 +58,7 @@ export const SETTING_KINDS: Record<SettingName, SettingKind> = {
     ui_style: { kind: "choice", choices: UI_STYLE_NAMES },
     external_editor: { kind: "boolean" },
     compose_send: { kind: "boolean" },
+    vim_on_escape: { kind: "boolean" },
     cmdline_prompt: { kind: "line", max_length: CMDLINE_PROMPT_MAX_LENGTH },
     statusbar_widgets: { kind: "choice_list", choices: STATUS_WIDGET_NAMES },
     hint_letters: { kind: "letters" },
@@ -100,6 +101,7 @@ export const SETTING_EXPECTATIONS: Record<SettingName, string> = {
     ui_style: "\"reticle\", \"neovim\", \"terminal\" or \"modern\"",
     external_editor: "true or false",
     compose_send: "true or false",
+    vim_on_escape: "true or false",
     cmdline_prompt: "a string of 1 to 8 characters on one line",
     statusbar_widgets: "a list of \"folder\" and \"position\"",
     hint_letters: "a string of 2 or more distinct letters, without /",
