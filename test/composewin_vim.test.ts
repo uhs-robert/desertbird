@@ -195,7 +195,11 @@ test("a module that fails to load leaves the key to Thunderbird and the window i
     let failing = true;
     globals.ChromeUtils = { importESModule: (url) => (failing && url.endsWith("fieldvim.sys.mjs") ? (() => { throw new Error("no module"); })() : real(url)) };
     try {
+        // Escape falls back to what it did before vim: the compose normal mode.
         assert.throws(() => a.press("Escape"), /no module/);
+        assert.equal(a.label(), "-- NORMAL --");
+        a.press("i");
+        assert.throws(() => a.press("n", alt_n), /no module/);
         assert.equal(a.label(), "-- INSERT --");
         failing = false;
         assert.ok(taken(a.press("Escape")));
@@ -315,7 +319,9 @@ test("in an address field vim holds back Enter, Backspace and letters, and Tab p
         assert.ok(taken(a.press("Backspace")));
         assert.ok(taken(a.press("x")));
         assert.ok(passed(a.press("Tab")));
-        assert.ok(passed(a.press("ArrowDown")) || taken(a.press("ArrowDown")));
+        // An arrow moves the caret in vim normal mode, as h, l, k and j do. Down is taken and the text stays.
+        assert.ok(taken(a.press("ArrowDown")));
+        assert.equal(a.fields.to.value, "");
     } finally {
         done();
     }
@@ -343,6 +349,146 @@ test("with the focus in the body a window in vim mode keeps its mode and reads i
         assert.equal(a.label(), "-- NORMAL --");
         a.press("i");
         assert.equal(a.label(), "-- INSERT --");
+    } finally {
+        done();
+    }
+});
+
+test("typing in the body after leaving a field in VIM [I] is typing: no letter is a compose command, and Escape there leaves vim", async () => {
+    const a = window_with(1, "hello world");
+    const { done, emitted } = await setup([a], { allow_send: true });
+    try {
+        a.press("n", alt_n);
+        a.press("i");
+        assert.equal(a.label(), "-- VIM [I] --");
+        a.focus("body");
+        for (const key of [..."see q gS?,hes"]) assert.ok(passed(a.press(key)), key);
+        assert.ok(passed(a.press("Enter")));
+        assert.deepEqual(emitted, []);
+        assert.deepEqual(a.commands, []);
+        a.run_timers();
+        assert.deepEqual(a.commands, []);
+        assert.ok(taken(a.press("Escape")));
+        assert.equal(a.label(), "-- NORMAL --");
+    } finally {
+        done();
+    }
+});
+
+test("Replace mode in a field is typing too: the body after it reads no letter as a command", async () => {
+    const a = window_with(1, "hello world");
+    const { done, emitted } = await setup([a]);
+    try {
+        a.press("n", alt_n);
+        a.press("R");
+        assert.equal(a.label(), "-- VIM [I] --");
+        a.focus("body");
+        assert.ok(passed(a.press("q")));
+        assert.ok(passed(a.press("e")));
+        assert.deepEqual(emitted, []);
+    } finally {
+        done();
+    }
+});
+
+test("the dot, the last find and the named registers survive leaving vim and entering it again, and a named register is shared by the windows", async () => {
+    const a = window_with(1, "hello world");
+    const b = window_with(2, "target");
+    const { done } = await setup([a, b]);
+    const again = (window: FakeCompose) => (window.press("Escape"), window.press("n", alt_n));
+    try {
+        a.press("n", alt_n);
+        type(a, "x");
+        await settle();
+        again(a);
+        type(a, ".");
+        await settle();
+        assert.equal(a.fields.subject.value, "llo world");
+        again(a);
+        type(a, "fo");
+        again(a);
+        type(a, ";");
+        assert.equal(a.fields.subject.selectionStart, 5);
+        a.fields.subject.setSelectionRange(0, 0);
+        type(a, '"qyw');
+        await settle();
+        again(a);
+        a.fields.subject.setSelectionRange(0, 0);
+        type(a, '"qP');
+        await settle();
+        assert.equal(a.fields.subject.value, "llo llo world");
+        b.press("n", alt_n);
+        type(b, '"qP');
+        await settle();
+        assert.equal(b.fields.subject.value, "llo target");
+    } finally {
+        done();
+    }
+});
+
+test(", is the reverse find in vim mode and the prefix of the compose keys in the compose normal mode", async () => {
+    const a = window_with(1, "a b a b a");
+    const { done, emitted } = await setup([a]);
+    try {
+        a.press("n", alt_n);
+        type(a, "fa;,");
+        assert.equal(a.fields.subject.selectionStart, 4);
+        type(a, "h");
+        assert.equal(emitted.length, 0);
+        a.press("Escape");
+        type(a, ",h");
+        assert.deepEqual(emitted.map((event) => event.command), ["help.open"]);
+    } finally {
+        done();
+    }
+});
+
+test("g then Escape cancels the prefix and stays in vim, and the next Escape leaves it", async () => {
+    const a = window_with(1, "hello world");
+    const { done } = await setup([a]);
+    try {
+        a.press("n", alt_n);
+        a.press("g");
+        assert.ok(taken(a.press("Escape")));
+        assert.equal(a.label(), "-- VIM [N] --");
+        assert.ok(taken(a.press("x")));
+        await settle();
+        assert.equal(a.fields.subject.value, "ello world");
+        assert.ok(taken(a.press("Escape")));
+        assert.equal(a.label(), "-- NORMAL --");
+    } finally {
+        done();
+    }
+});
+
+test("a plain key bound to vim.enter still types in insert mode, and starts vim from normal mode and with a modifier", async () => {
+    const a = window_with(1, "hello world");
+    const { done } = await setup([a], { tree: compose_tree({ x: { id: "vim.enter" }, "<A-m>": { id: "vim.enter" } }) });
+    try {
+        assert.ok(passed(a.press("x")));
+        assert.equal(a.label(), "-- INSERT --");
+        a.focus("body");
+        assert.ok(passed(a.press("x")));
+        a.focus("subject");
+        assert.ok(taken(a.press("m", alt_n)));
+        assert.equal(a.label(), "-- VIM [N] --");
+        a.press("Escape");
+        assert.ok(taken(a.press("x")));
+        assert.equal(a.label(), "-- VIM [N] --");
+    } finally {
+        done();
+    }
+});
+
+test("after the z prefix of the compose keys a key is not read as vim's g key: z e does not move the caret as ge does", async () => {
+    const a = window_with(1, "one two three");
+    const { done } = await setup([a]);
+    try {
+        a.press("n", alt_n);
+        a.fields.subject.setSelectionRange(8, 8);
+        a.press("z");
+        a.press("e");
+        assert.equal(a.fields.subject.selectionStart, 8);
     } finally {
         done();
     }

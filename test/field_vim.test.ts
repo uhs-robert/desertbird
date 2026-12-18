@@ -20,7 +20,7 @@ function start_vim(text = "hello world", caret = 0) {
     subject.setSelectionRange(caret, caret);
     compose.focus("subject");
     vim.enter(window, false);
-    const press = (key: string, modifiers: Partial<VimKeyEvent> = {}, bound = false, pending = false) => vim.press(window, event(key, modifiers), bound, pending);
+    const press = (key: string, modifiers: Partial<VimKeyEvent> = {}, bound = false, prefix: string[] = []) => vim.press(window, event(key, modifiers), bound, prefix, "field");
     // Several keys in a row, as typed one at a time. Each answer is kept.
     const type = (keys: string) => [...keys].map((key) => press(key));
     return { compose, vim, window, subject, labels, press, type, status: () => compose.window.document.status.textContent };
@@ -71,15 +71,15 @@ test("a bound key that vim does not claim goes to the compose keys, and an unbou
 test("g reaches the compose keys, then gg, ge and gE are vim's and the other g keys are the compose keys'", () => {
     const { press, subject } = start_vim("one two three", 8);
     assert.equal(press("g", {}, true), "tree");
-    assert.equal(press("e", {}, false, true), "take");
+    assert.equal(press("e", {}, false, ["g"]), "take");
     assert.equal(subject.selectionStart, 6);
     assert.equal(press("g", {}, true), "tree");
-    assert.equal(press("g", {}, false, true), "take");
+    assert.equal(press("g", {}, false, ["g"]), "take");
     assert.equal(subject.selectionStart, 0);
     assert.equal(press("g", {}, true), "tree");
-    assert.equal(press("c", {}, true, true), "tree");
+    assert.equal(press("c", {}, true, ["g"]), "tree");
     assert.equal(press("g", {}, true), "tree");
-    assert.equal(press("x", {}, false, true), "take");
+    assert.equal(press("x", {}, false, ["g"]), "take");
     assert.equal(subject.value, "one two three");
 });
 
@@ -242,8 +242,8 @@ test("vim mode on an address input edits it, and the text of a finished address 
     to.setSelectionRange(0, 0);
     compose.focus("to");
     vim.enter(window, false);
-    vim.press(window, event("d"), false, false);
-    vim.press(window, event("w"), false, false);
+    vim.press(window, event("d"), false, [], "field");
+    vim.press(window, event("w"), false, [], "field");
     await settle();
     assert.equal(to.value, "@example.org");
 });
@@ -285,9 +285,113 @@ test("a readonly field takes no edit and says so", async () => {
     assert.match(status(), /read-only/);
 });
 
+test("the dot, the last find and the registers stay in a window across leaving and entering vim", async () => {
+    const { subject, type, vim, window } = start_vim("hello world", 0);
+    type("x");
+    await settle();
+    vim.exit(window);
+    vim.enter(window, false);
+    type(".");
+    await settle();
+    assert.equal(subject.value, "llo world");
+    type("fo");
+    assert.equal(subject.selectionStart, 2);
+    vim.exit(window);
+    vim.enter(window, false);
+    type(";");
+    assert.equal(subject.selectionStart, 5);
+    subject.setSelectionRange(0, 0);
+    type("yw");
+    vim.exit(window);
+    vim.enter(window, false);
+    subject.setSelectionRange(0, 0);
+    type("P");
+    await settle();
+    assert.equal(subject.value, "llo llo world");
+});
+
+test("a named register is shared by every window: a yank into it in one window puts in another", async () => {
+    const first = start_vim("shared text", 0);
+    first.type('"qyw');
+    await settle();
+    first.vim.exit(first.window);
+    const second = start_vim("target", 0);
+    second.type('"qP');
+    await settle();
+    assert.equal(second.subject.value, "shared target");
+});
+
+test("closing a window drops its session, so the dot of the next one with that window object starts empty", async () => {
+    const { subject, type, vim, window } = start_vim("hello world", 0);
+    type("x");
+    await settle();
+    vim.exit(window, true);
+    vim.enter(window, false);
+    type(".");
+    await settle();
+    assert.equal(subject.value, "ello world");
+});
+
+test("Home, End, PageUp and PageDown in the insert of vim pass to the field and tell the session the caret moved, so the change is no undo group", async () => {
+    const { subject, type, press } = start_vim("abc def", 0);
+    type("cw");
+    subject.exec("insertText", "X");
+    for (const key of ["Home", "End", "PageUp", "PageDown"]) assert.equal(press(key), "pass", key);
+    press("Escape");
+    type("u");
+    await settle();
+    assert.notEqual(subject.value, "abc def");
+});
+
+test("only the g prefix makes ge, gE and gg vim's: after another prefix such as z the key is not read as vim's", () => {
+    const { press, subject } = start_vim("one two three", 8);
+    assert.equal(press("z", {}, true), "tree");
+    assert.equal(press("e", {}, false, ["z"]), "take");
+    assert.equal(subject.selectionStart, 8);
+    assert.equal(press("g", {}, true), "tree");
+    assert.equal(press("e", {}, false, ["g"]), "take");
+    assert.equal(subject.selectionStart, 6);
+});
+
+test(", is vim's reverse find though the compose keys bind it as a prefix, and ; repeats the find forward", () => {
+    const { press, subject } = start_vim("a b a b a", 0);
+    press("f");
+    press("a");
+    assert.equal(subject.selectionStart, 4);
+    assert.equal(press(";", {}, false), "take");
+    assert.equal(subject.selectionStart, 8);
+    assert.equal(press(",", {}, true), "take");
+    assert.equal(subject.selectionStart, 4);
+});
+
+test("the arrow keys move the caret in normal mode as h and l do, and Enter stays held back", () => {
+    const { press, subject } = start_vim("hello world", 3);
+    assert.equal(press("ArrowRight"), "take");
+    assert.equal(subject.selectionStart, 4);
+    assert.equal(press("ArrowLeft"), "take");
+    assert.equal(press("ArrowLeft"), "take");
+    assert.equal(subject.selectionStart, 2);
+    assert.equal(press("ArrowUp"), "take");
+    assert.equal(press("ArrowDown"), "take");
+    assert.equal(press("Enter"), "take");
+    assert.equal(subject.selectionStart, 2);
+});
+
+test("a half-typed quote of a register name is dropped when the focus moves to another field, so the next key there is a command", async () => {
+    const { press, compose, subject } = start_vim("hello", 0);
+    compose.fields.to.value = "world";
+    compose.fields.to.setSelectionRange(0, 0);
+    press('"');
+    compose.focus("to");
+    press("x");
+    await settle();
+    assert.equal(compose.fields.to.value, "orld");
+    assert.equal(subject.value, "hello");
+});
+
 test("a window with no state answers the compose keys, and exit of an unknown window is harmless", () => {
     const vim = create_field_vim<never>({ set_label() {} });
     const compose = compose_window(3);
-    assert.equal(vim.press(compose.window as never, event("x"), false, false), "tree");
+    assert.equal(vim.press(compose.window as never, event("x"), false, [], "field"), "tree");
     vim.exit(compose.window as never);
 });
