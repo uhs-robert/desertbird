@@ -331,3 +331,28 @@ test("the signature is fetched before the re-read, so no identity lookup sits be
     const at_set = t.calls.indexOf("set 70");
     assert.deepEqual(t.calls.slice(at_set - 2, at_set + 1), ["tabs 7", "get 70", "set 70"]);
 });
+
+test("a Markdown quote and table get the draft look, are not taken for the cited quote, and a second set replaces them", async () => {
+    const original = body_of(CITE_LINE, QUOTE, CURSOR_LINE, SIGNATURE_BELOW);
+    const t = under_test(html_details(original));
+    const md = "> my own quote\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\nafter";
+    const first = await t.set({ revision: await t.revision(), body: md, format: "markdown" });
+    assert.equal(first.ok, true);
+    const written = (t.sets[0] as { body: string }).body;
+    assert.match(written, /<blockquote style="[^"]*border-left/);
+    assert.match(written, /<table style="border-collapse: collapse;">/);
+    assert.match(written, /<td style="[^"]*border:/);
+    assert.doesNotMatch(written.replace(QUOTE, ""), /blockquote type="cite"/);
+    assert.deepEqual(stop_nodes_of(written), stop_nodes_of(original));
+    const read = (await t.reader.read()) as unknown as { compose: { own_text: string; quoted_text: string; revision: string } };
+    assert.match(read.compose.own_text, /my own quote/);
+    assert.match(read.compose.own_text, /after/);
+    assert.doesNotMatch(read.compose.quoted_text, /my own quote/);
+    assert.equal(read.compose.revision, (first as { revision: string }).revision);
+    const second = await t.set({ revision: read.compose.revision, body: "plain again" });
+    assert.equal(second.ok, true);
+    assert.match((second as { previous_own_text: string }).previous_own_text, /my own quote/);
+    const final = (t.sets[1] as { body: string }).body;
+    assert.doesNotMatch(final, /my own quote|<table/);
+    assert.deepEqual(stop_nodes_of(final), stop_nodes_of(original));
+});
