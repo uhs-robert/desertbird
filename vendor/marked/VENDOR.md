@@ -1,6 +1,6 @@
 # Vendored marked
 
-`marked` turns the Markdown of the external editor back into HTML for an HTML message (`src/background/compose_markdown.ts`). This folder holds the exact release file, unchanged, so the store reviewer can match it against the release. The manifest loads it beside `background.js` and the build copies it as it is. It never goes into the esbuild bundle.
+`marked` turns the Markdown of the external editor back into HTML for an HTML message (`src/background/compose_markdown.ts`), and renders the body of a bridge draft that asks for `format: "markdown"` through the same code. This folder holds the exact release file, unchanged, so the store reviewer can match it against the release. The manifest loads it beside `background.js` and the build copies it as it is. It never goes into the esbuild bundle.
 
 - Package: `marked` on npm, version `18.2.1`
 - Release: `https://registry.npmjs.org/marked/-/marked-18.2.1.tgz`, npm integrity `sha512-ii4bxCTCqqwpT86XZWgJNs+ZnAIZksmLGYMViWA7PDIXYIeNo1x6cDdX3JOip9NM/cI6p8z57FxliACboTruMA==`

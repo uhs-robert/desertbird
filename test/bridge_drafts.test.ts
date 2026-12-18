@@ -4,11 +4,20 @@ import { test } from "node:test";
 import { JSDOM } from "jsdom";
 import { DRAFT_REFUSALS, SAVE_TIMEOUT_MS, create_bridge_drafts } from "../src/background/bridge/drafts.ts";
 import type { DraftSettings, DraftsApi } from "../src/background/bridge/drafts.ts";
+import { create_compose_markdown } from "../src/background/compose_markdown.ts";
+import type { MarkdownGlobals } from "../src/background/compose_markdown.ts";
 import { SETTING_DEFAULTS } from "../src/background/config/settings.ts";
 import { fake_timers } from "./hud_fakes.ts";
 
 // The compose insert parses the HTML body with the page's `DOMParser`.
 (globalThis as { DOMParser?: unknown }).DOMParser = new JSDOM("").window.DOMParser;
+
+// The vendored release files run in a DOM window as the manifest runs them in the background page.
+function markdown_under_test() {
+    const { window } = new JSDOM("", { runScripts: "outside-only" });
+    for (const file of ["vendor/turndown/turndown.js", "vendor/marked/marked.umd.js"]) window.eval(readFileSync(new URL(`../${file}`, import.meta.url), "utf8"));
+    return create_compose_markdown(window as unknown as MarkdownGlobals);
+}
 
 const SIGNATURE_HTML = '<html><head></head><body><br><div class="moz-signature">-- <br>Sig</div></body></html>';
 const REPLY_HTML = '<html><head></head><body><div class="moz-cite-prefix">On x wrote:</div><blockquote type="cite"><p>quoted</p></blockquote><div class="moz-signature">-- <br>Sig</div></body></html>';
@@ -68,7 +77,7 @@ function drafts_under_test(options: { settings?: Partial<DraftSettings>; save_fa
             update: async (window_id: number, properties: object) => void calls.push(["windows.update", window_id, properties]),
         },
     };
-    const drafts = create_bridge_drafts({ api: api as unknown as DraftsApi, read_settings: async () => settings, timers });
+    const drafts = create_bridge_drafts({ api: api as unknown as DraftsApi, read_settings: async () => settings, markdown: markdown_under_test(), timers });
     const compose_calls = () => calls.filter(([name]) => name.startsWith("compose."));
     return { draft: (request: Record<string, unknown>) => drafts.draft({ verb: "draft", request_id: 1, ...request }), in_progress: drafts.in_progress, calls, compose_calls, settings, timers };
 }
@@ -245,6 +254,9 @@ test("bad fields are refused with fixed text before any compose call, and the te
         [{ ...GOOD, reply_to_id: 1.5 }, DRAFT_REFUSALS.bad_request],
         [{ ...GOOD, reply_to_id: "42" }, DRAFT_REFUSALS.bad_request],
         [{ ...GOOD, from: 7 }, DRAFT_REFUSALS.bad_request],
+        [{ ...GOOD, format: "html" }, DRAFT_REFUSALS.bad_request],
+        [{ ...GOOD, format: "Markdown" }, DRAFT_REFUSALS.bad_request],
+        [{ ...GOOD, format: true }, DRAFT_REFUSALS.bad_request],
         [{ ...GOOD, to: ["Eve <eve@example.org>"] }, DRAFT_REFUSALS.bad_address],
         [{ ...GOOD, to: ["ann@example.org, eve@example.org"] }, DRAFT_REFUSALS.bad_address],
         [{ ...GOOD, to: ["ann@localhost"] }, DRAFT_REFUSALS.bad_address],
@@ -375,4 +387,58 @@ test("an identity lookup that fails answers fixed text, not a missing identity",
         assert.deepEqual(await draft({ ...GOOD, ...(from && { from }) }), { ok: false, message: "the identities could not be read" });
         assert.deepEqual(compose_calls(), []);
     }
+});
+
+const MARKDOWN_BODY = "# Title\n\nsome **bold** and *italic* text\n\n- one\n- two\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nsee https://example.org/x. and [lnk](https://example.org/y)";
+
+test("format markdown in an HTML draft renders tables, emphasis, lists, headings and links above the signature", async () => {
+    const { draft, calls } = drafts_under_test({ html: true });
+    assert.deepEqual(await draft({ ...GOOD, body: MARKDOWN_BODY, format: "markdown" }), { ok: true });
+    const body = set_details(calls).body!;
+    const document = new JSDOM(body).window.document;
+    for (const selector of ["h1", "strong", "em", "ul li", "table th", "table td"]) assert.ok(document.querySelector(selector), selector);
+    assert.deepEqual([...document.querySelectorAll("a")].map((link) => link.getAttribute("href")), ["https://example.org/x", "https://example.org/y"]);
+    assert.ok(body.indexOf("<table") < body.indexOf("moz-signature"));
+    assert.ok(/<p><br><\/p>/.test(body), "the blank line stays");
+});
+
+test("format markdown above the quote of an HTML reply", async () => {
+    const { draft, calls } = drafts_under_test({ html: true });
+    await draft({ ...GOOD, to: [], reply_to_id: 42, body: "**hi**", format: "markdown" });
+    const body = set_details(calls).body!;
+    assert.ok(body.indexOf("<strong>hi</strong>") < body.indexOf("moz-cite-prefix"));
+});
+
+test("format markdown strips script, event attributes and javascript: links but keeps the text", async () => {
+    const { draft, calls } = drafts_under_test({ html: true });
+    const body = '<script>alert(1)</script>x <img src="https://e.example/a.png" onerror="alert(1)"> [bad](javascript:alert(1)) <a href="java\tscript:alert(2)" onclick="y">k</a> <iframe src="https://e.example"></iframe> <b style="x:y">z</b>';
+    await draft({ ...GOOD, body, format: "markdown" });
+    const html = set_details(calls).body!;
+    const document = new JSDOM(html).window.document;
+    for (const selector of ["script", "iframe", "[onerror]", "[onclick]", "[style]"]) assert.equal(document.querySelector(selector), null, selector);
+    assert.ok(![...document.querySelectorAll("a")].some((link) => /script/i.test(link.getAttribute("href") ?? "")));
+    assert.ok(!html.includes("alert(1)</script>"));
+    assert.ok(document.body.textContent!.includes("bad") && document.body.textContent!.includes("z"));
+});
+
+test("format markdown keeps a bare address inside code as text", async () => {
+    const { draft, calls } = drafts_under_test({ html: true });
+    await draft({ ...GOOD, body: "`https://example.org/c` and https://example.org/d", format: "markdown" });
+    const document = new JSDOM(set_details(calls).body!).window.document;
+    assert.deepEqual([...document.querySelectorAll("a")].map((link) => link.getAttribute("href")), ["https://example.org/d"]);
+    assert.equal(document.querySelector("code")!.textContent, "https://example.org/c");
+});
+
+test("format markdown in a plain-text identity keeps the Markdown source as text", async () => {
+    const { draft, calls } = drafts_under_test();
+    await draft({ ...GOOD, body: "**bold** | a\n- x", format: "markdown" });
+    assert.ok((set_details(calls).plainTextBody as string).startsWith("**bold** | a\n- x"));
+});
+
+test("without format an HTML draft keeps its Markdown characters as lines of text", async () => {
+    const { draft, calls } = drafts_under_test({ html: true });
+    await draft({ ...GOOD, body: "**bold**\n- x" });
+    const document = new JSDOM(set_details(calls).body!).window.document;
+    assert.equal(document.querySelector("strong, ul, li"), null);
+    assert.equal(document.querySelector("div")!.textContent, "**bold**");
 });

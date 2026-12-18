@@ -99,7 +99,7 @@ Each read needs `bridge` and its own share setting, all off by default. The add-
 A `draft` frame needs `bridge` and `bridge_allow_drafts`, both off by default and read from storage at each request. Either off answers `off`. A draft writes to the mailbox and syncs to an IMAP server, so it has its own setting apart from the reads.
 
 ```json
-{ "verb": "draft", "request_id": 5, "to": ["ann@example.org"], "cc": [], "subject": "...", "body": "...", "from": "me@example.org", "reply_to_id": 42 }
+{ "verb": "draft", "request_id": 5, "to": ["ann@example.org"], "cc": [], "subject": "...", "body": "...", "from": "me@example.org", "reply_to_id": 42, "format": "markdown" }
 { "verb": "reply", "request_id": 5, "ok": true }
 { "verb": "reply", "request_id": 5, "ok": false, "message": "bad address" }
 ```
@@ -110,6 +110,7 @@ A `draft` frame needs `bridge` and `bridge_allow_drafts`, both off by default an
 | `cc` | Optional, 0 to 10 addresses |
 | `subject` | At most 998 characters, no control characters. Format characters (zero-width and bidirectional marks) are removed |
 | `body` | At most 64 KiB of UTF-8. It goes in as plain text, never as HTML. Line breaks and tabs stay, other controls and format characters go |
+| `format` | Optional, only `"markdown"`; any other value is `bad_request`. Absent, the body is text as above. With it, an HTML identity gets the body rendered as Markdown (tables, emphasis, lists, headings, quotes, code, links) through the same allowlist as the external editor: DOM nodes only, no script, no `on*` or style attributes, links only `http`, `https` and `mailto`, images only `http`, `https` or raster `data:`. Bare `https://` addresses still become links outside links and code. A plain-text identity keeps the Markdown source as text |
 | `from` | Optional. It must equal an identity's address exactly, else `no such identity`. Without it a new draft takes the default identity and a reply the identity the original was addressed to, as the keys do |
 | `reply_to_id` | Optional message id. It must resolve, else `no such message`. The draft is a reply to the sender, or to the Reply-To address when the message sets one |
 

@@ -158,7 +158,13 @@ export interface ComposeMarkdown {
     dropped_images(body_html: string, markdown: string): number;
 }
 
-export function create_compose_markdown(globals: MarkdownGlobals): ComposeMarkdown {
+/** The part of the converter a bridge draft uses. It is kept apart so the external editor need not know it. */
+export interface MarkdownNodes {
+    /** The allowlisted nodes of `markdown`, built in `target`, with no body around them. Bare addresses stay text. */
+    nodes_of(markdown: string, target: Document): Node[];
+}
+
+export function create_compose_markdown(globals: MarkdownGlobals): ComposeMarkdown & MarkdownNodes {
     const parse = (html: string): Document => new globals.DOMParser().parseFromString(html, "text/html");
     let turndown: Turndown | undefined;
     let marked: MarkedInstance | undefined;
@@ -178,6 +184,13 @@ export function create_compose_markdown(globals: MarkdownGlobals): ComposeMarkdo
         return { turndown, marked };
     };
 
+    // The line breaks `marked` puts between and after its blocks are not part of the text.
+    const trimmed = (nodes: Node[]): Node[] => {
+        while (nodes[0] !== undefined && is_blank_text(nodes[0])) nodes.shift();
+        while (nodes.at(-1) !== undefined && is_blank_text(nodes.at(-1)!)) nodes.pop();
+        return nodes;
+    };
+
     return {
         markdown_of(body_html) {
             const { turndown } = libraries();
@@ -193,13 +206,17 @@ export function create_compose_markdown(globals: MarkdownGlobals): ComposeMarkdo
             const part = user_part(document.body);
             const edited_body = parse(marked.parse(markdown)).body;
             const nodes = Array.from(edited_body.childNodes).flatMap((node) => sanitized_copy(node, document, stored_part_sources(document)));
-            // The line breaks `marked` puts between and after its blocks would pile up next to the blank lines kept around the user's text.
-            while (nodes[0] !== undefined && is_blank_text(nodes[0])) nodes.shift();
-            while (nodes.at(-1) !== undefined && is_blank_text(nodes.at(-1)!)) nodes.pop();
+            // They would pile up next to the blank lines kept around the user's text.
+            trimmed(nodes);
             if (part.insert_before === null) document.body.append(...nodes);
             else for (const node of nodes) document.body.insertBefore(node, part.insert_before);
             for (const node of part.nodes) node.remove();
             return serialize(document);
+        },
+        nodes_of(markdown, target) {
+            const { marked } = libraries();
+            // No stored mail part is kept: a draft body held none.
+            return trimmed(Array.from(parse(marked.parse(markdown)).body.childNodes).flatMap((node) => sanitized_copy(node, target, new Set())));
         },
         dropped_images(body_html, markdown) {
             const { marked } = libraries();
