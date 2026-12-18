@@ -76,7 +76,8 @@ async function run_bridge_drafts_typed(instance, ctx) {
   const untouched = [await draft_while_typing("E2E untouched", new_message, "ann@example.org"), await draft_while_typing("E2E untouched reply", ["--reply-to", String(reply_id)], "reply-to-s2@fixture.invalid")];
   check(app, kind, "a draft with no typing is saved once with its own recipient, a reply too", untouched.every((trial) => trial.outcome === "clean" && trial.copies === 1), JSON.stringify(untouched));
 
-  const typed = [await draft_while_typing("E2E typed reply", ["--reply-to", String(reply_id)], "reply-to-s2@fixture.invalid", { delay: 100, keep_typing: true })];
+  // New messages only: a reply opens with the focus in the body, so the keys would not reach To.
+  const typed = [];
   for (const [index, trial] of TRIALS.entries()) typed.push(await draft_while_typing(`E2E typed ${index}`, new_message, "ann@example.org", trial));
   const with_outcome = (outcome) => typed.filter((trial) => trial.outcome === outcome);
   note(app, kind, "drafts saved while keys were typed", `${typed.length} trials: ${["clean", "corrected", "refused", "wrong"].map((outcome) => `${with_outcome(outcome).length} ${outcome}`).join(", ")}; ${JSON.stringify(typed)}`);

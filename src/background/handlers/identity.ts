@@ -18,7 +18,8 @@ export interface IdentityContext {
     folder?: { accountId: string };
 }
 
-const address_of = (entry: string): string => (/<([^>]+)>/.exec(entry)?.[1] ?? entry).trim().toLowerCase();
+/** The address of a `Name <address>` or bare recipient. Only the brackets at the end count, so an address inside the name is not taken for it. */
+export const address_of = (entry: string): string => (/<([^<>]*)>\s*$/.exec(entry)?.[1] ?? entry).trim().toLowerCase();
 
 // Reply, forward and new compose with the identity Thunderbird would pick: one the message was addressed to (in the message's own account first, then in any account), then the message account's default identity, then the default account's. Local Folders, feed and news messages have no identity of their own, so the later steps lend one.
 // `compose.beginReply` crashes the whole app and `beginForward` hangs when no identity exists anywhere, so the refusal comes before any compose call. `beginForward` also hangs with no named identity when there is no default account.

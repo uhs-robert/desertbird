@@ -29,7 +29,7 @@ const HOME = { id: "id2", email: "me@home.example" };
 const ORIGINAL = { id: 42, recipients: ["me@home.example"], folder: { accountId: "a2" } };
 
 type Call = [string, ...unknown[]];
-type Recipients = Record<"to" | "cc" | "bcc", string[]>;
+type Recipients = Record<"to" | "cc" | "bcc", (string | { type: string; id?: string; nodeId?: string })[]>;
 
 function drafts_under_test(options: { settings?: Partial<DraftSettings>; save_fails?: boolean; begin_fails?: boolean; tab?: { id?: number; windowId?: number }; remove_fails?: boolean; identities_fail?: boolean; hung_saves?: number; hung_second_save?: boolean; html?: boolean; plain_tail?: string; details_fail?: "get" | "set"; focused?: { id?: number; focused?: boolean }; auto?: Partial<Recipients>; reply_recipients?: Partial<Recipients>; on_save?: (recipients: Recipients, save: number) => void; saved_read_fails?: boolean } = {}) {
     const calls: Call[] = [];
@@ -575,6 +575,29 @@ test("a name, letter case, order or mailing list entry Thunderbird writes its ow
     const list = drafts_under_test({ reply_recipients: { to: ["Friends <Friends>"] } });
     assert.deepEqual(await list.draft({ ...GOOD, to: [], reply_to_id: 42 }), { ok: true });
     assert.equal(saves_of(list.calls), 1);
+});
+
+test("a contact or mailing list object that the reply opened with is no mismatch, and one nobody asked for is", async () => {
+    const list = { type: "mailingList", id: "list-1" };
+    const contact = { type: "contact", nodeId: "contact-1" };
+    const reply = { ...GOOD, to: [], reply_to_id: 42 };
+    const expected = drafts_under_test({ reply_recipients: { to: [list, "ann@example.org"], cc: [contact] } });
+    assert.deepEqual(await expected.draft(reply), { ok: true });
+    assert.equal(saves_of(expected.calls), 1);
+    for (const stray of [contact, { type: "mailingList", id: "list-2" }, { type: "contact", id: "list-1" }]) {
+        const corrected = drafts_under_test({ reply_recipients: { to: [list] }, on_save: (recipients, save) => void (save === 1 && (recipients.to = [stray])) });
+        assert.deepEqual(await corrected.draft(reply), { ok: true });
+        assert.deepEqual(corrections_of(corrected.calls), [{ to: [list] }]);
+        const refused = drafts_under_test({ on_save: (recipients) => void recipients.to.push(stray) });
+        assert.deepEqual(await refused.draft(GOOD), DRAFT_REFUSALS.recipients_unconfirmed);
+        assert.equal(saves_of(refused.calls), 2, "the stray object was seen and a correction tried");
+    }
+});
+
+test("a name that holds another address in angle brackets does not hide the real one", async () => {
+    const { draft, calls } = drafts_under_test({ on_save: (recipients, save) => void (save === 1 && (recipients.to = ['"<ann@example.org>" <carl@example.org>'])) });
+    assert.deepEqual(await draft(GOOD), { ok: true });
+    assert.deepEqual(corrections_of(calls), [{ to: GOOD.to }]);
 });
 
 test("the Cc and Bcc an identity adds by itself stay", async () => {
