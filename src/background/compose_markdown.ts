@@ -215,7 +215,7 @@ export function create_compose_markdown(globals: MarkdownGlobals): ComposeMarkdo
             const holder = document.createElement("div");
             holder.append(...user_part(document.body).nodes.map((node) => node.cloneNode(true)));
             // Our styles are put back by `body_with`, and `turndown` writes a table as HTML with its attributes.
-            for (const styled of [holder, ...Array.from(holder.querySelectorAll(OWN_STYLED_SELECTOR))]) if (styled.matches(OWN_STYLED_SELECTOR)) styled.removeAttribute("style");
+            for (const styled of holder.querySelectorAll(OWN_STYLED_SELECTOR)) styled.removeAttribute("style");
             // The closing newline is the one an editor adds on save, so saving an unchanged file changes nothing.
             return turndown.turndown(holder) + "\n";
         },

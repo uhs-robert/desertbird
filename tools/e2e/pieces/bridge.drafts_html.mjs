@@ -67,10 +67,11 @@ async function run_bridge_drafts_html(instance, ctx) {
   check(app, kind, "the saved table keeps its collapsed borders", /border-collapse:\s*collapse/.test(style_of("table")), JSON.stringify(style_of("table")));
   check(app, kind, "the saved cells keep border and padding, and the header is bold", /border:\s*1px solid/.test(style_of("td")) && /padding/.test(style_of("td")) && /font-weight:\s*bold/.test(style_of("th")), `td ${style_of("td")} th ${style_of("th")}`);
   check(app, kind, "the saved quote keeps its bar and is not a cite quote", /border-left/.test(style_of("blockquote")) && !/<blockquote[^>]*type=/.test(raw), JSON.stringify(style_of("blockquote")));
+  check(app, kind, "the saved Markdown draft sets no text color or background", !/(?:^|[;"\s])(?:color|background(?:-color)?):/.test([style_of("table"), style_of("td"), style_of("th"), style_of("blockquote")].join(";")));
   await instance.ask("open_newest_draft", 20000);
   await sleep(2500);
   report.shots.push({ app, kind, path: await instance.shot(`${app}_bridge_draft_markdown`), name: "bridge_draft_markdown", line: "the saved Markdown draft shown as a message, with a table and a quote" });
-  check(app, kind, "the saved Markdown draft sets no text color or background", !/(?:^|[;"\s])(?:color|background(?:-color)?):/.test([style_of("table"), style_of("td"), style_of("th"), style_of("blockquote")].join(";")));
+  await instance.ask("close_message_windows", 20000);
 
   check(app, kind, "the app survived the drafts", instance.exited() === null);
 }
