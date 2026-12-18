@@ -7,7 +7,19 @@ export interface ComposeDetails {
 const QUOTE_SELECTOR = "div.moz-cite-prefix, blockquote[type=cite]";
 // A link starts at `https://` and runs to the next space or quote. Trailing sentence punctuation is cut off the end afterwards.
 const BARE_URL = /(?<![\w/])https:\/\/[^\s<>"']+/g;
-const URL_TAIL = /[.,;:!?)\]}]+$/;
+const URL_TAIL = /[.,;:!?\]}]+$/;
+
+/** The address without the sentence punctuation that ends it. A closing parenthesis stays when the address holds the opening one, as in a wiki page title. */
+function trim_tail(address: string): string {
+    let trimmed = address;
+    for (;;) {
+        const next = trimmed.replace(URL_TAIL, "");
+        const closes_outer = next.endsWith(")") && next.split(")").length > next.split("(").length;
+        if (closes_outer) return trim_tail(next.slice(0, -1));
+        if (next === trimmed) return trimmed;
+        trimmed = next;
+    }
+}
 
 /** Plain compose: the text goes first and the quote follows after a blank line. */
 export function insert_into_plain(body: string, text: string): string {
@@ -19,7 +31,7 @@ function line_nodes(document: Document, line: string): Node[] {
     const nodes: Node[] = [];
     let from = 0;
     for (const found of line.matchAll(BARE_URL)) {
-        const address = found[0].replace(URL_TAIL, "");
+        const address = trim_tail(found[0]);
         if (!URL.canParse(address)) continue;
         const start = found.index;
         if (start > from) nodes.push(document.createTextNode(line.slice(from, start)));
@@ -55,6 +67,9 @@ export function insert_into_html(html: string, text: string, options: { link_url
 }
 
 /** The details that put `text` above the quote of an open compose window, in the window's own format. */
-export function details_with_text(details: ComposeDetails, text: string, options: { link_urls?: boolean } = {}): { plainTextBody: string } | { body: string } {
-    return details.isPlainText ? { plainTextBody: insert_into_plain(details.plainTextBody ?? "", text) } : { body: insert_into_html(details.body ?? "", text, options) };
+export function details_with_text(details: ComposeDetails, text: string, options: { link_urls?: boolean; no_empty_tail?: boolean } = {}): { plainTextBody: string } | { body: string } {
+    const plain_body = details.plainTextBody ?? "";
+    // `no_empty_tail` keeps a plain window with nothing after the text (no signature, no quote) at exactly the text, with no separator after it.
+    if (details.isPlainText && options.no_empty_tail && plain_body.trim() === "") return { plainTextBody: text };
+    return details.isPlainText ? { plainTextBody: insert_into_plain(plain_body, text) } : { body: insert_into_html(details.body ?? "", text, options) };
 }

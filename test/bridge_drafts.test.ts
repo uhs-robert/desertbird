@@ -21,7 +21,7 @@ const ORIGINAL = { id: 42, recipients: ["me@home.example"], folder: { accountId:
 
 type Call = [string, ...unknown[]];
 
-function drafts_under_test(options: { settings?: Partial<DraftSettings>; save_fails?: boolean; begin_fails?: boolean; tab?: { id?: number; windowId?: number }; remove_fails?: boolean; identities_fail?: boolean; hung_saves?: number; html?: boolean; details_fail?: "get" | "set"; focused?: { id?: number; focused?: boolean } } = {}) {
+function drafts_under_test(options: { settings?: Partial<DraftSettings>; save_fails?: boolean; begin_fails?: boolean; tab?: { id?: number; windowId?: number }; remove_fails?: boolean; identities_fail?: boolean; hung_saves?: number; html?: boolean; plain_tail?: string; details_fail?: "get" | "set"; focused?: { id?: number; focused?: boolean } } = {}) {
     const calls: Call[] = [];
     const timers = fake_timers();
     let hung_saves = options.hung_saves ?? 0;
@@ -41,7 +41,7 @@ function drafts_under_test(options: { settings?: Partial<DraftSettings>; save_fa
                 calls.push(["compose.getComposeDetails", tab_id]);
                 if (options.details_fail === "get") throw new Error("getComposeDetails failed: me@work.example");
                 const reply = tab_id === 71;
-                return options.html ? { isPlainText: false, body: reply ? REPLY_HTML : SIGNATURE_HTML } : { isPlainText: true, plainTextBody: reply ? REPLY_PLAIN : NEW_PLAIN };
+                return options.html ? { isPlainText: false, body: reply ? REPLY_HTML : SIGNATURE_HTML } : { isPlainText: true, plainTextBody: reply ? REPLY_PLAIN : (options.plain_tail ?? NEW_PLAIN) };
             },
             setComposeDetails: async (...args: unknown[]) => {
                 calls.push(["compose.setComposeDetails", ...args]);
@@ -155,6 +155,33 @@ test("a bare https address in an HTML draft becomes a link built from the DOM, a
     assert.ok(document.body.textContent!.includes("javascript:alert(1) http://example.org ftp://x.example"), "other schemes stay text");
     assert.ok(document.body.textContent!.includes("onmouseover="), "the rest of a quoted address stays text");
     assert.equal(document.querySelector("[onmouseover]"), null);
+});
+
+test("sentence punctuation after an https address stays out of the link, and a balanced parenthesis stays in", async () => {
+    const cases: [string, string][] = [
+        ["see https://example.org/a, then", "https://example.org/a"],
+        ["(see https://example.org/a)", "https://example.org/a"],
+        ["really https://example.org/a?", "https://example.org/a"],
+        ["https://example.org/a; and", "https://example.org/a"],
+        ["https://en.wikipedia.org/wiki/Foo_(bar)", "https://en.wikipedia.org/wiki/Foo_(bar)"],
+        ["(https://en.wikipedia.org/wiki/Foo_(bar)).", "https://en.wikipedia.org/wiki/Foo_(bar)"],
+    ];
+    for (const [body, link] of cases) {
+        const { draft, calls } = drafts_under_test({ html: true });
+        await draft({ ...GOOD, body });
+        const links = [...new JSDOM(set_details(calls).body!).window.document.querySelectorAll("a")];
+        assert.deepEqual(
+            links.map((anchor) => anchor.textContent),
+            [link],
+            body,
+        );
+    }
+});
+
+test("a plain new draft with no signature saves exactly the body", async () => {
+    const { draft, calls } = drafts_under_test({ plain_tail: "" });
+    await draft(GOOD);
+    assert.deepEqual(set_details(calls), { plainTextBody: GOOD.body });
 });
 
 test("a URL in a plain draft stays text", async () => {

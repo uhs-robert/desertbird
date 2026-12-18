@@ -149,7 +149,7 @@ export function create_bridge_drafts(deps: BridgeDraftsDeps) {
             tab = draft.reply_to_id === undefined ? await api.compose.beginNew(undefined, details) : await api.compose.beginReply(draft.reply_to_id, "replyToSender", details);
             if (tab.id === undefined) return DRAFT_REFUSALS.not_saved;
             const opened = await api.compose.getComposeDetails(tab.id);
-            await api.compose.setComposeDetails(tab.id, details_with_text(opened, draft.body, { link_urls: true }));
+            await api.compose.setComposeDetails(tab.id, details_with_text(opened, draft.body, { link_urls: true, no_empty_tail: true }));
             await api.compose.saveMessage(tab.id, { mode: "draft" });
             return { ok: true };
         };
