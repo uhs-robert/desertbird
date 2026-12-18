@@ -93,18 +93,27 @@ async function message_api_id(header_id) {
   return (await find_in_accounts(header_id))?.id ?? null;
 }
 
-// The raw source of the newest message in a Drafts folder, for the draft that the bridge saved.
-async function newest_draft() {
+async function all_drafts() {
   const drafts = [];
   for (const account of await browser.accounts.list(true)) for (const folder of account.folders ?? []) if (folder.type === "drafts") drafts.push(folder);
-  const listed = (await Promise.all(drafts.map(async (folder) => all_messages(await browser.messages.list(folder.id))))).flat();
-  return listed.sort((a, b) => new Date(b.date) - new Date(a.date))[0] ?? null;
+  return (await Promise.all(drafts.map(async (folder) => all_messages(await browser.messages.list(folder.id))))).flat();
 }
 
+async function newest_draft() {
+  return (await all_drafts()).sort((a, b) => new Date(b.date) - new Date(a.date))[0] ?? null;
+}
+
+// The raw source of the newest message in a Drafts folder, for the draft that the bridge saved.
 async function newest_draft_raw() {
   const newest = await newest_draft();
   if (!newest) return null;
   return await (await browser.messages.getRaw(newest.id, { data_format: "File" })).text();
+}
+
+// The raw source of every draft whose subject is exactly `subject`.
+async function drafts_raw(subject) {
+  const same_subject = (await all_drafts()).filter((draft) => draft.subject === subject);
+  return await Promise.all(same_subject.map(async (draft) => await (await browser.messages.getRaw(draft.id, { data_format: "File" })).text()));
 }
 
 // Shows the newest draft as a message in a window, to see how its HTML draws.
@@ -379,6 +388,8 @@ async function poll_forever() {
         await post({ seq: command.seq, opened: await open_newest_draft() });
       } else if (command.name === "newest_draft_raw") {
         await post({ seq: command.seq, raw: await newest_draft_raw() });
+      } else if (command.name === "drafts_raw") {
+        await post({ seq: command.seq, raw: await drafts_raw(command.args.subject) });
       } else if (command.name === "draft_round_trip") {
         await post({ seq: command.seq, body: await draft_round_trip(command.args.body).catch((error) => `error: ${error.message}`) });
       } else if (command.name === "make_contacts") {
