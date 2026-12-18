@@ -139,7 +139,7 @@ export function create_compose_runtime<Window>(deps: ComposeDeps<Window>): Compo
 
     // `back` is the entry from typing.
     function enter_vim(window: Window, back: boolean): void {
-        if (is_vim(modes.get(window)) || deps.target_of(window) !== "field") return;
+        if (is_vim(modes.get(window))) return;
         vim ??= deps.load_vim({ set_label: set_mode });
         vim.enter(window, back);
     }
@@ -166,7 +166,7 @@ export function create_compose_runtime<Window>(deps: ComposeDeps<Window>): Compo
             if (mode === "insert") {
                 take();
                 // A vim module that does not load leaves Escape what it was before vim.
-                if (vim_on_escape && target === "field") {
+                if (vim_on_escape) {
                     try {
                         enter_vim(window, true);
                     } catch (error) {
@@ -181,9 +181,9 @@ export function create_compose_runtime<Window>(deps: ComposeDeps<Window>): Compo
             if (chord && next?.steps?.[0]?.invocation.id === "vim.enter") (enter_vim(window, false), take());
             return;
         }
-        // A window in vim mode asks vim about every key. In the body vim has no box: it reads keys as normal mode does, or as typing in VIM [I].
+        // A window in vim mode asks vim about every key, in the body as in a field.
         if (is_vim(mode)) {
-            const verdict = vim!.press(window, event, !!next, prefix, target);
+            const verdict = vim!.press(window, event, !!next, prefix);
             if (verdict !== "tree") return void (verdict === "take" && (take(), set_pending(window, null)));
         }
         if (token === "i" && !pending) return void (take(), set_mode(window, "insert"));

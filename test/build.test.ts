@@ -284,7 +284,7 @@ test("the hint module of the actor's child is an ES module that exports start, h
 });
 
 // The vim module of the compose window: the vendored engine and session, the box adapters and the host. Nothing of the registry or the background.
-const FIELDVIM_ALLOWED_INPUTS = [/^src\/chrome\/(field_vim|field_boxes)\.ts$/, /^src\/shared\/swallow\.ts$/, /^vendor\/desertfox\/(text_motion|text_object)\.ts$/, /^vendor\/desertfox\/keys\/token\.ts$/, /^vendor\/desertfox\/vim_(edit|session)\/[a-z_]+\.ts$/];
+const FIELDVIM_ALLOWED_INPUTS = [/^src\/chrome\/(field_vim|field_boxes|field_body)\.ts$/, /^vendor\/desertfox\/vim_rich\/(box|text)\.ts$/, /^src\/shared\/swallow\.ts$/, /^vendor\/desertfox\/(text_motion|text_object)\.ts$/, /^vendor\/desertfox\/keys\/token\.ts$/, /^vendor\/desertfox\/vim_(edit|session)\/[a-z_]+\.ts$/];
 
 test("the field vim module is an ES module that exports create_field_vim, holds only allowlisted code, uses no banned API, stays within its guard and ceiling, and composewin.js loads it by URL and holds none of it", () => {
     const file = "experiment/fieldvim.sys.mjs";

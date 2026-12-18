@@ -385,6 +385,11 @@ async function poll_forever() {
         const [book] = await browser.addressBooks.list();
         for (const first of ["Alice", "Alina", "Alison", "Alijah"]) await browser.contacts.create(book.id, { FirstName: first, LastName: "Fixture", DisplayName: `${first} Fixture`, PrimaryEmail: `${first.toLowerCase()}@fixture.invalid` });
         await post({ seq: command.seq, made: true });
+      } else if (command.name === "compose_format") {
+        // Switches the open compose window between plain text and HTML, which replaces the document of the body.
+        const [window] = await browser.windows.getAll({ populate: true, windowTypes: ["messageCompose"] });
+        await browser.compose.setComposeDetails(window.tabs[0].id, { isPlainText: command.args.plain });
+        await post({ seq: command.seq, switched: true });
       } else if (command.name === "close_compose") {
         await close_compose_windows();
         await post({ seq: command.seq, closed: true });

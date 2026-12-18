@@ -20,7 +20,7 @@ function start_vim(text = "hello world", caret = 0) {
     subject.setSelectionRange(caret, caret);
     compose.focus("subject");
     vim.enter(window, false);
-    const press = (key: string, modifiers: Partial<VimKeyEvent> = {}, bound = false, prefix: string[] = []) => vim.press(window, event(key, modifiers), bound, prefix, "field");
+    const press = (key: string, modifiers: Partial<VimKeyEvent> = {}, bound = false, prefix: string[] = []) => vim.press(window, event(key, modifiers), bound, prefix);
     // Several keys in a row, as typed one at a time. Each answer is kept.
     const type = (keys: string) => [...keys].map((key) => press(key));
     return { compose, vim, window, subject, labels, press, type, status: () => compose.window.document.status.textContent };
@@ -242,8 +242,8 @@ test("vim mode on an address input edits it, and the text of a finished address 
     to.setSelectionRange(0, 0);
     compose.focus("to");
     vim.enter(window, false);
-    vim.press(window, event("d"), false, [], "field");
-    vim.press(window, event("w"), false, [], "field");
+    vim.press(window, event("d"), false, []);
+    vim.press(window, event("w"), false, []);
     await settle();
     assert.equal(to.value, "@example.org");
 });
@@ -377,6 +377,22 @@ test("the arrow keys move the caret in normal mode as h and l do, and Enter stay
     assert.equal(subject.selectionStart, 2);
 });
 
+test("an arrow after a count or an operator acts as its h, j, k or l, and after f or r it is still a key for the command", async () => {
+    const { press, type, subject } = start_vim("hello world", 0);
+    type("3");
+    press("ArrowRight");
+    assert.equal(subject.selectionStart, 3);
+    type("d");
+    press("ArrowRight");
+    await settle();
+    assert.equal(subject.value, "helo world");
+    // After `f` the arrow is the character to find, which no arrow is: the command ends and the caret stays.
+    press("f");
+    press("ArrowRight");
+    assert.equal(subject.selectionStart, 3);
+    assert.equal(subject.value, "helo world");
+});
+
 test("a half-typed quote of a register name is dropped when the focus moves to another field, so the next key there is a command", async () => {
     const { press, compose, subject } = start_vim("hello", 0);
     compose.fields.to.value = "world";
@@ -392,6 +408,6 @@ test("a half-typed quote of a register name is dropped when the focus moves to a
 test("a window with no state answers the compose keys, and exit of an unknown window is harmless", () => {
     const vim = create_field_vim<never>({ set_label() {} });
     const compose = compose_window(3);
-    assert.equal(vim.press(compose.window as never, event("x"), false, [], "field"), "tree");
+    assert.equal(vim.press(compose.window as never, event("x"), false, []), "tree");
     vim.exit(compose.window as never);
 });

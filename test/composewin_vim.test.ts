@@ -17,6 +17,16 @@ function window_with(id: number, text = "hello world"): FakeCompose {
     return compose;
 }
 
+// A compose window with the body focused, an editor over `html`, and the subject holding `text`.
+function body_window(id: number, html: string, text = "hello world"): FakeCompose {
+    const compose = compose_window(id, html);
+    Object.assign(compose.fields.subject, { value: text });
+    compose.fields.subject.setSelectionRange(0, 0);
+    compose.focus("body");
+    return compose;
+}
+
+const body_text = (compose: FakeCompose) => compose.body!.document.body.textContent;
 const type = (compose: FakeCompose, keys: string) => [...keys].map((key) => compose.press(key));
 
 test("with vim_on_escape off, Escape in the subject acts as before, and Alt+N starts vim from typing, from normal mode and in the address fields", async () => {
@@ -61,18 +71,20 @@ test("with vim_on_escape on, Escape from typing in a field starts vim, a second 
     }
 });
 
-test("the body keeps today's behavior: Escape there enters the compose normal mode with the setting on, and Alt+N starts no vim", async () => {
-    const a = compose_window(1);
+test("in the body Escape with the setting on and Alt+N enter vim as they do in a field, and Escape leaves it", async () => {
+    const a = body_window(1, "<div>hello world</div>");
     const { done } = await setup([a], { vim_on_escape: true });
     try {
         assert.ok(taken(a.press("Escape")));
+        assert.equal(a.label(), "-- VIM [N] --");
+        assert.ok(taken(a.press("Escape")));
         assert.equal(a.label(), "-- NORMAL --");
         a.press("i");
-        a.press("n", alt_n);
         assert.equal(a.label(), "-- INSERT --");
         a.press("Escape");
+        a.press("Escape");
         a.press("n", alt_n);
-        assert.equal(a.label(), "-- NORMAL --");
+        assert.equal(a.label(), "-- VIM [N] --");
     } finally {
         done();
     }
@@ -327,37 +339,53 @@ test("in an address field vim holds back Enter, Backspace and letters, and Tab p
     }
 });
 
-test("with the focus in the body a window in vim mode keeps its mode and reads its keys as normal mode does, Escape there leaves vim, and the field is vim's again when the focus returns", async () => {
-    const a = window_with(1, "hello world");
+test("a window in vim mode edits the body as a field: x deletes and u undoes it, e and s are vim's, and Tab is held back", async () => {
+    const a = body_window(1, "<div>hello world</div>");
     const { done, emitted } = await setup([a]);
     try {
+        const text = a.body!.document.body.firstChild!.firstChild!;
+        a.body!.select(text, 0);
         a.press("n", alt_n);
-        a.focus("body");
         assert.equal(a.label(), "-- VIM [N] --");
-        // The body has no vim box: x is held back, and e is the compose key.
         assert.ok(taken(a.press("x")));
-        a.press("e");
-        assert.deepEqual(emitted.map((event) => event.command), ["compose.edit_external"]);
-        a.focus("subject");
-        assert.ok(taken(a.press("x")));
-        await settle();
-        assert.equal(a.fields.subject.value, "ello world");
-        a.focus("body");
+        assert.equal(body_text(a), "ello world");
+        assert.ok(taken(a.press("u")));
+        assert.equal(body_text(a), "hello world");
+        assert.ok(taken(a.press("e")));
+        assert.deepEqual(emitted, []);
+        assert.ok(taken(a.press("Tab")));
         assert.ok(taken(a.press("Escape")));
         assert.equal(a.label(), "-- NORMAL --");
-        a.press("n", alt_n);
-        assert.equal(a.label(), "-- NORMAL --");
-        a.press("i");
-        assert.equal(a.label(), "-- INSERT --");
     } finally {
         done();
     }
 });
 
-test("typing in the body after leaving a field in VIM [I] is typing: no letter is a compose command, and Escape there leaves vim", async () => {
-    const a = window_with(1, "hello world");
+test("moving from the body to a field and back keeps the window's vim mode, and each field is edited by its own box", async () => {
+    const a = body_window(1, "<div>hello world</div>", "subject line");
+    const { done } = await setup([a]);
+    try {
+        a.body!.select(a.body!.document.body.firstChild!.firstChild!, 0);
+        a.press("n", alt_n);
+        a.focus("subject");
+        assert.ok(taken(a.press("x")));
+        await settle();
+        assert.equal(a.fields.subject.value, "ubject line");
+        assert.equal(body_text(a), "hello world");
+        a.focus("body");
+        assert.ok(taken(a.press("x")));
+        assert.equal(body_text(a), "ello world");
+        assert.equal(a.label(), "-- VIM [N] --");
+    } finally {
+        done();
+    }
+});
+
+test("typing in the body after leaving a field in VIM [I] is typing: no letter is a compose command, and Escape there goes to vim's normal mode in the body", async () => {
+    const a = body_window(1, "<div>hello world</div>");
     const { done, emitted } = await setup([a], { allow_send: true });
     try {
+        a.focus("subject");
         a.press("n", alt_n);
         a.press("i");
         assert.equal(a.label(), "-- VIM [I] --");
@@ -369,16 +397,17 @@ test("typing in the body after leaving a field in VIM [I] is typing: no letter i
         a.run_timers();
         assert.deepEqual(a.commands, []);
         assert.ok(taken(a.press("Escape")));
-        assert.equal(a.label(), "-- NORMAL --");
+        assert.equal(a.label(), "-- VIM [N] --");
     } finally {
         done();
     }
 });
 
-test("Replace mode in a field is typing too: the body after it reads no letter as a command", async () => {
-    const a = window_with(1, "hello world");
+test("Replace mode in a field is typing too: the body after it reads no letter as a command, and the label stays the typing one", async () => {
+    const a = body_window(1, "<div>hello world</div>");
     const { done, emitted } = await setup([a]);
     try {
+        a.focus("subject");
         a.press("n", alt_n);
         a.press("R");
         assert.equal(a.label(), "-- VIM [I] --");
@@ -386,6 +415,28 @@ test("Replace mode in a field is typing too: the body after it reads no letter a
         assert.ok(passed(a.press("q")));
         assert.ok(passed(a.press("e")));
         assert.deepEqual(emitted, []);
+        assert.equal(a.label(), "-- VIM [I] --");
+        assert.ok(taken(a.press("Escape")));
+        assert.equal(a.label(), "-- VIM [N] --");
+    } finally {
+        done();
+    }
+});
+
+test("a visual mode that the focus leaves ends with the first key in the other field, which runs no command", async () => {
+    const a = body_window(1, "<div>hello world</div>", "subject line");
+    const { done, emitted } = await setup([a]);
+    try {
+        a.focus("subject");
+        a.press("n", alt_n);
+        a.press("v");
+        assert.equal(a.label(), "-- VIM [V] --");
+        a.focus("body");
+        a.body!.select(a.body!.document.body.firstChild!.firstChild!, 0);
+        assert.ok(taken(a.press("q")));
+        assert.equal(a.label(), "-- VIM [N] --");
+        assert.deepEqual(emitted, []);
+        assert.equal(body_text(a), "hello world");
     } finally {
         done();
     }

@@ -865,3 +865,42 @@ Measured with the end-to-end pieces `default/panes_chrome` (the default profile,
 - Classic: `e j` from the thread list focuses the message pane below it, and stays there. `e k` from the message pane focuses the thread list, and stays there. The folder pane is beside both panes, so neither key reaches it.
 - Vertical: `e j` and `e k` stay put from the thread list and from the message pane, since the three panes sit side by side.
 - The rule reads the boxes of `#folderPane`, `#threadPane` and `#messagePane` and keeps the panes that give a focus target. The unit tests (`test/pane_focus.test.ts`) feed it box fixtures for all six layouts. The fixtures are drawn from the layout grids in `about3Pane.css`, not measured, so the other four layouts rest on the source.
+
+## Vim editing in the message body
+
+Measured on Betterbird (build 20261208) and Thunderbird 153.7.0 ESR, in plain-text and HTML compose, on a reply to a fixture message (a real reply quote), with the vendored `vim_rich` text model run from chrome with the body editor's window passed in. Real key presses came from wtype. Betterbird and Thunderbird gave the same result for every row, in both formats, so there is one table. The probe code was throwaway (`tools/measure/probe/field_vim_*.js` on the spike branch). The e2e pieces `field_vim_body_txt` and `field_vim_body_html` repeat the user-visible rows on both apps.
+
+| What | Result (both apps, both formats) |
+| --- | --- |
+| Editing commands from chrome | `contentDocument.execCommand("insertText" \| "delete" \| "insertParagraph" \| "undo" \| "redo")` applies when the editor browser and the body are focused first (`browser.focus(); body.focus()`). `setBaseAndExtent` places and reads back the selection exactly, and the caret shows. |
+| Undo steps per command | `dw`, `dd`, a delete across a newline, one `insertText` over a span and a `J` join: 1 step. `ciw` with typed text: 2 (the delete, the typing run). `o` with typed text: 1 (the paragraph merges into the typing run). A multi-line put (one `insertText` per line and an `insertParagraph` between): 4 steps for 3 lines. A real typed run, spaces and Enter included: 1. Characters sent one `insertText` each are one step each. |
+| Merged steps | One typed insert that ends where the next begins is one step: typed "foo", caret reset to the same spot, typed "bar", gives 1 step, and `o` with "abc" then `o` with "def" gives 1. An empty `beginTransaction` pair, an empty `insertText` and moving the caret away and back do not separate them. A caret elsewhere between, a typed run then a delete, and a delete then typing elsewhere keep their boundaries. One `u` undoes the merged steps together, and this is kept (no change list of vim's own). |
+| `editor.beginTransaction()` | Makes `ciw` plus typing one undo step, but redo after it fails in several cases (a delete then an `insertText`, an `insertParagraph` then an `insertText`, a by-row edit, a `J` replace): `redo` answers true or false and the text never returns (15 redos, no change). Bare commands redo correctly in every case, so the body never uses a transaction. |
+| Synthetic key before undo | The Ctrl+Z key event that the vendored box sends before `undo` does nothing in this editor. The body calls `execCommand("undo")` and `("redo")` directly. |
+| Edit landing | A one-character delete and insert at every index of the reply body: plain compose 0 failures of 315 x 2, HTML compose 5 failures, all at the end of the quote (the phantom line below). Each restored with 1 undo step. |
+| Index map | Boundary to DOM point to boundary and boundary to selection to boundary: 0 mismatches over a reply, `<br>`, `<p>`, `<div>`, `<ul>`, an `<img>` (one U+FFFC), runs of `&nbsp;`, `pre.moz-signature`, a 200-character unwrapped line, tabs and trailing blanks. One index has no DOM point in HTML compose: 84 of 85 in the fixture reply. |
+| Phantom line (HTML) | `pre.moz-quote-pre` ends in a "\n" that the editor draws as no line. The flat text counts it, so the last quoted line is followed by a line with no cursor position. The body box leaves that character out of its text and maps the indexes around it. |
+| `insertParagraph` in a reply quote | Plain compose: the quote is `span[_moz_quote]` with a literal `> ` per line. Splitting it makes a second span with no `> ` prefix and a standalone `<br>` between: mid-line the flat text gets 3 newlines where vim expects 1, and at the end of the last quoted line it gets the 1 expected. HTML compose: the quote is `blockquote[type=cite] > pre.moz-quote-pre`; a split makes two blockquotes with a bare `<br>` between, 3 newlines instead of 1 mid-line, and 3 more than before at the end of the last quoted line. A multi-line `insertText` in a quote puts the later lines outside it (3 undo steps). One undo step always restores it exactly (HTML restored byte for byte). |
+| Multi-block deletes (HTML) | A range delete across blocks often ends with one "\n" more or fewer than the flat text predicts: of every pair of line boundaries 109 of 378 differed (plain compose 7 of 66, all touching the quote). Line start to next line start (`dd`-shaped) differed 12 times, mostly crossing `p` into `li`, `pre` or a list, and around empty `<p><br></p>` lines. The text is never lost, only the line count differs. |
+| Draft flag | A body `execCommand` edit sets `editor.documentModified` and `gMsgCompose.bodyModified` to true, like a typed key (measured side by side). `gContentChanged` stays false for both. The autosave timer exists (300000 ms). |
+| Subject and address inputs | `document.execCommand` `insertText`, `delete`, `undo` and `redo` work on the XUL document for `#msgSubject` and `#toAddrInput`. A subject edit sets `gContentChanged`. |
+| `getCaretVisible()` | Does not exist on the selection controller. `caretVisible` is true. |
+
+### What the e2e pieces measured on the real window
+
+- A reply in plain text reads `On <date>, <name> wrote:`, then `> ` lines, two blank lines, `-- `, and the signature. With vim started in the body (Alt+N from the compose normal mode, or Escape with `vim_on_escape` on), `gg dw` deletes the first word and `u` restores the text exactly (in HTML compose the markup too), Ctrl+R redoes it, and `x` on the first quoted line takes the `>` in plain text and the first letter in HTML.
+- `o` on a quoted line gives an empty line and the caret in it in both formats, with the status text "The field changed the edit" (the editor's result is not the text vim expected). The host starts typing there, so the text that follows types. One `u` after the typed text undoes the whole of it in these runs.
+- Ctrl+Z in vim normal mode is Thunderbird's own undo (a chord that vim leaves alone) and restores the text. The next `x` deletes the character at the caret the editor left, and `u` restores the text, so no state is stale after an undo from outside.
+- Switching the open compose window between plain text and HTML replaces the body document. The next vim key edits the new document.
+
+### Keypress time in a long reply
+
+A reply to a message of 5,000 lines (a quote of 5,000 lines), measured in the app by timing `press` of the module around one key (a temporary `console.warn`, not shipped).
+
+| Key (in a 5,000-line reply) | Plain-text compose | HTML compose |
+| --- | --- | --- |
+| A motion (`G`, `k`, the first `g`) | 0.5 to 2 ms | 0.5 to 2 ms |
+| The first key that reads the text (`gg`, the model is built) | 86 ms (both apps) | 20 ms |
+| `x`, `dw`, `dd` and `u` (an edit, and the text read again after it) | 52 to 67 ms (Betterbird), 52 to 56 ms (Thunderbird) | 12 to 38 ms (Betterbird), 12 to 23 ms (Thunderbird) |
+
+The time is the synchronous time of the module's key handler, `ChromeUtils.now()` before and after, measured alone on the machine with nothing else running (the e2e pieces `field_vim_long_txt` and `field_vim_long_html`, run with `E2E_CONSOLE=1`). The cost is the rebuild of the text model after an edit: plain-text compose has about 5,000 text nodes and `<br>` elements to walk, HTML compose one text node in a `pre`. Keys that change no text cost almost nothing, since the model is kept until the document mutates. Both are well under a frame of lag a person notices on a key press; typing in the body in VIM [I] never reaches the module.
