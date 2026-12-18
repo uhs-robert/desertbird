@@ -80,6 +80,7 @@ export const area_rules = [
   { globs: ["src/background/{commands,handlers}/followup.ts", "src/background/{followup_presets,followup_store}.ts"], areas: ["followup"] },
   // The insert code is shared by quick reply and the bridge draft frame.
   { globs: ["src/background/compose_insert.ts"], areas: ["quick_reply", "compose", "bridge"] },
+  { globs: ["src/background/compose_plain_split.ts"], areas: ["compose", "bridge"] },
   { globs: ["src/background/{commands,handlers}/quick_reply.ts", "src/background/quick_reply_store.ts"], areas: ["quick_reply", "compose"] },
   { globs: ["src/background/{commands,handlers}/compose.ts", "src/background/{compose_markdown,external_editor,native_permission}.ts", "src/content/compose_{edit_key,keys}.ts", "src/background/commands/account_param.ts", "src/background/handlers/{account_choice,identity}.ts"], areas: ["compose"] },
   // The first display of a folder waits through loading.ts, for the folder and view handlers.
