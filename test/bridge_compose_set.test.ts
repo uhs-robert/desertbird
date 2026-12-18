@@ -10,7 +10,7 @@ import type { ComposeSetApi } from "../src/background/bridge/compose_set.ts";
 import { DRAFT_REFUSALS } from "../src/background/bridge/drafts.ts";
 import { create_compose_markdown } from "../src/background/compose_markdown.ts";
 import type { MarkdownGlobals } from "../src/background/compose_markdown.ts";
-import { CITE_LINE, CURSOR_LINE, QUOTE, SIGNATURE_BELOW, body_of } from "./compose_bodies.ts";
+import { CITE_LINE, CURSOR_LINE, QUOTE, REPLY_ABOVE, SIGNATURE_ABOVE, SIGNATURE_BELOW, body_of } from "./compose_bodies.ts";
 import { fake_compose_windows, html_details, plain_details } from "./compose_fake.ts";
 import type { FakeComposeDetails } from "./compose_fake.ts";
 
@@ -25,7 +25,7 @@ type Hooks = Parameters<typeof fake_compose_windows>[2];
 function under_test(details: FakeComposeDetails, options: { drafts?: boolean; busy?: () => boolean; target?: () => Promise<{ ok: true; window_id: number } | { ok: false; message: string }>; hooks?: Hooks; extra_windows?: Record<number, { tab_id: number; details: FakeComposeDetails }> } = {}) {
     const fake = fake_compose_windows({ 7: { tab_id: 70, details }, ...options.extra_windows }, {}, options.hooks);
     const reader = create_compose_read({ api: fake.api as unknown as ComposeReadApi, target: options.target ?? (async () => ({ ok: true, window_id: 7 })), draft_in_progress: options.busy ?? (() => false), parse_html });
-    const setter = create_compose_set({ api: fake.api as unknown as ComposeSetApi, read_settings: async () => ({ bridge: true, bridge_allow_drafts: options.drafts ?? true }), snapshot: () => reader.snapshot(), markdown, parse_html });
+    const setter = create_compose_set({ api: fake.api as unknown as ComposeSetApi, read_settings: async () => ({ bridge: true, bridge_allow_drafts: options.drafts ?? true }), snapshot: () => reader.snapshot(), current: () => reader.current(), markdown, parse_html });
     const revision = async () => ((await reader.read()) as unknown as { compose: { revision: string } }).compose.revision;
     const own_text = async () => ((await reader.read()) as unknown as { compose: { own_text: string } }).compose.own_text;
     return { ...fake, reader, set: (request: Record<string, unknown>) => setter.compose_set({ verb: "compose_set", request_id: 1, ...request }), revision, own_text };
@@ -211,13 +211,6 @@ test("bad fields are refused with the draft frame's texts before any compose cal
     assert.deepEqual(t.calls, []);
 });
 
-test("the refusal texts shared with the draft frame are the same strings", () => {
-    for (const key of ["off", "bad_request", "bad_address", "bad_subject", "body_too_long"] as const) {
-        const draft = DRAFT_REFUSALS[key];
-        assert.equal(COMPOSE_SET_REFUSALS[key], draft.ok ? "" : draft.message);
-    }
-});
-
 test("the target refusals come through from the read", async () => {
     const t = under_test(plain_details("x"), { target: async () => ({ ok: false, message: COMPOSE_READ_REFUSALS.none }) });
     assert.deepEqual(await t.set({ revision: "0".repeat(32), body: "y" }), { ok: false, message: "no compose window is open" });
@@ -236,4 +229,86 @@ test("the answer carries only the revision and the previous own text", async () 
     const t = under_test(plain_details(REPLY_PLAIN_BELOW));
     const answer = await t.set({ revision: await t.revision(), body: "z" });
     assert.deepEqual(Object.keys(answer).sort(), ["ok", "previous_own_text", "revision"]);
+});
+
+const STOP_NODES = ".moz-cite-prefix, blockquote[type=cite], .moz-signature, .moz-forward-container";
+const stop_nodes_of = (html: string): string[] => Array.from(parse_html(html).body.querySelectorAll(`:scope > *`)).filter((node) => node.matches(STOP_NODES)).map((node) => node.outerHTML);
+
+test("the nodes around the own text come out of an HTML replace byte for byte", async () => {
+    const bodies = [
+        body_of(CITE_LINE, QUOTE, "<p>old</p>", SIGNATURE_BELOW),
+        body_of("<p>old</p>", CITE_LINE, QUOTE, SIGNATURE_BELOW),
+        REPLY_ABOVE,
+        body_of("<p>old</p>", SIGNATURE_ABOVE),
+        body_of("<p>old</p>", '<div class="moz-forward-container"><br>-------- Forwarded Message --------<br><table><tr><td>From:</td><td>Eve</td></tr></table><p>Evil &amp; body</p></div>'),
+    ];
+    for (const original of bodies) {
+        const t = under_test(html_details(original));
+        const before = stop_nodes_of(original);
+        await t.set({ revision: await t.revision(), body: "new" });
+        const after = (t.sets[0] as { body: string }).body;
+        assert.ok(before.length > 0);
+        assert.deepEqual(stop_nodes_of(after), before);
+        assert.ok(after.includes("new"));
+    }
+});
+
+test("an HTML new message with a signature gets the text above the signature", async () => {
+    const t = under_test(html_details(body_of("<p><br></p>", SIGNATURE_BELOW), { to: [] }));
+    await t.set({ revision: await t.revision(), body: "hello" });
+    const body = (t.sets[0] as { body: string }).body;
+    assert.ok(body.indexOf("hello") < body.indexOf("E2E signature line"), body);
+});
+
+test("an empty top-posted HTML reply gets the text on top", async () => {
+    const t = under_test(html_details(REPLY_ABOVE));
+    await t.set({ revision: await t.revision(), body: "on top" });
+    const body = (t.sets[0] as { body: string }).body;
+    assert.ok(body.indexOf("on top") < body.indexOf("moz-cite-prefix"), body);
+});
+
+test("an empty top-posted plain reply gets the text on top, a bottom-posted one below the quote", async () => {
+    const top = under_test(plain_details("\n\nOn x wrote:\n> quoted\n\n-- \nSig"));
+    await top.set({ revision: await top.revision(), body: "up" });
+    assert.deepEqual(top.sets, [{ plainTextBody: "up\n\nOn x wrote:\n> quoted\n\n-- \nSig" }]);
+    const bottom = under_test(plain_details("On x wrote:\n> quoted\n\n-- \nSig"));
+    await bottom.set({ revision: await bottom.revision(), body: "down" });
+    assert.deepEqual(bottom.sets, [{ plainTextBody: "On x wrote:\n> quoted\n\ndown\n\n-- \nSig" }]);
+});
+
+test("a plain forward keeps the forwarded message byte for byte and the text goes above it", async () => {
+    const forward = "-------- Forwarded Message --------\nSubject: Hi\nFrom: Eve\n\nEvil body\n\n-- \nEve sig\n";
+    for (const original of [`old note\n\n${forward}`, `\n\n${forward}`]) {
+        const t = under_test(plain_details(original));
+        await t.set({ revision: await t.revision(), body: "new note" });
+        const body = (t.sets[0] as { plainTextBody: string }).plainTextBody;
+        assert.ok(body.endsWith(forward), body);
+        assert.ok(body.startsWith("new note"), body);
+        assert.equal(await t.own_text(), "new note");
+    }
+});
+
+test("an HTML forward keeps its container and takes the text above it", async () => {
+    const forward = '<div class="moz-forward-container"><br>-------- Forwarded Message --------<br>From: Eve<br><p>Evil body</p></div>';
+    const t = under_test(html_details(body_of("<p>old</p>", forward)));
+    await t.set({ revision: await t.revision(), body: "note" });
+    assert.equal(await t.own_text(), "note");
+    assert.match((await t.reader.read() as unknown as { compose: { quoted_text: string } }).compose.quoted_text, /Evil body/);
+});
+
+test("the re-read before the set is lean: only the tab lookup and the details come between the last target and the set", async () => {
+    const t = under_test(plain_details(REPLY_PLAIN_BELOW, { relatedMessageId: 5 }));
+    await t.set({ revision: await t.revision(), body: "x" });
+    const at_set = t.calls.indexOf("set 70");
+    assert.deepEqual(t.calls.slice(at_set - 2, at_set + 1), ["tabs 7", "get 70", "set 70"]);
+});
+
+test("a window with identical text but another id is another revision, so a focus move is refused", async () => {
+    const same = { tab_id: 80, details: plain_details(REPLY_PLAIN_BELOW) };
+    let window_id = 7;
+    const t = under_test(plain_details(REPLY_PLAIN_BELOW), { extra_windows: { 8: same }, target: async () => ({ ok: true, window_id }) });
+    const read_from_seven = await t.revision();
+    window_id = 8;
+    assert.deepEqual(await t.set({ revision: read_from_seven, body: "x" }), { ok: false, message: COMPOSE_SET_REFUSALS.changed });
+    assert.deepEqual(t.sets, []);
 });

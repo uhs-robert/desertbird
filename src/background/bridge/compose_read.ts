@@ -66,10 +66,10 @@ const deny = (message: string) => ({ ok: false as const, message });
 // A recipient of a mailing list or a contact id is an object, not an address, and has no text to show.
 const addresses_of = (entries: unknown[] | undefined): string[] => (entries ?? []).filter((entry): entry is string => typeof entry === "string").slice(0, MAX_RECIPIENTS).map(clean_line);
 
-/** A hash of everything a later replace must still find unchanged: the recipients, the subject, the format and the body as Thunderbird holds it. */
-export async function revision_of_details(details: ComposeDetails): Promise<string> {
+/** A hash of everything a later replace must still find unchanged: the window and tab it was read from (so a focus move to a window with identical text is a change), the recipients, the subject, the format and the body as Thunderbird holds it. */
+export async function revision_of_details(details: ComposeDetails, window_id: number, tab_id: number): Promise<string> {
     const is_html = details.isPlainText === false;
-    const parts = [details.to, details.cc, details.subject, is_html, is_html ? details.body : details.plainTextBody];
+    const parts = [window_id, tab_id, details.to, details.cc, details.subject, is_html, is_html ? details.body : details.plainTextBody];
     const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(parts)));
     return Array.from(new Uint8Array(digest).slice(0, 16), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
@@ -124,7 +124,7 @@ export function create_compose_read(deps: ComposeReadDeps) {
                 if (split === undefined) return deny(COMPOSE_READ_REFUSALS.both_sides);
                 [own_raw, rest_raw] = [split.own, rest_of(split)];
             }
-            return { ok: true, window_id: target.window_id, tab_id, details, own_raw, rest_raw, revision: await revision_of_details(details) };
+            return { ok: true, window_id: target.window_id, tab_id, details, own_raw, rest_raw, revision: await revision_of_details(details, target.window_id, tab_id) };
         } catch {
             return deny(COMPOSE_READ_REFUSALS.unreadable);
         }
@@ -155,5 +155,20 @@ export function create_compose_read(deps: ComposeReadDeps) {
         };
     }
 
-    return { read, snapshot };
+    /** The revision of the window the target picks now, with nothing else between the read of its details and the answer: no encryption check and no conversion. The write calls it just before it sets. */
+    async function current(): Promise<{ ok: true; window_id: number; tab_id: number; revision: string } | { ok: false; message: string }> {
+        if (deps.draft_in_progress()) return deny(COMPOSE_READ_REFUSALS.busy);
+        const target = await deps.target();
+        if (!target.ok) return deny(target.message);
+        if (deps.draft_in_progress()) return deny(COMPOSE_READ_REFUSALS.busy);
+        try {
+            const tab_id = (await api.tabs.query({ windowId: target.window_id }))[0]?.id;
+            if (tab_id === undefined) return deny(COMPOSE_READ_REFUSALS.unreadable);
+            return { ok: true, window_id: target.window_id, tab_id, revision: await revision_of_details(await api.compose.getComposeDetails(tab_id), target.window_id, tab_id) };
+        } catch {
+            return deny(COMPOSE_READ_REFUSALS.unreadable);
+        }
+    }
+
+    return { read, snapshot, current };
 }

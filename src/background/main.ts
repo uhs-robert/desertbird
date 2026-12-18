@@ -434,6 +434,7 @@ const bridge_compose_set = create_compose_set({
     api: messenger as unknown as ComposeSetApi,
     read_settings: async () => (await config_store.read()).settings,
     snapshot: () => bridge_compose_read.snapshot(),
+    current: () => bridge_compose_read.current(),
     markdown: compose_markdown,
     parse_html: (html) => new DOMParser().parseFromString(html, "text/html"),
 });
