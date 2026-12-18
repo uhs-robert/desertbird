@@ -15,7 +15,7 @@ export interface FakeComposeDetails {
     plainTextBody: string;
 }
 
-export function fake_compose_windows(windows: Record<number, { tab_id: number; details: FakeComposeDetails }>, messages: Record<number, object> = {}, hooks: { before_get?: (count: number) => void; fail_set?: boolean; before_set?: () => void } = {}) {
+export function fake_compose_windows(windows: Record<number, { tab_id: number; details: FakeComposeDetails }>, messages: Record<number, object> = {}, hooks: { before_get?: (count: number) => void; fail_set?: boolean; before_set?: () => void; signature?: string } = {}) {
     const calls: string[] = [];
     const sets: object[] = [];
     let gets = 0;
@@ -43,7 +43,7 @@ export function fake_compose_windows(windows: Record<number, { tab_id: number; d
             },
         },
         messages: { getFull: async (id: number) => (calls.push(`getFull ${id}`), messages[id] ?? { contentType: "message/rfc822", parts: [{ contentType: "text/plain", body: "x" }] }) },
-        identities: { get: async (id: string) => (calls.push(`identity ${id}`), id === "id1" ? { email: "me@work.example" } : undefined) },
+        identities: { get: async (id: string) => (calls.push(`identity ${id}`), id === "id1" ? { email: "me@work.example", ...(hooks.signature !== undefined && { signature: hooks.signature, signatureIsPlainText: true }) } : undefined) },
         tabs: { query: async ({ windowId }: { windowId: number }) => (calls.push(`tabs ${windowId}`), windows[windowId] === undefined ? [] : [{ id: windows[windowId].tab_id }]) },
         // Like the real converter it parses the HTML, so an entity comes back as its character and an unescaped tag is lost.
         messengerUtilities: {
