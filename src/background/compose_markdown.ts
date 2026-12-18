@@ -168,8 +168,16 @@ export function create_compose_markdown(globals: MarkdownGlobals): ComposeMarkdo
     const parse = (html: string): Document => new globals.DOMParser().parseFromString(html, "text/html");
     let turndown: Turndown | undefined;
     let marked: MarkedInstance | undefined;
+    // `nodes_of` needs only `marked`, so a draft never builds a `turndown` it would not use.
+    const marked_instance = (): MarkedInstance => {
+        if (globals.marked === undefined) throw new RuntimeRefusal(LIBRARIES_MISSING_TEXT);
+        // GFM links a bare web or mail address. It matches the escaped text `turndown` wrote (`a\_b`) before the escape is undone, which breaks the address. With this tokenizer off, a bare address stays text, as it was in the draft. `undefined` and not `false`, since `false` falls back to the built-in tokenizer.
+        marked ??= new globals.marked.Marked({ async: false, gfm: true }).use({ tokenizer: { url: () => undefined } });
+        return marked;
+    };
     const libraries = (): { turndown: Turndown; marked: MarkedInstance } => {
-        if (globals.TurndownService === undefined || globals.marked === undefined) throw new RuntimeRefusal(LIBRARIES_MISSING_TEXT);
+        const marked = marked_instance();
+        if (globals.TurndownService === undefined) throw new RuntimeRefusal(LIBRARIES_MISSING_TEXT);
         if (turndown === undefined) {
             const service = new globals.TurndownService({ headingStyle: "atx", codeBlockStyle: "fenced", bulletListMarker: "-", emDelimiter: "*" });
             const escape_markdown = service.escape.bind(service);
@@ -179,8 +187,6 @@ export function create_compose_markdown(globals: MarkdownGlobals): ComposeMarkdo
             service.keep(["table", "u", "s", "del"]);
             turndown = service;
         }
-        // GFM links a bare web or mail address. It matches the escaped text `turndown` wrote (`a\_b`) before the escape is undone, which breaks the address. With this tokenizer off, a bare address stays text, as it was in the draft. `undefined` and not `false`, since `false` falls back to the built-in tokenizer.
-        marked ??= new globals.marked.Marked({ async: false, gfm: true }).use({ tokenizer: { url: () => undefined } });
         return { turndown, marked };
     };
 
@@ -214,7 +220,7 @@ export function create_compose_markdown(globals: MarkdownGlobals): ComposeMarkdo
             return serialize(document);
         },
         nodes_of(markdown, target) {
-            const { marked } = libraries();
+            const marked = marked_instance();
             // No stored mail part is kept: a draft body held none.
             return trimmed(Array.from(parse(marked.parse(markdown)).body.childNodes).flatMap((node) => sanitized_copy(node, target, new Set())));
         },

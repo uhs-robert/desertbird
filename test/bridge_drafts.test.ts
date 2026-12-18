@@ -409,16 +409,45 @@ test("format markdown above the quote of an HTML reply", async () => {
     assert.ok(body.indexOf("<strong>hi</strong>") < body.indexOf("moz-cite-prefix"));
 });
 
-test("format markdown strips script, event attributes and javascript: links but keeps the text", async () => {
+test("format markdown strips script, handlers, styles and unsafe links but keeps the elements and text", async () => {
     const { draft, calls } = drafts_under_test({ html: true });
-    const body = '<script>alert(1)</script>x <img src="https://e.example/a.png" onerror="alert(1)"> [bad](javascript:alert(1)) <a href="java\tscript:alert(2)" onclick="y">k</a> <iframe src="https://e.example"></iframe> <b style="x:y">z</b>';
+    const body = [
+        "<script>alert(1)</script>x",
+        '<img src="https://e.example/a.png" onerror="alert(1)">',
+        "[bad](javascript:alert(1)) [data](data:text/html,<b>x</b>)",
+        '<a href="java\tscript:alert(2)" onclick="y">k</a>',
+        '<a href="https://e.example/ok" onclick="y">kept</a>',
+        '<iframe src="https://e.example"></iframe> <b style="x:y">z</b>',
+        '<form action="https://e.example"><input name="n"><button>go</button></form>',
+        "<style>p{color:red}</style><svg><circle/></svg><math><mi>q</mi></math>",
+    ].join("\n\n");
     await draft({ ...GOOD, body, format: "markdown" });
     const html = set_details(calls).body!;
     const document = new JSDOM(html).window.document;
-    for (const selector of ["script", "iframe", "[onerror]", "[onclick]", "[style]"]) assert.equal(document.querySelector(selector), null, selector);
-    assert.ok(![...document.querySelectorAll("a")].some((link) => /script/i.test(link.getAttribute("href") ?? "")));
-    assert.ok(!html.includes("alert(1)</script>"));
-    assert.ok(document.body.textContent!.includes("bad") && document.body.textContent!.includes("z"));
+    for (const selector of ["script", "iframe", "form", "input", "button", "style", "svg", "math", "[onerror]", "[onclick]", "[style]"]) assert.equal(document.querySelector(selector), null, selector);
+    assert.equal(document.querySelector("img")!.getAttribute("src"), "https://e.example/a.png", "the image stays and its handler goes");
+    assert.equal(document.querySelector('a[href="https://e.example/ok"]')!.textContent, "kept");
+    assert.ok(![...document.querySelectorAll("a")].some((link) => /script|data:/i.test(link.getAttribute("href") ?? "")));
+    assert.ok(!html.includes("alert(1)</script>") && !html.includes("p{color"));
+    for (const text of ["bad", "data", "k", "z"]) assert.ok(document.body.textContent!.includes(text), text);
+});
+
+test("format markdown keeps a remote https image, as the external editor does", async () => {
+    const { draft, calls } = drafts_under_test({ html: true });
+    await draft({ ...GOOD, body: "![logo](https://example.org/p.png)", format: "markdown" });
+    const image = new JSDOM(set_details(calls).body!).window.document.querySelector("img");
+    assert.equal(image?.getAttribute("src"), "https://example.org/p.png");
+    assert.equal(image?.getAttribute("alt"), "logo");
+});
+
+test("format markdown does not link a link twice, and keeps a bare address in a code block as text", async () => {
+    const { draft, calls } = drafts_under_test({ html: true });
+    await draft({ ...GOOD, body: "[https://example.org/a](https://example.org/a) and <https://example.org/b>\n\n```\nhttps://example.org/c\n```", format: "markdown" });
+    const document = new JSDOM(set_details(calls).body!).window.document;
+    assert.deepEqual([...document.querySelectorAll("a")].map((link) => link.getAttribute("href")), ["https://example.org/a", "https://example.org/b"]);
+    assert.equal(document.querySelector("a a"), null);
+    assert.equal(document.querySelector("pre")!.textContent!.trim(), "https://example.org/c");
+    assert.equal(document.querySelector("pre a"), null);
 });
 
 test("format markdown keeps a bare address inside code as text", async () => {
