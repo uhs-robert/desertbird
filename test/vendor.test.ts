@@ -14,6 +14,13 @@ import { compile_keymap } from "../vendor/desertfox/keys/compiler.ts";
 import { clock_angles } from "../vendor/desertfox/newtab/clock.ts";
 import { digital_parts } from "../vendor/desertfox/newtab/digital_clock.ts";
 import { draw_tile } from "../vendor/desertfox/newtab/tile.ts";
+// Nothing else imports the vim code yet, so these put it under tsc.
+import "../vendor/desertfox/vim_session/session.ts";
+import "../vendor/desertfox/vim_rich/box.ts";
+import "../vendor/desertfox/vim_rich/text.ts";
+import "../vendor/desertfox/vim_edit/index.ts";
+import "../vendor/desertfox/vim_edit/block.ts";
+import "../vendor/desertfox/text_object.ts";
 
 const vendor_dir = join(import.meta.dirname, "..", "vendor", "desertfox");
 const vendor_notes = readFileSync(join(vendor_dir, "VENDOR.md"), "utf8");
