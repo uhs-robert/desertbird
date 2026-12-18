@@ -10,7 +10,7 @@ import type { PerSiteName, Settings } from "./settings_table.ts";
 
 export const COMPILED_KEYMAP_STORAGE_KEY = "desertfox_compiled_keymap";
 
-export const COMPILED_KEYMAP_VERSION = 19;
+export const COMPILED_KEYMAP_VERSION = 20;
 
 // One step of a binding. The side that runs it and the count rule are resolved at compile time.
 export type LeafStep = {
@@ -122,6 +122,8 @@ export type CompiledKeymap = {
   which_key_border?: WhichKeyBorder;
   // Set to false only when `layout_fallback` is off. Absent means on.
   layout_fallback?: false;
+  // How long a held insert sequence waits before its keys type. Absent when the `timeout` setting is off.
+  timeoutlen?: number;
 };
 
 // What the background sends a page: the keymap without `site_rules`, its normal tree already trimmed when the page's rule lists keys.
@@ -131,7 +133,7 @@ export const is_freed = ({ tokens, invert }: PageFrees, token: string): boolean 
 // `insert` is set while a manual insert mode (`i`) holds the tab, so a frame that loads late joins it. `recording` is the register a macro is being recorded into. The tree then holds `macro.stop` where the record key was, and the badge says so.
 // The per-site settings that act inside one frame, so each frame resolves them against its own address.
 // The page keymap reply carries only the ones content.js needs. The hints bundle asks for the hint selectors itself (`read_hint_selectors`), so content.js does not grow.
-export const PAGE_REPLY_SITE_SETTINGS = ["blur_on_load", "focus_on_load", "editable_add", "editable_remove", "editable_remove_unsized", "escape_to_page", "scroll_selector"] as const satisfies readonly PerSiteName[];
+export const PAGE_REPLY_SITE_SETTINGS = ["blur_on_load", "focus_on_load", "editable_add", "editable_remove", "editable_remove_unsized", "escape_to_page", "vim_on_escape", "scroll_selector"] as const satisfies readonly PerSiteName[];
 export const HINT_SITE_SETTINGS = ["hint_add", "hint_remove"] as const satisfies readonly PerSiteName[];
 // The page, hints and background copy paths ask for the strip rule (`read_strip_patterns`).
 export const STRIP_SITE_SETTINGS = ["strip_tracking"] as const satisfies readonly PerSiteName[];
@@ -140,7 +142,7 @@ export const QUALITY_SITE_SETTINGS = ["media_quality"] as const satisfies readon
 // Resolved by the background for the frame that holds the list. Content.js never reads it.
 export const ITEM_SELECT_SITE_SETTINGS = ["item_select"] as const satisfies readonly PerSiteName[];
 // A literal, not a spread of the lists: the bundler keeps an unused spread in content.js.
-export const FRAME_SITE_SETTINGS = ["blur_on_load", "focus_on_load", "editable_add", "editable_remove", "editable_remove_unsized", "escape_to_page", "scroll_selector", "hint_add", "hint_remove", "media_quality", "strip_tracking", "item_select"] as const satisfies readonly [...typeof PAGE_REPLY_SITE_SETTINGS, ...typeof HINT_SITE_SETTINGS, ...typeof QUALITY_SITE_SETTINGS, ...typeof STRIP_SITE_SETTINGS, ...typeof ITEM_SELECT_SITE_SETTINGS];
+export const FRAME_SITE_SETTINGS = ["blur_on_load", "focus_on_load", "editable_add", "editable_remove", "editable_remove_unsized", "escape_to_page", "vim_on_escape", "scroll_selector", "hint_add", "hint_remove", "media_quality", "strip_tracking", "item_select"] as const satisfies readonly [...typeof PAGE_REPLY_SITE_SETTINGS, ...typeof HINT_SITE_SETTINGS, ...typeof QUALITY_SITE_SETTINGS, ...typeof STRIP_SITE_SETTINGS, ...typeof ITEM_SELECT_SITE_SETTINGS];
 export type FrameSiteName = (typeof FRAME_SITE_SETTINGS)[number];
 export type FrameSiteValues<Name extends FrameSiteName = FrameSiteName> = Partial<Pick<Settings, Name>>;
 

@@ -29,6 +29,7 @@ body[data-placement="center"] .desertfox-cmdline { border: 2px solid var(--deser
 .desertfox-cmdline-list .desertfox-cmdline-selected { box-shadow: inset 3px 0 0 var(--desertfox-secondary); }
 .desertfox-cmdline-error .desertfox-cmdline-note { color: var(--desertfox-error); }
 .desertfox-cmdline-row { background: var(--desertfox-bg-mantle, #141c24); }
+.desertfox-cmdline-vim { color: var(--desertfox-primary); font-weight: bold; }
 .desertfox-cmdline-prompt { color: var(--desertfox-secondary); font-weight: bold; }
 .desertfox-cmdline-prompt-colon { color: var(--desertfox-primary); font-weight: normal; }
 .desertfox-cmdline-status { color: var(--desertfox-fg-dim); }

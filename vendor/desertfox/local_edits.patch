@@ -1,8 +1,8 @@
 diff --git a/vendor/desertfox/command.ts b/vendor/desertfox/command.ts
-index 9846ab6..84833b8 100644
+index 3e1d527..2f46a26 100644
 --- a/vendor/desertfox/command.ts
 +++ b/vendor/desertfox/command.ts
-@@ -28,7 +28,7 @@ export const SCROLL_TO_DEFAULT_AXIS = "y";
+@@ -33,7 +33,7 @@ export const SCROLL_TO_DEFAULT_AXIS = "y";
  const CARET_MODES: readonly Mode[] = ["caret", "visual", "visual_line"];
  export const is_caret_mode = (mode: Mode): boolean => CARET_MODES.includes(mode);
  
@@ -11,7 +11,7 @@ index 9846ab6..84833b8 100644
  
  export type ContextSourceName = "current_url" | "selection" | "clipboard" | "bookmark_title" | "search_query";
  
-@@ -51,7 +51,7 @@ export type ParamDefault = ParamValue | ContextSource | readonly (DefaultArm | P
+@@ -56,7 +56,7 @@ export type ParamDefault = ParamValue | ContextSource | readonly (DefaultArm | P
  
  // Value lists filled at run time from the user's config or from Firefox. `tabs`, `bookmarks`, `history`, `windows`, `headings`, `sessions`, `registers`, `folders`, `marks`, `quickmarks`, `saved_quickmarks` and `groups` go on a string param and
  // only feed the completion list. The page asks the background for the first three (`complete_items`) and the host script for the headings, nobody checks a typed value against them.
@@ -20,7 +20,7 @@ index 9846ab6..84833b8 100644
  
  export type ParamDef = {
    name: string;
-@@ -101,8 +101,8 @@ export type CountBehavior =
+@@ -106,8 +106,8 @@ export type CountBehavior =
    | "ignore" // drop the count
    | { param: string }; // fill this param with the count
  
@@ -31,7 +31,7 @@ index 9846ab6..84833b8 100644
  
  export type CommandContext = {
    tab_id: number | undefined;
-@@ -176,7 +176,7 @@ export type BackgroundCommandDef = CommandCommon & { runs_in: "background"; run:
+@@ -185,7 +185,7 @@ export type BackgroundCommandDef = CommandCommon & { runs_in: "background"; run:
  
  // The code of a content command lives in the page: `content_handlers` in the content script, or a lazy bundle named by `bundle`. The definition holds no `run`.
  export type ContentCommandDef = CommandCommon & {
@@ -41,7 +41,7 @@ index 9846ab6..84833b8 100644
    bundle?: BundleName;
    run?: undefined;
 diff --git a/vendor/desertfox/find_match.ts b/vendor/desertfox/find_match.ts
-index a988878..a5cb6b1 100644
+index ab4a153..c74cdf8 100644
 --- a/vendor/desertfox/find_match.ts
 +++ b/vendor/desertfox/find_match.ts
 @@ -1,6 +1,3 @@
@@ -123,7 +123,7 @@ index a988878..a5cb6b1 100644
  export function nearest_match(from: number[], start: number, direction: Direction): { index: number; wrapped: boolean } | undefined {
    if (from.length === 0) return undefined;
 diff --git a/vendor/desertfox/registry/define.ts b/vendor/desertfox/registry/define.ts
-index 5ff5ac6..62bc67e 100644
+index fc0cc8e..4c2c087 100644
 --- a/vendor/desertfox/registry/define.ts
 +++ b/vendor/desertfox/registry/define.ts
 @@ -262,7 +262,7 @@ function check_param_shape(param: ParamDef, at: string, fail: Fail): void {
@@ -149,6 +149,7 @@ index 5ff5ac6..62bc67e 100644
    if (typeof input.count === "object" && !find_param(input, input.count.param)) {
      fail("count", `names "${input.count.param}", which is not a param`);
 diff --git a/vendor/desertfox/dom.ts b/vendor/desertfox/dom.ts
+index bebb266..667f48c 100644
 --- a/vendor/desertfox/dom.ts
 +++ b/vendor/desertfox/dom.ts
 @@ -1,10 +1,10 @@
@@ -177,3 +178,63 @@ index 0d80175..ee0a50e 100644
  
  const letter_tile = (host: string): HTMLElement => {
    const tile = document.createElement("span");
+diff --git a/vendor/desertfox/ui_styles/terminal/cmdline.css b/vendor/desertfox/ui_styles/terminal/cmdline.css
+index 8a33f54..0205fac 100644
+--- a/vendor/desertfox/ui_styles/terminal/cmdline.css
++++ b/vendor/desertfox/ui_styles/terminal/cmdline.css
+@@ -1,4 +1,4 @@
+-/* The flat terminal look of the command line page: a crust-colored square pane, muted keys and metadata, an accent in `secondary` and a selected row drawn with a `>` and no fill. It sets no position or layout, and the top line stays as the placement piece leaves it. */
++/* The flat terminal look of the command line page: a crust-colored square pane, muted keys and metadata, an accent in `secondary` and a selected row drawn as a dotted `secondary` outline with no fill. It sets no position or layout, and the top line stays as the placement piece leaves it. */
+ 
+ /* The defaults sit on an inner element, like every DesertFox surface. */
+ .desertfox-cmdline {
+@@ -32,13 +32,8 @@
+ .desertfox-cmdline-status { color: var(--desertfox-fg-dim); }
+ .desertfox-cmdline-status-ok { color: var(--desertfox-ok); }
+ .desertfox-cmdline-status-warn { color: var(--desertfox-warn); }
+-/* Every row keeps a left gutter that fits the marker (.25rem in, then two characters for `>+`), so the marker never overlaps the first cell. */
+-.desertfox-cmdline-row, .desertfox-cmdline-item, .desertfox-cmdline-note { padding-left: calc(.25rem + 2ch); }
+-/* No fill and no outline: the selected row has bright text and a > in its left padding. */
+-:where(.desertfox-cmdline-selected) { position: relative; background: transparent; color: var(--desertfox-fg-core); }
+-:where(.desertfox-cmdline-selected)::before { content: ">"; position: absolute; left: .25rem; color: var(--desertfox-secondary); font-weight: bold; }
+-/* A tab row that is also marked draws both signs in the one marker. The leading :where() would lose to the structure sheet's marker rule, so the class pair after it adds the weight. */
+-:where(.desertfox-cmdline) .desertfox-cmdline-item-selected.desertfox-cmdline-selected::before { content: ">+"; }
++/* No fill: the selected row is a dotted outline in `secondary` with bright text. */
++:where(.desertfox-cmdline-selected) { background: transparent; color: var(--desertfox-fg-core); outline: 1px dotted var(--desertfox-secondary); outline-offset: -1px; }
+ .desertfox-cmdline-unavailable { opacity: .5; }
+ .desertfox-cmdline-item-discarded:not(.desertfox-cmdline-selected) .desertfox-cmdline-name { color: var(--desertfox-fg-dim); }
+ .desertfox-cmdline-tab-status { color: var(--desertfox-primary); }
+diff --git a/vendor/desertfox/ui_styles/terminal/panels.css b/vendor/desertfox/ui_styles/terminal/panels.css
+index 9df16c3..dd288d7 100644
+--- a/vendor/desertfox/ui_styles/terminal/panels.css
++++ b/vendor/desertfox/ui_styles/terminal/panels.css
+@@ -1,4 +1,4 @@
+-/* The flat terminal look of the in-page panels, such as which-key: a dark panel in a 1px frame whose top line is the `accent` role and whose other sides are `fg_muted` (the tmux inactive pane color), an uppercase bold title tag filled in `accent` on the top line, small outlined key boxes sized to their own key, plain labels, a dashed rule over a centered muted footer, a `>` on the selected which-key row and a dotted `secondary` outline on the selected item. No shadow, radius or motion. Faces are the system monospace faces, so the style bundles no font. */
++/* The flat terminal look of the in-page panels, such as which-key: a dark panel in a 1px frame whose top line is the `accent` role and whose other sides are `fg_muted` (the tmux inactive pane color), an uppercase bold title tag filled in `accent` on the top line, small outlined key boxes, plain labels, a dashed rule over a centered muted footer, and a dotted `secondary` outline on the selected item. No shadow, radius or motion. Faces are the system monospace faces, so the style bundles no font. */
+ 
+ /* which-key */
+ :where(.desertfox-whichkey) {
+@@ -8,8 +8,6 @@
+   --secondary: var(--desertfox-secondary, #f0e68c);
+   --muted: var(--desertfox-fg-muted, #4e6578);
+   --key-line: color-mix(in srgb, var(--muted) 55%, var(--bg));
+-  --key-min-width: 0;
+-  --key-slot-width: 6ch;
+   font: var(--desertfox-font, calc(14px * var(--desertfox-font-scale, 1)) var(--desertfox-font-family-mono, ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, "Liberation Mono", monospace));
+ }
+ :where(.desertfox-whichkey) .frame { background: linear-gradient(var(--accent) 0 1px, var(--muted) 0); padding: 1px; }
+@@ -19,11 +17,9 @@
+ :where(.desertfox-whichkey) .chip { background: var(--accent); color: var(--bg); font-weight: bold; text-transform: uppercase; letter-spacing: .18em; padding: 2px 8px; }
+ :where(.desertfox-whichkey) .muted { opacity: .5; }
+ :where(.desertfox-whichkey) .divider { background: none; border-top: 1px dashed var(--muted); height: 0; }
+-/* The selected row shows a > in a gutter that every row reserves, so the text never shifts. */
+-:where(.desertfox-whichkey) .row:not(.divider)::before { content: ""; flex: none; width: 2ch; color: var(--secondary); font-weight: bold; }
+-:where(.desertfox-whichkey) .row.current::before { content: ">"; }
+-/* A key is a small square box with muted text and no fill, as wide as its own key: a letter is narrow and SPACE is wide. The structure sheet's minimum width is zeroed above, and the padding sets the room around the text. Every box sits in a slot of one shared width, so the labels start in one column unless a key is longer than the slot. The arrow keeps its width as the gap between box and label. */
+-:where(.desertfox-whichkey) .key { padding: 0 .6ch; color: var(--muted); border: 1px solid var(--key-line); text-align: center; font-size: .78em; line-height: 1.6; align-self: center; box-sizing: border-box; margin-right: 0; }
++:where(.desertfox-whichkey) .current { outline: 1px dotted var(--secondary); outline-offset: -1px; }
++/* A key is a small square box with muted text and no fill. The arrow keeps its width as the gap between box and label. */
++:where(.desertfox-whichkey) .key { color: var(--muted); border: 1px solid var(--key-line); text-align: center; font-size: .78em; line-height: 1.6; align-self: center; box-sizing: border-box; margin-right: 0; }
+ :where(.desertfox-whichkey) .arrow { visibility: hidden; }
+ :where(.desertfox-whichkey) .label { color: var(--fg); }
+ :where(.desertfox-whichkey) .footer { border-top: 1px dashed var(--muted); color: var(--muted); }

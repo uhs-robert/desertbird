@@ -3,6 +3,9 @@
 
 import type { Settings } from "./settings_table.ts";
 
+export const DEFAULT_SHIFTWIDTH: Settings["shiftwidth"] = 4;
+export const DEFAULT_EXPANDTAB: Settings["expandtab"] = true;
+
 export const DEFAULT_SETTINGS: Settings = {
   blur_on_load: false,
   focus_on_load: "",
@@ -10,6 +13,7 @@ export const DEFAULT_SETTINGS: Settings = {
   editable_remove: [],
   editable_remove_unsized: false,
   escape_to_page: false,
+  vim_on_escape: false,
   scroll_selector: "",
   hint_add: [],
   hint_remove: [],
@@ -37,4 +41,8 @@ export const DEFAULT_SETTINGS: Settings = {
   newtab_recent_tabs: false,
   newtab_recent_tabs_max: 8,
   newtab_command_hint: true,
+  timeout: true,
+  timeoutlen: 1000,
+  shiftwidth: DEFAULT_SHIFTWIDTH,
+  expandtab: DEFAULT_EXPANDTAB,
 };

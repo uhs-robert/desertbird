@@ -35,6 +35,7 @@ body[data-placement="center"] .desertfox-cmdline { border: 1px solid var(--retic
 .desertfox-cmdline-list .desertfox-cmdline-input { opacity: .6; }
 .desertfox-cmdline-error .desertfox-cmdline-note { color: var(--desertfox-error); }
 .desertfox-cmdline-row { background: color-mix(in srgb, var(--desertfox-bg-mantle, #141c24) 40%, var(--desertfox-bg-core)); box-shadow: inset 0 1px 0 var(--reticle-hairline-faint); }
+.desertfox-cmdline-vim { color: var(--desertfox-secondary); }
 .desertfox-cmdline-prompt { color: var(--desertfox-primary); }
 .desertfox-cmdline-prompt-colon { color: var(--desertfox-primary); font-weight: normal; }
 .desertfox-cmdline-status { color: var(--desertfox-fg-dim); }

@@ -15,7 +15,7 @@ export type MatchResult =
 const MAX_COUNT_DIGITS = 6;
 
 // Only the modes that move through the page have counts, and all of them but media and item have registers. In the others a digit or `"` is just a key. Media and item capture only their listed keys, so an unbound `"` reaches the page.
-export const COUNT_MODES: readonly string[] = ["normal", "caret", "visual", "visual_line", "media", "item", "item_visual"];
+export const COUNT_MODES: readonly string[] = ["normal", "caret", "visual", "visual_line", "media", "item", "item_visual", "vim"];
 
 // `frees` names the keys a site rule hands to the page. While no sequence is under way, such a key matches nothing and is no count digit.
 export function create_matcher(keymap: CompiledKeymap, frees?: (token: string) => boolean) {
@@ -72,8 +72,8 @@ export function create_matcher(keymap: CompiledKeymap, frees?: (token: string) =
 
     // A branch with an `ANY_KEY` child waits for one printable key, and a space counts. Any other token breaks the sequence, as a stray key would.
     const typed_char = token === "<Space>" ? " " : token;
-    // A branch that binds Space or takes any key as its argument keeps Space for itself. While a hold is on, a second Space ends it, at any depth of the group.
-    if (token === "<Space>" && typed.length > 0 && !count_digits && !register_keys_ && !node.children[token] && !node.children[ANY_KEY]) {
+    // A branch that binds Space or takes any key as its argument keeps Space for itself. While a hold is on, a second Space ends it, at any depth of the group. Insert mode opens no hold: Space after a pending key is text there, as in vim.
+    if (token === "<Space>" && mode !== "insert" && typed.length > 0 && !count_digits && !register_keys_ && !node.children[token] && !node.children[ANY_KEY]) {
       if (held) return reset(), { kind_: "no_match", ended_: true };
       // The hold Space stays out of `keys`, so Backspace types the group again without reopening the hold.
       held = { node, typed, keys: (keys = keys.slice(0, -1)) };
