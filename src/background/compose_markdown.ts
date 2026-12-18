@@ -58,13 +58,13 @@ function is_blank(node: Node): boolean {
 }
 
 /** The nodes the edited text replaces, and the node it goes in front of (null: the end of the body). `nodes` is empty only when the body has no blank line to replace. */
-interface UserPart {
+export interface UserPart {
     nodes: ChildNode[];
     insert_before: ChildNode | null;
 }
 
 // A run is the top-level nodes between two stop nodes, or between a stop node and an end of the body.
-function runs_of(body: HTMLElement): ChildNode[][] {
+export function runs_of(body: HTMLElement): ChildNode[][] {
     const runs: ChildNode[][] = [[]];
     for (const node of Array.from(body.childNodes)) {
         if (is_stop(node)) runs.push([]);
@@ -73,7 +73,7 @@ function runs_of(body: HTMLElement): ChildNode[][] {
     return runs;
 }
 
-function user_part(body: HTMLElement): UserPart {
+export function user_part(body: HTMLElement): UserPart {
     const runs = runs_of(body);
     const written = runs.filter((run) => run.some((node) => !is_blank(node)));
     if (written.length > 1) throw new RuntimeRefusal(BOTH_SIDES_TEXT);

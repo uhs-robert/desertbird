@@ -297,6 +297,8 @@ Six more settings, each off by default and each inert while `bridge` is off, let
 
 With all six off, the bridge sends no mail, no folder names, no tags and no contacts, and no program can tag a message. `bridge_share_tags` also allows a write: it lets a program add or remove a tag.
 
+With `bridge_share_bodies` and `bridge_allow_drafts` both on, a program can also read the open compose window: its recipients, subject, format, the text you typed, and the quoted mail, which stays marked untrusted.
+
 Two settings let a script write, each off by default and inert while `bridge` is off:
 
 | Setting | What it allows |

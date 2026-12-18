@@ -1,11 +1,11 @@
-// The five read frames of the bridge: `folders`, `messages`, `message`, `attachments` and `contacts`. Each is off until its share setting and `bridge` are on, checked in storage at request time. Every string a sender controls is cleaned here, and a body leaves only as marked, untrusted text.
+// The six read frames of the bridge: `folders`, `messages`, `message`, `attachments`, `contacts` and `compose` (answered by `compose_read.ts`). Each is off until its share setting and `bridge` are on, checked in storage at request time. Every string a sender controls is cleaned here, and a body leaves only as marked, untrusted text.
 
 import { refused_as } from "../../shared/swallow.ts";
 import { plain_body } from "../handlers/clipboard.ts";
 import type { MessagePart } from "../handlers/clipboard.ts";
 import { safe_filename } from "../safe_filename.ts";
 
-export const READ_VERBS = ["folders", "messages", "message", "attachments", "contacts"] as const;
+export const READ_VERBS = ["folders", "messages", "message", "attachments", "contacts", "compose"] as const;
 export type ReadVerb = (typeof READ_VERBS)[number];
 
 export interface ShareSettings {
@@ -15,6 +15,8 @@ export interface ShareSettings {
     bridge_share_attachments: boolean;
     bridge_share_folders: boolean;
     bridge_share_contacts: boolean;
+    /** Read with the share settings because the `compose` frame needs it too. */
+    bridge_allow_drafts: boolean;
 }
 
 interface ReadFolder {
@@ -71,9 +73,11 @@ export interface BridgeReadsDeps {
     read_settings(): Promise<ShareSettings>;
     /** Whether the optional `addressBooks` permission is granted. Checked before each contacts search. */
     address_books_granted(): Promise<boolean>;
+    /** The `compose` frame, which `compose_read.ts` builds. */
+    compose(): Promise<Reply>;
 }
 
-type Reply = { ok: true; [field: string]: unknown } | { ok: false; message: string };
+export type Reply = { ok: true; [field: string]: unknown } | { ok: false; message: string };
 
 const refuse = (message: string): Reply => ({ ok: false, message });
 
@@ -94,6 +98,8 @@ const GATES: Record<ReadVerb, { settings: (keyof ShareSettings)[]; refusal: stri
     message: { settings: ["bridge_share_headers", "bridge_share_bodies"], refusal: "body sharing is off, set bridge_share_headers and bridge_share_bodies to true" },
     attachments: { settings: ["bridge_share_attachments"], refusal: "attachment sharing is off, set bridge_share_attachments to true" },
     contacts: { settings: ["bridge_share_contacts"], refusal: "contact sharing is off, set bridge_share_contacts to true" },
+    // The draft being written holds quoted mail, and a program that reads it is the draft workflow.
+    compose: { settings: ["bridge_share_bodies", "bridge_allow_drafts"], refusal: "compose sharing is off, set bridge_share_bodies and bridge_allow_drafts to true" },
 };
 
 export const MAX_FOLDER_ID_CHARS = 1024;
@@ -298,7 +304,7 @@ export function create_bridge_reads(deps: BridgeReadsDeps) {
         return fit_rows(rows.slice(0, limit as number), (kept, truncated) => ({ ok: true, contacts: kept, untrusted: true, truncated }), rows.length > (limit as number));
     }
 
-    const READERS: Record<ReadVerb, (request: Record<string, unknown>) => Promise<Reply>> = { folders, messages, message, attachments, contacts };
+    const READERS: Record<ReadVerb, (request: Record<string, unknown>) => Promise<Reply>> = { folders, messages, message, attachments, contacts, compose: () => deps.compose() };
 
     /** Answers one read frame. The settings are read from storage now, so a setting turned off a moment ago already refuses. */
     async function read(verb: ReadVerb, request: Record<string, unknown>): Promise<Reply> {
