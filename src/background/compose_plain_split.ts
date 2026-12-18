@@ -30,6 +30,18 @@ export function split_plain_text(body: string, signature = ""): PlainSplit | und
     return split === undefined ? undefined : { ...split, after: split.after + body.slice(head_length) };
 }
 
+/** `lines` with every `-- ` line that sits inside the identity's own signature made unable to match, so a signature that holds its own marker line is not cut at that inner line. The lengths stay, so offsets still fit. */
+function without_inner_markers(lines: string[], signature: string): string[] {
+    const wanted = signature.replace(/\r\n?/g, "\n").trim().split("\n").map((line) => line.trimEnd());
+    if (!wanted.some((line) => SIGNATURE_LINE.test(line))) return lines;
+    const masked = [...lines];
+    for (let first = 0; first + wanted.length <= lines.length; first++) {
+        if (!wanted.every((line, step) => lines[first + step]!.replace(/\r$/, "").trimEnd() === line)) continue;
+        for (let step = 1; step < wanted.length; step++) if (SIGNATURE_LINE.test(wanted[step]!)) masked[first + step] = "-x ".slice(0, lines[first + step]!.length).padEnd(lines[first + step]!.length, "x");
+    }
+    return masked;
+}
+
 /** The first line of the signature block that ends the last written line above `anchor_line`, or undefined when those lines are not exactly the signature. */
 function signature_start_above(lines: string[], anchor_line: number, signature: string): number | undefined {
     const wanted = signature.replace(/\r\n?/g, "\n").trim().split("\n").map((line) => line.trimEnd());
@@ -51,7 +63,7 @@ function split_head(body: string, signature: string, forwarded: boolean): PlainS
     }
     const slice = (from_line: number, to_line: number): string => body.slice(offsets[from_line] ?? body.length, to_line >= lines.length ? body.length : offsets[to_line]);
 
-    const signature_at = lines.findLastIndex((line) => SIGNATURE_LINE.test(line.replace(/\r$/, "")));
+    const signature_at = without_inner_markers(lines, signature).findLastIndex((line) => SIGNATURE_LINE.test(line.replace(/\r$/, "")));
     const text_end = signature_at === -1 ? lines.length : signature_at;
     const quoted = lines.flatMap((line, index) => (index < text_end && QUOTE_LINE.test(line) ? [index] : []));
     let quote_start = quoted[0] ?? text_end;
@@ -67,7 +79,8 @@ function split_head(body: string, signature: string, forwarded: boolean): PlainS
     };
     const anchor_line = quoted.length > 0 ? quote_start : forwarded ? lines.length : undefined;
     const signature_start = anchor_line === undefined ? undefined : signature_start_above(lines, anchor_line, signature);
-    const above = written(0, signature_start ?? quote_start);
+    // A signature with its `-- ` line keeps the marker: the marker line ends the text, and the marker-less match must not reach past it.
+    const above = written(0, Math.min(signature_start ?? quote_start, quote_start));
     const below = written(quote_end, text_end);
     if (above !== undefined && below !== undefined) return undefined;
     const own = above ?? below;
