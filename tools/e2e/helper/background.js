@@ -94,13 +94,23 @@ async function message_api_id(header_id) {
 }
 
 // The raw source of the newest message in a Drafts folder, for the draft that the bridge saved.
-async function newest_draft_raw() {
+async function newest_draft() {
   const drafts = [];
   for (const account of await browser.accounts.list(true)) for (const folder of account.folders ?? []) if (folder.type === "drafts") drafts.push(folder);
   const listed = (await Promise.all(drafts.map(async (folder) => all_messages(await browser.messages.list(folder.id))))).flat();
-  const newest = listed.sort((a, b) => new Date(b.date) - new Date(a.date))[0];
+  return listed.sort((a, b) => new Date(b.date) - new Date(a.date))[0] ?? null;
+}
+
+async function newest_draft_raw() {
+  const newest = await newest_draft();
   if (!newest) return null;
   return await (await browser.messages.getRaw(newest.id, { data_format: "File" })).text();
+}
+
+// Shows the newest draft as a message in a window, to see how its HTML draws.
+async function open_newest_draft() {
+  const newest = await newest_draft();
+  return newest ? (await browser.messageDisplay.open({ messageId: newest.id, location: "window" })).windowId ?? true : null;
 }
 
 // Writes an HTML draft holding `body`, saves it, closes it and opens the saved message again with `compose.beginNew`. Returns the body as Thunderbird gives it back, which shows how an embedded image comes back from a stored message.
@@ -365,6 +375,8 @@ async function poll_forever() {
         await post({ seq: command.seq, raw: await save_draft_raw() });
       } else if (command.name === "message_api_id") {
         await post({ seq: command.seq, id: await message_api_id(command.args.header_id) });
+      } else if (command.name === "open_newest_draft") {
+        await post({ seq: command.seq, opened: await open_newest_draft() });
       } else if (command.name === "newest_draft_raw") {
         await post({ seq: command.seq, raw: await newest_draft_raw() });
       } else if (command.name === "draft_round_trip") {

@@ -128,7 +128,9 @@ test("script, event handlers, script URLs and foreign markup in the user's Markd
         '<div class="moz-signature">fake signature</div>',
         "[kept](https://example.org/) and [mail](mailto:a@example.org)",
     ].join("\n\n");
-    const part = user_html(markdown.body_with(body_of(CITE_LINE, QUOTE, CURSOR_LINE, SIGNATURE_BELOW), hostile + "\n").replace(CITE_LINE + QUOTE, "").replace(SIGNATURE_BELOW, ""));
+    const raw_part = user_html(markdown.body_with(body_of(CITE_LINE, QUOTE, CURSOR_LINE, SIGNATURE_BELOW), hostile + "\n").replace(CITE_LINE + QUOTE, "").replace(SIGNATURE_BELOW, ""));
+    // The add-on's own quote style is the only style left.
+    const part = raw_part.replace(/<blockquote style="[^"]*">/, "<blockquote>");
     assert.doesNotMatch(part, /<script|<svg|<math|<iframe|<form|<input|<style|onerror|onclick|onload|style=|javascript|data:text|svg\+xml|type="cite"|class=/i);
     assert.match(part, /<img src="https:\/\/example\.org\/a\.png" alt="kept">/);
     assert.match(part, /<a href="https:\/\/example\.org\/">kept<\/a>/);
@@ -147,13 +149,74 @@ test("a web address and a mail address with underscores come back intact after a
     assert.equal(markdown.body_with(body, sent.replace("today", "tomorrow")), body_of("<p>See https://example.org/a_b*c and foo_bar@example.org tomorrow.</p>"));
 });
 
-test("a table and underlined or struck text survive an edit elsewhere", () => {
+test("underlined or struck text survives an edit elsewhere, and a table comes back with the add-on's styling", () => {
     const struck = "<p>Keep <u>this</u>, <s>that</s> and <del>those</del>.</p>";
     const table = "<table><tbody><tr><td>a</td><td>b &lt;c&gt;</td></tr></tbody></table>";
     const body = body_of("<p>Hello.</p>", struck, table);
     const sent = markdown.markdown_of(body);
+    const edited = markdown.body_with(body, sent.replace("Hello.", "Hi."));
     // The line breaks between the blocks come from `marked`, which writes the whole part anew.
-    assert.equal(markdown.body_with(body, sent.replace("Hello.", "Hi.")), body_of("<p>Hi.</p>\n", struck, "\n", table));
+    assert.equal(edited.replace(/ style="[^"]*"/g, ""), body_of("<p>Hi.</p>\n", struck, "\n", table));
+    assert.match(edited, /<table style="[^"]*border-collapse: collapse/);
+});
+
+// --- the add-on's own table and quote styling
+
+const SIGNED_TABLE_MARKDOWN = "Intro\n\n> quoted *line*\n\n| Name | Qty | Note |\n|:--|--:|:-:|\n| a | 1 | x |\n";
+
+function styled_part(markdown_text: string): Document {
+    return new JSDOM(markdown.body_with(REPLY_BELOW, markdown_text)).window.document;
+}
+
+test("tables and quotes made from Markdown get the add-on's inline styling", () => {
+    const document = styled_part(SIGNED_TABLE_MARKDOWN);
+    assert.match(document.querySelector("table")!.getAttribute("style")!, /border-collapse: collapse/);
+    for (const cell of ["th", "td"]) assert.match(document.querySelector(cell)!.getAttribute("style")!, /border: 1px solid #[0-9a-f]+; padding: 4px 8px/);
+    assert.match(document.querySelector("th")!.getAttribute("style")!, /font-weight: bold/);
+    const quote = document.querySelector("blockquote:not([type=cite])")!;
+    assert.match(quote.getAttribute("style")!, /border-left: 3px solid #[0-9a-f]+/);
+    assert.equal(quote.getAttribute("type"), null);
+    for (const element of document.querySelectorAll("table, thead, tbody, tr, th, td, blockquote:not([type=cite]), p, strong, em")) assert.doesNotMatch(element.getAttribute("style") ?? "", /(?:^|[; ])(?:color|background)/);
+});
+
+test("column alignment is kept next to the styling", () => {
+    const aligns = [...styled_part(SIGNED_TABLE_MARKDOWN).querySelectorAll("th")].map((cell) => cell.getAttribute("align"));
+    assert.deepEqual(aligns, ["left", "right", "center"]);
+});
+
+test("a style in the raw HTML of the Markdown is still dropped", () => {
+    const hostile = '<table style="background: red"><tr><td style="color: red; position: fixed" class="x">c</td></tr></table>\n\n<blockquote style="background: url(x)">q</blockquote>\n\n<p style="color: blue" class="y">p</p>';
+    const document = styled_part(hostile);
+    assert.doesNotMatch(document.body.innerHTML, /red|blue|url\(|position|class="[xy]"/);
+    assert.match(document.querySelector("td")!.getAttribute("style")!, /^border: /);
+});
+
+test("the quoted message and the signature of a reply keep their own markup, and nothing of ours", () => {
+    const edited = markdown.body_with(REPLY_BELOW, SIGNED_TABLE_MARKDOWN);
+    assert.ok(edited.includes(QUOTE) && edited.includes(SIGNATURE_BELOW) && edited.includes(CITE_LINE));
+    const document = new JSDOM(edited).window.document;
+    assert.equal(document.querySelector("blockquote[type=cite]")!.getAttribute("style"), null);
+    const forwarded = body_of('<div class="moz-forward-container"><table class="moz-email-headers-table"><tbody><tr><th>Subject: </th><td>Inbox 2</td></tr></tbody></table></div>');
+    assert.ok(markdown.body_with(forwarded, "Hi\n").includes('<table class="moz-email-headers-table"><tbody><tr><th>Subject: </th><td>Inbox 2</td></tr></tbody></table>'));
+});
+
+test("the editor never sees the add-on's styles, and a Markdown quote turns back into > lines", () => {
+    const body = markdown.body_with(REPLY_BELOW, SIGNED_TABLE_MARKDOWN);
+    const sent = markdown.markdown_of(body);
+    assert.doesNotMatch(sent, /style=/);
+    assert.match(sent, /^> quoted \*line\*$/m);
+    assert.match(sent, /<table>/);
+});
+
+test("the styling is stable over two edits", () => {
+    const first = markdown.body_with(REPLY_BELOW, SIGNED_TABLE_MARKDOWN);
+    const sent_first = markdown.markdown_of(first);
+    const second = markdown.body_with(first, sent_first);
+    const sent_second = markdown.markdown_of(second);
+    const third = markdown.body_with(second, sent_second);
+    assert.equal(sent_second, sent_first);
+    assert.equal(third, second);
+    assert.equal(user_html(second).match(/style="/g)?.length, user_html(first).match(/style="/g)?.length);
 });
 
 test("an empty reply passes over line breaks between nodes to find the cursor line", () => {

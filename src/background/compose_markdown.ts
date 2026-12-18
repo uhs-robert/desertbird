@@ -38,6 +38,15 @@ const KEPT_ELEMENTS = new Set(["a", "b", "blockquote", "br", "code", "del", "div
 // Dropped with their content: elements that run code, load a page, take input, or hold raw text that would turn into visible source.
 const DROPPED_ELEMENTS = new Set(["applet", "audio", "base", "button", "canvas", "embed", "form", "frame", "frameset", "head", "iframe", "input", "link", "meta", "noembed", "noframes", "noscript", "object", "option", "plaintext", "script", "select", "style", "template", "textarea", "title", "video", "xmp"]);
 const KEPT_ATTRIBUTES: Record<string, readonly string[]> = { a: ["href", "title"], img: ["src", "alt", "title"], ol: ["start"], td: ["align"], th: ["align"] };
+// DesertBird's own look for the tables and quotes Markdown makes, set after the allowlist so a body can bring no style of its own. No text color and no background, so the text reads in a light and a dark message view. A Markdown quote cannot borrow the look of a quoted mail: Thunderbird draws that from `blockquote[type=cite]`, which marks the quoted message and is never used here.
+const GREY_LINE = "1px solid #b0b0b0";
+const OWN_STYLES: Record<string, string> = {
+    table: "border-collapse: collapse;",
+    th: `border: ${GREY_LINE}; padding: 4px 8px; font-weight: bold;`,
+    td: `border: ${GREY_LINE}; padding: 4px 8px;`,
+    blockquote: `margin: 0.5em 0 0.5em 0.5em; padding: 0 0 0 1em; border-left: 3px solid #b0b0b0;`,
+};
+const OWN_STYLED_SELECTOR = Object.keys(OWN_STYLES).join(", ");
 const LINK_SCHEMES = new Set(["http", "https", "mailto"]);
 const IMAGE_SCHEMES = new Set(["http", "https"]);
 // Raster images only: an SVG data URL carries markup.
@@ -139,6 +148,8 @@ function sanitized_copy(source: Node, target: Document, stored_parts: Set<string
         const kept = name === "img" && attribute === "src" ? keeps_image(src, stored_parts) : value !== null && safe_attribute(attribute, value);
         if (value !== null && kept) copy.setAttribute(attribute, value);
     }
+    const own_style = OWN_STYLES[name];
+    if (own_style !== undefined) copy.setAttribute("style", own_style);
     copy.append(...children());
     return [copy];
 }
@@ -203,6 +214,8 @@ export function create_compose_markdown(globals: MarkdownGlobals): ComposeMarkdo
             const document = parse(body_html);
             const holder = document.createElement("div");
             holder.append(...user_part(document.body).nodes.map((node) => node.cloneNode(true)));
+            // Our styles are put back by `body_with`, and `turndown` writes a table as HTML with its attributes.
+            for (const styled of [holder, ...Array.from(holder.querySelectorAll(OWN_STYLED_SELECTOR))]) if (styled.matches(OWN_STYLED_SELECTOR)) styled.removeAttribute("style");
             // The closing newline is the one an editor adds on save, so saving an unchanged file changes nothing.
             return turndown.turndown(holder) + "\n";
         },

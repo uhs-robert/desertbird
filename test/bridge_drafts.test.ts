@@ -399,7 +399,16 @@ test("format markdown in an HTML draft renders tables, emphasis, lists, headings
     for (const selector of ["h1", "strong", "em", "ul li", "table th", "table td"]) assert.ok(document.querySelector(selector), selector);
     assert.deepEqual([...document.querySelectorAll("a")].map((link) => link.getAttribute("href")), ["https://example.org/x", "https://example.org/y"]);
     assert.ok(body.indexOf("<table") < body.indexOf("moz-signature"));
+    for (const selector of ["table", "th", "td"]) assert.match(document.querySelector(selector)!.getAttribute("style")!, /border/, selector);
     assert.ok(/<p><br><\/p>/.test(body), "the blank line stays");
+});
+
+test("a Markdown quote in an HTML draft is styled as a quote and the quoted mail is not touched", async () => {
+    const { draft, calls } = drafts_under_test({ html: true });
+    await draft({ ...GOOD, to: [], reply_to_id: 42, body: "> said\n\nok", format: "markdown" });
+    const document = new JSDOM(set_details(calls).body!).window.document;
+    assert.match(document.querySelector("blockquote:not([type=cite])")!.getAttribute("style")!, /border-left/);
+    assert.equal(document.querySelector("blockquote[type=cite]")!.getAttribute("style"), null);
 });
 
 test("format markdown above the quote of an HTML reply", async () => {
