@@ -1,4 +1,4 @@
-// The `compose` read frame: what the owner has typed so far in the open compose window, for a program that co-edits the draft. The recipients, subject and own text are the owner's. The quote and the signature are mail a third party wrote, so `quoted_text` goes out flagged `quoted_untrusted`. The settings gate lives in `reads.ts`.
+// The `compose` read frame: what the owner has typed so far in the open compose window, for a program that co-edits the draft. The own text is the owner's. The quote, the signature and a forwarded message are mail a third party wrote, and the recipients and subject of a reply carry what the sender chose, so `untrusted_fields` lists the fields the caller must treat as sender text. The settings gate lives in `reads.ts`.
 
 import { refused_as } from "../../shared/swallow.ts";
 import { RuntimeRefusal } from "../../../vendor/desertfox/command.ts";
@@ -7,15 +7,17 @@ import { user_part } from "../compose_markdown.ts";
 import { COMPOSE_TARGET_REFUSALS } from "./compose_target.ts";
 import type { ComposeTarget } from "./compose_target.ts";
 import { DRAFT_BUSY } from "./run.ts";
-import { MAX_BODY_BYTES, clean_body, clean_line, cut_to_bytes } from "./reads.ts";
+import { MAX_BODY_BYTES, clean_body, clean_line, cut_to_bytes, is_encrypted } from "./reads.ts";
 
 const MAX_RECIPIENTS = 100;
+const UNTRUSTED_FIELDS = ["to", "cc", "subject", "quoted_text"];
 
 export const COMPOSE_READ_REFUSALS = {
     ...COMPOSE_TARGET_REFUSALS,
     busy: DRAFT_BUSY,
     both_sides: "text on both sides of the quote",
     unreadable: "the compose window could not be read",
+    encrypted: "the message being answered is encrypted, so its text never leaves Thunderbird",
 } as const;
 
 interface ComposeDetails {
@@ -26,10 +28,13 @@ interface ComposeDetails {
     isPlainText?: boolean;
     body?: string;
     plainTextBody?: string;
+    /** The message a reply or forward answers. */
+    relatedMessageId?: number;
 }
 
 export interface ComposeReadApi {
     compose: { getComposeDetails(tab_id: number): Promise<ComposeDetails> };
+    messages: { getFull(id: number, options: { decrypt: false }): Promise<Parameters<typeof is_encrypted>[0]> };
     identities: { get(identity_id: string): Promise<{ email?: string } | null | undefined> };
     tabs: { query(query: { windowId: number }): Promise<{ id?: number }[]> };
     messengerUtilities: { convertToPlainText(html: string): Promise<string> };
@@ -69,7 +74,12 @@ export function create_compose_read(deps: ComposeReadDeps) {
             throw error;
         }
         const own = new Set<Node>(own_nodes);
-        const html_of = (nodes: Node[]): string => nodes.map((node) => (node.nodeType === 1 ? (node as Element).outerHTML : (node.textContent ?? ""))).join("");
+        // Through a holder element, so text is escaped again and `&lt;` stays text for the converter.
+        const html_of = (nodes: Node[]): string => {
+            const holder = document.createElement("div");
+            holder.append(...nodes.filter((node) => node.nodeType === 1 || node.nodeType === 3).map((node) => node.cloneNode(true)));
+            return holder.innerHTML;
+        };
         return { own_html: html_of(own_nodes), rest_html: html_of(Array.from(document.body.childNodes).filter((node) => !own.has(node))) };
     }
 
@@ -90,6 +100,8 @@ export function create_compose_read(deps: ComposeReadDeps) {
             const tab_id = (await api.tabs.query({ windowId: target.window_id }))[0]?.id;
             if (tab_id === undefined) return refuse(COMPOSE_READ_REFUSALS.unreadable);
             details = await api.compose.getComposeDetails(tab_id);
+            // The quote of an answer to an encrypted message is decrypted text, and an encrypted body never leaves. The check is the one the other body reads make.
+            if (details.relatedMessageId !== undefined && is_encrypted(await api.messages.getFull(details.relatedMessageId, { decrypt: false }))) return refuse(COMPOSE_READ_REFUSALS.encrypted);
             if (details.isPlainText === false) {
                 const split = await split_html(details.body ?? "");
                 if (split === undefined) return refuse(COMPOSE_READ_REFUSALS.both_sides);
@@ -117,7 +129,7 @@ export function create_compose_read(deps: ComposeReadDeps) {
                 format: is_html ? "html" : "plain",
                 own_text: own.text,
                 quoted_text: rest.text,
-                quoted_untrusted: true,
+                untrusted_fields: UNTRUSTED_FIELDS,
                 truncated: own.cut || rest.cut,
                 revision,
             },

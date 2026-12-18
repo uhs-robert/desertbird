@@ -1,8 +1,9 @@
 // Where the owner's own text sits in a plain-text compose body. The HTML side is `user_part()` in `compose_markdown.ts`; this is its plain counterpart.
-// A quote is the run of lines starting with `>` with its attribution line (the line above that ends with a colon). The signature is everything from the last `-- ` line. The owner's text is the non-blank run above or below the quote.
+// A forward separator line starts the forwarded message, which is third-party text to the end of the body. A quote is the run of lines starting with `>` with its attribution line (the line above that ends with a colon). The signature is everything from the last `-- ` line. The owner's text is the non-blank run above or below the quote.
 
 const SIGNATURE_LINE = /^-- ?$/;
 const QUOTE_LINE = /^>/;
+const FORWARD_SEPARATOR = /^-{4,}\s*(?:Forwarded Message|Original Message)\s*-{4,}\s*$/i;
 
 /** `before + own + after` is always the whole body. `own` is empty when nothing is written, and then `before` ends where the owner's cursor line goes: below the quote when there is one, else at the top. */
 export interface PlainSplit {
@@ -18,6 +19,15 @@ const is_blank = (line: string): boolean => line.trim() === "";
 
 /** Splits `body`, or returns undefined when the owner wrote on both sides of the quote or inside it. */
 export function split_plain_text(body: string): PlainSplit | undefined {
+    // The forwarded message has no `>` prefix and may hold its own signature line, so it is cut off before the quote and signature rules look at the body.
+    const separator_at = body.split("\n").findIndex((line) => FORWARD_SEPARATOR.test(line));
+    if (separator_at === -1) return split_head(body);
+    const head_length = body.split("\n").slice(0, separator_at).reduce((length, line) => length + line.length + 1, 0);
+    const split = split_head(body.slice(0, head_length));
+    return split === undefined ? undefined : { ...split, after: split.after + body.slice(head_length) };
+}
+
+function split_head(body: string): PlainSplit | undefined {
     const lines = body.split("\n");
     const offsets: number[] = [];
     let offset = 0;

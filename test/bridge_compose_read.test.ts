@@ -14,10 +14,11 @@ const dom = new JSDOM("").window;
 const ALL_ON: ShareSettings = { bridge: true, bridge_share_headers: true, bridge_share_bodies: true, bridge_share_attachments: true, bridge_share_folders: true, bridge_share_contacts: true, bridge_allow_drafts: true };
 
 type Compose = Record<string, unknown>;
+const UNTRUSTED = ["to", "cc", "subject", "quoted_text"];
 
-function compose_under_test(details: FakeComposeDetails, options: { settings?: Partial<ShareSettings>; target?: { ok: false; message: string }; busy?: () => boolean } = {}) {
+function compose_under_test(details: FakeComposeDetails, options: { messages?: Record<number, object>; settings?: Partial<ShareSettings>; target?: { ok: false; message: string }; busy?: () => boolean } = {}) {
     const windows = { 7: { tab_id: 70, details } };
-    const fake = fake_compose_windows(windows);
+    const fake = fake_compose_windows(windows, options.messages);
     const reader = create_compose_read({
         api: fake.api as unknown as ComposeReadApi,
         target: async () => options.target ?? { ok: true, window_id: 7 },
@@ -31,7 +32,7 @@ function compose_under_test(details: FakeComposeDetails, options: { settings?: P
 
 const compose_of = (answer: object): Compose => (answer as { compose: Compose }).compose;
 
-test("a plain reply below the quote answers the fields, the own text and the flagged quote", async () => {
+test("a plain reply below the quote answers the fields, the own text and the untrusted fields", async () => {
     const { read } = compose_under_test(plain_details("On Tue, Ann wrote:\n> quoted\n\nmy words\n\n-- \nSig", { to: ["ann@x.invalid", "bob@x.invalid"], cc: ["cy@x.invalid"] }));
     const answer = await read();
     assert.equal(answer.ok, true);
@@ -44,7 +45,7 @@ test("a plain reply below the quote answers the fields, the own text and the fla
         format: "plain",
         own_text: "my words",
         quoted_text: "On Tue, Ann wrote:\n> quoted\n\n-- \nSig",
-        quoted_untrusted: true,
+        untrusted_fields: UNTRUSTED,
         truncated: false,
         revision: "",
     });
@@ -66,7 +67,7 @@ test("an HTML reply below the quote reads the own text, and the quote and signat
     assert.match(compose["quoted_text"] as string, /Body of inbox-s2\./);
     assert.match(compose["quoted_text"] as string, /E2E signature line/);
     assert.doesNotMatch(compose["quoted_text"] as string, /my bold/);
-    assert.equal(compose["quoted_untrusted"], true);
+    assert.deepEqual(compose["untrusted_fields"], UNTRUSTED);
 });
 
 test("an HTML body with markup comes out as text, never as HTML", async () => {
@@ -163,4 +164,44 @@ test("each part is cut at 64 KiB and the answer says truncated", async () => {
     const compose = compose_of(await compose_under_test(plain_details(`${"a".repeat(70 * 1024)}\n\nOn x wrote:\n> q`)).read());
     assert.equal(compose["truncated"], true);
     assert.equal((compose["own_text"] as string).length, 64 * 1024);
+});
+
+test("angle brackets and entities the owner typed in HTML text come out as typed", async () => {
+    const compose = compose_of(await compose_under_test(html_details(body_of("use &lt;tag&gt; and &amp;lt;<br>next", CITE_LINE, QUOTE))).read());
+    assert.equal(compose["own_text"], "use <tag> and &lt;\nnext");
+});
+
+test("a reply or forward to an encrypted message is refused whole, after the encryption check", async () => {
+    const encrypted = { contentType: "message/rfc822", parts: [{ contentType: "multipart/encrypted" }] };
+    const { read, calls } = compose_under_test(plain_details("mine\n\nOn x wrote:\n> secret", { relatedMessageId: 5 }), { messages: { 5: encrypted } });
+    assert.deepEqual(await read(), { ok: false, message: COMPOSE_READ_REFUSALS.encrypted });
+    assert.ok(calls.includes("getFull 5"));
+    const open = await compose_under_test(plain_details("mine", { relatedMessageId: 6 })).read();
+    assert.equal(open.ok, true);
+});
+
+const EVE = "EVE-MARKER";
+const FORWARD_HTML = `<div class="moz-forward-container"><br>-------- Forwarded Message --------<br>From: ${EVE}<br><p>${EVE} body</p></div>`;
+const FORWARD_PLAIN = `-------- Forwarded Message --------\nSubject: ${EVE}\nFrom: ${EVE}\n\n${EVE} body\n\n-- \n${EVE} sig\n`;
+const QUOTE_EVE = `On x, ${EVE} wrote:\n> ${EVE} said`;
+
+test("no sender text reaches own_text in any body shape", async () => {
+    const shapes: [string, FakeComposeDetails][] = [
+        ["html reply below", html_details(body_of(CITE_LINE.replace("Fixture Sender", EVE), QUOTE.replace("Body of inbox-s2.", EVE), "<p>mine</p>", SIGNATURE_BELOW.replace("E2E signature line", EVE)))],
+        ["html reply above", html_details(body_of("<p>mine</p>", CITE_LINE.replace("Fixture Sender", EVE), QUOTE.replace("Body of inbox-s2.", EVE)))],
+        ["html forward", html_details(body_of("<p>mine</p>", FORWARD_HTML))],
+        ["html empty forward", html_details(body_of(CURSOR_LINE, FORWARD_HTML))],
+        ["plain reply below", plain_details(`${QUOTE_EVE}\n\nmine\n\n-- \nSig`)],
+        ["plain reply above", plain_details(`mine\n\n${QUOTE_EVE}\n\n-- \nSig`)],
+        ["plain reply above with signature above the quote", plain_details(`mine\n\n-- \nSig\n\n${QUOTE_EVE}`)],
+        ["plain forward", plain_details(`mine\n\n${FORWARD_PLAIN}`)],
+        ["plain empty forward", plain_details(`\n\n${FORWARD_PLAIN}`)],
+        ["plain original message header", plain_details(`mine\n\n-----Original Message-----\nFrom: ${EVE}\n\n${EVE} body`)],
+    ];
+    for (const [name, details] of shapes) {
+        const compose = compose_of(await compose_under_test(details).read());
+        assert.doesNotMatch(compose["own_text"] as string, new RegExp(EVE), name);
+        assert.match(compose["quoted_text"] as string, new RegExp(EVE), name);
+        assert.equal(compose["own_text"], name.includes("empty") ? "" : "mine", name);
+    }
 });
