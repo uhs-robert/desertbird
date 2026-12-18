@@ -8,7 +8,7 @@ import { user_part } from "../compose_markdown.ts";
 import type { MarkdownNodes } from "../compose_markdown.ts";
 import { COMPOSE_READ_REFUSALS, revision_of_details } from "./compose_read.ts";
 import type { ComposeDetails, Snapshot } from "./compose_read.ts";
-import { FORMAT, MAX_SUBJECT_CHARS, SUBJECT_CONTROL, is_address, is_address_list } from "./drafts.ts";
+import { DRAFT_REFUSALS, check_message_fields } from "./drafts.ts";
 import type { DraftSettings } from "./drafts.ts";
 import { MAX_BODY_BYTES, clean_body, cut_to_bytes } from "./reads.ts";
 
@@ -24,6 +24,8 @@ export interface ComposeSetDeps {
     read_settings(): Promise<DraftSettings>;
     /** The read of `compose_read.ts`, so the target, the busy check and the split are the read's own. */
     snapshot(): Promise<Snapshot | { ok: false; message: string }>;
+    /** The lean re-read just before the set: the revision and ids of the window now, with no conversion in between. */
+    current(): Promise<{ ok: true; window_id: number; tab_id: number; revision: string } | { ok: false; message: string }>;
     markdown: MarkdownNodes;
     parse_html(html: string): Document;
 }
@@ -33,11 +35,6 @@ type SetReply = { ok: true; revision: string; previous_own_text: string } | { ok
 const deny = (message: string) => ({ ok: false as const, message });
 
 export const COMPOSE_SET_REFUSALS = {
-    off: "off",
-    bad_request: "the request has a missing or bad field",
-    bad_address: "bad address",
-    bad_subject: "the subject is over 998 characters or holds a control character",
-    body_too_long: "the body is over 64 KiB",
     changed: "the draft changed since it was read",
     read_cut: "the own text is over 64 KiB, so it was read cut off and is not replaced",
     not_set: "the text could not be set",
@@ -56,18 +53,15 @@ interface CheckedSet {
     markdown: boolean;
 }
 
-/** The checks that need no API call. */
+/** The checks that need no API call. The recipient, subject and body rules are the draft frame's own. */
 function check_fields(request: Record<string, unknown>): CheckedSet | { ok: false; message: string } {
-    if (Object.keys(request).some((field) => !SET_FIELDS.has(field))) return deny(COMPOSE_SET_REFUSALS.bad_request);
+    if (Object.keys(request).some((field) => !SET_FIELDS.has(field))) return DRAFT_REFUSALS.bad_request;
     const { revision, body, to, cc, subject, format } = request;
-    if (typeof revision !== "string" || !REVISION.test(revision) || typeof body !== "string") return deny(COMPOSE_SET_REFUSALS.bad_request);
-    if (format !== undefined && format !== "markdown") return deny(COMPOSE_SET_REFUSALS.bad_request);
-    if ((to !== undefined && !is_address_list(to, 0)) || (cc !== undefined && !is_address_list(cc, 0))) return deny(COMPOSE_SET_REFUSALS.bad_request);
-    if (subject !== undefined && typeof subject !== "string") return deny(COMPOSE_SET_REFUSALS.bad_request);
-    if (![...(to ?? []), ...(cc ?? [])].every(is_address)) return deny(COMPOSE_SET_REFUSALS.bad_address);
-    if (subject !== undefined && (Array.from(subject).length > MAX_SUBJECT_CHARS || SUBJECT_CONTROL.test(subject))) return deny(COMPOSE_SET_REFUSALS.bad_subject);
-    if (cut_to_bytes(body, MAX_BODY_BYTES).cut) return deny(COMPOSE_SET_REFUSALS.body_too_long);
-    return { revision, body: clean_body(body), ...(to !== undefined && { to }), ...(cc !== undefined && { cc }), ...(subject !== undefined && { subject: subject.replace(FORMAT, "") }), markdown: format === "markdown" };
+    if (typeof revision !== "string" || !REVISION.test(revision)) return DRAFT_REFUSALS.bad_request;
+    if (format !== undefined && format !== "markdown") return DRAFT_REFUSALS.bad_request;
+    const message = check_message_fields({ to, cc, subject, body }, { to_min: 0, optional: true });
+    if ("ok" in message) return message;
+    return { revision, ...message, markdown: format === "markdown" };
 }
 
 /** Whether a read would have cut `own_raw`. */
@@ -103,7 +97,7 @@ export function create_compose_set(deps: ComposeSetDeps) {
 
     async function replace(request: Record<string, unknown>): Promise<SetReply> {
         const settings = await deps.read_settings();
-        if (!settings.bridge || !settings.bridge_allow_drafts) return deny(COMPOSE_SET_REFUSALS.off);
+        if (!settings.bridge || !settings.bridge_allow_drafts) return DRAFT_REFUSALS.off;
         const checked = check_fields(request);
         if ("ok" in checked) return checked;
         const shot = await deps.snapshot();
@@ -113,11 +107,12 @@ export function create_compose_set(deps: ComposeSetDeps) {
         let next: { body: string } | { plainTextBody: string };
         try {
             next = replaced_body(shot, checked);
-        } catch (error) {
-            return deny(error instanceof RuntimeRefusal && error.message === COMPOSE_READ_REFUSALS.both_sides ? COMPOSE_READ_REFUSALS.both_sides : COMPOSE_SET_REFUSALS.not_set);
+        } catch {
+            // A split that the read just made cannot fail here, so what is left is the Markdown libraries or the parse.
+            return deny(COMPOSE_SET_REFUSALS.not_set);
         }
         // The re-read just before the set: the owner may have typed, a draft may have started, or the focus may have moved to another compose window since the first read.
-        const again = await deps.snapshot();
+        const again = await deps.current();
         if (!again.ok) return again;
         if (again.revision !== checked.revision || again.window_id !== shot.window_id || again.tab_id !== shot.tab_id) return deny(COMPOSE_SET_REFUSALS.changed);
         try {
@@ -127,7 +122,7 @@ export function create_compose_set(deps: ComposeSetDeps) {
         }
         // Setting a body and reading it back is not the identity, so the new revision comes from the window and not from what was sent.
         try {
-            return { ok: true, revision: await revision_of_details(await api.compose.getComposeDetails(shot.tab_id)), previous_own_text: clean_body(shot.own_raw).trim() };
+            return { ok: true, revision: await revision_of_details(await api.compose.getComposeDetails(shot.tab_id), shot.window_id, shot.tab_id), previous_own_text: clean_body(shot.own_raw).trim() };
         } catch {
             return deny(COMPOSE_SET_REFUSALS.not_read_back);
         }

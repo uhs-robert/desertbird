@@ -60,6 +60,7 @@ function split_head(body: string): PlainSplit | undefined {
         const own_end = offsets[own.last]! + lines[own.last]!.length;
         return { before: body.slice(0, own_start), own: body.slice(own_start, own_end), after: body.slice(own_end) };
     }
-    const cursor_line = quoted.length > 0 ? quote_end : 0;
+    // Blank lines above the attribution mean a reply written on top, as Thunderbird opens it then. Without them the cursor goes below the quote. The HTML path decides the same way.
+    const cursor_line = quoted.length > 0 && quote_start === 0 ? quote_end : 0;
     return { before: slice(0, cursor_line), own: "", after: slice(cursor_line, lines.length) };
 }

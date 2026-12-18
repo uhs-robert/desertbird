@@ -29,11 +29,16 @@ test("a new message holds its text and its signature", () => {
     assert.deepEqual([split.own, rest_of(split)], ["hello", SIGNATURE]);
 });
 
-test("an empty reply has no own text and its cursor goes below the quote", () => {
-    const body = `\n\n${QUOTE}\n\n${SIGNATURE}`;
+test("an empty bottom-posted reply has no own text and its cursor goes below the quote", () => {
+    const body = `${QUOTE}\n\n${SIGNATURE}`;
     const split = split_plain_text(body)!;
     assert.equal(split.own, "");
-    assert.equal(split.before, `\n\n${QUOTE}\n`);
+    assert.equal(split.before, `${QUOTE}\n`);
+});
+
+test("an empty reply that opens with blank lines has its cursor on top", () => {
+    const split = split_plain_text(`\n\n${QUOTE}\n\n${SIGNATURE}`)!;
+    assert.deepEqual([split.own, split.before], ["", ""]);
 });
 
 test("an empty message with only a signature has no own text", () => {

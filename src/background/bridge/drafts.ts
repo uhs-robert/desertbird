@@ -54,7 +54,7 @@ export interface BridgeDraftsDeps {
 
 type Reply = { ok: true } | { ok: false; message: string };
 
-const refuse = (message: string): Reply => ({ ok: false, message });
+const refuse = (message: string) => ({ ok: false as const, message });
 
 export const DRAFT_REFUSALS = {
     off: refuse("off"),
@@ -99,19 +99,31 @@ interface CheckedDraft {
     markdown?: true;
 }
 
+/** The recipients, subject and body of a draft or of a `compose_set`, checked once for both. `optional` lets To, Cc and the subject be absent (a replace leaves them alone). The body is always required. */
+export function check_message_fields(fields: { to: unknown; cc: unknown; subject: unknown; body: unknown }, rules: { to_min: number; optional: boolean }): { to?: string[]; cc?: string[]; subject?: string; body: string } | { ok: false; message: string } {
+    const { to, cc, subject, body } = fields;
+    const absent_ok = (value: unknown): boolean => rules.optional && value === undefined;
+    if (!absent_ok(to) && !is_address_list(to, rules.to_min)) return DRAFT_REFUSALS.bad_request;
+    if (!absent_ok(cc) && !is_address_list(cc, 0)) return DRAFT_REFUSALS.bad_request;
+    if (!absent_ok(subject) && typeof subject !== "string") return DRAFT_REFUSALS.bad_request;
+    if (typeof body !== "string") return DRAFT_REFUSALS.bad_request;
+    const addresses = [...((to as string[] | undefined) ?? []), ...((cc as string[] | undefined) ?? [])];
+    if (!addresses.every(is_address)) return DRAFT_REFUSALS.bad_address;
+    if (typeof subject === "string" && (Array.from(subject).length > MAX_SUBJECT_CHARS || SUBJECT_CONTROL.test(subject))) return DRAFT_REFUSALS.bad_subject;
+    if (cut_to_bytes(body, MAX_BODY_BYTES).cut) return DRAFT_REFUSALS.body_too_long;
+    return { ...(to !== undefined && { to: to as string[] }), ...(cc !== undefined && { cc: cc as string[] }), ...(typeof subject === "string" && { subject: subject.replace(FORMAT, "") }), body: clean_body(body) };
+}
+
 /** The checks that need no API call. */
 function check_fields(request: Record<string, unknown>): CheckedDraft | Reply {
     if (Object.keys(request).some((field) => !DRAFT_FIELDS.has(field))) return DRAFT_REFUSALS.bad_request;
     const { to, cc = [], subject, body, from, reply_to_id, format } = request;
     if (format !== undefined && format !== "markdown") return DRAFT_REFUSALS.bad_request;
     if (reply_to_id !== undefined && !is_message_id(reply_to_id)) return DRAFT_REFUSALS.bad_request;
-    if (!is_address_list(to, reply_to_id === undefined ? 1 : 0) || !is_address_list(cc, 0)) return DRAFT_REFUSALS.bad_request;
-    if (typeof subject !== "string" || typeof body !== "string") return DRAFT_REFUSALS.bad_request;
     if (from !== undefined && (typeof from !== "string" || from.length > MAX_ADDRESS_CHARS)) return DRAFT_REFUSALS.bad_request;
-    if (![...to, ...cc].every(is_address)) return DRAFT_REFUSALS.bad_address;
-    if (Array.from(subject).length > MAX_SUBJECT_CHARS || SUBJECT_CONTROL.test(subject)) return DRAFT_REFUSALS.bad_subject;
-    if (cut_to_bytes(body, MAX_BODY_BYTES).cut) return DRAFT_REFUSALS.body_too_long;
-    return { to, cc, subject: subject.replace(FORMAT, ""), body: clean_body(body), ...(from !== undefined && { from }), ...(reply_to_id !== undefined && { reply_to_id }), ...(format === "markdown" && { markdown: true as const }) };
+    const message = check_message_fields({ to, cc, subject, body }, { to_min: reply_to_id === undefined ? 1 : 0, optional: false });
+    if ("ok" in message) return message;
+    return { to: message.to!, cc: message.cc!, subject: message.subject!, body: message.body, ...(from !== undefined && { from }), ...(reply_to_id !== undefined && { reply_to_id }), ...(format === "markdown" && { markdown: true as const }) };
 }
 
 const is_refusal = (checked: CheckedDraft | Reply): checked is Reply => "ok" in checked;
