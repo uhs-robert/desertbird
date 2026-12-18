@@ -15,7 +15,8 @@ const NEW_TEXT = "Replaced <b>text</b> & more";
 const compose_windows = (state) => state.windows.filter((window) => window.type === "messageCompose");
 // The header block of `mail compose` comes first, so the first match is the real one. The own text below it is raw and can hold a look-alike.
 const revision_of = (answer) => /^revision: ([0-9a-f]{32})$/m.exec(answer.out)?.[1];
-const own_text_first_line = (answer) => /^own_text:\n(.*)$/m.exec(answer.out)?.[1];
+// The CLI prints the own text after `own_text:` and straight before the untrusted envelope, with no blank line for an empty own text.
+const own_text_of = (answer) => /^own_text:\n([\s\S]*?)\n?^<<<UNTRUSTED /m.exec(answer.out)?.[1];
 
 async function run_bridge_compose_set(instance, ctx) {
   const { check, note, open_inbox, wait_for_state, piece_dir } = ctx;
@@ -58,7 +59,7 @@ async function run_bridge_compose_set(instance, ctx) {
 
   const mail_compose = () => desertfox("mail", "compose");
   let read = mail_compose();
-  check(app, kind, "mail compose answers ok with a revision, an empty own text and the quote", read.status === 0 && revision_of(read) !== undefined && own_text_first_line(read) === "" && read.out.includes("Body of inbox-s2."), show(read));
+  check(app, kind, "mail compose answers ok with a revision, an empty own text and the quote", read.status === 0 && revision_of(read) !== undefined && own_text_of(read) === "" && read.out.includes("Body of inbox-s2."), show(read));
   const first = revision_of(read);
   if (first === undefined) return;
 
@@ -77,14 +78,14 @@ async function run_bridge_compose_set(instance, ctx) {
 
   read = mail_compose();
   const second = revision_of(read);
-  check(app, kind, "a read after typing gives another revision and the typed letter as the own text", second !== undefined && second !== first && own_text_first_line(read) === "y", `${first} -> ${second}, ${show(read)}`);
+  check(app, kind, "a read after typing gives another revision and the typed letter as the own text", second !== undefined && second !== first && own_text_of(read) === "y", `${first} -> ${second}, ${show(read)}`);
   answer = set(second ?? first);
   check(app, kind, "mail compose-set with the fresh revision answers ok", answer.status === 0, show(answer));
   const html = (await wait_for_state(instance, { what: "the replaced text in the body", until: (now) => (compose_windows(now).find((entry) => entry.id === window_id)?.tabs[0]?.html ?? "").includes("Replaced"), timeout_ms: 8000 })).windows.find((entry) => entry.id === window_id).tabs[0].html;
   check(app, kind, "the new text reads back escaped, not as markup", html.includes("Replaced &lt;b&gt;text&lt;/b&gt; &amp; more") && !html.includes("<b>text"), JSON.stringify(html.slice(-500)));
   check(app, kind, "the quote and the signature are still there and the text sits between them", html.indexOf("Body of inbox-s2.") < html.indexOf("Replaced") && html.indexOf("Replaced") < html.indexOf("E2E signature line") && !html.includes(">y<"), JSON.stringify(html.slice(-500)));
   read = mail_compose();
-  check(app, kind, "mail compose reads the new own text back", read.status === 0 && own_text_first_line(read) === NEW_TEXT && revision_of(read) !== second, show(read));
+  check(app, kind, "mail compose reads the new own text back", read.status === 0 && own_text_of(read) === NEW_TEXT && revision_of(read) !== second, show(read));
   check(app, kind, "the app survived", instance.exited() === null);
   await instance.ask("close_compose");
 }
