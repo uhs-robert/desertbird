@@ -419,7 +419,7 @@ test("format markdown strips script, handlers, styles and unsafe links but keeps
         '<a href="https://e.example/ok" onclick="y">kept</a>',
         '<iframe src="https://e.example"></iframe> <b style="x:y">z</b>',
         '<form action="https://e.example"><input name="n"><button>go</button></form>',
-        "<style>p{color:red}</style><svg><circle/></svg><math><mi>q</mi></math>",
+        "<style>p{color:red}</style><svg><text>svgleak</text></svg><math><mi>mathleak</mi></math>",
     ].join("\n\n");
     await draft({ ...GOOD, body, format: "markdown" });
     const html = set_details(calls).body!;
@@ -428,8 +428,16 @@ test("format markdown strips script, handlers, styles and unsafe links but keeps
     assert.equal(document.querySelector("img")!.getAttribute("src"), "https://e.example/a.png", "the image stays and its handler goes");
     assert.equal(document.querySelector('a[href="https://e.example/ok"]')!.textContent, "kept");
     assert.ok(![...document.querySelectorAll("a")].some((link) => /script|data:/i.test(link.getAttribute("href") ?? "")));
+    assert.ok(!/svgleak|mathleak/.test(html), "no svg or math content");
     assert.ok(!html.includes("alert(1)</script>") && !html.includes("p{color"));
     for (const text of ["bad", "data", "k", "z"]) assert.ok(document.body.textContent!.includes(text), text);
+});
+
+test("format markdown drops an image whose source is javascript:, file: or svg data, and keeps the https one", async () => {
+    const { draft, calls } = drafts_under_test({ html: true });
+    await draft({ ...GOOD, body: "![a](javascript:alert(1)) ![b](file:///etc/passwd) ![c](data:image/svg+xml,%3Csvg%3E%3C/svg%3E) ![d](https://example.org/ok.png)", format: "markdown" });
+    const sources = [...new JSDOM(set_details(calls).body!).window.document.querySelectorAll("img")].map((image) => image.getAttribute("src"));
+    assert.deepEqual(sources, ["https://example.org/ok.png"]);
 });
 
 test("format markdown keeps a remote https image, as the external editor does", async () => {
@@ -440,14 +448,12 @@ test("format markdown keeps a remote https image, as the external editor does", 
     assert.equal(image?.getAttribute("alt"), "logo");
 });
 
-test("format markdown does not link a link twice, and keeps a bare address in a code block as text", async () => {
+test("format markdown does not link a link twice", async () => {
     const { draft, calls } = drafts_under_test({ html: true });
-    await draft({ ...GOOD, body: "[https://example.org/a](https://example.org/a) and <https://example.org/b>\n\n```\nhttps://example.org/c\n```", format: "markdown" });
+    await draft({ ...GOOD, body: "[https://example.org/a](https://example.org/a) and <https://example.org/b>", format: "markdown" });
     const document = new JSDOM(set_details(calls).body!).window.document;
     assert.deepEqual([...document.querySelectorAll("a")].map((link) => link.getAttribute("href")), ["https://example.org/a", "https://example.org/b"]);
     assert.equal(document.querySelector("a a"), null);
-    assert.equal(document.querySelector("pre")!.textContent!.trim(), "https://example.org/c");
-    assert.equal(document.querySelector("pre a"), null);
 });
 
 test("format markdown keeps a bare address inside code as text", async () => {
