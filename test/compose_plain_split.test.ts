@@ -54,3 +54,28 @@ test("a line that is not an attribution stays the own text", () => {
 test("a signature marker without the trailing space ends the text too", () => {
     assert.equal(split_plain_text("mine\n--\nSig")!.own, "mine");
 });
+
+const FORWARD = "-------- Forwarded Message --------\nSubject: Hi\nFrom: Eve\n\nEvil body\n\n-- \nEve sig\n";
+
+test("a plain forward is never own text, empty or with a note above it", () => {
+    const empty = split_plain_text(`\n\n${FORWARD}`)!;
+    assert.deepEqual([empty.own, rest_of(empty)], ["", FORWARD.trim()]);
+    const noted = split_plain_text(`My note\n\n${FORWARD}`)!;
+    assert.deepEqual([noted.own, rest_of(noted)], ["My note", FORWARD.trim()]);
+    assert.equal(noted.before + noted.own + noted.after, `My note\n\n${FORWARD}`);
+});
+
+test("the owner's signature above a forward stays out of the own text", () => {
+    const split = split_plain_text(`My note\n\n-- \nSig\n\n${FORWARD}`)!;
+    assert.equal(split.own, "My note");
+    assert.match(rest_of(split), /Sig[\s\S]*Evil body/);
+});
+
+test("an Original Message header starts third-party text too", () => {
+    assert.equal(split_plain_text("mine\n-----Original Message-----\nFrom: Eve\n\nhi")!.own, "mine");
+});
+
+test("a signature above the quote leaves the own text above it", () => {
+    const split = split_plain_text(`mine\n\n-- \nSig\n\n${QUOTE}`)!;
+    assert.deepEqual([split.own, rest_of(split)], ["mine", `-- \nSig\n\n${QUOTE}`]);
+});
