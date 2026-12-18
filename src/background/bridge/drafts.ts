@@ -6,7 +6,7 @@ import type { Timers } from "../hud/toasts.ts";
 import { details_with_text } from "../compose_insert.ts";
 import type { ComposeDetails } from "../compose_insert.ts";
 import type { MarkdownNodes } from "../compose_markdown.ts";
-import { resolve_identity } from "../handlers/identity.ts";
+import { address_of, resolve_identity } from "../handlers/identity.ts";
 import type { Identity, IdentityApi, IdentityContext } from "../handlers/identity.ts";
 import { MAX_BODY_BYTES, clean_body, cut_to_bytes, is_message_id } from "./reads.ts";
 
@@ -24,7 +24,9 @@ interface DraftDetails {
 }
 
 const RECIPIENT_FIELDS = ["to", "cc", "bcc"] as const;
-type Recipients = Record<(typeof RECIPIENT_FIELDS)[number], string[]>;
+// A contact or a mailing list can come as an object, with `id` in Manifest V2 and `nodeId` in V3.
+type Recipient = string | { type: string; id?: string; nodeId?: string };
+type Recipients = Record<(typeof RECIPIENT_FIELDS)[number], Recipient[]>;
 type ComposeDetailsRead = ComposeDetails & Partial<Recipients>;
 
 interface ComposeTab {
@@ -133,12 +135,12 @@ function check_fields(request: Record<string, unknown>): CheckedDraft | Reply {
 
 const is_refusal = (checked: CheckedDraft | Reply): checked is Reply => "ok" in checked;
 
-/** The address of a recipient as a compose window gives it, `Name <address>` or bare. Names are left out, since Thunderbird adds the one of a contact by itself. */
-const address_of = (recipient: string): string => (/<([^<>]*)>\s*$/.exec(recipient)?.[1] ?? recipient).trim().toLowerCase();
+/** What tells two recipients apart: the address without its name, since Thunderbird adds the one of a contact by itself, or the type and id of an object. */
+const recipient_key = (recipient: Recipient): string => (typeof recipient === "string" ? address_of(recipient) : JSON.stringify([recipient.type, recipient.id ?? recipient.nodeId]));
 
-function same_addresses(one: string[], other: string[]): boolean {
-    const [first, second] = [new Set(one.map(address_of)), new Set(other.map(address_of))];
-    return first.size === second.size && [...first].every((address) => second.has(address));
+function same_recipients(one: Recipient[], other: Recipient[]): boolean {
+    const [first, second] = [new Set(one.map(recipient_key)), new Set(other.map(recipient_key))];
+    return first.size === second.size && [...first].every((key) => second.has(key));
 }
 
 export function create_bridge_drafts(deps: BridgeDraftsDeps) {
@@ -165,10 +167,10 @@ export function create_bridge_drafts(deps: BridgeDraftsDeps) {
         return Promise.race([work, expired]).finally(() => deps.timers.clear(timer));
     }
 
-    /** The expected fields whose addresses differ from the ones in the window. */
+    /** The expected fields whose recipients differ from the ones in the window. */
     async function wrong_recipients(tab_id: number, expected: Recipients): Promise<Partial<Recipients>> {
         const saved = await api.compose.getComposeDetails(tab_id);
-        return Object.fromEntries(RECIPIENT_FIELDS.filter((field) => !same_addresses(saved[field] ?? [], expected[field])).map((field) => [field, expected[field]]));
+        return Object.fromEntries(RECIPIENT_FIELDS.filter((field) => !same_recipients(saved[field] ?? [], expected[field])).map((field) => [field, expected[field]]));
     }
 
     /**
