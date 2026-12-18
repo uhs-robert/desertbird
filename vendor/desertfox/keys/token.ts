@@ -33,7 +33,7 @@ const is_letter = (char: string) => char.toLowerCase() !== char.toUpperCase();
 export const is_chord = (token: string): boolean => /^<[ACM][ACMS]*-/.test(token);
 
 export function format_token(mods: string, name: string): string {
-  return mods === "" && name.length > 1 ? `<${name}>` : mods === "" ? name : `<${mods}-${name}>`;
+  return mods === "" && [...name].length > 1 ? `<${name}>` : mods === "" ? name : `<${mods}-${name}>`;
 }
 
 // The Latin letter on the physical key of a plain letter from another script, or null. Shift makes it upper case. A chord has none: Ctrl+с is not Ctrl+c, so Firefox keeps its own shortcut.

@@ -26,6 +26,7 @@
 .desertfox-cmdline-list .desertfox-cmdline-input { opacity: .6; }
 .desertfox-cmdline-error .desertfox-cmdline-note { color: var(--desertfox-error); }
 .desertfox-cmdline-row { background: var(--desertfox-bg-crust, var(--desertfox-bg-core)); }
+.desertfox-cmdline-vim { color: var(--desertfox-primary); font-weight: bold; }
 .desertfox-cmdline-prompt { color: var(--desertfox-secondary); font-weight: bold; }
 .desertfox-cmdline-prompt-colon { color: var(--desertfox-secondary); font-weight: normal; }
 .desertfox-cmdline-status { color: var(--desertfox-fg-dim); }

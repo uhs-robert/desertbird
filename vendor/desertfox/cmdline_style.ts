@@ -18,6 +18,9 @@ export const CMDLINE_STYLE = `
       /* List mode: the keys act on rows and type nothing, so the caret goes. */
       .desertfox-cmdline-list .desertfox-cmdline-input { caret-color: transparent; }
       .desertfox-cmdline-row { display: flex; align-items: center; padding: .25rem .75rem; }
+      /* The mode of the line, empty until vim mode is in use. The width fits each label but the longest, so the text keeps its place as the mode changes. */
+      .desertfox-cmdline-vim { flex: none; min-width: 7ch; margin-right: .75rem; white-space: pre; user-select: none; }
+      .desertfox-cmdline-vim:empty { display: none; }
       .desertfox-cmdline-prompt { white-space: pre; }
       .desertfox-cmdline-prompt-colon { margin-right: .5rem; }
       .desertfox-cmdline-input { flex: 1; background: transparent; color: inherit; border: 0; outline: 0; font: inherit; }

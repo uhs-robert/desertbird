@@ -17,6 +17,7 @@ export type PerSiteSettings = {
   editable_remove: string[];
   editable_remove_unsized: boolean;
   escape_to_page: boolean;
+  vim_on_escape: boolean;
   scroll_selector: string;
   hint_add: string[];
   hint_remove: string[];
@@ -48,4 +49,8 @@ export type Settings = PerSiteSettings & {
   newtab_recent_tabs: boolean;
   newtab_recent_tabs_max: number;
   newtab_command_hint: boolean;
+  timeout: boolean;
+  timeoutlen: number;
+  shiftwidth: number;
+  expandtab: boolean;
 };

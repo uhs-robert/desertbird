@@ -22,9 +22,11 @@ export const STYLE = `
 .rows { display: grid; column-gap: 24px; }
 .row { display: flex; height: calc(22px * var(--desertfox-font-scale, 1)); line-height: calc(22px * var(--desertfox-font-scale, 1)); white-space: nowrap; overflow: hidden; }
 .divider { grid-column: 1 / -1; height: 1px; margin: calc(10px * var(--desertfox-font-scale, 1)) 0; }
-.key { min-width: 3ch; }
+.key-slot { display: flex; flex: none; min-width: var(--key-slot-width, 0); }
+.key { min-width: var(--key-min-width, 3ch); }
 .arrow { padding-right: 8px; }
 .label { overflow: hidden; text-overflow: ellipsis; }
 .footer { margin-top: 6px; padding-top: 6px; text-align: center; }
 .repeat { margin-top: 4px; white-space: nowrap; }
+.note { margin-top: 4px; }
 .footer span { margin: 0 4px 0 14px; }`;

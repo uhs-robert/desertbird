@@ -44,6 +44,7 @@ body[data-placement="bottom"] .desertfox-cmdline:has(> :is(.desertfox-cmdline-li
 /* List mode: the input dims. */
 .desertfox-cmdline-list .desertfox-cmdline-input { opacity: .6; }
 .desertfox-cmdline-error .desertfox-cmdline-note { color: var(--desertfox-error); }
+.desertfox-cmdline-vim { color: var(--desertfox-secondary); font-weight: 600; }
 .desertfox-cmdline-prompt { color: var(--desertfox-primary); font-weight: 600; }
 .desertfox-cmdline-prompt-colon { color: var(--desertfox-primary); font-weight: 600; }
 .desertfox-cmdline-status { color: var(--desertfox-fg-dim); }

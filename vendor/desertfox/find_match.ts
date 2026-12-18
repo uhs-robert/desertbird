@@ -107,10 +107,10 @@ export function nearest_match(from: number[], start: number, direction: Directio
   return low > 0 ? { index: low - 1, wrapped: false } : { index: from.length - 1, wrapped: true };
 }
 
-// One step from a match, wrapping at the ends.
-export function step_match(index: number, count: number, direction: Direction): { index: number; wrapped: boolean } {
-  const next = direction === "forward" ? index + 1 : index - 1;
-  return { index: (next + count) % count, wrapped: next < 0 || next >= count };
+// `steps` steps from a match, wrapping at the ends, as that many single steps would. `wrapped` says that one of them left the list, however many laps that took.
+export function step_match(index: number, count: number, direction: Direction, steps = 1): { index: number; wrapped: boolean } {
+  const next = direction === "forward" ? index + steps : index - steps;
+  return { index: ((next % count) + count) % count, wrapped: next < 0 || next >= count };
 }
 
 export const opposite = (direction: Direction): Direction => (direction === "forward" ? "backward" : "forward");

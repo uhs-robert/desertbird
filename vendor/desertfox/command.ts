@@ -7,12 +7,17 @@ import type { Outcome } from "./messages/content.ts";
 // `key` is one key press. A key binding that leaves a required `key` param out captures the next key into it.
 export type ParamType = "int" | "float" | "string" | "bool" | "enum" | "key";
 
-// Runtime modes. `browser` is not here: it is a keymap section, see KeymapMode.
-export const MODES = ["normal", "insert", "ignore", "hint", "cmdline", "caret", "visual", "visual_line", "media", "grab", "item", "item_visual", "tab_visual", "list", "list_tab", "sidebar", "popup", "devtools"] as const;
+// Runtime modes. `browser` is not here: it is a keymap section, see KeymapMode. `vim` is normal mode inside a focused text field: the field keeps the focus and no key types.
+export const MODES = ["normal", "insert", "ignore", "hint", "cmdline", "caret", "visual", "visual_line", "media", "grab", "item", "item_visual", "tab_visual", "vim", "list", "list_tab", "list_mark", "list_quickmark", "list_session", "list_workspace", "list_bookmark", "list_history", "list_group", "list_window", "sidebar", "popup", "devtools"] as const;
 export type Mode = (typeof MODES)[number];
 
+// The parts of a vim session that no runtime mode names. Inside the session, insert mode reads `vim_insert`, then the two visual kinds and Replace mode. The badge and the browser module's status bar draw them, and the page reports them beside its mode.
+export const VIM_BADGE_MODES = ["vim_insert", "vim_visual", "vim_visual_line", "vim_visual_block", "vim_replace"] as const;
+export type VimBadgeMode = (typeof VIM_BADGE_MODES)[number];
+export type BadgeMode = Mode | VimBadgeMode;
+
 // The command line's list mode. `list` holds the keys every row kind shares, and each `list_<kind>` adds the letters of one kind (`MODE_PARENTS`).
-export const LIST_KIND_MODES = ["list_tab"] as const;
+export const LIST_KIND_MODES = ["list_tab", "list_mark", "list_quickmark", "list_session", "list_workspace", "list_bookmark", "list_history", "list_group", "list_window"] as const;
 
 // The modes `mode.set` can switch to.
 export const SETTABLE_MODES = ["normal", "insert", "ignore", "caret", "visual", "visual_line", "item", "item_visual"] as const;
@@ -117,6 +122,8 @@ export type CommandContext = {
   from_open_line?: true;
   // An arg of this step was read from a context source (@clipboard, @selection, the page address), so it is not text the user typed even when the line submitted it.
   from_source?: true;
+  // The count of a command that `counts_itself`, set only above 1. The router calls such a command once.
+  count?: number;
 };
 
 // What a handler throws for a failure that depends on the state of the browser or the config, such as a tab that is gone or a search engine the config lacks. A bad argument value is never one of these: the param schema rules it out before the handler runs.
@@ -152,6 +159,8 @@ type CommandCommon = {
   needs?: readonly Need[];
   // Absent means "ignore". The registry applies this default.
   count?: CountBehavior;
+  // A command with the `repeat` count rule that takes the whole count in one run instead of the router running it that many times. A background command reads it as `context.count`. A content command reads it as `args.count`, which the router adds above 1 and which no param declares, so the compiled leaf and the args stay as they were. Reads once and writes once, so a count never shows the steps between.
+  counts_itself?: true;
   // The router refuses a count prefix above this, for a command whose repeats are hard to undo. Needs a `count` rule other than ignore. A typed param count is not a prefix and is not limited.
   repeat_limit?: number;
   // Modes where a key can run the command. Default when omitted: ["normal"].
