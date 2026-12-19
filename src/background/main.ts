@@ -364,7 +364,7 @@ const router = create_router(registry, handler_api);
 
 // The bridge to the native host. It connects only while the `bridge` setting is on, and runs a command only through the bridge rules and the router.
 // The shared record of the last focused windows per type. `windows.getLastFocused` ignores its type filter, so a compose or message window in front would hide every main window from it.
-const focus_record = create_focus_record({ windows: messenger.windows, session: messenger.storage.session, draft_in_progress: () => bridge_drafts.in_progress() });
+const focus_record = create_focus_record({ windows: messenger.windows, session: messenger.storage.session, draft_takes_focus: () => bridge_drafts.takes_focus() });
 const last_focused_main_window = async (): Promise<number | undefined> => {
     const [recorded] = await focus_record.recent(["normal"]);
     if (recorded !== undefined) return recorded;
@@ -439,7 +439,7 @@ const bridge_compose_set = create_compose_set({
     parse_html: (html) => new DOMParser().parseFromString(html, "text/html"),
 });
 const bridge_reads = create_bridge_reads({ api: messenger as unknown as ReadsApi, compose: () => bridge_compose_read.read(), read_settings: async () => (await config_store.read()).settings, address_books_granted: () => messenger.permissions.contains({ permissions: [ADDRESS_BOOKS_PERMISSION] }) });
-const bridge_drafts = create_bridge_drafts({ api: messenger as unknown as DraftsApi, read_settings: async () => (await config_store.read()).settings, markdown: compose_markdown, timers: { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) } });
+const bridge_drafts = create_bridge_drafts({ api: messenger as unknown as DraftsApi, draftwin: messenger.draftwin, read_settings: async () => (await config_store.read()).settings, markdown: compose_markdown, timers: { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) } });
 // The prompt of a write mounts in the last focused main window. A compose or message window in front hides it, so the write refuses unless the main window is the newest focused window of any type. With nothing recorded the main window counts as front.
 const main_window_in_front = async (): Promise<boolean> => {
     const [front] = await focus_record.recent(["normal", "messageDisplay", "messageCompose"]);

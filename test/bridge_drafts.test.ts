@@ -7,6 +7,7 @@ import type { DraftSettings, DraftsApi } from "../src/background/bridge/drafts.t
 import { create_compose_markdown } from "../src/background/compose_markdown.ts";
 import type { MarkdownGlobals } from "../src/background/compose_markdown.ts";
 import { SETTING_DEFAULTS } from "../src/background/config/settings.ts";
+import type { DraftSaveResult, DraftwinApi } from "../src/shared/protocol.ts";
 import { fake_timers } from "./hud_fakes.ts";
 
 // The compose insert parses the HTML body with the page's `DOMParser`.
@@ -31,7 +32,20 @@ const ORIGINAL = { id: 42, recipients: ["me@home.example"], folder: { accountId:
 type Call = [string, ...unknown[]];
 type Recipients = Record<"to" | "cc" | "bcc", (string | { type: string; id?: string; nodeId?: string })[]>;
 
-function drafts_under_test(options: { settings?: Partial<DraftSettings>; save_fails?: boolean; begin_fails?: boolean; tab?: { id?: number; windowId?: number }; remove_fails?: boolean; identities_fail?: boolean; hung_saves?: number; hung_second_save?: boolean; html?: boolean; plain_tail?: string; details_fail?: "get" | "set"; focused?: { id?: number; focused?: boolean }; auto?: Partial<Recipients>; reply_recipients?: Partial<Recipients>; on_save?: (recipients: Recipients, save: number) => void; saved_read_fails?: boolean } = {}) {
+/** A step of the hidden window that a test holds back. */
+type Held = Promise<void>;
+/** The `draftwin` Experiment. Absent, every draft goes through the visible window. */
+interface HiddenWindow {
+    /** The answer of each open in turn, `ok` after the last. `unsupported` is a Thunderbird that cannot do it. */
+    opens?: ("ok" | "unsupported" | "rejects")[];
+    /** The answer of each save in turn, `saved` after the last. `hangs` never settles. */
+    saves?: (DraftSaveResult | "rejects" | "hangs")[];
+    /** Holds the open, or the insert of the body, until it settles. */
+    open_held?: Held;
+    body_held?: Held;
+}
+
+function drafts_under_test(options: { settings?: Partial<DraftSettings>; save_fails?: boolean; begin_fails?: boolean; tab?: { id?: number; windowId?: number }; remove_fails?: boolean; identities_fail?: boolean; hung_saves?: number; hung_second_save?: boolean; html?: boolean; plain_tail?: string; details_fail?: "get" | "set"; focused?: { id?: number; focused?: boolean }; auto?: Partial<Recipients>; reply_recipients?: Partial<Recipients>; on_save?: (recipients: Recipients, save: number) => void; saved_read_fails?: boolean; hidden?: HiddenWindow } = {}) {
     const calls: Call[] = [];
     const timers = fake_timers();
     let hung_saves = options.hung_saves ?? 0;
@@ -68,6 +82,7 @@ function drafts_under_test(options: { settings?: Partial<DraftSettings>; save_fa
             },
             setComposeDetails: async (...args: unknown[]) => {
                 calls.push(["compose.setComposeDetails", ...args]);
+                if (options.hidden?.body_held && ("body" in (args[1] as object) || "plainTextBody" in (args[1] as object))) await options.hidden.body_held;
                 if (options.details_fail === "set") throw new Error("setComposeDetails failed: me@work.example");
                 set_recipients(args[1] as Partial<Recipients>);
             },
@@ -95,9 +110,34 @@ function drafts_under_test(options: { settings?: Partial<DraftSettings>; save_fa
             update: async (window_id: number, properties: object) => void calls.push(["windows.update", window_id, properties]),
         },
     };
-    const drafts = create_bridge_drafts({ api: api as unknown as DraftsApi, read_settings: async () => settings, markdown: markdown_under_test(), timers });
+    const opens = [...(options.hidden?.opens ?? [])];
+    const hidden_saves = [...(options.hidden?.saves ?? [])];
+    const draftwin: DraftwinApi = {
+        open: async (args) => {
+            calls.push(["draftwin.open", args]);
+            if (options.hidden?.open_held) await options.hidden.open_held;
+            const answer = opens.shift() ?? "ok";
+            if (answer === "rejects") throw new Error("draftwin.open: the hidden window did not close");
+            if (answer === "unsupported") return null;
+            set_recipients(args.originalId === undefined ? {} : (options.reply_recipients ?? { to: ["Sender <sender@example.org>"] }));
+            return { tabId: args.originalId === undefined ? 70 : 71 };
+        },
+        save: async () => {
+            calls.push(["draftwin.save"]);
+            const answer = hidden_saves.shift() ?? "saved";
+            if (answer === "rejects") throw new Error("draftwin.save: no hidden draft is ready to save");
+            if (answer === "hangs") return new Promise(() => {});
+            if (answer === "saved") {
+                saves++;
+                options.on_save?.(recipients, saves);
+            }
+            return answer;
+        },
+        close: async () => void calls.push(["draftwin.close"]),
+    };
+    const drafts = create_bridge_drafts({ api: api as unknown as DraftsApi, draftwin: options.hidden && draftwin, read_settings: async () => settings, markdown: markdown_under_test(), timers });
     const compose_calls = () => calls.filter(([name]) => name.startsWith("compose."));
-    return { draft: (request: Record<string, unknown>) => drafts.draft({ verb: "draft", request_id: 1, ...request }), in_progress: drafts.in_progress, calls, compose_calls, settings, timers };
+    return { draft: (request: Record<string, unknown>) => drafts.draft({ verb: "draft", request_id: 1, ...request }), in_progress: drafts.in_progress, takes_focus: drafts.takes_focus, calls, compose_calls, settings, timers };
 }
 
 const GOOD = { to: ["ann@example.org"], subject: "Bug report", body: "Steps\n1. open" };
@@ -121,7 +161,7 @@ test("the settings are read at each request, so a setting turned off refuses the
     assert.deepEqual(await draft(GOOD), DRAFT_REFUSALS.off);
 });
 
-test("a good draft opens a compose with no body and no format, inserts the body, saves it, closes that window, gives the focus back and answers only ok", async () => {
+test("with no hidden window, a good draft opens a compose with no body and no format, inserts the body, saves it, closes that window, gives the focus back and answers only ok", async () => {
     const { draft, calls } = drafts_under_test();
     assert.deepEqual(await draft({ ...GOOD, cc: ["bob@example.org"] }), { ok: true });
     const opened = calls.find(([name]) => name === "compose.beginNew")!;
@@ -252,8 +292,7 @@ test("nothing is ever sent: the stub send stays uncalled, the module never names
     await draft(GOOD);
     await draft({ ...GOOD, to: [], reply_to_id: 42 });
     assert.ok(!calls.some(([name]) => name === "compose.sendMessage"));
-    const source = readFileSync(new URL("../src/background/bridge/drafts.ts", import.meta.url), "utf8");
-    assert.doesNotMatch(source, /sendMessage|sendLater|sendNow/);
+    for (const file of ["background/bridge/drafts.ts", "chrome/parent_draftwin.ts"]) assert.doesNotMatch(readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8"), /sendMessage|sendLater|sendNow/, file);
     const manifest = JSON.parse(readFileSync(new URL("../src/manifest.json", import.meta.url), "utf8")) as { permissions: string[] };
     assert.ok(manifest.permissions.includes("compose.save"));
     assert.ok(!manifest.permissions.includes("compose.send"), "compose.send would let the add-on send mail");
@@ -342,7 +381,7 @@ test("two drafts at once run one after the other, so each closes its own window 
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-test("a save that never ends answers timed out after 30 s, leaves its window open and frees the next draft", async () => {
+test("a visible save that never ends answers timed out after 30 s, leaves its window open and frees the next draft", async () => {
     const { draft, calls, timers } = drafts_under_test({ hung_saves: 1 });
     const first = draft(GOOD);
     const second = draft(GOOD);
@@ -604,4 +643,152 @@ test("the Cc and Bcc an identity adds by itself stay", async () => {
     const { draft, calls } = drafts_under_test({ auto: { cc: ["boss@work.example"], bcc: ["archive@work.example"] } });
     assert.deepEqual(await draft(GOOD), { ok: true });
     assert.equal(saves_of(calls), 1);
+});
+
+const names_of = (calls: Call[]) => calls.map(([name]) => name);
+const count_of = (calls: Call[], wanted: string) => names_of(calls).filter((name) => name === wanted).length;
+const opens_visible = (calls: Call[]) => names_of(calls).some((name) => name === "compose.beginNew" || name === "compose.beginReply" || name === "compose.saveMessage");
+const UNCONFIRMED = "a draft was saved but its recipients could not be confirmed, so check it in Drafts and delete it if they are wrong";
+const UNFINISHED = "the save did not finish in time, so a draft may exist: check Drafts before trying again";
+/** A step held back until the test lets it go. */
+function held(): { wait: Held; release: () => void } {
+    let release = () => {};
+    const wait = new Promise<void>((resolve) => (release = resolve));
+    return { wait, release };
+}
+
+test("a good draft fills, saves and closes the hidden window, opens no other and never touches the focus", async () => {
+    const { draft, calls } = drafts_under_test({ hidden: {} });
+    assert.deepEqual(await draft({ ...GOOD, cc: ["bob@example.org"] }), { ok: true });
+    assert.deepEqual(calls.slice(names_of(calls).indexOf("draftwin.open")), [
+        ["draftwin.open", { identityId: "id1" }],
+        ["compose.setComposeDetails", 70, { to: ["ann@example.org"], cc: ["bob@example.org"], subject: "Bug report" }],
+        ["compose.getComposeDetails", 70],
+        ["compose.setComposeDetails", 70, { plainTextBody: `Steps\n1. open\n\n${NEW_PLAIN.replace(/^\n+/, "")}` }],
+        ["draftwin.save"],
+        ["compose.getComposeDetails", 70],
+        ["draftwin.close"],
+    ]);
+    assert.ok(!names_of(calls).some((name) => name.startsWith("windows.")));
+});
+
+test("a hidden reply names the original and keeps the recipients Thunderbird picked", async () => {
+    const { draft, calls } = drafts_under_test({ hidden: {} });
+    assert.deepEqual(await draft({ ...GOOD, to: [], reply_to_id: 42 }), { ok: true });
+    assert.deepEqual(calls.find(([name]) => name === "draftwin.open"), ["draftwin.open", { identityId: "id2", originalId: 42 }]);
+    assert.deepEqual(calls.find(([name]) => name === "compose.setComposeDetails"), ["compose.setComposeDetails", 71, { subject: "Bug report" }]);
+    assert.equal(count_of(calls, "draftwin.save"), 1);
+});
+
+const wrong_once = (recipients: Recipients, save: number) => void (save === 1 && recipients.to.push(STRAY));
+const wrong_always = (recipients: Recipients) => void recipients.to.push(STRAY);
+const HIDDEN_ENDS: [string, Parameters<typeof drafts_under_test>[0] & object, object][] = [
+    ["a save that failed", { hidden: { saves: ["failed"] } }, { ok: false, message: "the draft could not be saved" }],
+    ["a save that never started", { hidden: { saves: ["rejects"] } }, { ok: false, message: "the draft could not be saved" }],
+    ["a window that closed during the save", { hidden: { saves: ["unknown"] } }, { ok: false, message: UNFINISHED }],
+    ["a body that could not be set", { hidden: {}, details_fail: "set" }, { ok: false, message: "the draft could not be saved" }],
+    ["a window that would not close after a failed open", { hidden: { opens: ["rejects"] } }, { ok: false, message: "the draft could not be saved" }],
+    ["recipients put right by a second save", { hidden: {}, on_save: wrong_once }, { ok: true }],
+    ["recipients still wrong after it", { hidden: {}, on_save: wrong_always }, { ok: false, message: UNCONFIRMED }],
+    ["a second save that failed", { hidden: { saves: ["saved", "failed"] }, on_save: wrong_once }, { ok: false, message: UNCONFIRMED }],
+    ["a second save that ended unknown", { hidden: { saves: ["saved", "unknown"] }, on_save: wrong_once }, { ok: false, message: UNCONFIRMED }],
+    ["a check that failed", { hidden: {}, saved_read_fails: true }, { ok: false, message: UNCONFIRMED }],
+];
+for (const [name, options, answer] of HIDDEN_ENDS) {
+    test(`hidden: ${name} closes the window once, opens no visible one and answers with its own text`, async () => {
+        const { draft, calls, timers } = drafts_under_test(options);
+        assert.deepEqual(await draft(GOOD), answer);
+        assert.equal(count_of(calls, "draftwin.close"), 1);
+        assert.equal(names_of(calls).at(-1), "draftwin.close", "nothing runs after the close");
+        assert.equal(opens_visible(calls), false);
+        assert.equal(timers.pending(), 0);
+    });
+}
+
+test("the visible window takes over only after the hidden one said it cannot, and then saves once", async () => {
+    const { draft, calls } = drafts_under_test({ hidden: { opens: ["unsupported"] } });
+    assert.deepEqual(await draft(GOOD), { ok: true });
+    assert.equal(count_of(calls, "draftwin.save"), 0);
+    assert.equal(count_of(calls, "compose.beginNew"), 1);
+    assert.equal(count_of(calls, "compose.saveMessage"), 1);
+    assert.ok(names_of(calls).indexOf("draftwin.close") < names_of(calls).indexOf("compose.beginNew"), "the hidden window is gone first");
+    assert.ok(calls.some(([name]) => name === "windows.update"), "the focus goes back, as it always did");
+});
+
+test("a timeout while the hidden window opens or fills closes it, and the late step starts no save and no visible window", async () => {
+    for (const step of ["open_held", "body_held"] as const) {
+        for (const opens of [["ok"], ["unsupported"]] as const) {
+            const gate = held();
+            const { draft, calls, timers } = drafts_under_test({ hidden: { opens: [...opens], [step]: gate.wait } });
+            if (step === "body_held" && opens[0] === "unsupported") continue;
+            const answer = draft(GOOD);
+            await settle();
+            timers.advance(SAVE_TIMEOUT_MS);
+            assert.deepEqual(await answer, { ok: false, message: "timed out" }, step);
+            assert.equal(count_of(calls, "draftwin.close"), 1);
+            gate.release();
+            await settle();
+            assert.equal(count_of(calls, "draftwin.save"), 0, "no save after the timeout");
+            assert.equal(opens_visible(calls), false);
+            assert.equal(count_of(calls, "draftwin.close"), 1, "a late step never closes the window of the next draft");
+        }
+    }
+});
+
+test("a step that ends in the same turn as the timeout still starts no save", async () => {
+    const gate = held();
+    const { draft, calls, timers } = drafts_under_test({ hidden: { body_held: gate.wait } });
+    const answer = draft(GOOD);
+    await settle();
+    gate.release();
+    timers.advance(SAVE_TIMEOUT_MS);
+    assert.deepEqual(await answer, DRAFT_REFUSALS.timed_out);
+    await settle();
+    assert.equal(count_of(calls, "draftwin.save"), 0);
+});
+
+test("a timeout during the first save never says that nothing was saved", async () => {
+    const { draft, calls, timers } = drafts_under_test({ hidden: { saves: ["hangs"] } });
+    const answer = draft(GOOD);
+    await settle();
+    timers.advance(SAVE_TIMEOUT_MS);
+    assert.deepEqual(await answer, { ok: false, message: UNFINISHED });
+    assert.equal(count_of(calls, "draftwin.close"), 1);
+    assert.equal(opens_visible(calls), false);
+});
+
+test("a timeout during the correction says that a draft was saved", async () => {
+    const { draft, calls, timers } = drafts_under_test({ hidden: { saves: ["saved", "hangs"] }, on_save: wrong_once });
+    const answer = draft(GOOD);
+    await settle();
+    timers.advance(SAVE_TIMEOUT_MS);
+    assert.deepEqual(await answer, { ok: false, message: UNCONFIRMED });
+    assert.equal(count_of(calls, "draftwin.close"), 1);
+});
+
+test("the next draft opens its hidden window only after the one that timed out is closed", async () => {
+    const { draft, calls, timers } = drafts_under_test({ hidden: { saves: ["hangs"] } });
+    const [first, second] = [draft(GOOD), draft(GOOD)];
+    await settle();
+    assert.equal(count_of(calls, "draftwin.open"), 1);
+    timers.advance(SAVE_TIMEOUT_MS);
+    assert.deepEqual([await first, await second], [DRAFT_REFUSALS.save_unfinished, { ok: true }]);
+    assert.deepEqual(names_of(calls).filter((name) => name === "draftwin.open" || name === "draftwin.close"), ["draftwin.open", "draftwin.close", "draftwin.open", "draftwin.close"]);
+});
+
+test("the two windows share one 30 s, and only the visible one counts as taking the focus", async () => {
+    const gate = held();
+    const { draft, calls, timers, takes_focus, in_progress } = drafts_under_test({ hidden: { opens: ["unsupported"], open_held: gate.wait }, hung_saves: 1 });
+    const answer = draft(GOOD);
+    await settle();
+    assert.deepEqual([in_progress(), takes_focus()], [true, false]);
+    timers.advance(SAVE_TIMEOUT_MS - 1);
+    gate.release();
+    await settle();
+    assert.equal(count_of(calls, "compose.saveMessage"), 1);
+    assert.deepEqual([in_progress(), takes_focus()], [true, true]);
+    timers.advance(1);
+    assert.deepEqual(await answer, DRAFT_REFUSALS.timed_out);
+    assert.equal(count_of(calls, "windows.remove"), 0, "the visible window stays for the user");
+    assert.deepEqual([in_progress(), takes_focus()], [false, false]);
 });

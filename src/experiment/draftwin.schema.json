@@ -1,0 +1,38 @@
+[
+  {
+    "namespace": "draftwin",
+    "description": "The one compose window that saves a draft of the bridge and is never shown. The script loads when the first verb is called.",
+    "functions": [
+      {
+        "name": "open",
+        "type": "function",
+        "async": true,
+        "description": "Opens the hidden window, a new message or a reply to the sender of originalId, and answers with its tab once its editor is ready. Answers null, with no window left, when this Thunderbird cannot do it. Rejects while a hidden window is open.",
+        "parameters": [
+          {
+            "name": "args",
+            "type": "object",
+            "properties": {
+              "identityId": { "type": "string", "pattern": "^id[0-9]+$" },
+              "originalId": { "type": "integer", "minimum": 1, "optional": true }
+            }
+          }
+        ]
+      },
+      {
+        "name": "save",
+        "type": "function",
+        "async": true,
+        "description": "Saves the hidden window to Drafts and answers saved, failed, or unknown when the window closed during the save. Rejects when no save started. It never sends.",
+        "parameters": []
+      },
+      {
+        "name": "close",
+        "type": "function",
+        "async": true,
+        "description": "Closes the hidden window with no prompt. Does nothing when none is open.",
+        "parameters": []
+      }
+    ]
+  }
+]

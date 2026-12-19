@@ -21,7 +21,7 @@ function fake_app(windows: Record<number, string>, drafting = { now: false }) {
     const hold = new Set<number>();
     const api = {
         session,
-        draft_in_progress: () => drafting.now,
+        draft_takes_focus: () => drafting.now,
         windows: {
             get: async (id: number) => {
                 if (hold.has(id)) await new Promise<void>((resolve) => held.set(id, resolve));

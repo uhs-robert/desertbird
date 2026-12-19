@@ -21,6 +21,7 @@ const PAGE_KEYS_MAX_BYTES = Number(/PAGE_KEYS_MAX_BYTES = (\d+);/.exec(readFileS
 const ZOOM_MAX_BYTES = Number(/ZOOM_MAX_BYTES = (\d+);/.exec(readFileSync(join(root, "tools/build.mjs"), "utf8"))?.[1]);
 const STARTPAGE_MAX_BYTES = Number(/STARTPAGE_MAX_BYTES = (\d+);/.exec(readFileSync(join(root, "tools/build.mjs"), "utf8"))?.[1]);
 const COMPOSEWIN_MAX_BYTES = Number(/COMPOSEWIN_MAX_BYTES = (\d+);/.exec(readFileSync(join(root, "tools/build.mjs"), "utf8"))?.[1]);
+const DRAFTWIN_MAX_BYTES = Number(/DRAFTWIN_MAX_BYTES = (\d+);/.exec(readFileSync(join(root, "tools/build.mjs"), "utf8"))?.[1]);
 const FILTER_MAX_BYTES = Number(/FILTER_MAX_BYTES = (\d+);/.exec(readFileSync(join(root, "tools/build.mjs"), "utf8"))?.[1]);
 const MENUKEYS_MAX_BYTES = Number(/MENUKEYS_MAX_BYTES = (\d+);/.exec(readFileSync(join(root, "tools/build.mjs"), "utf8"))?.[1]);
 const CONTEXT_MAX_BYTES = Number(/CONTEXT_MAX_BYTES = (\d+);/.exec(readFileSync(join(root, "tools/build.mjs"), "utf8"))?.[1]);
@@ -63,7 +64,7 @@ const BANNED_IN_PARENT: [string, RegExp][] = [
 ];
 
 let out_dir = "";
-const PARENT_NAMES = ["keys", "overlay", "hints", "pages", "folderpane", "app", "zoom", "startpage", "composewin", "filter", "menukeys", "context"];
+const PARENT_NAMES = ["keys", "overlay", "hints", "pages", "folderpane", "app", "zoom", "startpage", "composewin", "filter", "draftwin", "menukeys", "context"];
 const sources: Record<string, string> = {};
 const inputs: Record<string, string[]> = {};
 // Minified bytes of each guarded bundle by path, written by the build. The files in `out_dir` stay readable, and the regex tests below run on them.
@@ -123,7 +124,7 @@ test("each parent bundle stays within the size guard", () => {
     assert.ok(PARENT_MAX_BYTES > 0);
     for (const name of PARENT_NAMES) {
         const size = minified_size(`experiment/${name}.js`);
-        const max_bytes = { app: APP_MAX_BYTES, keys: KEYS_MAX_BYTES, folderpane: FOLDERPANE_MAX_BYTES, hints: HINTS_MAX_BYTES, pages: PAGES_MAX_BYTES, zoom: ZOOM_MAX_BYTES, startpage: STARTPAGE_MAX_BYTES, composewin: COMPOSEWIN_MAX_BYTES, filter: FILTER_MAX_BYTES, menukeys: MENUKEYS_MAX_BYTES, context: CONTEXT_MAX_BYTES }[name] ?? PARENT_MAX_BYTES;
+        const max_bytes = { app: APP_MAX_BYTES, keys: KEYS_MAX_BYTES, folderpane: FOLDERPANE_MAX_BYTES, hints: HINTS_MAX_BYTES, pages: PAGES_MAX_BYTES, zoom: ZOOM_MAX_BYTES, startpage: STARTPAGE_MAX_BYTES, composewin: COMPOSEWIN_MAX_BYTES, filter: FILTER_MAX_BYTES, draftwin: DRAFTWIN_MAX_BYTES, menukeys: MENUKEYS_MAX_BYTES, context: CONTEXT_MAX_BYTES }[name] ?? PARENT_MAX_BYTES;
         assert.ok(size <= max_bytes, `${name}.js is ${size} bytes, over ${max_bytes}`);
     }
 });
@@ -207,7 +208,7 @@ test("the background script holds no setting text of the Settings page", () => {
 
 test("the xpi holds the manifest and every file it names", () => {
     const listing = execFileSync("unzip", ["-Z1", join(out_dir, "desertbird.xpi")], { encoding: "utf8" }).split("\n");
-    for (const file of ["manifest.json", "background.js", "experiment/keys.schema.json", "experiment/keys.js", "experiment/overlay.schema.json", "experiment/overlay.js", "experiment/folderpane.schema.json", "experiment/folderpane.js", "experiment/app.schema.json", "experiment/app.js", "experiment/hints.schema.json", "experiment/hints.js", "experiment/pages.schema.json", "experiment/pages.js", "experiment/zoom.schema.json", "experiment/zoom.js", "experiment/composewin.schema.json", "experiment/composewin.js", "experiment/filter.schema.json", "experiment/filter.js", "experiment/menukeys.schema.json", "experiment/menukeys.js", "experiment/context.schema.json", "experiment/context.js", "experiment/context_actor_child.sys.mjs", "overlay/cmdline.html", "overlay/cmdline.js", "overlay/cmdline.css", "overlay/hud.html", "overlay/hud.js", "overlay/hud.css", "overlay/ui_style/reticle/cmdline.css", "overlay/ui_style/reticle/panels.css", "overlay/ui_style/reticle/fonts/ShareTechMono-Regular.ttf", "overlay/ui_style/reticle/fonts/Jura-Variable.woff2", "overlay/ui_style/reticle/fonts/OFL-ShareTechMono.txt", "overlay/ui_style/reticle/fonts/OFL-Jura.txt", "overlay/ui_style/neovim/cmdline.css", "overlay/ui_style/neovim/panels.css", "overlay/ui_style/terminal/cmdline.css", "overlay/ui_style/terminal/panels.css", "overlay/ui_style/modern/cmdline.css", "overlay/ui_style/modern/panels.css", "overlay/ui_style/modern/fonts/Geist-Variable.woff2", "overlay/ui_style/modern/fonts/OFL-Geist.txt", "help/home.html", "help/home.js", "help/page_base.css", "help/page_layout.css", "popup/popup.html", "popup/popup.js", "popup/popup.css", "grant/grant.html", "grant/grant.js", "grant/grant.css", "icons/desertbird.svg"]) assert.ok(listing.includes(file), file);
+    for (const file of ["manifest.json", "background.js", "experiment/keys.schema.json", "experiment/keys.js", "experiment/overlay.schema.json", "experiment/overlay.js", "experiment/folderpane.schema.json", "experiment/folderpane.js", "experiment/app.schema.json", "experiment/app.js", "experiment/hints.schema.json", "experiment/hints.js", "experiment/pages.schema.json", "experiment/pages.js", "experiment/zoom.schema.json", "experiment/zoom.js", "experiment/composewin.schema.json", "experiment/composewin.js", "experiment/filter.schema.json", "experiment/filter.js", "experiment/draftwin.schema.json", "experiment/draftwin.js", "experiment/menukeys.schema.json", "experiment/menukeys.js", "experiment/context.schema.json", "experiment/context.js", "experiment/context_actor_child.sys.mjs", "overlay/cmdline.html", "overlay/cmdline.js", "overlay/cmdline.css", "overlay/hud.html", "overlay/hud.js", "overlay/hud.css", "overlay/ui_style/reticle/cmdline.css", "overlay/ui_style/reticle/panels.css", "overlay/ui_style/reticle/fonts/ShareTechMono-Regular.ttf", "overlay/ui_style/reticle/fonts/Jura-Variable.woff2", "overlay/ui_style/reticle/fonts/OFL-ShareTechMono.txt", "overlay/ui_style/reticle/fonts/OFL-Jura.txt", "overlay/ui_style/neovim/cmdline.css", "overlay/ui_style/neovim/panels.css", "overlay/ui_style/terminal/cmdline.css", "overlay/ui_style/terminal/panels.css", "overlay/ui_style/modern/cmdline.css", "overlay/ui_style/modern/panels.css", "overlay/ui_style/modern/fonts/Geist-Variable.woff2", "overlay/ui_style/modern/fonts/OFL-Geist.txt", "help/home.html", "help/home.js", "help/page_base.css", "help/page_layout.css", "popup/popup.html", "popup/popup.js", "popup/popup.css", "grant/grant.html", "grant/grant.js", "grant/grant.css", "icons/desertbird.svg"]) assert.ok(listing.includes(file), file);
     assert.ok(!listing.some((file) => file.startsWith("meta/")));
     for (const style of ["reticle", "neovim", "terminal", "modern"]) assert.ok(listing.includes(`overlay/ui_style/${style}/pages.css`), `${style} ships pages.css`);
 });

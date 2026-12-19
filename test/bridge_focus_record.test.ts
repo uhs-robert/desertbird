@@ -13,7 +13,7 @@ function fake_app(windows: Record<number, string>, drafting = { now: false }) {
     const session = { get: async (key: string) => ({ [key]: stored[key] }), set: async (items: Record<string, unknown>) => void Object.assign(stored, items) };
     const api = {
         session,
-        draft_in_progress: () => drafting.now,
+        draft_takes_focus: () => drafting.now,
         windows: {
             get: async (id: number) => {
                 if (!(id in windows)) throw new Error(`Invalid window ID: ${id}`);

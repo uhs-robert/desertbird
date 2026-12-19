@@ -103,6 +103,14 @@
                 "script": "experiment/startpage.js"
             }
         },
+        "draftwin": {
+            "schema": "experiment/draftwin.schema.json",
+            "parent": {
+                "scopes": ["addon_parent"],
+                "paths": [["draftwin"]],
+                "script": "experiment/draftwin.js"
+            }
+        },
         "context": {
             "schema": "experiment/context.schema.json",
             "parent": {

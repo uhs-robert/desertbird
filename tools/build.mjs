@@ -107,6 +107,10 @@ const CONTEXT_ACTOR_CEILING_BYTES = 2048;
 const FILTER_MAX_BYTES = 3072;
 const FILTER_CEILING_BYTES = 5120;
 
+// `experiment/draftwin.js`, the compose window that saves a bridge draft and is never shown, loaded on the first draft. See docs/design.md, "Draft window bundle".
+const DRAFTWIN_MAX_BYTES = 6144;
+const DRAFTWIN_CEILING_BYTES = 9216;
+
 // Reads this file for every `*_MAX_BYTES` const, so a new guard without a `*_CEILING_BYTES` fails the build.
 const own_source = readFileSync(fileURLToPath(import.meta.url), "utf8");
 for (const [, prefix, guard] of own_source.matchAll(/^const (\w+)_MAX_BYTES = (\d+);/gm)) {
@@ -137,6 +141,7 @@ const PARENTS = [
     { name: "startpage", entry: "src/chrome/parent_start.ts", max_bytes: STARTPAGE_MAX_BYTES },
     { name: "composewin", entry: "src/chrome/parent_composewin.ts", max_bytes: COMPOSEWIN_MAX_BYTES, plain_export: true },
     { name: "filter", entry: "src/chrome/parent_filter.ts", max_bytes: FILTER_MAX_BYTES },
+    { name: "draftwin", entry: "src/chrome/parent_draftwin.ts", max_bytes: DRAFTWIN_MAX_BYTES },
     { name: "menukeys", entry: "src/chrome/parent_menukeys.ts", max_bytes: MENUKEYS_MAX_BYTES },
     { name: "context", entry: "src/chrome/parent_context.ts", max_bytes: CONTEXT_MAX_BYTES },
 ].map((parent) => ({
