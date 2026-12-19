@@ -60,7 +60,7 @@ const COMPOSEWIN_MAX_BYTES = 7168;
 const COMPOSEWIN_CEILING_BYTES = 9216;
 
 // `experiment/fieldvim.sys.mjs`, vim editing in the text fields of a compose window, which `composewin.js` loads on the first key that starts vim mode. See docs/design.md, "Field vim bundle".
-const FIELDVIM_MAX_BYTES = 58368;
+const FIELDVIM_MAX_BYTES = 58880;
 const FIELDVIM_CEILING_BYTES = 86016;
 
 // `experiment/menukeys.js`, the keys that move an open native menu, hooked into every window at startup. See docs/design.md, "Menu keys bundle".

@@ -47,10 +47,10 @@ function remove_rows(text: string, { start, end }: Span): { start: number; end: 
 
 // `home` is where a yank of whole rows leaves the caret.
 export function apply_operator(op: Operator, span: Span, home: number, c: OperatorContext): Done {
-  const taken = c.text.slice(span.start, span.end);
+  const register = { text: c.text.slice(span.start, span.end), linewise: span.linewise };
   const nothing = span.end === span.start && !span.linewise;
-  const written = (nothing && op !== "y") || c.secret ? { registers: c.registers, wrote: [] } : write_register(c.registers, c.register, { text: taken, linewise: span.linewise }, op === "y" ? "yank" : "delete");
-  const base = { registers: written.registers, wrote: written.wrote, repeatable: op !== "y" };
+  const written = (nothing && op !== "y") || c.secret ? { registers: c.registers, wrote: [] } : write_register(c.registers, c.register, register, op === "y" ? "yank" : "delete");
+  const base = { ...written, took_: { ...span, register }, repeatable: op !== "y" };
   if (op === "y") return { ...base, caret: clamp_caret(c.text, span.linewise ? home : span.start) };
   if (op === "c") {
     const edit = nothing ? undefined : { start: span.start, end: span.end, insert: "" };

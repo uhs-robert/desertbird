@@ -11,7 +11,7 @@ export function read_register(registers: Registers, name: string | undefined, wr
   return found && writable ? { ...found, text: writable(found.text, found.block !== undefined) } : found;
 }
 
-// Appending to a register with an uppercase name. The result is linewise when either side is, and the parts then meet at a line break. Rows join a block register as new rows, and it keeps its width, unless whole lines join it.
+// Appending to a register with an uppercase name. It has no payload, since two payloads do not join. The result is linewise when either side is, and the parts then meet at a line break. Rows join a block register as new rows, and it keeps its width, unless whole lines join it.
 export function appended(old: Register | undefined, added: Register): Register {
   if (!old) return added;
   const linewise = old.linewise || added.linewise;

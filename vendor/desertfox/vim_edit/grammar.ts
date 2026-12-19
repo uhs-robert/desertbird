@@ -199,7 +199,7 @@ function escape_step(state: VimState, parse: Parse, where: Where): Step {
 
 function visual_context(state: VimState, parse: Parse, where: Where): VisualContext {
   const ends = { anchor: where.anchor, caret: where.caret };
-  return { ...operator_context(state, parse, where), mode: state.mode, ends, want: state.want, block: where.block, indent: where.indent, writable_: where.writable_, count: total_count(parse) ?? 1, break_at: selection_through_break(state, ends) };
+  return { ...operator_context(state, parse, where), mode: state.mode, ends, want: state.want, block: where.block, indent: where.indent, writable_: where.writable_, puts_payload_: where.puts_payload_, count: total_count(parse) ?? 1, break_at: selection_through_break(state, ends) };
 }
 
 function visual_step(state: VimState, parse: Parse, key: string, where: Where): Step | undefined {
@@ -329,6 +329,8 @@ export function vim_key(state: VimState, key: string, view: VimView): VimResult 
     leave: done.leave,
     refused: done.refused,
     wrote: done.wrote ?? [],
+    took_: done.took_,
+    put_: done.put_,
     status: "",
   };
 }

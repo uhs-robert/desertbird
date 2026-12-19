@@ -46,7 +46,7 @@ export const read_box = (box: TextBox, secret: boolean): VimView => {
 const typed_text = (box: TextBox, insert: string): string => (box.localName === "input" ? insert.replace(/[\r\n]/g, "") : insert);
 
 // A run of blanks and line breaks counts as one blank, so a word that was torn in two or two rows that were glued together still differ.
-const with_one_blank = (text: string): string => text.replace(/\s+/g, " ").trim();
+export const with_one_blank = (text: string): string => text.replace(/\s+/g, " ").trim();
 
 // One engine edit is one `insertText` over the span or one range `delete`, so it is one undo step in the page. Never `setRangeText` and never `.value =`: both clear the undo stack.
 // `insertText` answers true even when the page cancels `beforeinput`, so the value after the call is the proof of the edit.
