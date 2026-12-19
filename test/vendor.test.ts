@@ -16,6 +16,7 @@ import { digital_parts } from "../vendor/desertfox/newtab/digital_clock.ts";
 import { draw_tile } from "../vendor/desertfox/newtab/tile.ts";
 // Nothing else imports the vim code yet, so these put it under tsc.
 import "../vendor/desertfox/vim_session/session.ts";
+import "../vendor/desertfox/vim_session/payload.ts";
 import "../vendor/desertfox/vim_rich/box.ts";
 import "../vendor/desertfox/vim_rich/text.ts";
 import "../vendor/desertfox/vim_edit/index.ts";

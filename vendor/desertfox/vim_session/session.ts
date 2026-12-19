@@ -1,11 +1,12 @@
 // Vim mode in one frame: the engine's state, the box it works on and the path from a key to a landed edit. The engine in `src/shared/vim_edit/` knows no DOM, and the direct adapter knows no keys. This file joins them.
 
 import { apply_edit, vim_key, initial_state, selection_through_break, visual_span } from "../vim_edit/index.ts";
-import type { BlockFill, BlockOps, Edit, Indent, VimResult, VimState, Register, RegisterWrite } from "../vim_edit/index.ts";
+import type { BlockFill, BlockOps, Edit, Indent, VimResult, VimState, VimView, Register, RegisterWrite } from "../vim_edit/index.ts";
 import { is_chord } from "../keys/token.ts";
 import type { Outcome } from "../messages/content.ts";
 import { caret_of, land_edit, place_caret, read_box, real_exec, step_left, walk_history } from "./direct_adapter.ts";
 import type { Exec, Landing, TextBox } from "./direct_adapter.ts";
+import type { PayloadPort, PayloadRun } from "./payload.ts";
 
 // `Field` is what the host calls its field: an element in a page, the box itself in a host that has only one.
 export type SessionDeps<Field = Element> = {
@@ -33,6 +34,8 @@ export type SessionDeps<Field = Element> = {
   exec?: Exec;
   // For a host whose editor can land an edit in its own way, such as a mail editor that splits a quote. Where its result differs in blanks and line breaks only, it stands: the session reads the text and the caret from the box and the command goes on as if the edit had landed as asked. Any other difference is undone and refused. Without the option each changed edit is a refusal and stays. An edit that changed nothing is a refusal either way.
   accept_changed?: boolean;
+  // For a host that keeps more than text in a register: `payload_port` of `payload.ts` over its two hooks. Without it a register holds text only.
+  payloads?: PayloadPort;
 };
 
 const DONE: Outcome = { ok: true };
@@ -50,7 +53,8 @@ const ENGINE_CHORDS = /^<C-[rv[]>$/;
 type Insert = { box: TextBox; start: number; length: number; count: number; line: boolean; secret: boolean; fill: BlockFill | undefined; before: string | undefined; moved?: boolean; inputs: number };
 // One undo group: a count of the page's undo steps (a Replace run, or any edit in a password), or the text before and after the group's edits, which `u` and `<C-r>` walk to however many steps the page took for them.
 // `cap` bounds the steps of a walk: it is sized from the edits the group landed, not from the box, so a long text costs no long walk.
-type Group = number | { before: string; after: string; cap: number };
+// `idle` marks the put of a payload, where a step in the middle can leave the text as it is, so the walk goes on over such a step. One that put the same text back, such as a link over its plain word, is a count of one step.
+type Group = number | { before: string; after: string; cap: number; idle?: boolean };
 // The text typed in the last insert of the session, which `.` types again. It belongs to a password only while the session lasts.
 type Typed = { text: string; secret: boolean };
 type Failed = Extract<Landing, { ok: false }>;
@@ -215,7 +219,9 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
   function walk_group(target: TextBox, kind: "undo" | "redo", group: Group): Group | string | undefined {
     if (typeof group === "number") return walk_history(target, kind, group, exec) || undefined;
     const [goal, start] = kind === "undo" ? [group.before, group.after] : [group.after, group.before];
-    const steps = walk_history(target, kind, goal, exec, group.cap);
+    let steps = walk_history(target, kind, goal, exec, group.idle ? 1 : group.cap);
+    // A first step that changed no text is no part of the put, whose last edit changes the text.
+    if (group.idle && target.value !== start) steps += walk_history(target, kind, goal, exec, group.cap, false);
     if (target.value === goal) return steps ? group : undefined;
     // A first step that changed no text undid an entry with no text in it, such as a bold. That is the whole `u`, and the next one walks on.
     if (target.value === start) return steps ? 0 : undefined;
@@ -300,13 +306,13 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
 
   // A command that changed the text is one group from the text at its key. Its walk may take the entries of its edits, one or more for the typed text, and a few more. A text there that the session did not leave was changed some other way, and the older groups no longer fit. A password keeps no text, so its group is a count.
   // `secret` is the box's state when the command began: a focus that already left a password must not let its text in.
-  function record(target: TextBox, before: string | undefined, secret: boolean): void {
+  function record(target: TextBox, before: string | undefined, secret: boolean, idle = false): void {
     const after = target.value;
-    if (after === before) return;
+    if (after === before && !idle) return;
     check_history(target, before);
     redo_groups = [];
     run_open = false;
-    groups = [...groups.slice(-19), before === undefined || secret ? 1 : { before, after, cap: landed + 9 }];
+    groups = [...groups.slice(-19), before === undefined || secret || after === before ? 1 : { before, after, cap: landed + 9, idle }];
     counted(target, secret);
   }
 
@@ -322,17 +328,19 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
     drawn = range_of(target);
   }
 
-  function apply(target: TextBox, result: VimResult, caret_before: number, replay: boolean, before_key: VimState, secret: boolean): Outcome {
+  function apply(target: TextBox, result: VimResult, view: VimView, replay: boolean, before_key: VimState, secret: boolean, payload: PayloadRun | undefined): Outcome {
     if (result.status !== "") return DONE;
-    const before = target.value;
+    // Not from the box, where the put of a payload has landed by now.
+    const before = view.text;
     const in_run = state.mode === "replace" || result.chain_end;
     const { edit } = result;
     // A rich box can take eight entries to join two rows, and lands the parts of a row around an inline item one by one.
     landed = edit ? 8 * (before.slice(edit.start, edit.end).split(/[\n\ufffc]/).length - 1) : 0;
+    landed += payload?.steps_ ?? 0;
     let { caret } = result;
     let changed = false;
     if (edit) {
-      const landing = land(target, edit);
+      const landing = payload?.landing_ ?? land(target, edit);
       if (!landing.ok) return refuse(landing, target, result, before_key, replay);
       changed = !!landing.changed_;
       // A changed edit moves what follows it, so the engine's caret holds only up to where the texts agree. Typing goes on where the editor put its caret.
@@ -344,13 +352,14 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
       }
     }
     if (result.chain_end) run_open = false;
+    payload?.keep_(result);
     deps.write_registers(result.wrote);
     try {
       // A single-line box drops the line breaks of an edit, so the caret the engine computed moves left by the breaks before it.
       if (edit && !changed && target.localName === "input") caret -= edit.insert.slice(0, Math.max(0, caret - edit.start)).match(/[\r\n]/g)?.length ?? 0;
       if (state.mode.startsWith("visual")) {
         draw_visual(target);
-      } else if (edit || caret !== caret_before || has_selection(target)) place_caret(target, caret, result.insert || state.mode === "replace" ? "insert" : "normal");
+      } else if (edit || caret !== view.caret || has_selection(target)) place_caret(target, caret, result.insert || state.mode === "replace" ? "insert" : "normal");
     } catch {
       // The page changed the type of the box to one with no caret API.
       leave("insert");
@@ -367,7 +376,7 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
       typed = undefined;
       insert = { box: target, start: caret_of(target), length: target.value.length, count: result.insert.count, line: opens_line(), secret, fill: result.insert.fill, before: secret ? undefined : before, inputs: 0 };
       deps.set_mode("insert");
-    } else if (!in_run) record(target, before, secret);
+    } else if (!in_run) record(target, before, secret, !!payload?.landing_);
     return refused ? refuse(refused, target, result, before_key, replay) : DONE;
   }
 
@@ -412,10 +421,11 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
     // The engine starts a new run when the box is not as it left it, and the new run is a group of its own.
     if (state.replace && (view.caret !== state.replace.at || view.text !== state.replace.text)) run_open = false;
     const before_key = state;
-    const result = vim_key(state, token, view);
+    const payload = deps.payloads?.(deps, target, state, token, view);
+    const result = payload?.result_ ?? vim_key(state, token, view);
     put(result.state);
     ends = { anchor: result.anchor, caret: result.caret };
-    return result.request ? walk(target, result, secret) : apply(target, result, view.caret, replay, before_key, secret);
+    return result.request ? walk(target, result, secret) : apply(target, result, view, replay, before_key, secret, payload);
   }
 
   function feed_all(tokens: readonly string[]): Outcome {

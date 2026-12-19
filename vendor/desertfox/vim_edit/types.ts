@@ -4,9 +4,15 @@ import type { CharFind } from "../text_motion.ts";
 import type { BlockOps } from "./visual.ts";
 
 // A register holds text, and whether it was taken by whole lines. Linewise text has no trailing line break. `block` marks a block (Ctrl-V) yank or delete: the text holds its rows, and the number is the block's width, which a put pads every row to.
-export type Register = { text: string; linewise: boolean; block?: number | undefined };
+// `payload` is the same content in a form only the host knows, such as the images and links that the text cannot hold. The engine passes it on and never reads it.
+export type Register = { text: string; linewise: boolean; block?: number | undefined; payload?: unknown };
 export type Registers = Readonly<Record<string, Register | undefined>>;
 export type RegisterWrite = { name: string; register: Register };
+
+// Where a yank or delete took its text: [start, end) of the text before the edit. Whole rows come without the break of the last one, which the delete takes too. `register` is the object that every register of the write shares, except after an append.
+export type Taken = { start: number; end: number; linewise: boolean; register: Register };
+// A put of `count_` copies of `register` in place of [start, end) of `edit_`, which is the same put as text. Copies of whole rows sit on rows of their own. `lead_` and `tail_` are the line breaks the put needs around the copies.
+export type Put = { register: Register; count_: number; edit_: Edit; lead_: "" | "\n"; tail_: "" | "\n" };
 
 export type VimMode = "normal" | "visual" | "visual_line" | "visual_block" | "replace";
 export type Operator = "d" | "c" | "y";
@@ -56,7 +62,8 @@ export type Indent = { width: number; expand: boolean };
 
 // What the adapter read from the field. `anchor` matters only in visual mode. A secret field (a password) never reads or writes a register.
 // `writable_` gives the part of a text that the field can take as typed text. Set it where a character of the field's text stands for something else (an image), and every put and every restored character goes through it. A text for a block keeps its columns.
-export type VimView = { text: string; caret: number; anchor: number; secret?: boolean | undefined; block?: BlockOps | undefined; indent?: Indent | undefined; writable_?: ((text: string, in_block?: boolean) => string) | undefined };
+// `puts_payload_` makes a put over the same text a change for `.`, since a payload can change more than the text, such as a word that becomes a link.
+export type VimView = { text: string; caret: number; anchor: number; secret?: boolean | undefined; block?: BlockOps | undefined; indent?: Indent | undefined; writable_?: ((text: string, in_block?: boolean) => string) | undefined; puts_payload_?: boolean | undefined };
 
 export type VimResult = {
   state: VimState;
@@ -75,6 +82,8 @@ export type VimResult = {
   // The command could not run (a motion with nowhere to go).
   refused?: boolean | undefined;
   wrote: RegisterWrite[];
+  took_?: Taken | undefined;
+  put_?: Put | undefined;
   // The keys typed so far of a half-typed command, for a status line.
   status: string;
 };
@@ -90,6 +99,8 @@ export type Done = {
   fill?: BlockFill | undefined;
   registers?: Registers | undefined;
   wrote?: RegisterWrite[] | undefined;
+  took_?: Taken | undefined;
+  put_?: Put | undefined;
   refused?: boolean | undefined;
   mode?: VimMode | undefined;
   want?: VimState["want"] | undefined;
