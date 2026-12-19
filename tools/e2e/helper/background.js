@@ -396,6 +396,11 @@ async function poll_forever() {
         await post({ seq: command.seq, closed: true });
       } else if (command.name === "save_draft_raw") {
         await post({ seq: command.seq, raw: await save_draft_raw() });
+      } else if (command.name === "compose_set_html") {
+        // Sets the body of the open HTML compose window, to put a list, a link or an image in it.
+        const [window] = await browser.windows.getAll({ populate: true, windowTypes: ["messageCompose"] });
+        await browser.compose.setComposeDetails(window.tabs[0].id, { body: command.args.body });
+        await post({ seq: command.seq, set: true });
       } else if (command.name === "message_api_id") {
         await post({ seq: command.seq, id: await message_api_id(command.args.header_id) });
       } else if (command.name === "open_newest_draft") {
