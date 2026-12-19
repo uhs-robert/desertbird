@@ -866,3 +866,18 @@ Measured with the end-to-end pieces `default/panes_chrome` (the default profile,
 - Classic: `e j` from the thread list focuses the message pane below it, and stays there. `e k` from the message pane focuses the thread list, and stays there. The folder pane is beside both panes, so neither key reaches it.
 - Vertical: `e j` and `e k` stay put from the thread list and from the message pane, since the three panes sit side by side.
 - The rule reads the boxes of `#folderPane`, `#threadPane` and `#messagePane` and keeps the panes that give a focus target. The unit tests (`test/pane_focus.test.ts`) feed it box fixtures for all six layouts. The fixtures are drawn from the layout grids in `about3Pane.css`, not measured, so the other four layouts rest on the source.
+
+## Hidden compose window
+
+Measured for `mail draft` on Betterbird 153.9.0 and Thunderbird 153.7.0 ESR in a headless labwc session, with Local Folders only. A compose window opened with `Services.ww.openWindow`, whose `nsIBaseWindow.visibility` is set to false in the same turn, never reached the compositor.
+
+- It loads, takes `getComposeDetails` and `setComposeDetails`, and saves the same draft as a visible window, for new messages and replies, text and HTML. The one difference is a `Content-Language` header, which Thunderbird adds once its spell checker is ready, so it depends on how long the window lives.
+- `compose.saveMessage` shows a progress window for about a second, which takes the focus. `GenericSendMessage` with `nsIMsgCompDeliverMode.AutoSaveAsDraft` shows none. A second such save in the same window replaced the first draft.
+- The call can return before the save ends. `mail:composeSendProgressStop` marks the end, and `gSaveOperationInProgress` is true until then.
+- `#statusText` carries the copy status: `Copy complete.` or `Copy failed.`. After a failed copy Thunderbird asks "Save / Don't Save / Retry", and the last status tells how it ended. The text is cleared in the turn of the end event. `compFields.draftId` is set only after it. The end event itself looks the same for a save and a refused one.
+- `window.close()` does nothing while that prompt is up: `closed` stays false, and the window is still there after the prompt is answered (Betterbird). Closing the prompt, which has the compose window as its `opener`, counts as "Don't Save", and a `close()` about 60 ms later worked.
+- Nothing tells a hidden window from a shown one: visibility state, occlusion, window state and size read the same. A property set on the window object survives a reload of the add-on.
+- With a hidden window left open, closing the main window does not end the application.
+- `matchMedia` works in it, and the compose key runtime hooks it like any other compose window.
+- `quit-application-requested` asks the newest observer first (both apps). A compose window adds its own while it loads, so an observer added once the editor is ready runs before it. Closing the window there is not enough: the window is still asked in the same quit and shows "Save this message" when it holds changes. With `gContentChanged` and `gMsgCompose.bodyModified` set to false first, the application quits with no question.
+- Thunderbird 153.7.0 ESR handles one failed copy twice (`_mimeDoFcc` in `MessageSend.sys.mjs`), so two prompts stack up. After Retry it reports `Copy complete.`, but no message reaches the folder, and an alert says "Unable to save your message as a draft." A visible compose window does the same. So `mail draft` answers "draft saved" there with no draft. Betterbird 153.9.0 has a guard against the second report, and its Retry saves the draft.

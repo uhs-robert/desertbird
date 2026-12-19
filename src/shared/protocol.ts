@@ -252,6 +252,8 @@ export const EXPERIMENT_VERBS = {
     composewin: { functions: ["install", "act"], events: ["onInvocation"] },
     // Loaded on first use, like `folderpane`.
     filter: { functions: ["set", "searching"], events: [] },
+    // Loaded on first use, like `folderpane`. Only the bridge's drafts call it.
+    draftwin: { functions: ["open", "save", "close"], events: [] },
     // Loaded at startup by the first install, since it takes keys in every window, dialogs included.
     menukeys: { functions: ["install"], events: [] },
 } as const;
@@ -528,6 +530,29 @@ export interface FilterSearchingArgs {
 export interface FilterApi {
     set(args: FilterSetArgs): Promise<boolean>;
     searching(args: FilterSearchingArgs): Promise<boolean>;
+}
+
+/** `identityId` is the identity the draft is written from. With `originalId`, a MailExtension message id, the draft is a reply to the sender of that message. */
+export interface DraftwinOpenArgs {
+    identityId: string;
+    originalId?: number;
+}
+
+export interface OpenedDraft {
+    tabId: number;
+}
+
+/** `unknown` means the window closed while Thunderbird was saving it, so a draft may exist. */
+export type DraftSaveResult = "saved" | "failed" | "unknown";
+
+/** The `browser.draftwin` API: the one compose window that saves a draft of the bridge and is never shown. Its script loads when the first call is made. The caller fills the window through the compose API and closes it on every path. */
+export interface DraftwinApi {
+    /** Answers null, with no window left open, when this Thunderbird cannot open or save a hidden window. */
+    open(args: DraftwinOpenArgs): Promise<OpenedDraft | null>;
+    /** Saves to Drafts and never sends. Rejects when no save started. */
+    save(): Promise<DraftSaveResult>;
+    /** Does nothing when no hidden window is open. */
+    close(): Promise<void>;
 }
 
 export type Pane = "folders" | "threads" | "message";

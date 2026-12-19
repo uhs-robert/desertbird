@@ -8,6 +8,7 @@ import type { ComposeDetails } from "../compose_insert.ts";
 import type { MarkdownNodes } from "../compose_markdown.ts";
 import { address_of, resolve_identity } from "../handlers/identity.ts";
 import type { Identity, IdentityApi, IdentityContext } from "../handlers/identity.ts";
+import type { DraftSaveResult, DraftwinApi } from "../../shared/protocol.ts";
 import { MAX_BODY_BYTES, clean_body, cut_to_bytes, is_message_id } from "./reads.ts";
 
 export interface DraftSettings {
@@ -53,6 +54,8 @@ export interface DraftsApi extends IdentityApi {
 
 export interface BridgeDraftsDeps {
     api: DraftsApi;
+    /** The compose window that is never shown. Absent when the Experiment failed to load, and then every draft saves through a visible window. */
+    draftwin: DraftwinApi | undefined;
     read_settings(): Promise<DraftSettings>;
     markdown: MarkdownNodes;
     timers: Timers;
@@ -74,7 +77,9 @@ export const DRAFT_REFUSALS = {
     no_such_message: refuse("no such message"),
     not_saved: refuse("the draft could not be saved"),
     recipients_unconfirmed: refuse("a draft was saved but its recipients could not be confirmed, so check it in Drafts and delete it if they are wrong"),
+    /** Nothing was saved, unless the draft went through the visible window, which stays open. */
     timed_out: refuse("timed out"),
+    save_unfinished: refuse("the save did not finish in time, so a draft may exist: check Drafts before trying again"),
 } as const;
 
 export const MAX_RECIPIENTS = 10;
@@ -143,12 +148,22 @@ function same_recipients(one: Recipient[], other: Recipient[]): boolean {
     return first.size === second.size && [...first].every((key) => second.has(key));
 }
 
+/** One draft on its way to Drafts. The timeout reads it to say what is known, and a late step reads it to stop. */
+interface DraftRun {
+    timed_out: boolean;
+    /** `visible` from the moment the hidden window turned out not to work. */
+    window: "hidden" | "visible";
+    /** What the hidden window got to. `saved` stays through a correction: a draft exists from the first save on. */
+    progress: "unsaved" | "saving" | "saved";
+}
+
 export function create_bridge_drafts(deps: BridgeDraftsDeps) {
     const { api } = deps;
-    // One draft at a time, so a second compose window never opens while the first is still up, and the focus each one gives back is the one it found. `SAVE_TIMEOUT_MS` frees the queue from a save that never ends.
+    // One draft at a time, so there is never more than one hidden window, and a visible one gives back the focus it found. `SAVE_TIMEOUT_MS` frees the queue from a save that never ends.
     let queue: Promise<unknown> = Promise.resolve();
-    // The frames queued or running. A timed-out draft counts as ended, though its window stays open for the user.
+    // The frames queued or running. A timed-out draft counts as ended, though a visible window stays open for the user.
     let in_flight = 0;
+    let shows_window = false;
 
     // `from` names an identity by its exact address. Without it, a reply takes the identity the original was addressed to and a new draft the default one, as the keys do.
     async function identity_for(draft: CheckedDraft, original: IdentityContext | undefined): Promise<Identity | Reply> {
@@ -160,10 +175,10 @@ export function create_bridge_drafts(deps: BridgeDraftsDeps) {
         }
     }
 
-    /** The outcome of `work`, or `undefined` when it takes longer than `ms`. */
-    function within<T>(ms: number, work: Promise<T>): Promise<T | undefined> {
+    /** The outcome of `work`, or `undefined` when it takes longer than `ms`. `on_expire` runs in the timer itself, so no step of `work` comes between the two. */
+    function within<T>(ms: number, work: Promise<T>, on_expire: () => void): Promise<T | undefined> {
         let timer: unknown;
-        const expired = new Promise<undefined>((resolve) => (timer = deps.timers.set(() => resolve(undefined), ms)));
+        const expired = new Promise<undefined>((resolve) => (timer = deps.timers.set(() => (on_expire(), resolve(undefined)), ms)));
         return Promise.race([work, expired]).finally(() => deps.timers.clear(timer));
     }
 
@@ -174,44 +189,106 @@ export function create_bridge_drafts(deps: BridgeDraftsDeps) {
     }
 
     /**
-     * Keys the user types while the window is open can land in an address field, and the save turns them into a recipient, a whole contact when autocomplete has a match. So the recipients are checked after the save: typed text is in no read before it.
+     * Keys the user types while a visible window is open can land in an address field, and the save turns them into a recipient, a whole contact when autocomplete has a match. So the recipients are checked after the save: typed text is in no read before it. No key reaches a hidden window, where the check is only a safety net.
      * One correction in the same window, whose second save replaces the draft of the first. Setting the recipients can itself pick up typed text, so the second save is checked as well.
      */
-    async function confirm_recipients(tab_id: number, expected: Recipients): Promise<Reply> {
+    async function confirm_recipients(tab_id: number, expected: Recipients, save: () => Promise<DraftSaveResult>): Promise<Reply> {
         const wrong = await wrong_recipients(tab_id, expected);
         if (Object.keys(wrong).length === 0) return { ok: true };
         await api.compose.setComposeDetails(tab_id, wrong);
-        await api.compose.saveMessage(tab_id, { mode: "draft" });
+        if ((await save()) !== "saved") return DRAFT_REFUSALS.recipients_unconfirmed;
         const still_wrong = await wrong_recipients(tab_id, expected);
         return Object.keys(still_wrong).length === 0 ? { ok: true } : DRAFT_REFUSALS.recipients_unconfirmed;
     }
 
-    /** Opens the compose window, inserts the body, saves it to Drafts, checks its recipients and closes that window. Gives the focus back to the window that had it, when Thunderbird had it. */
-    async function save_to_drafts(draft: CheckedDraft, identity_id: string): Promise<Reply> {
-        const details: DraftDetails = { subject: draft.subject, identityId: identity_id };
-        // An empty `to` or `cc` on a reply keeps the recipients Thunderbird picks for it.
-        if (draft.to.length > 0) details.to = draft.to;
-        if (draft.cc.length > 0) details.cc = draft.cc;
+    /** Puts the body into an opened window. Answers the recipients the save must leave: a field the request names none for keeps what Thunderbird put there, the recipients of a reply or the Cc and Bcc an identity adds to every message. */
+    async function insert_body(tab_id: number, draft: CheckedDraft, details: DraftDetails): Promise<Recipients> {
+        const opened = await api.compose.getComposeDetails(tab_id);
+        await api.compose.setComposeDetails(tab_id, details_with_text(opened, draft.body, { link_urls: true, no_empty_tail: true, ...(draft.markdown && { markdown_nodes: (target: Document) => deps.markdown.nodes_of(draft.body, target) }) }));
+        return { to: details.to ?? opened.to ?? [], cc: details.cc ?? opened.cc ?? [], bcc: opened.bcc ?? [] };
+    }
+
+    /** Saves through the window that is never shown and closes it, unless the run timed out. Answers `undefined`, with nothing saved and no window left, when this Thunderbird has no such window. */
+    async function save_hidden(draftwin: DraftwinApi, draft: CheckedDraft, details: DraftDetails, run: DraftRun): Promise<Reply | undefined> {
+        const { identityId, ...fields } = details;
+        const save = async (): Promise<DraftSaveResult> => {
+            // The last step before the call, with no wait between them, so no save starts once the timeout has answered.
+            if (run.timed_out) throw new Error("the draft timed out before its save");
+            if (run.progress === "unsaved") run.progress = "saving";
+            return draftwin.save();
+        };
+        try {
+            const opened = await draftwin.open({ identityId, ...(draft.reply_to_id !== undefined && { originalId: draft.reply_to_id }) });
+            if (opened === null) return undefined;
+            await api.compose.setComposeDetails(opened.tabId, fields);
+            const expected = await insert_body(opened.tabId, draft, details);
+            const result = await save();
+            if (result === "failed") return DRAFT_REFUSALS.not_saved;
+            if (result === "unknown") return DRAFT_REFUSALS.save_unfinished;
+            run.progress = "saved";
+            return await refused_as(confirm_recipients(opened.tabId, expected, save), DRAFT_REFUSALS.recipients_unconfirmed);
+        } catch {
+            // Nothing after a save that worked lands here, and a save rejects only when it never started.
+            return DRAFT_REFUSALS.not_saved;
+        } finally {
+            // After a timeout `save_to_drafts` has closed it, and the hidden window of now belongs to the next draft.
+            if (!run.timed_out) await best_effort(draftwin.close());
+        }
+    }
+
+    /** Saves through a window the user sees, the way for a Thunderbird whose hidden window does not work. Gives the focus back to the window that had it, when Thunderbird had it. */
+    async function save_visible(draft: CheckedDraft, details: DraftDetails, run: DraftRun): Promise<Reply> {
         const had_focus = await ignore_refusal(api.windows.getLastFocused());
         let tab: ComposeTab | undefined;
         // A rejected `beginNew` returns no tab, so a window it opened before failing stays open. Closing a new compose window found by comparing `windows.getAll` could close one the user opened at that moment.
         const compose_and_save = async (): Promise<Reply> => {
             tab = draft.reply_to_id === undefined ? await api.compose.beginNew(undefined, details) : await api.compose.beginReply(draft.reply_to_id, "replyToSender", details);
-            if (tab.id === undefined) return DRAFT_REFUSALS.not_saved;
-            const opened = await api.compose.getComposeDetails(tab.id);
-            // A field the request leaves out keeps what Thunderbird put there: the recipients of a reply, or the Cc and Bcc an identity adds to every message.
-            const expected: Recipients = { to: details.to ?? opened.to ?? [], cc: details.cc ?? opened.cc ?? [], bcc: opened.bcc ?? [] };
-            await api.compose.setComposeDetails(tab.id, details_with_text(opened, draft.body, { link_urls: true, no_empty_tail: true, ...(draft.markdown && { markdown_nodes: (target: Document) => deps.markdown.nodes_of(draft.body, target) }) }));
-            await api.compose.saveMessage(tab.id, { mode: "draft" });
-            return await refused_as(confirm_recipients(tab.id, expected), DRAFT_REFUSALS.recipients_unconfirmed);
+            const tab_id = tab.id;
+            if (tab_id === undefined) return DRAFT_REFUSALS.not_saved;
+            const save = async (): Promise<DraftSaveResult> => (await api.compose.saveMessage(tab_id, { mode: "draft" }), "saved");
+            const expected = await insert_body(tab_id, draft, details);
+            await save();
+            return await refused_as(confirm_recipients(tab_id, expected, save), DRAFT_REFUSALS.recipients_unconfirmed);
         };
-        const outcome = await within(SAVE_TIMEOUT_MS, refused_as(compose_and_save(), DRAFT_REFUSALS.not_saved));
+        const outcome = await refused_as(compose_and_save(), DRAFT_REFUSALS.not_saved);
         // The window stays open after a timeout: closing it under a pending save could drop the draft, and the user can still see and save it.
-        if (outcome === undefined) return DRAFT_REFUSALS.timed_out;
+        if (run.timed_out) return outcome;
         if (tab?.windowId !== undefined) await best_effort(api.windows.remove(tab.windowId));
         // Only a Thunderbird window that had the focus gets it back. Raising one when another program had the focus would steal it a second time.
         if (had_focus?.focused === true && had_focus.id !== undefined) await best_effort(api.windows.update(had_focus.id, { focused: true }));
         return outcome;
+    }
+
+    /** What is known when the time is up. */
+    function timeout_answer(run: DraftRun): Reply {
+        if (run.window === "visible" || run.progress === "unsaved") return DRAFT_REFUSALS.timed_out;
+        return run.progress === "saving" ? DRAFT_REFUSALS.save_unfinished : DRAFT_REFUSALS.recipients_unconfirmed;
+    }
+
+    /** Saves one draft within `SAVE_TIMEOUT_MS`, the hidden window and the visible one that replaces it together, because the host waits only a little longer. */
+    async function save_to_drafts(draft: CheckedDraft, identity_id: string): Promise<Reply> {
+        const { draftwin } = deps;
+        const details: DraftDetails = { subject: draft.subject, identityId: identity_id };
+        // An empty `to` or `cc` on a reply keeps the recipients Thunderbird picks for it.
+        if (draft.to.length > 0) details.to = draft.to;
+        if (draft.cc.length > 0) details.cc = draft.cc;
+        const run: DraftRun = { timed_out: false, window: "hidden", progress: "unsaved" };
+        const save = async (): Promise<Reply> => {
+            const answer = draftwin && (await save_hidden(draftwin, draft, details, run));
+            if (answer || run.timed_out) return answer ?? DRAFT_REFUSALS.timed_out;
+            run.window = "visible";
+            shows_window = true;
+            return save_visible(draft, details, run);
+        };
+        try {
+            const outcome = await within(SAVE_TIMEOUT_MS, save(), () => (run.timed_out = true));
+            if (outcome !== undefined) return outcome;
+            // Awaited, so the next draft never finds this window still open.
+            if (draftwin && run.window === "hidden") await best_effort(draftwin.close());
+            return timeout_answer(run);
+        } finally {
+            shows_window = false;
+        }
     }
 
     async function create(request: Record<string, unknown>): Promise<Reply> {
@@ -237,8 +314,11 @@ export function create_bridge_drafts(deps: BridgeDraftsDeps) {
         return answer;
     }
 
-    /** Whether a draft frame is queued or running, so its compose window may hold the focus. */
+    /** Whether a draft frame is queued or running, so a compose window that is open may be its own. */
     const in_progress = (): boolean => in_flight > 0;
 
-    return { draft, in_progress };
+    /** Whether the running draft uses a visible window, which takes the focus. A hidden one never has it. */
+    const takes_focus = (): boolean => shows_window;
+
+    return { draft, in_progress, takes_focus };
 }

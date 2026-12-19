@@ -6,13 +6,14 @@ test("the Experiment exposes the fixed verb table", () => {
     assert.deepEqual(EXPERIMENT_VERBS.keys.functions, ["install", "act"]);
     assert.deepEqual(EXPERIMENT_VERBS.app.functions, ["viewRows", "viewThread", "viewAllThreads", "viewScroll", "paneFocus", "paneResize", "appCommand", "appOpenPage", "appCloseWindow"]);
     assert.deepEqual(EXPERIMENT_VERBS.overlay.functions, ["mount", "unmount", "setModeLabel", "resize", "releaseStartPage"]);
-    assert.deepEqual(Object.keys(EXPERIMENT_VERBS), ["keys", "overlay", "hints", "pages", "folderpane", "app", "context", "zoom", "startpage", "composewin", "filter", "menukeys"]);
+    assert.deepEqual(Object.keys(EXPERIMENT_VERBS), ["keys", "overlay", "hints", "pages", "folderpane", "app", "context", "zoom", "startpage", "composewin", "filter", "draftwin", "menukeys"]);
     assert.deepEqual(EXPERIMENT_VERBS.zoom, { functions: ["get", "set"], events: [] });
     assert.deepEqual(EXPERIMENT_VERBS.startpage, { functions: ["holdStartPage", "goStartPage"], events: [] });
     assert.deepEqual(EXPERIMENT_VERBS.hints.functions, ["pick"]);
     assert.deepEqual(EXPERIMENT_VERBS.folderpane.functions, ["fold", "focused", "viewRowCount", "viewFindRow", "indexFolder"]);
     assert.deepEqual(EXPERIMENT_VERBS.pages, { functions: ["install", "waitForLoad", "find", "act"], events: ["onInvocation"] });
     assert.deepEqual(EXPERIMENT_VERBS.composewin, { functions: ["install", "act"], events: ["onInvocation"] });
+    assert.deepEqual(EXPERIMENT_VERBS.draftwin, { functions: ["open", "save", "close"], events: [] });
     assert.deepEqual(EXPERIMENT_VERBS.filter, { functions: ["set", "searching"], events: [] });
 });
 

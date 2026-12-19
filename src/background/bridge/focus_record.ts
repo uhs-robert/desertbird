@@ -23,8 +23,8 @@ export interface FocusRecordApi {
     };
     /** Absent on a build without session storage. Then nothing is recorded. */
     session: SessionStore | undefined;
-    /** True while a bridge draft frame runs. Its own compose window takes the focus and closes again, so that focus must not enter the record. */
-    draft_in_progress(): boolean;
+    /** True while a bridge draft saves through a visible compose window. That window takes the focus and closes again, so the focus must not enter the record. */
+    draft_takes_focus(): boolean;
 }
 
 const is_entry = (value: unknown): value is FocusEntry => typeof value === "object" && value !== null && typeof (value as FocusEntry).id === "number" && typeof (value as FocusEntry).type === "string";
@@ -43,11 +43,11 @@ export function create_focus_record(api: FocusRecordApi) {
     const open_type_of = async (id: number): Promise<string | undefined> => (await ignore_refusal(api.windows.get(id)))?.type;
 
     return {
-        /** A focus on a window puts it first. Nothing is recorded for a compose window while a draft runs. */
+        /** A focus on a window puts it first. Nothing is recorded for a compose window while a draft shows its own. */
         focus_changed(window_id: number): void {
             if (window_id === NO_WINDOW || api.session === undefined) return;
             // Read when the event arrives: the draft may end before the queued write runs.
-            const drafting = api.draft_in_progress();
+            const drafting = api.draft_takes_focus();
             queue(async () => {
                 const type = await open_type_of(window_id);
                 if (type === undefined || (type === COMPOSE_WINDOW_TYPE && drafting)) return;
