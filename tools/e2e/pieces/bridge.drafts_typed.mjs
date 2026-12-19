@@ -16,6 +16,21 @@ const TYPED = "ali";
 // Milliseconds from the window showing to the first key. The last of each pair keeps typing until the command ends, so keys land during the correction too.
 const TRIALS = [70, 100, 130, 160].flatMap((delay) => [{ delay, keep_typing: false }, { delay, keep_typing: true }]);
 
+// wlrctl segfaulted now and then (2026-12-18). The count runs synchronously inside a loop that watches for the compose window, so a failed run is repeated at once, with no pause that could hide the window appearing or closing.
+const WLRCTL_TRIES = 5;
+
+function count_toplevels(env) {
+  let last_failure = "";
+  for (let attempt = 1; attempt <= WLRCTL_TRIES; attempt++) {
+    try {
+      return execFileSync("wlrctl", ["toplevel", "list"], { env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim().split("\n").length;
+    } catch (error) {
+      last_failure = error.signal ? `signal ${error.signal}` : error.status != null ? `exit code ${error.status}` : String(error.message);
+    }
+  }
+  throw new Error(`wlrctl toplevel list failed on all ${WLRCTL_TRIES} tries; last failure: ${last_failure}`);
+}
+
 async function run_bridge_drafts_typed(instance, ctx) {
   const { check, note, wait_for_state, piece_dir } = ctx;
   const app = instance.app;
@@ -41,7 +56,7 @@ async function run_bridge_drafts_typed(instance, ctx) {
   writeFileSync(body_path, LONG_BODY);
   const runtime = join(piece_dir, "runtime");
   const env = { PATH: process.env.PATH, HOME: join(piece_dir, "home"), XDG_RUNTIME_DIR: runtime, WAYLAND_DISPLAY: readdirSync(runtime).find((entry) => /^wayland-\d+$/.test(entry)), LANG: "C.UTF-8" };
-  const open_windows = () => execFileSync("wlrctl", ["toplevel", "list"], { env, encoding: "utf8" }).trim().split("\n").length;
+  const open_windows = () => count_toplevels(env);
   // A local folder keeps a replaced draft in its file until it is compacted, so the file counts the saves.
   const saves_so_far = () => instance.folder_message_ids("Drafts").length;
 
