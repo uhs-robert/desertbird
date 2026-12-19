@@ -23,7 +23,7 @@
         "name": "save",
         "type": "function",
         "async": true,
-        "description": "Saves the hidden window to Drafts and answers saved, failed, or unknown when the window closed during the save. Rejects when no save started. It never sends.",
+        "description": "Saves the hidden window to Drafts and answers saved, failed, or unknown when a draft may exist: the window closed during the save, or a retry after a failed copy brought no message. Rejects when no save started. It never sends.",
         "parameters": []
       },
       {

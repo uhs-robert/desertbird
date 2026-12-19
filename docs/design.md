@@ -318,7 +318,7 @@ The build fails when a bundle passes its guard (`tools/build.mjs`). Each guard h
 | `experiment/composewin.js` | 7168 | 9216 |
 | `experiment/fieldvim.sys.mjs` | 57344 | 86016 |
 | `experiment/filter.js` | 3072 | 5120 |
-| `experiment/draftwin.js` | 6144 | 9216 |
+| `experiment/draftwin.js` | 6656 | 9216 |
 | `experiment/menukeys.js` | 3072 | 5120 |
 | `experiment/context.js` | 3072 | 5120 |
 | `experiment/context_actor_child.sys.mjs` | 1024 | 2048 |
@@ -537,12 +537,12 @@ The routing of the body in VIM [I], the Escape fallback when the module does not
 
 ### Draft window bundle
 
-`experiment/draftwin.js` is the Experiment API `draftwin`, loaded on the first `mail draft`. No key waits on it, so the admission rule keeps it out of `keys.js` and `composewin.js`. Its first measured size was 6131 minified bytes, so the guard is 6144 and the ceiling 9216. It has had no raise.
+`experiment/draftwin.js` is the Experiment API `draftwin`, loaded on the first `mail draft`. No key waits on it, so the admission rule keeps it out of `keys.js` and `composewin.js`. Its first measured size was 6131 minified bytes, so the guard was 6144 and the ceiling 9216. The limit on the wait for the editor and the slow tries on a window that refuses to close (clause: everything else goes in an on-demand bundle) made it 6647, and the guard rose by one 512-byte step to 6656.
 
 - Why a window at all: Thunderbird builds a draft (threading, identity, signature, quote, Drafts folder) only in a compose window. The compose API opens a visible one, which takes the focus, and letters typed at that moment went into the draft. `open` repeats the few lines of Thunderbird's own open code and turns the visibility of the new window off before anything draws.
 - The save: `compose.saveMessage` always shows a progress window, which takes the focus too. Thunderbird's automatic save mode shows none, and only its internal `GenericSendMessage` takes that mode. That function can also send, so the mode is written out at its one call, and `test/draftwin.test.ts` fails on any other.
-- One way out: a hidden window left behind keeps the application running with no window to see. `close_hidden` is the only code that ends one, closing Thunderbird's prompt about a failed save first, since a window ignores a close while its prompt is up. It serves `close`, a failed `open`, an add-on shutdown, a quit request and a 35 s timer that covers a background page that died. The window object carries a marker, and the next `open` closes marked windows an earlier load left. Nothing else tells a hidden window from a shown one.
-- Fallback: `open` checks the functions it needs before anything is filled in. When one is missing it closes the window and answers null, and `drafts.ts` saves through a visible window as it did before. A failure after that never falls back, since two drafts could result. The add-on cannot see whether the window really is hidden, so the e2e piece `bridge_draft_typed` checks that.
+- One way out: a hidden window left behind keeps the application running with no window to see. `close_hidden` is the only code that ends one, closing Thunderbird's prompt about a failed save first, since a window ignores a close while its prompt is up. It closes only the common dialog, and only when the close comes during the save, for 5 s at most: other parts of Thunderbird can parent a prompt to the hidden window, and one of those can still be dismissed with it during a save. It serves `close`, a failed `open`, an add-on shutdown, a quit request and a 35 s timer that covers a background page that died. The window object carries a marker, and the next `open` closes marked windows an earlier load left. A window that refuses for 5 s loses its window type, so no compose command picks it, and the next draft goes on. It is then tried every 5 s until it is gone, also after an add-on shutdown. Nothing else tells a hidden window from a shown one.
+- Fallback: `open` checks the functions it needs before anything is filled in. It also waits 10 s at most for the editor. When a function is missing or the editor is late it closes the window and answers null, and `drafts.ts` saves through a visible window as it did before. A failure after that never falls back, since two drafts could result. The add-on cannot see whether the window really is hidden, so the e2e piece `bridge_draft_typed` checks that.
 - What counts as saved: see "Drafts" in [`src/background/bridge/README.md`](../src/background/bridge/README.md).
 
 ### Menu keys bundle

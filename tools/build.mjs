@@ -108,7 +108,7 @@ const FILTER_MAX_BYTES = 3072;
 const FILTER_CEILING_BYTES = 5120;
 
 // `experiment/draftwin.js`, the compose window that saves a bridge draft and is never shown, loaded on the first draft. See docs/design.md, "Draft window bundle".
-const DRAFTWIN_MAX_BYTES = 6144;
+const DRAFTWIN_MAX_BYTES = 6656;
 const DRAFTWIN_CEILING_BYTES = 9216;
 
 // Reads this file for every `*_MAX_BYTES` const, so a new guard without a `*_CEILING_BYTES` fails the build.

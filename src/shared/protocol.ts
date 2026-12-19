@@ -542,7 +542,7 @@ export interface OpenedDraft {
     tabId: number;
 }
 
-/** `unknown` means the window closed while Thunderbird was saving it, so a draft may exist. */
+/** `unknown` means that a draft may exist: the window closed during the save, or a copy failed and the retry that reported success brought no message. */
 export type DraftSaveResult = "saved" | "failed" | "unknown";
 
 /** The `browser.draftwin` API: the one compose window that saves a draft of the bridge and is never shown. Its script loads when the first call is made. The caller fills the window through the compose API and closes it on every path. */
