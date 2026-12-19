@@ -37,14 +37,15 @@ export function bridge_cli(piece_dir) {
 
 // wlrctl segfaulted now and then (2026-12-18). The count runs synchronously inside loops that watch for a window, so a failed run is repeated at once, with no pause that could hide the window appearing or closing.
 const WLRCTL_TRIES = 5;
+const WLRCTL_TIMEOUT_MS = 1000;
 
 function count_toplevels(env) {
   let last_failure = "";
   for (let attempt = 1; attempt <= WLRCTL_TRIES; attempt++) {
     try {
-      return execFileSync("wlrctl", ["toplevel", "list"], { env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim().split("\n").length;
+      return execFileSync("wlrctl", ["toplevel", "list"], { env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: WLRCTL_TIMEOUT_MS, killSignal: "SIGKILL" }).trim().split("\n").length;
     } catch (error) {
-      last_failure = error.signal ? `signal ${error.signal}` : error.status != null ? `exit code ${error.status}` : String(error.message);
+      last_failure = error.code === "ETIMEDOUT" ? `no answer in ${WLRCTL_TIMEOUT_MS} ms` : error.signal ? `signal ${error.signal}` : error.status != null ? `exit code ${error.status}` : String(error.message);
       const said = String(error.stderr ?? "").trim();
       if (said) last_failure += `, stderr: ${said}`;
     }
