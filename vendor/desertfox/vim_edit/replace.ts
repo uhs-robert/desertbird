@@ -53,7 +53,7 @@ export function replace_key(state: VimState, key: string, view: VimView, char: s
   } else if (key === "<Backspace>" || key === "<C-h>") {
     // A typed combining mark joins the character before it, and Backspace takes the whole character, as vim does.
     to = caret && base_start(text, caret - 1);
-    if (cell && caret) edit = { start: to, end: caret, insert: cell[1] };
+    if (cell && caret) edit = { start: to, end: caret, insert: view.writable_?.(cell[1]) ?? cell[1] };
     next = { ...run, cells: run.cells.slice(0, -1) };
   } else if (char !== undefined) {
     const end = char === "\n" ? caret : advance_in_row(text, caret, 1);

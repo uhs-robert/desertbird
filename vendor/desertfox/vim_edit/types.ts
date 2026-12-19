@@ -5,7 +5,7 @@ import type { BlockOps } from "./visual.ts";
 
 // A register holds text, and whether it was taken by whole lines. Linewise text has no trailing line break. `block` marks a block (Ctrl-V) yank or delete: the text holds its rows, and the number is the block's width, which a put pads every row to.
 export type Register = { text: string; linewise: boolean; block?: number | undefined };
-export type Registers = Readonly<Record<string, Register>>;
+export type Registers = Readonly<Record<string, Register | undefined>>;
 export type RegisterWrite = { name: string; register: Register };
 
 export type VimMode = "normal" | "visual" | "visual_line" | "visual_block" | "replace";
@@ -47,13 +47,16 @@ export type VimState = {
   // `anchor` is the same for the other end of a block, which `O` leaves on a short row.
   want?: { col: number; caret: number; exact?: true; anchor?: { col: number; caret: number } } | undefined;
   replace?: Replace | undefined;
+  // A change command was refused, so the letters the user types next are text with no place to go. The session drops them until Escape.
+  blocked?: boolean | undefined;
 };
 
 // The indent unit of `<` and `>`: the columns of one shift, and whether the indent is spaces only (else tabs of 8 columns first).
 export type Indent = { width: number; expand: boolean };
 
 // What the adapter read from the field. `anchor` matters only in visual mode. A secret field (a password) never reads or writes a register.
-export type VimView = { text: string; caret: number; anchor: number; secret?: boolean | undefined; block?: BlockOps | undefined; indent?: Indent | undefined };
+// `writable_` gives the part of a text that the field can take as typed text. Set it where a character of the field's text stands for something else (an image), and every put and every restored character goes through it. A text for a block keeps its columns.
+export type VimView = { text: string; caret: number; anchor: number; secret?: boolean | undefined; block?: BlockOps | undefined; indent?: Indent | undefined; writable_?: ((text: string, in_block?: boolean) => string) | undefined };
 
 export type VimResult = {
   state: VimState;
