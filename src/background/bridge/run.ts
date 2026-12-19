@@ -68,7 +68,7 @@ export interface BridgeRunDeps {
     compose_window(): Promise<ComposeTarget>;
     /** The message window a message command acts on, or the fixed refusal when no window is open or none shows one message. */
     message_window(): Promise<MessageTarget>;
-    /** Whether a draft frame is between its first compose call and its end. Its own compose window takes the focus meanwhile. */
+    /** Whether a draft frame is queued or running, so an open compose window may be the draft's own. */
     draft_in_progress(): boolean;
     /** Starts a field jump or close in the compose window through `composewin.act`. It throws when the window is gone. */
     start_in_compose(args: ComposewinActArgs): Promise<void>;
@@ -103,7 +103,7 @@ function refusal_for(command: CommandDef & { cli_closed?: string }): string | un
 const bridge_command = (id: string) => registry.get(id) as (CommandDef & { cli_closed?: string }) | undefined;
 
 export function create_bridge_run(deps: BridgeRunDeps) {
-    // A draft frame's own compose window is the last focused one while it saves, so a compose command waits for no draft and refuses instead. The check runs again after the lookup, because a draft that started during it may own the window found.
+    // A draft's own compose window, hidden or visible, can be the only open one, and the lookup cannot tell it from the user's. So a compose command refuses while a draft is queued or running, and does not wait for it. The check runs again after the lookup, because a draft that started during it may own the window found.
     async function run_in_compose(id: string, args: Record<string, unknown>): Promise<BridgeAnswer> {
         if (deps.draft_in_progress()) return refuse(DRAFT_BUSY);
         const target = await deps.compose_window();

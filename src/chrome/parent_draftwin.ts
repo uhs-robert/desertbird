@@ -7,13 +7,17 @@ import type { ExtensionContext, MainWindow } from "./platform.ts";
 import type { DraftSaveResult, DraftwinOpenArgs, OpenedDraft } from "../shared/protocol.ts";
 
 const COMPOSE_WINDOW_URL = "chrome://messenger/content/messengercompose/messengercompose.xhtml";
+const COMMON_DIALOG_URL = "chrome://global/content/commonDialog.xhtml";
 const COPY_STATUS_STRINGS = "chrome://messenger/locale/messengercompose/composeMsgs.properties";
 const SAVE_ENDED = "mail:composeSendProgressStop";
 const QUIT_ASKED = "quit-application-requested";
 /** Past the 30 s after which `drafts.ts` closes the window itself, so it only fires when the background page died. */
 export const BACKSTOP_MS = 35_000;
+/** Leaves most of the 30 s of a draft to the visible window that takes over. */
+export const EDITOR_LIMIT_MS = 10_000;
 export const CLOSE_RETRY_MS = 50;
 export const CLOSE_TRIES = 100;
+export const SLOW_CLOSE_RETRY_MS = 5_000;
 
 interface StatusRecord {
     addedNodes: Iterable<{ textContent: string | null }>;
@@ -22,6 +26,8 @@ interface StatusRecord {
 interface DraftWindow extends Omit<MainWindow, "addEventListener"> {
     closed: boolean;
     opener: unknown;
+    location: { href: string };
+    document: MainWindow["document"] & { documentElement: { removeAttribute(name: string): void } };
     close(): void;
     composeEditorReady?: boolean;
     addEventListener(type: "compose-editor-ready", listener: () => void, options: { once: true }): void;
@@ -82,22 +88,38 @@ const copy_failed_text = (): string => Services.strings.createBundle(COPY_STATUS
 
 const timers = (): { setTimeout(run: () => void, ms: number): unknown; clearTimeout(timer: unknown): void } => ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs") as never;
 
+/** The windows that ignored a close so far. Each stays here, with its tries going on, until it is gone. */
+const closing = new Map<DraftWindow, Promise<void>>();
+
 /**
- * Closes a window of ours with every window it opened, dropping its content with no question. Settles once it is gone.
- * Thunderbird's prompt about a failed save is modal, and a window ignores `close()` until its prompt ended (measured). So the prompt goes first, which answers it with "Don't Save", and the window is tried again.
+ * Closes a window of ours, dropping its content with no question. Settles once it is gone, or after `CLOSE_TRIES`, so that a window which refuses holds up no later draft. The tries then go on slowly, also after `shutdown`, because the timers are Thunderbird's own.
+ * Thunderbird's prompt about a failed save is modal, and a window ignores `close()` until its prompt ended (measured). So when the close comes during a save, the prompt goes first, which answers it with "Don't Save", and the window is tried again.
+ * The hidden window can be the application's most recent one, and then other parts of Thunderbird parent their prompts to it. Outside a save those stay until the user answers. When the close comes during a save, nothing tells such a prompt from the one about the save, so for the first `CLOSE_TRIES` it can be dismissed too.
  */
 function close_window(window: DraftWindow): Promise<void> {
-    return new Promise((resolve) => {
-        const attempt = (tries_left: number): void => {
-            for (const other of Array.from(Services.wm.getEnumerator(null))) if (other.opener === window) other.close();
+    const under_way = closing.get(window);
+    if (under_way) return under_way;
+    // Read once: Thunderbird 153 ESR asks a second time after the first prompt closed and the save counts as ended.
+    const was_saving = window.gSaveOperationInProgress;
+    const settled = new Promise<void>((resolve) => {
+        const attempt = (failed_tries: number): void => {
+            if (was_saving && failed_tries < CLOSE_TRIES) for (const other of Array.from(Services.wm.getEnumerator(null))) if (other.opener === window && other.location.href === COMMON_DIALOG_URL) other.close();
             window.close();
-            if (window.closed) return resolve();
-            if (tries_left > 0) return void timers().setTimeout(() => attempt(tries_left - 1), CLOSE_RETRY_MS);
-            console.warn("desertbird: a hidden compose window did not close");
+            if (window.closed) {
+                closing.delete(window);
+                return resolve();
+            }
+            timers().setTimeout(() => attempt(failed_tries + 1), failed_tries < CLOSE_TRIES ? CLOSE_RETRY_MS : SLOW_CLOSE_RETRY_MS);
+            if (failed_tries !== CLOSE_TRIES) return;
             resolve();
+            console.warn("desertbird: a hidden compose window does not close yet");
+            // Without its type Thunderbird's `windows` API no longer lists it as a compose window, so no compose command picks it.
+            window.document.documentElement.removeAttribute("windowtype");
         };
-        attempt(CLOSE_TRIES);
+        attempt(0);
     });
+    if (!window.closed) closing.set(window, settled);
+    return settled;
 }
 
 /** Gives up the hidden window and closes it. A second call does nothing. */
@@ -167,6 +189,14 @@ function open_hidden(params: ComposeParams): HiddenDraft {
 
 const editor_ready = (window: DraftWindow): Promise<void> => (window.composeEditorReady ? Promise.resolve() : new Promise((resolve) => window.addEventListener("compose-editor-ready", () => resolve(), { once: true })));
 
+/** Settles when the editor is ready or the window was closed. Rejects after `EDITOR_LIMIT_MS`. */
+async function wait_for_editor({ window, closed }: HiddenDraft): Promise<void> {
+    const { setTimeout, clearTimeout } = timers();
+    let limit: unknown;
+    const too_late = new Promise<never>((_resolve, reject) => (limit = setTimeout(() => reject(new Error("its editor did not get ready")), EDITOR_LIMIT_MS)));
+    await Promise.race([editor_ready(window), closed, too_late]).finally(() => clearTimeout(limit));
+}
+
 /** What `save` uses, checked while nothing is filled in yet, so a Thunderbird that changed is found before a save can half work. */
 function check_save_parts(window: DraftWindow): void {
     const present =
@@ -189,7 +219,7 @@ async function open(context: DraftwinContext, args: DraftwinOpenArgs): Promise<O
     let draft: HiddenDraft | null = null;
     try {
         draft = open_hidden(compose_params(context, args));
-        await Promise.race([editor_ready(draft.window), draft.closed]);
+        await wait_for_editor(draft);
         if (owned_now() === draft) {
             check_save_parts(draft.window);
             // The newest observer is asked first (measured), so this one comes after the window's own was added. Until now the window held nothing a quit would ask about.
@@ -218,9 +248,16 @@ function watch_save(window: DraftWindow) {
     let has_ended = false;
     let reached_folder = false;
     let send_failed = false;
-    let last_status = "";
+    let copy_failed = false;
+    let last_copy_failed = false;
     const read_status = (records: StatusRecord[]) => {
-        for (const record of records) for (const node of record.addedNodes) if (node.textContent) last_status = node.textContent;
+        for (const record of records) {
+            for (const node of record.addedNodes) {
+                if (!node.textContent) continue;
+                last_copy_failed = node.textContent === failed_text;
+                copy_failed ||= last_copy_failed;
+            }
+        }
     };
     const status = new window.MutationObserver(read_status);
     const ended_observer = {
@@ -247,11 +284,12 @@ function watch_save(window: DraftWindow) {
     mfn.addListener(folder_listener, mfn.msgAdded);
     return {
         ended,
-        /** The last status counts, because Thunderbird's prompt after a failed copy can end in a copy that works. With no sign either way the draft counts as saved: an IMAP folder can report it late, and calling that a failure would invite a second draft. */
+        /** After a failed copy only the message in the folder proves a save: on Thunderbird 153 ESR a Retry reports success and saves nothing. With no sign either way the draft counts as saved: an IMAP folder can report it late, and calling that a failure would invite a second draft. */
         result(): DraftSaveResult {
             read_status(status.takeRecords());
             if (reached_folder) return "saved";
-            return !has_ended || send_failed || last_status === failed_text ? "failed" : "saved";
+            if (!has_ended || send_failed || last_copy_failed) return "failed";
+            return copy_failed ? "unknown" : "saved";
         },
         stop(): void {
             status.disconnect();
@@ -263,7 +301,7 @@ function watch_save(window: DraftWindow) {
 }
 
 /**
- * Saves the hidden window to Drafts in Thunderbird's automatic save mode, the one that opens no progress window. A rejection means that no save started. Once one started the answer is a result, `unknown` when the window closed under it.
+ * Saves the hidden window to Drafts in Thunderbird's automatic save mode, the one that opens no progress window. A rejection means that no save started. Once one started the answer is a result, `unknown` when a draft may exist.
  * `GenericSendMessage` can also send, so the mode is written out here and never comes from a caller.
  */
 async function save(): Promise<DraftSaveResult> {
@@ -278,14 +316,17 @@ async function save(): Promise<DraftSaveResult> {
         if (owned_now() !== draft) throw new Error("the hidden draft closed before its save");
         const watched = watch_save(window);
         try {
-            // The call can also come back, or throw, before it got as far as a save, and then no end is ever reported.
-            const end_if_started = () => (window.gSaveOperationInProgress ? watched.ended : undefined);
-            await Promise.race([window.GenericSendMessage(Ci["nsIMsgCompDeliverMode"].AutoSaveAsDraft).then(end_if_started, end_if_started), draft.closed]);
-            return owned_now() === draft ? watched.result() : "unknown";
+            try {
+                // The call can also come back, or throw, before it got as far as a save, and then no end is ever reported.
+                const end_if_started = () => (window.gSaveOperationInProgress ? watched.ended : undefined);
+                await Promise.race([window.GenericSendMessage(Ci["nsIMsgCompDeliverMode"].AutoSaveAsDraft).then(end_if_started, end_if_started), draft.closed]);
+                return owned_now() === draft ? watched.result() : "unknown";
+            } finally {
+                watched.stop();
+            }
         } catch {
+            // Also for a `stop` that throws: a rejection would say that no save started.
             return "unknown";
-        } finally {
-            watched.stop();
         }
     } finally {
         draft.saving = false;

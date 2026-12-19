@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
-import { BACKSTOP_MS, CLOSE_RETRY_MS, CLOSE_TRIES, get_draftwin_api, shutdown } from "../src/chrome/parent_draftwin.ts";
+import { BACKSTOP_MS, CLOSE_RETRY_MS, CLOSE_TRIES, EDITOR_LIMIT_MS, SLOW_CLOSE_RETRY_MS, get_draftwin_api, shutdown } from "../src/chrome/parent_draftwin.ts";
 import { fake_timers, settle } from "./hud_fakes.ts";
 
 const QUIT = "quit-application-requested";
 const SAVE_ENDED = "mail:composeSendProgressStop";
 const MODES = { Now: 0, Later: 1, SaveAsDraft: 4, AutoSaveAsDraft: 9, Background: 10 };
 const FAILED = "Copy failed.";
+const COMMON_DIALOG = "chrome://global/content/commonDialog.xhtml";
 const MESSAGE_ID = "draft-1@example.org";
 const before = { ChromeUtils: Reflect.get(globalThis, "ChromeUtils"), Services: Reflect.get(globalThis, "Services"), Cc: Reflect.get(globalThis, "Cc"), Ci: Reflect.get(globalThis, "Ci"), Components: Reflect.get(globalThis, "Components") };
 
@@ -70,7 +71,9 @@ function fake_app(options: Options = {}) {
             addEventListener: (type: string, listener: () => void) => void listeners.set(type, listener),
             make_ready: () => ((window["composeEditorReady"] = true), listeners.get("compose-editor-ready")?.()),
             docShell: { treeOwner: { QueryInterface: () => ({ getInterface: () => ({ set visibility(value: boolean) { log.push(`visibility ${value}, marked ${window["desertbird_hidden_draft"]}`); } }) }) } },
-            document: { getElementById: (id: string) => (id === "statusText" ? {} : null) },
+            location: { href: "chrome://messenger/content/messengercompose/messengercompose.xhtml" },
+            windowtype: "msgcompose",
+            document: { documentElement: { removeAttribute: (name: string) => void delete window[name] }, getElementById: (id: string) => (id === "statusText" ? {} : null) },
             MutationObserver: class {
                 constructor(callback: (records: object[]) => void) {
                     status_callback = callback;
@@ -122,9 +125,9 @@ function fake_app(options: Options = {}) {
             return window;
         },
         /** A prompt of the window, modal until a moment after it closed. */
-        open_prompt(window: Record<string, any>): Record<string, any> {
+        open_prompt(window: Record<string, any>, href = COMMON_DIALOG): Record<string, any> {
             const prompt = make_window();
-            Object.assign(prompt, { opener: window, unwind: () => (window["modal"] = false) });
+            Object.assign(prompt, { opener: window, location: { href }, unwind: () => (window["modal"] = false) });
             window["modal"] = true;
             windows.push(prompt);
             return prompt;
@@ -231,8 +234,8 @@ for (const [name, leave] of Object.entries(WAYS_OUT)) {
         await assert.rejects(app.api.save(), /no hidden draft/);
     });
 
-    // A quit in that time needs no help: the window holds nothing Thunderbird would ask about.
-    if (name === "an application quit") continue;
+    // A quit in that time needs no help: the window holds nothing Thunderbird would ask about. The backstop is never reached, because the limit on the editor comes first.
+    if (name === "an application quit" || name === "the backstop of a dead background page") continue;
     test(`${name} while the editor still loads ends the open with no window, and it does not count as unsupported`, async () => {
         const app = fake_app({ slow_editor: true });
         const opening = app.api.open(OPEN);
@@ -282,6 +285,8 @@ const MISSING: Record<string, (window: Record<string, any>) => void> = {
     "the compose object": (window) => delete window["gMsgCompose"],
     "the status text": (window) => (window["document"].getElementById = () => null),
     "the window's visibility": (window) => delete window["docShell"],
+    "the draft save mode": () => (Reflect.get(globalThis, "Ci").nsIMsgCompDeliverMode = { Now: 0 }),
+    "the text of a failed copy": () => (Reflect.get(globalThis, "Services").strings.createBundle = () => ({ GetStringFromName: () => "" })),
 };
 for (const [name, take_away] of Object.entries(MISSING)) {
     test(`a Thunderbird without ${name} answers null with the window closed`, async () => {
@@ -290,6 +295,17 @@ for (const [name, take_away] of Object.entries(MISSING)) {
         assert.deepEqual([app.windows.length, app.log.filter((entry) => entry === "close").length, app.timers.pending(), app.topics()], [0, 1, 0, []]);
     });
 }
+
+test("an editor that never gets ready answers null with the window closed, with most of the draft's 30 s left", async () => {
+    const app = fake_app({ slow_editor: true });
+    const opening = quiet(() => app.api.open(OPEN));
+    app.timers.advance(EDITOR_LIMIT_MS - 1);
+    assert.equal(app.windows.length, 1);
+    app.timers.advance(1);
+    assert.equal(await opening, null);
+    assert.deepEqual([app.windows.length, app.timers.pending(), app.topics()], [0, 0, []]);
+    assert.ok(EDITOR_LIMIT_MS <= 10_000);
+});
 
 test("a window that never opened and an unknown identity answer null and leave nothing", async () => {
     const failing = fake_app({ open_fails: true });
@@ -329,11 +345,12 @@ test("save uses the automatic draft mode and no other, and the script names no o
 
 const RESULTS: Record<string, { on_save: NonNullable<Options["on_save"]>; result: string }> = {
     "a message in the folder": { on_save: (app, window) => (app.arrive(), app.end(window)), result: "saved" },
-    "no sign either way, as a late IMAP folder gives": { on_save: (app, window) => app.end(window), result: "saved" },
+    "no failure and no message, as a late IMAP folder gives": { on_save: (app, window) => app.end(window), result: "saved" },
     "only another message in the folder and a failed copy": { on_save: (app, window) => (app.arrive("other@example.org"), window["say"](FAILED), app.end(window)), result: "failed" },
     "a failed copy and Don't Save": { on_save: (app, window) => (window["say"](FAILED), app.end(window)), result: "failed" },
     "a failed copy told in the turn of the end": { on_save: (app, window) => (window["say"](FAILED, true), app.end(window)), result: "failed" },
-    "a failed copy and a Retry that works": { on_save: (app, window) => (window["say"](FAILED), window["say"]("Copy complete."), app.end(window)), result: "saved" },
+    "a failed copy and a Retry whose message arrives": { on_save: (app, window) => (window["say"](FAILED), window["say"]("Copy complete."), app.arrive(), app.end(window)), result: "saved" },
+    "a failed copy and a Retry that reports success with no message": { on_save: (app, window) => (window["say"](FAILED), window["say"]("Copy complete."), app.end(window)), result: "unknown" },
     "a failed copy and a Retry that fails too": { on_save: (app, window) => (window["say"](FAILED), window["say"]("Copying message to Drafts…"), window["say"](FAILED), app.end(window)), result: "failed" },
     "a send error": { on_save: (app, window) => (window["send_listeners"].forEach((listener: SendListener) => listener.onStopSending("", 1)), app.end(window)), result: "failed" },
     "a call that returns before any save began": { on_save: (_app, window) => void (window["gSaveOperationInProgress"] = false), result: "failed" },
@@ -400,13 +417,79 @@ test("behind Thunderbird's prompt the prompt closes first and the window right a
     }
 });
 
-test("a window that never closes is given up after a while, so the next draft is not held back", async () => {
-    const app = fake_app({ stuck: true });
+test("a close during a save also dismisses the second prompt, which Thunderbird ESR shows after the save ended, but none that shows once the tries are slow", async () => {
+    const app = fake_app({ on_save: () => {} });
     await app.api.open(OPEN);
+    const window = app.windows[0]!;
+    void app.api.save();
+    await settle();
+    const first = app.open_prompt(window);
     const closing = quiet(() => app.api.close());
+    app.end(window);
+    const second = app.open_prompt(window);
+    app.timers.advance(CLOSE_RETRY_MS);
+    assert.deepEqual([first["closed"], second["closed"], window["closed"]], [true, true, false]);
     app.timers.advance(CLOSE_RETRY_MS * CLOSE_TRIES);
     await closing;
-    assert.equal(app.timers.pending(), 0);
+    const later = app.open_prompt(window);
+    app.timers.advance(SLOW_CLOSE_RETRY_MS);
+    assert.equal(later["closes"], 0);
+    later["unwind"]();
+    app.timers.advance(SLOW_CLOSE_RETRY_MS);
+    assert.deepEqual([window["closed"], app.timers.pending()], [true, 0]);
+});
+
+test("a prompt that is not the one about the save stays, and the window goes once the user answered it", async () => {
+    const cases = [
+        { name: "a common dialog outside a save", href: COMMON_DIALOG, saving: false },
+        { name: "another kind of prompt during a save", href: "chrome://example/content/other.xhtml", saving: true },
+    ];
+    for (const { name, href, saving } of cases) {
+        const app = fake_app({ on_save: () => {} });
+        await app.api.open(OPEN);
+        const window = app.windows[0]!;
+        if (saving) void app.api.save();
+        await settle();
+        const prompt = app.open_prompt(window, href);
+        const closing = app.api.close();
+        app.timers.advance(CLOSE_RETRY_MS);
+        assert.deepEqual([prompt["closes"], window["closed"]], [0, false], name);
+        prompt["unwind"]();
+        app.timers.advance(CLOSE_RETRY_MS);
+        await closing;
+        assert.deepEqual([window["closed"], app.timers.pending()], [true, 0], name);
+    }
+});
+
+test("a window that refuses to close is tried until it is gone on every way out, and meanwhile holds up no draft and is no compose window", async () => {
+    for (const leave of [WAYS_OUT["close"]!, WAYS_OUT["the backstop of a dead background page"]!, WAYS_OUT["an add-on reload"]!]) {
+        const options: Options = { stuck: true };
+        const app = fake_app(options);
+        await app.api.open(OPEN);
+        const window = app.windows[0]!;
+        await quiet(async () => {
+            const leaving = leave(app);
+            app.timers.advance(CLOSE_RETRY_MS * CLOSE_TRIES);
+            await leaving;
+        });
+        assert.equal(window["windowtype"], undefined);
+        options.stuck = false;
+        window["modal"] = true;
+        await app.api.open(OPEN);
+        await app.api.close();
+        assert.deepEqual([app.windows, app.timers.pending()], [[window], 1], "the next draft came and went, and added no second series of tries");
+        app.timers.advance(SLOW_CLOSE_RETRY_MS * 100);
+        assert.equal(window["closed"], false);
+        window["modal"] = false;
+        app.timers.advance(SLOW_CLOSE_RETRY_MS);
+        assert.deepEqual([window["closed"], app.timers.pending()], [true, 0]);
+    }
+});
+
+test("a listener that cannot be taken off after the save answers unknown, since a rejection would say that no save started", async () => {
+    const app = fake_app({ on_save: (_app, window) => ((window["gMsgCompose"].removeMsgSendListener = () => { throw new Error("gone"); }), app.arrive(), app.end(window)) });
+    await app.api.open(OPEN);
+    assert.equal(await app.api.save(), "unknown");
 });
 
 test("a window closed just before its save starts no save and rejects", async () => {
