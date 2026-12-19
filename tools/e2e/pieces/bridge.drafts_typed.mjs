@@ -26,6 +26,8 @@ function count_toplevels(env) {
       return execFileSync("wlrctl", ["toplevel", "list"], { env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim().split("\n").length;
     } catch (error) {
       last_failure = error.signal ? `signal ${error.signal}` : error.status != null ? `exit code ${error.status}` : String(error.message);
+      const said = String(error.stderr ?? "").trim();
+      if (said) last_failure += `, stderr: ${said}`;
     }
   }
   throw new Error(`wlrctl toplevel list failed on all ${WLRCTL_TRIES} tries; last failure: ${last_failure}`);
