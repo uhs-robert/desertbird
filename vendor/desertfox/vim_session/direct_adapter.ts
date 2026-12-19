@@ -14,30 +14,43 @@ export type TextBox = {
   readOnly: boolean;
   localName: string;
   setSelectionRange: (start: number, end: number, direction?: "forward" | "backward") => void;
+  // The part of a text that can go into the box as typed text, for a box whose text has characters that stand for something else (an image in a rich box), and for a box that shares registers with one. In a block the rest keeps its columns. A box without it takes every text.
+  writable_?: (text: string, in_block?: boolean) => string;
+  // The reason for an edit the box did not take, for the toast. Set by the box's own edit command.
+  refusal_?: string;
+  // How many undo steps the edits of a refused command take at the least, so the walk back need not read the text before each of them. Set with `refusal_`, and 0 where that is not certain. The box sets it to 0 too when an undo step was not the browser's own.
+  sure_steps_?: number;
 };
 
 // The page's editing command, `document.execCommand`. A fake stands in for it in tests.
 export type Exec = (command: "insertText" | "delete" | "undo" | "redo", text?: string) => boolean;
 
 // `read_only` and `full` leave the box as it was and the mode where it is. `refused` means that the page cancelled the edit or changed its result, so the mode ends.
-export type Landing = { ok: true } | { ok: false; why: "read_only" | "full" | "refused"; message: string };
+// `changed_` marks a landing of `accept_changed`: the text is the page's own result, and differs from the asked one in blanks and line breaks only.
+export type Landing = { ok: true; changed_?: true } | { ok: false; why: "read_only" | "full" | "refused"; message: string };
 
 export const real_exec: Exec = (command, text) => document.execCommand(command, false, text);
 
 const LANDED: Landing = { ok: true };
 
+// Where the caret stands, or a selection starts.
+export const caret_of = (box: TextBox): number => box.selectionStart ?? 0;
+
 // The caret for the engine. A selection the user made counts from its start. The anchor is not used before visual mode.
 export const read_box = (box: TextBox, secret: boolean): VimView => {
-  const caret = box.selectionStart ?? 0;
+  const caret = caret_of(box);
   return { text: box.value, caret, anchor: caret, secret };
 };
 
 // A single-line input drops a line break from typed text, so the edit is made without them and the check below compares against that text.
 const typed_text = (box: TextBox, insert: string): string => (box.localName === "input" ? insert.replace(/[\r\n]/g, "") : insert);
 
+// A run of blanks and line breaks counts as one blank, so a word that was torn in two or two rows that were glued together still differ.
+const with_one_blank = (text: string): string => text.replace(/\s+/g, " ").trim();
+
 // One engine edit is one `insertText` over the span or one range `delete`, so it is one undo step in the page. Never `setRangeText` and never `.value =`: both clear the undo stack.
 // `insertText` answers true even when the page cancels `beforeinput`, so the value after the call is the proof of the edit.
-export function land_edit(box: TextBox, edit: Edit, exec: Exec = real_exec): Landing {
+export function land_edit(box: TextBox, edit: Edit, exec: Exec = real_exec, accept_changed?: boolean): Landing {
   const before = box.value;
   const insert = typed_text(box, edit.insert);
   const expected = before.slice(0, edit.start) + insert + before.slice(edit.end);
@@ -49,17 +62,18 @@ export function land_edit(box: TextBox, edit: Edit, exec: Exec = real_exec): Lan
   as_own_edit(() => (insert === "" ? exec("delete") : exec("insertText", insert)));
   const after = box.value;
   if (after === expected) return LANDED;
+  if (accept_changed && !box.refusal_ && after !== before && with_one_blank(after) === with_one_blank(expected)) return { ok: true, changed_: true };
   // `insertText` answers true when the page cancels, so only the value says what happened.
-  return { ok: false, why: "refused", message: after === before ? "The field did not take the edit" : "The field changed the edit" };
+  return { ok: false, why: "refused", message: box.refusal_ || (after === before ? "The field did not take the edit" : "The field changed the edit") };
 }
 
-// The page's own undo or redo, `goal` times, or until the text is `goal`, and how many steps the page took. The walk to a text stops after a step that changes no text and after `cap` steps, so an editor that never shows that text is not walked to the start of its history. A step that changed no text (a bold) still counts, so a walk back takes it back too. A walk back passes `idle_ends` false, so it goes on over such a step and stops only at its text or its cap. The caller places the caret, since the focus can leave the box during the walk.
+// The page's own undo or redo, `goal` times, or until the text is `goal`, and how many steps the page took. The walk to a text stops after a step that changes no text and after `cap` steps, so an editor that never shows that text is not walked to the start of its history. A step that changed no text (a bold) still counts, so a walk back takes it back too. A walk back passes `idle_ends` false, so it goes on over such a step and stops only at its text or its cap. With `skips_sure` the first `sure_steps_` steps of the box read no text, which takes most of the time in a long one. The count is read at each step, since the box takes it back when the page has an undo of its own. The caller places the caret, since the focus can leave the box during the walk.
 export function walk_history(box: TextBox, kind: "undo" | "redo", goal: number, exec?: Exec): number;
-export function walk_history(box: TextBox, kind: "undo" | "redo", goal: string, exec: Exec, cap: number, idle_ends?: boolean): number;
-export function walk_history(box: TextBox, kind: "undo" | "redo", goal: number | string, exec: Exec = real_exec, cap = goal as number, idle_ends = typeof goal === "string"): number {
+export function walk_history(box: TextBox, kind: "undo" | "redo", goal: string, exec: Exec, cap: number, idle_ends?: boolean, skips_sure?: boolean): number;
+export function walk_history(box: TextBox, kind: "undo" | "redo", goal: number | string, exec: Exec = real_exec, cap = goal as number, idle_ends = typeof goal === "string", skips_sure = false): number {
   let steps = 0;
-  while (steps < cap && box.value !== goal) {
-    const was = box.value;
+  while (steps < cap && ((skips_sure && steps < (box.sure_steps_ ?? 0)) || box.value !== goal)) {
+    const was = idle_ends && box.value;
     if (!as_own_edit(() => exec(kind))) break;
     steps++;
     if (idle_ends && box.value === was) break;
@@ -69,7 +83,7 @@ export function walk_history(box: TextBox, kind: "undo" | "redo", goal: number |
 
 // The caret one character left of where an insert ended, but not past the start of its row: where Vim leaves it on Escape.
 export function step_left(box: TextBox): void {
-  const at = box.selectionStart ?? 0;
+  const at = caret_of(box);
   if (at > 0 && box.value[at - 1] !== "\n") place_caret(box, at - (/[\udc00-\udfff]/.test(box.value[at - 1]!) && /[\ud800-\udbff]/.test(box.value[at - 2] ?? "") ? 2 : 1));
 }
 

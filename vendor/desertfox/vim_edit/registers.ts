@@ -1,12 +1,14 @@
 // The register file: the unnamed register `"`, the yank register `0`, the delete registers `1` to `9` and `-`, the named registers `a` to `z`, and the black hole `_`.
 
-import type { Register, RegisterWrite, Registers } from "./types.ts";
+import type { Register, RegisterWrite, Registers, VimView } from "./types.ts";
 
 export const is_register_name = (name: string): boolean => /^[a-zA-Z0-9"_-]$/.test(name);
 
-export function read_register(registers: Registers, name: string | undefined): Register | undefined {
+// The register a put reads. `writable` is the field's filter of the text (see `VimView.writable_`). The register file itself keeps the whole text.
+export function read_register(registers: Registers, name: string | undefined, writable: VimView["writable_"]): Register | undefined {
   if (name === "_") return undefined;
-  return registers[name === undefined ? '"' : name.toLowerCase()];
+  const found = registers[name === undefined ? '"' : name.toLowerCase()];
+  return found && writable ? { ...found, text: writable(found.text, found.block !== undefined) } : found;
 }
 
 // Appending to a register with an uppercase name. The result is linewise when either side is, and the parts then meet at a line break. Rows join a block register as new rows, and it keeps its width, unless whole lines join it.
@@ -20,7 +22,7 @@ export function appended(old: Register | undefined, added: Register): Register {
 // A yank fills `0`. A delete that spans lines shifts `1` to `9`, a smaller one fills `-`. A named register takes the text instead of those. The unnamed register always points at the last write, except for `_`.
 export function write_register(registers: Registers, name: string | undefined, value: Register, kind: "yank" | "delete"): { registers: Registers; wrote: RegisterWrite[] } {
   if (name === "_") return { registers, wrote: [] };
-  const next: Record<string, Register> = { ...registers };
+  const next: Record<string, Register | undefined> = { ...registers };
   const wrote: RegisterWrite[] = [];
   const store = (at: string, register: Register) => {
     next[at] = register;
@@ -33,11 +35,7 @@ export function write_register(registers: Registers, name: string | undefined, v
   } else if (kind === "yank") {
     store("0", value);
   } else if (value.linewise || value.text.includes("\n")) {
-    for (let at = 9; at > 1; at--) {
-      const older = next[String(at - 1)];
-      if (older) next[String(at)] = older;
-      else delete next[String(at)];
-    }
+    for (let at = 9; at > 1; at--) next[String(at)] = next[String(at - 1)];
     store("1", value);
   } else {
     store("-", value);

@@ -140,7 +140,7 @@ function put_block(text: string, caret: number, register: Register, count: numbe
 
 // `p` and `P` over a block, which `p` stores as a block register of its width. Lines go below the block (above it for `P`). One line of characters goes into every row, and more lines of characters go in once at the top left. A block register goes in as a block.
 function replace_block(key: "p" | "P", c: VisualContext, b: Block, rows: Row[], done: Omit<Done, "caret">): Done {
-  const register = c.secret ? undefined : read_register(c.registers, c.register);
+  const register = c.secret ? undefined : read_register(c.registers, c.register, c.writable_);
   const removed = rewrite(c.text, rows, () => "");
   const first = start_of_row(c.text, b.first_row);
   const base = apply_edit(c.text, removed);

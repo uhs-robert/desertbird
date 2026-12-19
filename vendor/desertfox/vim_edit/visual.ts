@@ -7,7 +7,7 @@ import type { OperatorContext, Span } from "./operator.ts";
 import { put_text } from "./put.ts";
 import { read_register, write_register } from "./registers.ts";
 import { case_of, CASE_KEYS, join_rows } from "./edits.ts";
-import type { BlockFill, Done, Edit, Indent, Register, VimMode, VimState, VisualShape } from "./types.ts";
+import type { BlockFill, Done, Edit, Indent, Register, VimMode, VimState, VimView, VisualShape } from "./types.ts";
 
 export type VisualEnds = { anchor: number; caret: number };
 // The ends `.` selects again. A block carries the column it aimed for, so a last row shorter than the block keeps its width.
@@ -50,7 +50,7 @@ export function shape_selection(text: string, caret: number, shape: VisualShape)
 const selection_home = (text: string, mode: VimMode, { anchor, caret }: VisualEnds, span: Span) => (mode === "visual_line" && row_of(text, caret) < row_of(text, anchor) ? caret : span.start);
 
 // `char` is the character that `r` puts in place of every character of the selection.
-export type VisualContext = OperatorContext & { mode: VimMode; ends: VisualEnds; count: number; break_at: number | undefined; char?: string | undefined; want: VimState["want"]; block?: BlockOps | undefined; indent?: Indent | undefined };
+export type VisualContext = OperatorContext & { mode: VimMode; ends: VisualEnds; count: number; break_at: number | undefined; char?: string | undefined; want: VimState["want"]; block?: BlockOps | undefined; indent?: Indent | undefined; writable_?: VimView["writable_"] };
 
 // The block operations of the `vim_block` bundle, which the engine reaches only through the view. `operate_` runs a key in block mode, `shape_` selects a recorded block again from the caret for `.`, `fill_` is the edit that copies the typed text into the other rows, and `put_` puts a block register. `draw_` and `clear_` show the block in the box.
 export type BlockOps = {
@@ -63,7 +63,7 @@ export type BlockOps = {
 };
 
 function replace_selection(key: "p" | "P", span: Span, c: VisualContext): Done {
-  const stored = c.secret ? undefined : read_register(c.registers, c.register);
+  const stored = c.secret ? undefined : read_register(c.registers, c.register, c.writable_);
   if (!stored) return { caret: c.ends.caret, refused: true };
   const taken = { text: c.text.slice(span.start, span.end), linewise: span.linewise };
   const written = key === "p" ? write_register(c.registers, undefined, taken, "delete") : { registers: c.registers, wrote: [] };
