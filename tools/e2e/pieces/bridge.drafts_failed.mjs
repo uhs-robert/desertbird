@@ -56,7 +56,7 @@ async function open_session(instance, ctx, kind) {
 
 // A Drafts file that cannot be written makes Thunderbird ask "Save / Don't Save / Retry" in a window of its own.
 async function run_failed_saves(instance, ctx) {
-  const { check, note, wait_for } = ctx;
+  const { check, wait_for } = ctx;
   const { app } = instance;
   const kind = "bridge_draft_failed";
   const session = await open_session(instance, ctx, kind);
@@ -66,12 +66,13 @@ async function run_failed_saves(instance, ctx) {
   session.check_answer("a first draft", run, "draft saved");
   const drafts_file = join(instance.profile_dir, "Mail", "Local Folders", "Drafts");
   // Thunderbird 153.7 ESR reports one failed copy twice and stacks two prompts, so the key is sent until none is left.
-  const alt = async (letter) => {
+  const press_until_closed = async (...key) => {
     for (let tries = 0; tries < 5 && session.open_windows() > windows_before; tries++) {
-      await instance.press(["-M", "alt", "-k", letter, "-m", "alt"]);
+      await instance.press(key);
       await sleep(900);
     }
   };
+  const alt = (letter) => press_until_closed("-M", "alt", "-k", letter, "-m", "alt");
   const while_unwritable = async (name, subject, answer_prompt) => {
     chmodSync(drafts_file, 0o444);
     try {
@@ -91,16 +92,15 @@ async function run_failed_saves(instance, ctx) {
   let copies = await while_unwritable("Don't Save", "E2E refused", () => alt("n"));
   session.check_answer("Don't Save", run, NOT_SAVED);
   check(app, kind, "Don't Save: no draft exists", copies === 0, `${copies} copies`);
-  // On that ESR a Retry saves nothing, also behind a visible window, and Thunderbird shows an alert of its own (docs/thunderbird-behavior.md).
-  if (app === "thunderbird") note(app, kind, "Retry not run", "Thunderbird 153.7 ESR saves no draft on a Retry");
-  else {
-    copies = await while_unwritable("Retry", "E2E retried", () => {
-      chmodSync(drafts_file, 0o600);
-      return alt("r");
-    });
-    session.check_answer("Retry that works", run, "draft saved");
-    check(app, kind, "Retry that works: one draft exists", copies === 1, `${copies} copies`);
-  }
+  copies = await while_unwritable("Retry", "E2E retried", async () => {
+    chmodSync(drafts_file, 0o600);
+    await alt("r");
+    // That ESR saves nothing on a Retry, also behind a visible window, and then shows an alert that only OK closes (docs/thunderbird-behavior.md).
+    await press_until_closed("-k", "Return");
+  });
+  const retry_saves = app !== "thunderbird";
+  session.check_answer("Retry", run, retry_saves ? "draft saved" : MAY_EXIST);
+  check(app, kind, `Retry: ${retry_saves ? "one draft" : "no draft"} exists`, copies === Number(retry_saves), `${copies} copies`);
   await while_unwritable("an unanswered prompt", "E2E unanswered", () => {});
   session.check_answer("an unanswered prompt", run, MAY_EXIST);
   run = await session.start("E2E after a failure").ended;
@@ -109,21 +109,16 @@ async function run_failed_saves(instance, ctx) {
   session.check_answer("an add-on reload behind the prompt", run, DISCONNECTED);
   await session.connect();
 
-  // The helper adds a recipient while the draft is on its way. When it comes too late for the check the draft stands as it was, so it gets a few tries.
-  for (let attempt = 1; attempt <= 5; attempt++) {
-    const subject = `E2E corrected ${attempt}`;
-    const saves_before = instance.folder_message_ids("Drafts").length;
-    const adding = instance.ask("add_recipient_when_open", 20000, { subject, address: "stray@example.org" });
-    run = await session.start(subject).ended;
-    const added = (await adding).added;
-    const saves = instance.folder_message_ids("Drafts").length - saves_before;
-    const recipients = (await session.copies_of(subject)).map((raw) => /^To: .*$/m.exec(raw)?.[0]);
-    note(app, kind, `forced correction ${attempt}`, JSON.stringify({ added, saves, answer: run.answer, recipients }));
-    if (saves < 2 && attempt < 5) continue;
-    session.check_answer("a forced correction", run, "draft saved");
-    check(app, kind, "a forced correction saves twice and leaves one draft with the asked recipient", saves === 2 && recipients.length === 1 && recipients[0] === "To: ann@example.org", JSON.stringify({ saves, recipients }));
-    break;
-  }
+  // Held with its recipients already read, so the added one is always in the window before the save.
+  const saves_before = instance.folder_message_ids("Drafts").length;
+  run = await session.start_stalled("E2E corrected");
+  const { added } = await instance.ask("add_recipient_when_open", 20000, { subject: "E2E corrected", address: "stray@example.org" });
+  await session.tell({ go_on: true });
+  await run.ended;
+  session.check_answer("a forced correction", run, "draft saved");
+  const saves = instance.folder_message_ids("Drafts").length - saves_before;
+  const recipients = (await session.copies_of("E2E corrected")).map((raw) => /^To: .*$/m.exec(raw)?.[0]);
+  check(app, kind, "a forced correction saves twice and leaves one draft with the asked recipient", added && saves === 2 && recipients.length === 1 && recipients[0] === "To: ann@example.org", JSON.stringify({ added, saves, recipients }));
   await session.check_nothing_left("a forced correction", windows_before);
   check(app, kind, "the app survived the failed saves", instance.exited() === null);
 }
@@ -137,6 +132,8 @@ async function run_cut_short(instance, ctx) {
   if (!session) return;
   const windows_before = session.open_windows();
   const wait_exit = (timeout_ms) => wait_for(instance, "the application to exit", async () => instance.exited(), (exit) => exit !== null, { soft: true, timeout_ms });
+
+  const exited_cleanly = (exit) => exit?.code === 0 && exit.signal === null;
 
   let run = await session.start_stalled("E2E reloaded");
   await session.tell({ reload: true });
@@ -159,7 +156,7 @@ async function run_cut_short(instance, ctx) {
   run = await session.start_stalled("E2E quit");
   await instance.press(["-M", "ctrl", "q", "-m", "ctrl"]);
   let exit = await wait_exit(10000);
-  check(app, kind, "a quit during a draft ends the application with no question", exit !== null, exit === null ? `windows shown: ${session.open_windows()}` : JSON.stringify(exit));
+  check(app, kind, "a quit during a draft ends the application cleanly with no question", exited_cleanly(exit), exit === null ? `windows shown: ${session.open_windows()}` : JSON.stringify(exit));
   await run.ended;
   session.check_answer("a quit", run, DISCONNECTED);
   await instance.restart();
@@ -169,8 +166,10 @@ async function run_cut_short(instance, ctx) {
   const main = (await instance.ask("state")).windows.find((window) => window.type === "normal");
   await instance.ask("close_normal_window", 20000, { id: main.id }).catch(() => {});
   exit = await wait_exit(PAST_TIMEOUT_MS);
-  check(app, kind, "with the main window closed during a draft, the application exits once the draft ended", exit !== null, JSON.stringify({ exit, answer: run.answer }));
+  check(app, kind, "with the main window closed during a draft, the application exits cleanly once the draft ended", exited_cleanly(exit), JSON.stringify({ exit }));
   await run.ended;
+  // The draft times out and then the application exits, so either text can reach the CLI first.
+  check(app, kind, "with the main window closed, the held draft is not reported as saved", run.status !== 0 && ["timed out", DISCONNECTED].some((text) => run.answer.includes(text)), JSON.stringify({ status: run.status, answer: run.answer }));
 }
 
 const failed_piece = (section, run, deadline) => ({
