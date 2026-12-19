@@ -229,7 +229,7 @@ export function build_profile(profile_dir, { kind = "default" } = {}) {
   mkdirSync(join(profile_dir, "extensions"), { recursive: true });
   // E2E_SCALE=1 adds the 10,000-message Big folder and keeps the 50 Bulk folders, for the step timing run.
   const scale = process.env.E2E_SCALE === "1";
-  const folder_dir = write_fixtures(profile_dir, { big: scale, header: kind === "message_header", reply_to_s2: kind === "quick_reply_plain" || kind === "quick_reply_html" || kind === "bridge_draft_html" });
+  const folder_dir = write_fixtures(profile_dir, { big: scale, header: kind === "message_header", reply_to_s2: kind === "quick_reply_plain" || kind === "quick_reply_html" || kind === "bridge_draft_html", long_reply: kind.startsWith("field_vim_long") });
   writeFileSync(join(folder_dir, "Views"), views_text());
   if (kind === "lists" || kind === "owner") {
     writeFileSync(join(folder_dir, "Lists"), lists_text());
@@ -260,7 +260,7 @@ export function build_profile(profile_dir, { kind = "default" } = {}) {
     writeFileSync(join(feeds_dir, "feeds.json"), JSON.stringify([{ url: `http://127.0.0.1:${port}/feed.xml`, title: "Fixture feed", destFolder: "mailbox://nobody@Feeds/Fixture", quickMode: false, lastUpdated: 0 }]));
     feed_prefs = { "mail.accountmanager.accounts": "account1,account3", "mail.account.account3.server": "server3", "mail.server.server3.type": "rss", "mail.server.server3.hostname": "Feeds", "mail.server.server3.userName": "nobody", "mail.server.server3.name": "Feeds", "mail.server.server3.storeContractID": "@mozilla.org/msgstore/berkeleystore;1", "mail.server.server3.directory": feeds_dir, "mail.server.server3.check_new_mail": false, "rss.show.summary": 0 };
   }
-  const quick_reply_prefs = kind === "quick_reply_plain" || kind === "compose_editor" ? QUICK_REPLY_SIGNATURE : kind === "quick_reply_html" || kind === "compose_editor_html" || kind === "bridge_draft_html" || kind === "bridge_compose_set" ? { ...QUICK_REPLY_SIGNATURE, "mail.identity.id1.compose_html": true } : kind === "compose_editor_html_top" ? { ...QUICK_REPLY_SIGNATURE, ...REPLY_ON_TOP } : {};
+  const quick_reply_prefs = kind === "quick_reply_plain" || kind === "compose_editor" || kind === "field_vim_body_txt" || kind === "field_vim_long_txt" ? QUICK_REPLY_SIGNATURE : kind === "field_vim_body_html" || kind === "field_vim_long_html" || kind === "quick_reply_html" || kind === "compose_editor_html" || kind === "bridge_draft_html" || kind === "bridge_compose_set" ? { ...QUICK_REPLY_SIGNATURE, "mail.identity.id1.compose_html": true } : kind === "compose_editor_html_top" ? { ...QUICK_REPLY_SIGNATURE, ...REPLY_ON_TOP } : {};
   const identity_prefs = kind === "reply_no_identity" || kind === "mail_account" ? {} : { ...IDENTITY_PREFS, ...quick_reply_prefs };
   const mail_prefs = kind === "mail_account" ? { ...MAIL_ACCOUNT_PREFS, "mail.server.server2.directory": mail_dir } : {};
   // Kind "message_remote" lets mail load remote content. The others keep the default, which blocks it.
