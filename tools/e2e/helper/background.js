@@ -100,7 +100,8 @@ async function all_drafts() {
 }
 
 async function newest_draft() {
-  return (await all_drafts()).sort((a, b) => new Date(b.date) - new Date(a.date))[0] ?? null;
+  // A draft takes less than a second and the date counts whole seconds, so the later id decides between two of one second.
+  return (await all_drafts()).sort((a, b) => new Date(b.date) - new Date(a.date) || b.id - a.id)[0] ?? null;
 }
 
 // The raw source of the newest message in a Drafts folder, for the draft that the bridge saved.
@@ -114,6 +115,19 @@ async function newest_draft_raw() {
 async function drafts_raw(subject) {
   const same_subject = (await all_drafts()).filter((draft) => draft.subject === subject);
   return await Promise.all(same_subject.map(async (draft) => await (await browser.messages.getRaw(draft.id, { data_format: "File" })).text()));
+}
+
+// Adds a recipient to the compose window with this subject as soon as it is open, for a draft that must correct its recipients. Answers false when no such window came within 5 s or it closed first.
+async function add_recipient_when_open(subject, address) {
+  for (const deadline = Date.now() + 5000; Date.now() < deadline; ) {
+    for (const window of await browser.windows.getAll({ populate: true, windowTypes: ["messageCompose"] })) {
+      const tab_id = window.tabs[0].id;
+      const details = await browser.compose.getComposeDetails(tab_id).catch(() => null);
+      if (details?.subject === subject) return browser.compose.setComposeDetails(tab_id, { to: [...details.to, address] }).then(() => true, () => false);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  return false;
 }
 
 // Shows the newest draft as a message in a window, to see how its HTML draws.
@@ -390,6 +404,8 @@ async function poll_forever() {
         await post({ seq: command.seq, raw: await newest_draft_raw() });
       } else if (command.name === "drafts_raw") {
         await post({ seq: command.seq, raw: await drafts_raw(command.args.subject) });
+      } else if (command.name === "add_recipient_when_open") {
+        await post({ seq: command.seq, added: await add_recipient_when_open(command.args.subject, command.args.address) });
       } else if (command.name === "draft_round_trip") {
         await post({ seq: command.seq, body: await draft_round_trip(command.args.body).catch((error) => `error: ${error.message}`) });
       } else if (command.name === "make_contacts") {
