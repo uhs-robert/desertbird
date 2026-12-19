@@ -43,13 +43,13 @@ export const compose: CommandGroup = {
         },
         // Thunderbird's own close command, so a changed draft asks to save. `windows.remove` would drop it with no prompt (measured).
         "compose.close": { runs_in: "chrome", needs: ["compose"], label: "Close", intent: "Close the compose window. Thunderbird asks first when the draft has unsaved changes." },
-        // Vim editing of the subject and address fields. The key works in every mode of the compose window, whether or not `vim_on_escape` is on. The vim module loads on its first use.
+        // Vim editing of the subject, the address fields and the message body. The key works in every mode of the compose window, whether or not `vim_on_escape` is on. The vim module loads on its first use.
         "vim.enter": {
             runs_in: "chrome",
             needs: ["compose"],
             cli_closed: "it starts a mode that takes the keys of a field until a person ends it, and a run has no key to end it",
             label: "Vim editing",
-            intent: "Start vim editing in the subject or address field.",
+            intent: "Start vim editing in a compose field or the body.",
         },
         "compose.send": {
             runs_in: "chrome",

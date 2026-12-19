@@ -7,6 +7,7 @@ import type { ComposeKeyEvent } from "../../src/chrome/compose_runtime.ts";
 import { get_composewin_api, shutdown } from "../../src/chrome/parent_composewin.ts";
 import type { KeysEvent } from "../../src/shared/protocol.ts";
 import { stub_platform } from "../chrome_stubs.ts";
+import { fake_body } from "./fake_body.ts";
 
 // The compose tree the background installs, compiled from the real defaults.
 export function compose_tree(user: Parameters<typeof compile_tab_keymap>[1] = {}) {
@@ -88,10 +89,12 @@ export function fake_input(id: string, value = ""): FakeInput {
 }
 
 // A compose window as the parent sees it: a window root that holds the key listeners, the focused element, the status bar, the Thunderbird globals for the jumps and the commands, and a timer queue the test runs by hand.
-export function compose_window(id: number) {
+export function compose_window(id: number, body_html?: string) {
     const listeners = new Set<Listener>();
     const element = (element_id: string, localName: string): FakeElement => ({ id: element_id, localName, closest(selector: string) { return selector === "mail-address-pill" && this.in_pill ? {} : null; } });
-    const fields = { to: fake_input("toAddrInput"), cc: fake_input("ccAddrInput"), bcc: fake_input("bccAddrInput"), subject: fake_input("msgSubject"), body: element("messageEditor", "editor"), from: element("msgIdentity", "menulist") };
+    // With `body_html` the body is an editor with a document of that markup, as the body adapter reads it.
+    const body = body_html === undefined ? undefined : fake_body(body_html);
+    const fields = { to: fake_input("toAddrInput"), cc: fake_input("ccAddrInput"), bcc: fake_input("bccAddrInput"), subject: fake_input("msgSubject"), body: (body?.editor ?? element("messageEditor", "editor")) as FakeElement, from: element("msgIdentity", "menulist") };
     const fonts: unknown[] = [];
     const bar_children: { id: string; textContent: string; style: { cssText: string }; remove(): void }[] = [];
     const status_bar = { append: (node: (typeof bar_children)[number]) => void bar_children.push(node) };
@@ -102,7 +105,7 @@ export function compose_window(id: number) {
         execCommand: (command: string, _show_ui: boolean, text?: string) => ("exec" in (document.activeElement ?? {}) ? (document.activeElement as FakeInput).exec(command, text) : false),
         documentElement: { getAttribute: () => "msgcompose" },
         fonts: { add: (face: unknown) => void fonts.push(face) },
-        getElementById: (wanted: string) => (wanted === "status-bar" ? status_bar : wanted === "statusText" ? document.status : wanted === "msgSubject" ? { focus: () => void (document.activeElement = fields.subject) } : (bar_children.find((child) => child.id === wanted) ?? null)),
+        getElementById: (wanted: string) => (wanted === "status-bar" ? status_bar : wanted === "messageEditor" ? fields.body : wanted === "statusText" ? document.status : wanted === "msgSubject" ? { focus: () => void (document.activeElement = fields.subject) } : (bar_children.find((child) => child.id === wanted) ?? null)),
         createElementNS: () => {
             const node = { id: "", textContent: "", style: { cssText: "" }, remove: () => void bar_children.splice(bar_children.indexOf(node), 1) };
             return node;
@@ -112,7 +115,11 @@ export function compose_window(id: number) {
     const timers: (() => void)[] = [];
     const revealed: string[] = [];
     const scheme = { dark: false };
+    // The mouse, input and blur listeners the vim host puts on the window, and a way to deliver an event to them.
+    const events = new Map<string, Set<(event: { type: string }) => void>>();
     const window = {
+        addEventListener: (type: string, listener: (event: { type: string }) => void) => void (events.get(type) ?? events.set(type, new Set()).get(type)!).add(listener),
+        removeEventListener: (type: string, listener: (event: { type: string }) => void) => void events.get(type)?.delete(listener),
         id,
         FontFace: class {},
         matchMedia: () => ({ matches: scheme.dark }),
@@ -134,8 +141,9 @@ export function compose_window(id: number) {
     const run_timers = () => timers.splice(0).forEach((callback) => callback());
     const label = () => bar_children.find((child) => child.id === "desertbird-compose-mode")?.textContent ?? null;
     const label_css = () => bar_children.find((child) => child.id === "desertbird-compose-mode")?.style.cssText ?? null;
+    const fire = (type: string) => events.get(type)?.forEach((listener) => listener({ type }));
     const focus = (name: keyof typeof fields) => void (document.activeElement = fields[name]);
-    return { window, scheme, fonts, label_css, fields, press, run_timers, label, focus, commands, timers, revealed, listener_count: () => listeners.size, label_count: () => bar_children.length };
+    return { window, body, fire, listening: () => [...events.values()].reduce((sum, set) => sum + set.size, 0), scheme, fonts, label_css, fields, press, run_timers, label, focus, commands, timers, revealed, listener_count: () => listeners.size, label_count: () => bar_children.length };
 }
 
 export type FakeCompose = ReturnType<typeof compose_window>;

@@ -285,7 +285,7 @@ test("the hint module of the actor's child is an ES module that exports start, h
 });
 
 // The vim module of the compose window: the vendored engine and session, the box adapters and the host. Nothing of the registry or the background.
-const FIELDVIM_ALLOWED_INPUTS = [/^src\/chrome\/(field_vim|field_boxes)\.ts$/, /^src\/shared\/swallow\.ts$/, /^vendor\/desertfox\/(text_motion|text_object)\.ts$/, /^vendor\/desertfox\/keys\/token\.ts$/, /^vendor\/desertfox\/vim_(edit|session)\/[a-z_]+\.ts$/];
+const FIELDVIM_ALLOWED_INPUTS = [/^src\/chrome\/(field_vim|field_boxes|field_body)\.ts$/, /^vendor\/desertfox\/vim_rich\/(box|text)\.ts$/, /^src\/shared\/swallow\.ts$/, /^vendor\/desertfox\/(text_motion|text_object)\.ts$/, /^vendor\/desertfox\/keys\/token\.ts$/, /^vendor\/desertfox\/vim_(edit|session)\/[a-z_]+\.ts$/];
 
 test("the field vim module is an ES module that exports create_field_vim, holds only allowlisted code, uses no banned API, stays within its guard and ceiling, and composewin.js loads it by URL and holds none of it", () => {
     const file = "experiment/fieldvim.sys.mjs";
@@ -295,7 +295,7 @@ test("the field vim module is an ES module that exports create_field_vim, holds 
     for (const input of bytes_by_input("fieldvim")) assert.ok(FIELDVIM_ALLOWED_INPUTS.some((allowed) => allowed.test(input)), `${input} is not allowed in ${file}`);
     assert.deepEqual(bytes_by_input("fieldvim").filter((input) => /registry|^src\/background\//.test(input)), []);
     for (const [banned, pattern] of BANNED_IN_PARENT) assert.ok(!pattern.test(source), `${file} contains ${banned}`);
-    assert.equal(number_of("FIELDVIM_MAX_BYTES"), 57344);
+    assert.equal(number_of("FIELDVIM_MAX_BYTES"), 58368);
     assert.equal(number_of("FIELDVIM_CEILING_BYTES"), 86016);
     assert.ok(minified_size(file) <= number_of("FIELDVIM_MAX_BYTES"), `${file} is ${minified_size(file)} minified bytes, over ${number_of("FIELDVIM_MAX_BYTES")}`);
     assert.ok(execFileSync("unzip", ["-Z1", join(out_dir, "desertbird.xpi")], { encoding: "utf8" }).split("\n").includes(file));
@@ -307,8 +307,8 @@ test("the field vim module is an ES module that exports create_field_vim, holds 
 
 // The build fails above the guard and above the ceiling of the vim module. Each case runs a copy of the build with one constant changed.
 for (const [name, change, message] of [
-    ["guard", ["FIELDVIM_MAX_BYTES = 57344", "FIELDVIM_MAX_BYTES = 20480"], /experiment\/fieldvim\.sys\.mjs is \d+ bytes, over the 20480 byte budget/],
-    ["ceiling", ["FIELDVIM_CEILING_BYTES = 86016", "FIELDVIM_CEILING_BYTES = 40960"], /FIELDVIM_MAX_BYTES of 57344 bytes is over its 40960 byte ceiling/],
+    ["guard", ["FIELDVIM_MAX_BYTES = 58368", "FIELDVIM_MAX_BYTES = 20480"], /experiment\/fieldvim\.sys\.mjs is \d+ bytes, over the 20480 byte budget/],
+    ["ceiling", ["FIELDVIM_CEILING_BYTES = 86016", "FIELDVIM_CEILING_BYTES = 40960"], /FIELDVIM_MAX_BYTES of 58368 bytes is over its 40960 byte ceiling/],
 ] as const) {
     test(`the build fails when the vim module is over its ${name}`, () => {
         const copy = join(root, "tools", `build_${name}_copy.mjs`);
