@@ -64,7 +64,7 @@ const FIELDVIM_MAX_BYTES = 67584;
 const FIELDVIM_CEILING_BYTES = 86016;
 
 // `experiment/fieldvim_block.sys.mjs`, visual block mode for that module, which loads it on the first block key. See docs/design.md, "Field vim block bundle".
-const FIELDVIM_BLOCK_MAX_BYTES = 11264;
+const FIELDVIM_BLOCK_MAX_BYTES = 11776;
 const FIELDVIM_BLOCK_CEILING_BYTES = 17408;
 
 // `experiment/menukeys.js`, the keys that move an open native menu, hooked into every window at startup. See docs/design.md, "Menu keys bundle".

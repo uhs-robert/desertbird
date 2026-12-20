@@ -25,7 +25,7 @@ const styled = new WeakSet<Document>();
 const rows_in = (text: string): number => text.split("\n").length;
 
 function create_painter() {
-    let shown: { win: BodyWindow; box: BodyBox; parts: Part[]; stop(): void } | undefined;
+    let shown: { win: BodyWindow; box: BodyBox; text: string; parts: Part[]; hidden: boolean; stop(): void } | undefined;
 
     // Safe to call for a window that has closed, whose objects throw.
     const clear = (): void => {
@@ -66,17 +66,21 @@ function create_painter() {
         win.CSS.highlights.set(HIGHLIGHT, new win.Highlight(...ranges));
     };
 
-    // The session says nothing of what happens without a vim key. A scroll brings other rows into view, also the scroll that follows the caret after the key was drawn. A focus elsewhere hides the block, and its return shows it again, since the session is still in block mode. A change of the text ends the drawing.
+    // The session says nothing of what happens without a vim key. A scroll brings other rows into view, also the scroll that follows the caret after the key was drawn. A focus elsewhere hides the block, and its return shows it again, since the session is still in block mode. A change of the markup alone (a bold) replaces the nodes the ranges stand in, so the block is drawn again. A changed text hides the block, and the next key ends the mode.
     function watch(win: BodyWindow, box: BodyBox): () => void {
-        const { host_ } = box;
         const hide = () => void win.CSS.highlights.delete(HIGHLIGHT);
-        const listeners = { scroll: draw_rows_in_view, resize: draw_rows_in_view, focus: draw_rows_in_view, blur: hide };
-        for (const [type, listener] of Object.entries(listeners)) win.addEventListener(type, listener, true);
-        const observer = new win.MutationObserver(clear);
-        observer.observe(host_, { subtree: true, childList: true, characterData: true });
+        const refresh = () => (shown!.hidden || box.value !== shown!.text ? hide() : draw_rows_in_view());
+        const follow_focus = ({ type }: Event) => {
+            shown!.hidden = type === "blur";
+            refresh();
+        };
+        const listeners = { scroll: refresh, resize: refresh, focus: follow_focus, blur: follow_focus };
+        for (const [type, listener] of Object.entries(listeners)) win.addEventListener(type, listener as EventListener, true);
+        const observer = new win.MutationObserver(refresh);
+        observer.observe(box.host_, { subtree: true, childList: true, characterData: true });
         return () => {
             observer.disconnect();
-            for (const [type, listener] of Object.entries(listeners)) win.removeEventListener(type, listener, true);
+            for (const [type, listener] of Object.entries(listeners)) win.removeEventListener(type, listener as EventListener, true);
             hide();
         };
     }
@@ -92,9 +96,9 @@ function create_painter() {
             styled.add(ownerDocument);
             if (shown?.box !== box) {
                 clear();
-                shown = { win, box, parts: others, stop: watch(win, box) };
+                shown = { win, box, text: "", parts: others, hidden: false, stop: watch(win, box) };
             }
-            shown.parts = others;
+            Object.assign(shown, { text: box.value, parts: others, hidden: false });
             draw_rows_in_view();
         } catch (error) {
             // The block works without its drawing, and the row of the caret still shows.
@@ -105,31 +109,39 @@ function create_painter() {
     return { paint, clear };
 }
 
-/** The block operations of one compose window. `takes_markup` is whether the focused box is the body of an HTML compose window. There a put that adds rows is refused: the editor would type every row of the put again, and their links and images would be lost. */
-export function create_field_block(takes_markup: () => boolean): FieldBlock {
+/** The block operations of one compose window, whose focused field `focused` answers. `visual_caret` is where the caret of a visual mode stood before the key, which the selection of the box does not tell. In the body of an HTML window a put that adds rows is refused: the editor would type every row of the put again, and their links and images would be lost. */
+export function create_field_block(focused: () => FieldBox | undefined, visual_caret: () => number): FieldBlock {
     const { paint, clear } = create_painter();
-    let insert_with_new_rows: string | undefined;
+    // The put at hand, when it adds rows to the body. Nothing else may find it: a later edit can insert the same text.
+    let put_with_new_rows: { insert: string; caret: number } | undefined;
     // The engine has no refusal with a reason, and one without would lose the register that a visual `p` fills. So the edit goes on, and `land_put` refuses it.
-    const check_rows = <Put extends ReturnType<BlockOps["put_"]>>(text: string, put: Put): Put => {
+    const check_rows = <Put extends ReturnType<BlockOps["put_"]>>(text: string, caret: number, put: Put): Put => {
         const { edit } = put;
-        insert_with_new_rows = edit && rows_in(edit.insert) > rows_in(text.slice(edit.start, edit.end)) ? edit.insert : undefined;
+        const { box, body } = focused() ?? {};
+        // A read-only body never asks for the landing.
+        const adds_rows = body && !box!.readOnly && edit && rows_in(edit.insert) > rows_in(text.slice(edit.start, edit.end));
+        put_with_new_rows = adds_rows ? { insert: edit.insert, caret } : undefined;
         return put;
     };
     return {
         ...BLOCK_OPS,
-        put_: (text, ...put) => check_rows(text, BLOCK_OPS.put_(text, ...put)),
+        put_: (text, caret, register, count, before, removed) => check_rows(text, removed ? visual_caret() : caret, BLOCK_OPS.put_(text, caret, register, count, before, removed)),
         operate_(key, context) {
             const done = BLOCK_OPS.operate_(key, context);
             const puts_block = /p/i.test(key) && read_register(context.registers, context.register, undefined)?.block !== undefined;
-            return puts_block ? check_rows(context.text, done) : done;
+            return puts_block ? check_rows(context.text, context.ends.caret, done) : done;
         },
         draw_: (box, ends) => draw_block(box, ends, (rows) => paint(box as unknown as BodyBox, rows)),
         clear_: clear,
-        land_put({ box, exec, body }, text) {
-            if (!body || text === undefined || text !== insert_with_new_rows) return undefined;
-            insert_with_new_rows = undefined;
-            if (takes_markup()) {
+        land_put({ box, exec }, text) {
+            const put = put_with_new_rows;
+            put_with_new_rows = undefined;
+            if (!put || text !== put.insert) return undefined;
+            if ((box as unknown as BodyBox).editor_) {
+                // The session walks back this many steps of a refused edit unread, and an earlier refusal can have left a count.
+                box.sure_steps_ = 0;
                 box.refusal_ = "Not enough lines below the cursor for the block";
+                box.setSelectionRange(put.caret, put.caret);
                 return false;
             }
             // The changed rows go in above the old ones, which then go, and the new rows come last. The editor joins a text typed over the whole last line of a plain body to the line above. The delete also parts the new rows from text typed at that end a moment ago, or both would be one undo step.
