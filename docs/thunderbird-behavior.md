@@ -919,6 +919,20 @@ Measured on Betterbird (build 20261208) and Thunderbird 153.7.0 ESR, in plain-te
 
 Measured on Betterbird and Thunderbird in HTML compose (the verify scripts, a paragraph with a link and an image after each structure): `dd`, `2dd`, `dj`, `jdj`, `Vd` and `cc` at the last row of, and directly above, a list, a table cell and a quote leave the rest of the text, the link and the image as vim would, and each saved draft equals the editor. `dd` on the last list item no longer takes the paragraph after it. `o`, `O` and `p` in an empty list item add an item and type there. `J` over a paragraph and a list item joins them with the link kept, through a guard row and `insertLineBreak` (the editor answers true and the split is in the draft too, in plain and HTML compose). `J` over two table cells is refused with "Cannot join these rows" and changes nothing. In a 5,000-line reply (load about 5, one run each) `J` over 1,000 plain rows takes 557 ms on Betterbird and 429 ms on Thunderbird, and the `u` after it 457 and 454 ms; over 1,000 HTML rows `J` takes 127 and 137 ms and `u` 131 and 116 ms, and the whole reply joins in 595 and 581 ms (plain) or 251 and 259 ms (HTML). `J` over 20 rows takes 0.1 to 0.5 s and over 200 rows 0.1 to 0.6 s (HTML 0.1 s, plain text 0.4 to 0.6 s). A redo and a second `u` restore the same text. Under a load of 8 to 45 the plain joins took 0.5 to 1.3 s and the HTML ones 0.1 to 0.9 s. Rows that each hold a link are joined one cut at a time: 1,000 of them are refused after 1.4 to 1.6 s with "The selection is too large", with the markup, every link and the text typed just before intact. The refusal goes by elapsed time, so a very high load can refuse a join that a quiet machine accepts.
 
+### Rich copy and paste in the body
+
+Measured on Betterbird and Thunderbird 153.7.0 ESR in HTML compose, with the same result on both, through a throwaway probe and, for the clipboard, `wl-copy` and `wl-paste` in the same headless session. The e2e piece `field_vim_rich_html` repeats what a user sees.
+
+| Question | Result |
+|---|---|
+| Can the clipboard be saved, used for a copy and restored? | Not safely. Text and HTML come back. `image/png` cannot be set again from what was read, or comes back re-encoded with other types. `text/uri-list` comes back changed. A format not named in `hasDataMatchingFlavors` is not seen and is gone after the restore. The app's write reaches other programs only after a real key press, so a test without one reads the app's own copy and looks exact. |
+| `Cu.createHTMLCopyEncoder()` | `init(document, "text/html", flags)`, `setRange` and `encodeToStringWithContext` give the three flavors that `editor.copy()` writes (`text/html`, `text/_moz_htmlcontext`, `text/_moz_htmlinfo`). They are equal character by character with the flag `SkipInvisibleContent` (524288). With flags 0, `<script>` elements and `display:none` text are in the copy. |
+| `pasteTransferable` of such a transferable | Gives the same DOM as an ordinary copy and paste of the range. It answers nothing. |
+| A quoted mail with a script, event handlers, a `javascript:` link and a remote image | Both pastes drop the handlers, the script and the link's `href`, and nothing runs. Both keep the remote image, and both fetch it, although the quote has it blocked. |
+| `insertLineBreak` in a reply quote | Stays in the quote, also after its last line, where `insertParagraph` leaves it. |
+| A delete over two whole paragraphs | Leaves no block behind, so what follows lands as bare text. Deleting down to the first row and then its text keeps the paragraph. |
+| Time of a put of rows with a link each | 20 rows 0.05 s, 50 rows 0.2 s, 100 rows 0.7 to 0.9 s, 200 rows 3.3 to 3.5 s, and `u` about the same (one run each, load 6 to 12). `yG` over 5,000 plain rows 44 ms. |
+
 ### Keypress time in a long reply
 
 A reply to a message of 5,000 lines (a quote of 5,000 lines), measured in the app by timing `press` of the module around one key (a temporary `console.warn`, not shipped).

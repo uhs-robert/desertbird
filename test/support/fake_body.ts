@@ -18,6 +18,50 @@ export interface FakeBody {
     layout: { view: number; rect: ((range: Range) => { top: number; bottom: number; height: number }) | undefined; scrolls: number[] };
     /** Runs after each editing command that changed the document, to stand for an editor that lands an edit its own way. */
     after_edit: ((command: string) => void) | undefined;
+    /** Stands in for the editor's paste of a held copy. Without it the paste puts the copy in, as one undo step. */
+    paste: ((paste_copy: () => void) => void) | undefined;
+    /** Makes the editor a plain-text one, whose windows hold no markup. */
+    plain_text: boolean;
+}
+
+/** What `Cu`, `Cc` and `Ci` of a system module give the rich registers: the copy encoder, the transferable and the string object. The copy is the markup of the range, with the inline elements around it. Answers how many copies were made, and the undo of the stubs. */
+export function stub_copy_encoder(): { copies: () => number; broken: boolean; restore(): void } {
+    const names = ["Cu", "Cc", "Ci"] as const;
+    const before = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
+    let copies = 0;
+    const stub = {
+        copies: () => copies,
+        broken: false,
+        restore: () => names.forEach((name, nth) => (before[nth] ? Object.defineProperty(globalThis, name, before[nth]) : delete (globalThis as Record<string, unknown>)[name])),
+    };
+    const create_encoder = () => {
+        let range: Range;
+        return {
+            init: () => {},
+            setRange: (given: Range) => void (range = given),
+            encodeToStringWithContext(context: { value?: string }, info: { value?: string }): string {
+                if (stub.broken) throw new Error("no encoder");
+                copies++;
+                const holder = range.startContainer.ownerDocument!.createElement("div");
+                holder.append(range.cloneContents());
+                const common = range.commonAncestorContainer;
+                for (let up = common.nodeType === 3 ? common.parentElement : (common as Element); up && /^(A|B|I|SPAN)$/.test(up.tagName); up = up.parentElement) {
+                    const outer = up.cloneNode(false) as Element;
+                    outer.append(...holder.childNodes);
+                    holder.append(outer);
+                }
+                context.value = "";
+                info.value = "0,0";
+                return holder.innerHTML;
+            },
+        };
+    };
+    const create_transferable = () => {
+        const data = new Map<string, unknown>();
+        return { init: () => {}, addDataFlavor: () => {}, setTransferData: (flavor: string, value: unknown) => void data.set(flavor, value), data };
+    };
+    Object.assign(globalThis, { Cu: { createHTMLCopyEncoder: create_encoder }, Ci: {}, Cc: { "@mozilla.org/widget/transferable;1": { createInstance: create_transferable }, "@mozilla.org/supports-string;1": { createInstance: () => ({}) } } });
+    return stub;
 }
 
 export function fake_body(html: string): FakeBody {
@@ -27,6 +71,8 @@ export function fake_body(html: string): FakeBody {
     const past: string[] = [];
     const future: string[] = [];
     let after_edit: FakeBody["after_edit"];
+    let paste: FakeBody["paste"];
+    let plain_text = false;
     const layout: FakeBody["layout"] = { view: 100, rect: undefined, scrolls: [] };
     const BLOCKS = new Set(["DIV", "P", "LI", "PRE", "BLOCKQUOTE", "H1", "H2", "H3", "TD"]);
     const install = (): void => {
@@ -38,6 +84,24 @@ export function fake_body(html: string): FakeBody {
         win.scrollBy = (_x, y) => void layout.scrolls.push(y);
         Object.defineProperty(dom.window, "innerHeight", { get: () => layout.view, configurable: true });
         const selection = () => dom.window.getSelection()!;
+        // The paste of the editor answers nothing, and is one undo step over the selection.
+        const pasteTransferable = (held: { data: Map<string, { data: string }> }): void => {
+            const paste_copy = () => {
+                const at = selection().getRangeAt(0);
+                snapshot();
+                at.deleteContents();
+                const pasted = at.createContextualFragment(held.data.get("text/html")!.data);
+                const last = pasted.lastChild!;
+                at.insertNode(pasted);
+                const holder = last.parentElement!;
+                if (holder.lastChild?.nodeName === "BR" && holder.childNodes.length > 1) holder.lastChild.remove();
+                selection().collapse(last.nodeType === 3 ? last : holder, last.nodeType === 3 ? (last as Text).length : Array.from(holder.childNodes).indexOf(last as ChildNode) + 1);
+            };
+            ran.push("paste");
+            if (paste) paste(paste_copy);
+            else paste_copy();
+        };
+        Object.defineProperty(dom.window, "docShell", { value: { editor: { get flags() { return plain_text ? 1 : 0; }, pasteTransferable } }, configurable: true });
         const snapshot = () => (past.push(doc.body.innerHTML), (future.length = 0));
         const block_of = (node: Node): Element | undefined => {
             for (let up: Node | null = node; up && up !== doc.body; up = up.parentNode) if (up.nodeType === 1 && BLOCKS.has((up as Element).tagName)) return up as Element;
@@ -87,10 +151,24 @@ export function fake_body(html: string): FakeBody {
                 } else if (command === "delete") {
                     delete_range(at);
                     selection().collapse(at.startContainer, at.startOffset);
+                    // An item that lost its last character keeps its row through a break.
+                    const item = block_of(at.startContainer);
+                    if (item?.tagName === "LI" && !item.hasChildNodes()) item.append(doc.createElement("br"));
+                    else if (item?.tagName === "LI" && !item.textContent && !item.querySelector("br,img")) item.replaceChildren(doc.createElement("br")), selection().collapse(item, 0);
+                } else if (command === "insertUnorderedList" || command === "insertOrderedList") {
+                    const block = block_of(at.startContainer)!;
+                    const item = doc.createElement("li");
+                    item.append(...block.childNodes);
+                    const list = doc.createElement(command === "insertOrderedList" ? "ol" : "ul");
+                    list.append(item);
+                    block.replaceWith(list);
+                    selection().collapse(item, 0);
                 } else if (command === "insertLineBreak") {
                     delete_range(at);
                     const br = doc.createElement("br");
                     at.insertNode(br);
+                    // A break at the end of a block gets a second one after it, which gives its row a height.
+                    if (!br.nextSibling?.textContent && !br.nextElementSibling) br.after(doc.createElement("br"));
                     selection().collapse(br.parentNode!, Array.from(br.parentNode!.childNodes).indexOf(br as ChildNode) + 1);
                 } else if (command === "insertHTML") {
                     // The text of the range is replaced by the markup, which lands inline in the first block.
@@ -110,6 +188,7 @@ export function fake_body(html: string): FakeBody {
                     rest.setEndAfter(block.lastChild ?? block);
                     const fresh = doc.createElement(block.nodeName.toLowerCase());
                     fresh.append(rest.extractContents());
+                    if (!block.textContent && !(block as Element).querySelector("br,img")) (block as Element).append(doc.createElement("br"));
                     if (!fresh.textContent && !fresh.querySelector("br")) fresh.replaceChildren(doc.createElement("br"));
                     block.parentNode!.insertBefore(fresh, block.nextSibling);
                     // A block marked `data-quote` splits as a reply quote does in Gecko: an extra empty line comes with the new one.
@@ -146,6 +225,18 @@ export function fake_body(html: string): FakeBody {
         },
         set after_edit(hook) {
             after_edit = hook;
+        },
+        get paste() {
+            return paste;
+        },
+        set paste(hook) {
+            paste = hook;
+        },
+        get plain_text() {
+            return plain_text;
+        },
+        set plain_text(on) {
+            plain_text = on;
         },
         replace(next) {
             dom = new JSDOM(`<!doctype html><body>${next}</body>`);

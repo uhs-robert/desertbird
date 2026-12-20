@@ -5,9 +5,11 @@ import { event_to_token, is_chord } from "../../vendor/desertfox/keys/token.ts";
 import type { KeyEventLike } from "../../vendor/desertfox/keys/token.ts";
 import type { Register, RegisterWrite } from "../../vendor/desertfox/vim_edit/index.ts";
 import { create_session } from "../../vendor/desertfox/vim_session/session.ts";
+import { payload_port } from "../../vendor/desertfox/vim_session/payload.ts";
 import { keep_chain } from "../shared/swallow.ts";
 import { adapt } from "./field_boxes.ts";
 import type { FieldBox, FieldWindow } from "./field_boxes.ts";
+import { body_payloads } from "./field_body.ts";
 
 /** What the status bar label of a window in vim mode reads, and the color of the mode it takes. Replace mode shows as INSERT until it has a label of its own. The runtime keeps a label as the mode of the window, and the label drawing reads `name` and `color` from it. */
 export interface VimLabel {
@@ -48,6 +50,8 @@ export interface FieldVim<Window> {
 // The registers of every compose window, in this one module instance. Memory only: they die with the app. Only the unnamed register and `a` to `z` are kept, as DesertFox's store does.
 const registers = new Map<string, Register>();
 const STORED_REGISTER = /^[a-z"]$/;
+
+const payloads = payload_port(body_payloads);
 
 const TOAST_MS = 4000;
 // Keys that move the focus or the caret of the field the way the field itself does, so vim leaves them alone.
@@ -131,6 +135,7 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             show_toast: (message) => show_toast(window, message),
             // The editor lands some edits its own way (a reply quote splits, two blocks join): its text stands, and the register, the dot and the undo group go on from it.
             accept_changed: true,
+            payloads,
             // `insert` is the typing of the field itself. `normal` is the session ending vim, as when the focus has left every box it covers.
             set_mode: (mode) => {
                 if (!entry.active) return;
