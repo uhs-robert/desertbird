@@ -10,7 +10,7 @@ import type { BodyBox } from "./field_body.ts";
 import type { FieldBox } from "./field_boxes.ts";
 
 export interface FieldBlock extends BlockOps {
-    /** Lands the insert of `text` over the selection of the body when it is the put of a block that adds rows, and answers as the editing command does. Undefined for every other edit, which the caller lands. */
+    /** Refuses the insert of `text` when it is the put of a block that adds rows to an HTML body, and answers false. Undefined for every other edit, which the caller lands. */
     land_put(field: FieldBox, text: string | undefined): boolean | undefined;
 }
 
@@ -120,7 +120,9 @@ export function create_field_block(focused: () => FieldBox | undefined, visual_c
         const { box, body } = focused() ?? {};
         // A read-only body never asks for the landing.
         const adds_rows = body && !box!.readOnly && edit && rows_in(edit.insert) > rows_in(text.slice(edit.start, edit.end));
-        put_with_new_rows = adds_rows ? { insert: edit.insert, caret } : undefined;
+        // A caret that stands alone is the caret to restore, whatever the ends of the last visual selection say: `.` replays a visual put from a caret, and after a click the ends are stale.
+        const alone = box && box.selectionStart === box.selectionEnd;
+        put_with_new_rows = adds_rows ? { insert: edit.insert, caret: alone ? box.selectionStart! : caret } : undefined;
         return put;
     };
     return {
@@ -133,7 +135,7 @@ export function create_field_block(focused: () => FieldBox | undefined, visual_c
         },
         draw_: (box, ends) => draw_block(box, ends, (rows) => paint(box as unknown as BodyBox, rows)),
         clear_: clear,
-        land_put({ box, exec }, text) {
+        land_put({ box }, text) {
             const put = put_with_new_rows;
             put_with_new_rows = undefined;
             if (!put || text !== put.insert) return undefined;
@@ -144,14 +146,7 @@ export function create_field_block(focused: () => FieldBox | undefined, visual_c
                 box.setSelectionRange(put.caret, put.caret);
                 return false;
             }
-            // The changed rows go in above the old ones, which then go, and the new rows come last. The editor joins a text typed over the whole last line of a plain body to the line above. The delete also parts the new rows from text typed at that end a moment ago, or both would be one undo step.
-            const [start, end] = [box.selectionStart!, box.selectionEnd!];
-            const rows = text.split("\n");
-            const new_rows = rows.splice(rows_in(box.value.slice(start, end)));
-            const changed_rows = rows.join("\n");
-            const below = start + changed_rows.length;
-            const over = (from: number, to: number, command: "insertText" | "delete", inserted?: string) => (box.setSelectionRange(from, to), exec(command, inserted));
-            return over(start, start, "insertText", changed_rows) && over(below, below + end - start, "delete") && over(below, below, "insertText", `\n${new_rows.join("\n")}`);
+            return undefined;
         },
     };
 }
