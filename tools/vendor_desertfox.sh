@@ -8,7 +8,7 @@
 # Stand-ins (files with a STUB header) are written by hand and never touched here.
 set -euo pipefail
 
-PIN_SHA=d0e3e96635df36678178c868266397f8162d9294
+PIN_SHA=272210affccbaab93cd11304a8c3541e0cbe2600
 UPSTREAM_DIR=src/shared
 # The three style files keep their upstream basenames out of the flat folder: `whichkey_style.ts` and `whichkey_layout.ts` come from `src/shared/whichkey/`, `cmdline_style.ts` from `src/cmdline/style.ts`.
 # `ui_styles/<name>/{cmdline,panels,pages}.css` are the look sheets of the command line, the which-key panel and the pages, from `src/ui_styles/`. `pages.css` and `page_base.css` (from `src/shared/`) are vendored for the Settings and help pages. The Reticle and Modern looks also carry a `fonts/` folder (the font files and their licenses), copied as bytes.
