@@ -158,7 +158,7 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
         const listener = (event: Event) => {
             if (!entry.active) return;
             if (event.type === "mouseup") entry.session.mouse_up();
-            else if (event.type === "input") entry.session.count_input();
+            else if (event.type === "input") entry.session.count_input(event);
             else entry.session.focus_left();
         };
         entry.watched.set(target, listener);
