@@ -9,7 +9,9 @@ import { payload_port } from "../../vendor/desertfox/vim_session/payload.ts";
 import { keep_chain } from "../shared/swallow.ts";
 import { adapt } from "./field_boxes.ts";
 import type { FieldBox, FieldWindow } from "./field_boxes.ts";
-import { body_payloads } from "./field_body.ts";
+import { body_payloads, takes_markup } from "./field_body.ts";
+import { read_clipboard, write_clipboard } from "./field_clipboard.ts";
+import { CLIPBOARD_REGISTER } from "../../vendor/desertfox/register_names.ts";
 
 /** What the status bar label of a window in vim mode reads, and the color of the mode it takes. Replace mode shows as INSERT until it has a label of its own. The runtime keeps a label as the mode of the window, and the label drawing reads `name` and `color` from it. */
 export interface VimLabel {
@@ -62,7 +64,9 @@ const G_KEYS = /^[geE]$/;
 // Keys that vim claims although the compose keys bind them. `e` and `s` have Ctrl+E and Ctrl+S for the same jobs, and `,` is the reverse find, so the compose `,` prefix works in the compose normal mode only. The other prefixes, `g` apart, stay the compose keys'.
 const VIM_OVER_COMPOSE = /^[es,]$/;
 const ARROWS: Record<string, string> = { "<ArrowLeft>": "h", "<ArrowRight>": "l", "<ArrowUp>": "k", "<ArrowDown>": "j" };
-const PUT_KEYS = /^[pP]$/;
+const PUT_KEYS = /^[pP.]$/;
+// The registers that only the session holds, so nothing has to be read for them.
+const OWN_REGISTER = /[\d-]/;
 
 type Phase = "normal" | "insert";
 type Part = "vim_visual" | "vim_visual_line" | "vim_visual_block" | "vim_replace" | undefined;
@@ -72,8 +76,10 @@ interface Entry {
     session: ReturnType<typeof create_session<Element>>;
     phase: Phase;
     part: Part;
-    /** Set while a command waits for a register: the keys after it wait too, so none overtakes it. */
+    /** Set while a command waits for a register and until it ends: the keys after it wait in `held`, so none overtakes it. A read of the clipboard and a paste both let new key events in. */
     reading: Promise<void> | null;
+    /** The keys that wait, in the order typed, each with the box it was typed in. */
+    held: { event: VimKeyEvent; place: unknown }[];
     /** The field a `"` was typed in while it waits for the letter of a register name: the session is told both together, so it can read the register first. A focus in another field drops it. */
     quote: Element | null;
     /** False while the window is out of vim mode, so an answer that arrives late does nothing. */
@@ -99,14 +105,29 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
         window.setTimeout(() => void (status.textContent === message && (status.textContent = "")), TOAST_MS);
     }
 
-    function hold(entry: Entry, until: Promise<unknown>): void {
+    const place_of = (window: Window): unknown => adapt(window, window.document.activeElement)?.box ?? window.document.activeElement;
+
+    function hold(window: Window, entry: Entry, until: Promise<unknown>): void {
         const held = (entry.reading = keep_chain(until));
-        void held.then(() => void (entry.reading === held && (entry.reading = null)));
+        void held.then(() => {
+            if (entry.reading !== held) return;
+            entry.reading = null;
+            // A held key can be a put itself, and then the rest waits for that one.
+            while (!entry.reading && entry.held.length) {
+                const { event, place } = entry.held.shift()!;
+                // A key typed before the focus moved is none of the new field's.
+                if (place !== place_of(window)) continue;
+                // `i` was held too, so the field never saw this key as typing.
+                if (vim.press(window, event, false, []) !== "pass" || entry.phase !== "insert") continue;
+                const text = event.key === "Enter" ? "\n" : event.key;
+                if ([...text].length === 1) adapt(window, window.document.activeElement)?.exec("insertText", text);
+            }
+        });
     }
 
     // The session outlives vim mode, so the dot, the last find and the registers of the window survive a return. `exit` with `closed` drops it.
     function end(entry: Entry): void {
-        Object.assign(entry, { active: false, phase: "normal", part: undefined, quote: null, seen: undefined });
+        Object.assign(entry, { active: false, phase: "normal", part: undefined, quote: null, seen: undefined, held: [] });
         for (const [target, listener] of entry.watched) for (const type of EVENTS) target?.removeEventListener(type, listener, true);
         entry.watched.clear();
         entry.session.exit();
@@ -127,7 +148,7 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
 
     function create_entry(window: Window): Entry {
         const field = () => window.document.activeElement;
-        const entry: Entry = { session: undefined as never, phase: "normal", part: undefined, reading: null, quote: null, active: true, field: null, seen: undefined, watched: new Map() };
+        const entry: Entry = { session: undefined as never, phase: "normal", part: undefined, reading: null, held: [], quote: null, active: true, field: null, seen: undefined, watched: new Map() };
         entry.session = create_session<Element>({
             focused: field,
             as_box: (element) => adapt(window, element)?.box,
@@ -151,11 +172,26 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             block: () => undefined,
             load_block: () => Promise.resolve({ ok: false, message: "Not available in a compose field" }),
             indent: () => ({ width: 2, expand: true }),
-            hold_keys: (until) => hold(entry, until),
+            hold_keys: (until) => hold(window, entry, until),
             drop_held: () => {},
-            read_register: (name) => Promise.resolve(registers.get(name)),
+            // The clipboard is read in the callback, after the session holds the keys. Only a put asks for it, see `normal_key`.
+            read_register: (name) => Promise.resolve().then(() => {
+                if (name !== CLIPBOARD_REGISTER) return registers.get(name);
+                const register = read_clipboard(takes_markup(adapt(window, field())?.box));
+                if (!register && entry.active) show_toast(window, "No text on the clipboard");
+                return register;
+            }),
             write_registers: (wrote: readonly RegisterWrite[]) => {
-                for (const { name, register } of wrote) if (STORED_REGISTER.test(name)) registers.set(name, register);
+                for (const { name, register } of wrote) {
+                    if (STORED_REGISTER.test(name)) registers.set(name, register);
+                    if (name !== CLIPBOARD_REGISTER) continue;
+                    try {
+                        write_clipboard(register);
+                    } catch (error) {
+                        console.warn("desertbird: vim clipboard", error);
+                        show_toast(window, "Could not copy to the clipboard");
+                    }
+                }
             },
             exec: (command, text) => adapt(window, field())?.exec(command, text) ?? false,
         });
@@ -183,13 +219,15 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             if (same_field && /^[a-zA-Z]$/.test(token)) return (report(window, entry.session.run([], token, undefined)), "take");
             if (same_field) report(window, entry.session.run(['"'], undefined, undefined));
         }
-        // A put reads the register store first, so it always goes through `run`: with a count in front (`3p`) the session's sink would put from the window's own copy, which another window may have left behind.
-        if (PUT_KEYS.test(token) && !prefix.length) return (report(window, entry.session.run([token], undefined, undefined)), "take");
-        // An arrow is the letter of its motion, so a count or an operator before it works as before `h`, `l`, `k` and `j`. After `f`, `r` or `"` it stays an arrow, which is no character for them, and in Replace mode it must not type a letter.
-        if (token in ARROWS) {
-            const { mode, parse } = entry.session.save().state;
-            if (!prefix.length && !parse.wait && mode !== "replace") token = ARROWS[token]!;
+        // A put and the `.` of one read their register first, so they always go through `run`: with a count in front (`3p`) the session's sink would put from the window's own copy, which another window or program may have left behind. `run` reads only a register it is given, so the name goes in again. A visual mode reads the typed name in `on_token`.
+        // The clipboard is read for a put alone. A read at its name would let a slow program hold up a yank too.
+        const { mode, parse } = entry.session.save().state;
+        if (PUT_KEYS.test(token) && !prefix.length && mode === "normal" && !parse.wait && !parse.operator) {
+            const name = token === "." || OWN_REGISTER.test(parse.register ?? "") ? undefined : parse.register;
+            return (report(window, entry.session.run([token], name, undefined)), "take");
         }
+        // An arrow is the letter of its motion, so a count or an operator before it works as before `h`, `l`, `k` and `j`. After `f`, `r` or `"` it stays an arrow, which is no character for them, and in Replace mode it must not type a letter.
+        if (token in ARROWS && !prefix.length && !parse.wait && mode !== "replace") token = ARROWS[token]!;
         if (entry.session.on_token(token) === "handled") return "take";
         if (token === "<Escape>") return prefix.length ? "take" : (end(entry), host.set_label(window, "normal"), "take");
         if (token === '"' && !prefix.length) return ((entry.quote = window.document.activeElement), "take");
@@ -201,7 +239,7 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
         return "take";
     }
 
-    return {
+    const vim: FieldVim<Window> = {
         enter(window, back) {
             const entry = entries.get(window) ?? create_entry(window);
             entries.set(window, entry);
@@ -237,6 +275,8 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
                 return "take";
             }
             if (is_chord(token) && token !== "<C-r>") return "tree";
+            // A key that arrives while a command waits for its register, or while its paste runs, runs after it.
+            if (entry.reading) return (entry.held.push({ event, place }), "take");
             entry.field = place;
             // A visual mode or Replace mode that the key finds in another field than its own, or over a text that changed from outside (an undo by Ctrl+Z, a paste, a spell check fix, the bridge), no longer fits. Replace mode is typing, so the typing goes on in the new field. A visual range only ends: the key that finds it runs no command. The check for the field comes first, since the text of another field always differs. Escape still leaves vim.
             const { mode } = entry.session.save().state;
@@ -247,11 +287,6 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
                 return mode === "replace" ? "pass" : "take";
             }
             if (visual && !moved && entry.seen !== undefined && found && found.box.value !== entry.seen) return (entry.session.start(), "take");
-            // A key that arrives while a command waits for its register runs after it, in the order typed.
-            if (entry.reading) {
-                hold(entry, entry.reading.then(() => void (entry.active && normal_key(window, entry, token, false, []))));
-                return "take";
-            }
             const verdict = normal_key(window, entry, token, bound, prefix);
             entry.seen = entry.active && entry.part?.startsWith("vim_visual") && found ? found.box.value : undefined;
             return verdict;
@@ -262,4 +297,5 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             if (closed) entries.delete(window);
         },
     };
+    return vim;
 }

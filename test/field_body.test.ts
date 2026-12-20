@@ -10,7 +10,7 @@ const REPLY = '<div class="moz-cite-prefix">On Fri, Fixture wrote:<br></div><blo
 function open(html: string) {
     const body = fake_body(html);
     const host = body.document.body;
-    const box = create_body_box(body.window, host, () => body.editor.focus());
+    const box = create_body_box(body.window, host, body.editor as never, () => body.editor.focus());
     return { body, host, box };
 }
 

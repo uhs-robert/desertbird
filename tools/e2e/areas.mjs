@@ -61,7 +61,7 @@ export const area_rules = [
   { globs: ["src/background/handlers/filter_terms.ts", "src/chrome/{filter_runtime,parent_filter}.ts", "src/experiment/filter.schema.json"], areas: ["views", "search"] },
   { globs: ["src/background/{commands,handlers}/thread*.ts"], areas: ["threads"] },
   // The compose window runtime draws the compose label, which the compose editor and quick reply pieces check.
-  { globs: ["src/chrome/{compose_runtime,parent_composewin,field_vim,field_boxes,field_body}.ts", "src/experiment/composewin.schema.json"], areas: ["mode_label", "compose", "quick_reply"] },
+  { globs: ["src/chrome/{compose_runtime,parent_composewin,field_vim,field_boxes,field_body,field_clipboard}.ts", "src/experiment/composewin.schema.json"], areas: ["mode_label", "compose", "quick_reply"] },
   // The menu keys move an open menu in the mail window (the popup piece) and in a compose window (the compose pieces).
   { globs: ["src/chrome/{menu_keys,parent_menukeys}.ts", "src/background/commands/menu.ts", "src/experiment/menukeys.schema.json"], areas: ["popup", "compose"] },
   // The context menu key opens a menu in every window kind, so its pieces run in the mail tab, a message window, a compose window and a page tab.
