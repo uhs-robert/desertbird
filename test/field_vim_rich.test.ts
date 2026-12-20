@@ -92,6 +92,81 @@ test("a put in a reply quote stays in the quote, also after its last line", asyn
     assert.equal(html(), start);
 });
 
+for (const [what, row, keys, want] of [
+    ["below a row that ends in a link", `see ${LINK}`, "yyjp", `see ${LINK}<br>new <b>bold</b>`],
+    ["above a row that starts with a link", `${LINK} see`, "yyjP", `new <b>bold</b><br>${LINK} see`],
+    ["between the rows of one link", '<a href="https://example.org/">one<br>two</a>', "yyjp", '<a href="https://example.org/">one<br>new <b>bold</b><br>two</a>'],
+] as const) {
+    test(`a put in a quote ${what} changes no text of the link`, async () => {
+        const { type, html, start } = open(`<p>new <b>bold</b></p><blockquote type="cite"><p>${row}</p></blockquote>`);
+        await type(keys);
+        assert.equal(html(), start.replace(row, want));
+        await type("u");
+        assert.equal(html(), start);
+    });
+}
+
+test("a put after an item with a list inside it lands above the first inner item, and one u restores the body", async () => {
+    const { type, html, start, status } = open(`<p>see ${LINK}</p><ul><li>one<ul><li>inner</li></ul></li><li>two</li></ul>`);
+    await type("yyj2p");
+    assert.equal(html(), start.replace("<li>inner", `<li>see ${LINK}</li><li>see ${LINK}</li><li>inner`));
+    assert.equal(status(), "");
+    await type("u");
+    assert.equal(html(), start);
+});
+
+test("an empty list item put outside a list stays a list item, and one u takes it out", async () => {
+    const { type, html, start } = open("<ul><li>one</li><li><br></li></ul><p>tail</p>");
+    await type("jyyjp");
+    assert.equal(html(), `${start}<ul><li><br></li></ul>`);
+    await type("u");
+    assert.equal(html(), start);
+});
+
+test("a list item and the paragraph after it, put inside a list, end that list before the paragraph", async () => {
+    for (const paragraph of ["<p>plain</p>", "<p><br></p>"]) {
+        const { type, html, start } = open(`<ul><li>one</li></ul>${paragraph}<ul><li>two</li><li>three</li></ul>`);
+        await type("yjjjp");
+        assert.equal(html(), start.replace("<li>three", `<li>one</li></ul>${paragraph}<ul><li>three`));
+        await type("u");
+        assert.equal(html(), start);
+    }
+});
+
+test("a delete of many rows with links looks at all of them through one range", async () => {
+    const { type } = open(`<p>see ${LINK}</p>`.repeat(5));
+    await type("dG");
+    assert.equal(encoder.copies(), 5);
+    assert.equal(encoder.ranges.size, 1);
+});
+
+test("a yank and a delete make no second image element, since the editor would load it", async () => {
+    const { type, body } = open('<p>a <img src="https://example.org/track.png"> <b>b</b></p><p>two</p>');
+    const clone = body.window.Range.prototype.cloneContents;
+    let clones = 0;
+    body.window.Range.prototype.cloneContents = function (this: Range) {
+        clones++;
+        return clone.call(this);
+    };
+    await type("yydd");
+    // The stand-in for the encoder clones once for each copy.
+    assert.equal(clones, encoder.copies());
+});
+
+test("a line with an image that the window blocks is put as text with a message, and a loaded image stays", async () => {
+    for (const [request, images, yank_says, put_says] of [[null, 1, TEXT_ONLY, "An embedded item was left out"], [{}, 2, "", ""]] as const) {
+        const { type, body, status } = open('<p>a <img src="https://example.org/track.png"> <b>b</b></p><p>two</p>');
+        Object.assign(body.window.HTMLImageElement.prototype, { getRequest: () => request });
+        await type("yy");
+        assert.equal(status(), yank_says);
+        assert.equal(encoder.copies(), images - 1);
+        await type("p");
+        assert.equal(status(), put_says);
+        assert.equal(body.document.querySelectorAll("img").length, images);
+        assert.equal(body.document.querySelectorAll("p").length, 3);
+    }
+});
+
 test("plain lines make no copy, and neither does a plain range beside a link", async () => {
     const { type } = open(`<p>two words ${LINK}</p><p>plain <span>span</span></p>`);
     await type("dwjyyp");
