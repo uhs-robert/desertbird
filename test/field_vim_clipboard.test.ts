@@ -403,6 +403,23 @@ test("an insert typed while the clipboard is read goes in as text, not as comman
     assert.equal(subject.value, "abcdd x");
 });
 
+test("a chord held behind an i types no letter, and the keys around it go in", async () => {
+    for (const subject_text of ["abc", undefined]) {
+        copy_elsewhere("Z");
+        const { press, subject, vim, window, body } = open(undefined, { subject: subject_text });
+        const chord = (key: string, mods: object, bound: boolean) => vim.press(window, { key, code: "", ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...mods }, bound, []);
+        for (const key of '"+Pix') press(key);
+        assert.equal(chord("v", { ctrlKey: true }, false), "take");
+        assert.equal(chord("r", { ctrlKey: true }, false), "take");
+        for (const mods of [{ ctrlKey: true }, { altKey: true }, { metaKey: true }]) assert.equal(chord("e", mods, true), "take");
+        chord("Enter", { ctrlKey: true }, true);
+        for (const key of " Y") press(key);
+        await settle();
+        await settle();
+        assert.equal(subject_text ? subject.value : body.document.body.textContent, subject_text ? "x YZabc" : "x YZabcdef");
+    }
+});
+
 test("a focus that moves while the clipboard is read drops the put and the keys typed before the move, and keeps those after it", async () => {
     copy_elsewhere("Z");
     const { press, subject, compose } = open(undefined, { subject: "abc" });

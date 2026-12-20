@@ -70,7 +70,7 @@ const ARROW_KEYS = /^<(?:S-)?Arrow/;
 const WINDOW_KEYS = /^<(?:[CM]S?-w|[CM]-q|A-F4|[AM]-Tab)>$/;
 const EVENTS = ["mouseup", "input", "blur"] as const;
 const G_KEYS = /^[geE]$/;
-// Keys that vim claims although the compose keys bind them. `e` and `s` have Ctrl+E and Ctrl+S for the same jobs, and `,` is the reverse find, so the compose `,` prefix works in the compose normal mode only. The other prefixes, `g` apart, stay the compose keys'. Ctrl+V pastes while typing, whatever the compose keys bind it to.
+// Keys that vim claims although the compose keys bind them. `e` and `s` have Ctrl+E and Ctrl+S for the same jobs, and `,` is the reverse find, so the compose `,` prefix works in the compose normal mode only. The other prefixes, `g` apart, stay the compose keys'. In VIM [I] Ctrl+V pastes whatever the compose keys bind it to, and in Replace mode such a binding runs.
 const VIM_OVER_COMPOSE = /^(?:[es,]|<C-v>)$/;
 const ARROWS: Record<string, string> = { "<ArrowLeft>": "h", "<ArrowRight>": "l", "<ArrowUp>": "k", "<ArrowDown>": "j" };
 const PUT_KEYS = /^[pP.]$/;
@@ -134,7 +134,8 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
                     // `i` was held too, so the field never saw this key as typing.
                     else if (vim.press(window, event, false, []) === "pass") {
                         const text = event.key === "Enter" ? "\n" : event.key;
-                        if ([...text].length === 1) adapt(window, window.document.activeElement)?.exec("insertText", text);
+                        // A chord typed as text would leave its letter in the mail, and the editor no longer takes it as a key.
+                        if ([...text].length === 1 && !is_chord(event_to_token(event)!)) adapt(window, window.document.activeElement)?.exec("insertText", text);
                     }
                 } catch (error) {
                     console.warn("desertbird: vim key", error);
