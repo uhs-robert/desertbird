@@ -22,7 +22,7 @@ const BODY_CLICK = { plain: [300, 222], html: [400, 259] };
 // The reply is ready once it has a subject, a format, the quote and the signature.
 const reply_is_ready = (tab) => Boolean(tab.subject) && tab.is_plain !== null && (tab.body ?? "").includes("Body of inbox-s2.") && (tab.body ?? "").includes("E2E signature line");
 
-async function open_reply(instance, ctx, { first = true } = {}) {
+export async function open_reply(instance, ctx, { first = true } = {}) {
   const { wait_for_state, key_and_state, hud_pixels, wait_pixels, app, kind } = ctx;
   await wait_for_state(instance, mail_window_ready);
   if (first) await instance.press(["-k", "F6"]);
@@ -245,8 +245,8 @@ async function run_field_vim_long(instance, ctx) {
   check(app, kind, "the app survived", instance.exited() === null);
 }
 
-const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAEklEQVR42mP8z8Dwn4EIwDiqEAAbFwL+0PXeNQAAAABJRU5ErkJggg==";
-const IMAGE = `<img src="data:image/png;base64,${PNG}" alt="px" width="8" height="8">`;
+export const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAEklEQVR42mP8z8Dwn4EIwDiqEAAbFwL+0PXeNQAAAABJRU5ErkJggg==";
+export const IMAGE = `<img src="data:image/png;base64,${PNG}" alt="px" width="8" height="8">`;
 // Three paragraphs put in front of an HTML reply: a link, plain text and an inline image.
 const HTML_ROWS = `<p>alpha <a href="https://example.org/a">link</a> one</p><p>beta two</p><p>gamma ${IMAGE} three</p>`;
 const MARKER = /[\ufffc\u2060]/;
@@ -329,8 +329,8 @@ const RICH_ROWS = {
   mixed: "<ul><li>one</li></ul><p>plain</p><ul><li>aa</li><li>bb</li></ul>",
   bold_end: "<p>a <b>bold</b></p><p>plain</p><p>tail</p>",
 };
-const start_of = (html) => (html ?? "").replace(/^[\s\S]*?<body[^>]*>/i, "").replace(/\s+/g, " ");
-const times = (text, pattern) => (text.match(pattern) ?? []).length;
+export const start_of = (html) => (html ?? "").replace(/^[\s\S]*?<body[^>]*>/i, "").replace(/\s+/g, " ");
+export const times = (text, pattern) => (text.match(pattern) ?? []).length;
 const lines_start = (...wanted) => ({ text }) => (JSON.stringify(text.slice(0, wanted.length)) === JSON.stringify(wanted) ? null : `lines ${JSON.stringify(text.slice(0, wanted.length + 1))}`);
 const all = (...checks) => (shape, html) => first_error(...checks.map((each) => each(shape, html)));
 const holds = (name, count) => ({ counts }) => (counts[name] === count ? null : `${counts[name]} ${name}`);
@@ -358,7 +358,7 @@ const RICH_PUTS = [
   ["a put after the last quoted line stays in the quote", "link", "ggyyjjjjp", 1, all(holds("blockquote", 1), holds("a", 2), html_has(/<blockquote[^>]*>(?:(?!<\/blockquote>)[\s\S])*Second line of inbox-s2\.(?:(?!<\/blockquote>)[\s\S])*<a href="https:\/\/example\.org\/a">/g, 1)), 0],
 ];
 // A web server on this machine that counts what is asked of it and answers each request with a small image.
-async function count_requests() {
+export async function count_requests() {
   let requests = 0;
   const server = http.createServer((_request, response) => {
     requests++;
@@ -370,7 +370,7 @@ async function count_requests() {
 // What a program outside the app put on the clipboard: a text, an image, the copied files of a file manager and a format no mail app knows.
 const CLIPBOARDS = [["text/plain", "the user's text"], ["image/png", Buffer.from(PNG, "base64")], ["text/uri-list", "file:///tmp/a.txt\r\n"], ["x-special/gnome-copied-files", "copy\nfile:///tmp/a.txt"], ["application/x-fixture-unknown", "unknown"]];
 
-function rich_helpers(instance, ctx) {
+export function rich_helpers(instance, ctx) {
   const { wait_for_state } = ctx;
   const type_all = async (keys) => {
     for (const key of keys) await instance.press([key]);

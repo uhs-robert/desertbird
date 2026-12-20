@@ -3,6 +3,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { execFileSync, spawn } from "node:child_process";
 import http from "node:http";
 import { dirname, join } from "node:path";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { start_session } from "../measure/session.mjs";
 import { build_profile, install_xpi } from "./profile.mjs";
@@ -305,6 +306,19 @@ export async function start_app({ app, app_binary, work_dir, run_dir = work_dir,
         const copy = spawn("wl-copy", ["--type", type], { env: session.env, stdio: ["pipe", "ignore", "ignore"] });
         copy.on("error", fail).on("exit", (code) => (code === 0 ? done() : fail(new Error(`wl-copy ended with ${code}`))));
         copy.stdin.end(content);
+      }),
+      // Offers several types at once, `{ type: content }`, as a browser does. Each answer waits `delay_ms`. Returns the types asked for so far.
+      offer: (contents, { delay_ms = 0 } = {}) => new Promise((done, fail) => {
+        const files = Object.entries(contents).map(([type, content], nth) => {
+          const path = join(work_dir, `clipboard_${nth}`);
+          writeFileSync(path, content);
+          return `${type}=${path}`;
+        });
+        const owner = spawn("python3", [join(dirname(helper_dir), "clipboard_owner.py"), "--delay-ms", String(delay_ms), ...files], { env: session.env, detached: true, stdio: ["ignore", "pipe", "ignore"] });
+        session.groups.push(owner.pid);
+        const sent = [];
+        owner.on("error", fail).on("exit", (code) => fail(new Error(`the clipboard owner ended with ${code}`)));
+        createInterface({ input: owner.stdout }).on("line", (line) => (line === "ready" ? done(() => [...sent]) : sent.push(line.slice("sent ".length))));
       }),
       // The types on offer and the bytes of `type`, as one string that two reads can compare.
       read: (type) => {
