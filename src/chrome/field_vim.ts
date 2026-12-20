@@ -109,7 +109,7 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
     const label_of = (entry: Entry): VimLabel => (entry.phase === "insert" ? INSERT : entry.part ? PART_LABELS[entry.part] : NORMAL);
 
     // The number of the latest status text per window: a timer clears only its own show, so an equal repeat is not cut short by the first one's timer.
-    const toast_numbers = new Map<Window, number>();
+    const toast_numbers = new WeakMap<Window, number>();
 
     // The status text of the window, which clears itself. A window with no such element shows nothing.
     function show_toast(window: Window, message: string): void {
@@ -118,7 +118,7 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
         status.textContent = message;
         const number = (toast_numbers.get(window) ?? 0) + 1;
         toast_numbers.set(window, number);
-        window.setTimeout(() => void (toast_numbers.get(window) === number && (status.textContent = "")), TOAST_MS);
+        window.setTimeout(() => void (toast_numbers.get(window) === number && status.textContent === message && (status.textContent = "")), TOAST_MS);
     }
 
     const place_of = (window: Window): unknown => adapt(window, window.document.activeElement)?.box ?? window.document.activeElement;

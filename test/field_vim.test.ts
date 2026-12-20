@@ -279,6 +279,14 @@ test("a repeated status message stays up for its full time after the first timer
     assert.equal(status(), "");
 });
 
+test("a status text set by the app during the message is not cleared by its timer", () => {
+    const { type, status, compose } = start_vim("text");
+    type("u");
+    compose.window.document.getElementById("statusText")!.textContent = "Message saved";
+    compose.run_timers();
+    assert.equal(status(), "Message saved");
+});
+
 test("entering vim again starts a fresh session, and the typed text of the first one is not repeated", async () => {
     const { type, vim, window, subject } = start_vim("abc", 0);
     type("d");
