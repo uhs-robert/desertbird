@@ -342,7 +342,7 @@ for (const [name, change, message] of [
 // The key child runs in every web page's process. The hint code loads only on a pick, so a page that never sees one never pays for it.
 test("the actor's key child never bundles the hint pick, the labels or the targets", () => {
     assert.deepEqual(bytes_by_input("page_actor_child").filter((input) => /hint_/.test(input)), []);
-    assert.match(readFileSync(join(out_dir, "experiment/page_actor_child.sys.mjs"), "utf8"), /importESModule\(new URL\("(page_hints_child|fieldvim_block)\.sys\.mjs", import\.meta\.url\)\.href\)/);
+    assert.match(readFileSync(join(out_dir, "experiment/page_actor_child.sys.mjs"), "utf8"), /importESModule\(new URL\("page_hints_child\.sys\.mjs", import\.meta\.url\)\.href\)/);
 });
 
 // The matcher files that `experiment/key_matcher.sys.mjs` holds. A copy in a bundle that loads the module would count twice.
