@@ -1,8 +1,9 @@
-// Vim editing in the message body of a reply, in plain text and in HTML compose. `field_vim_body_txt` leaves `vim_on_escape` off and enters vim with Alt+N. `field_vim_body_html` turns it on and enters with Escape. Both reply to a message, so the body holds the quote, the caret and the signature. The text is read back through `getComposeDetails` (`body` is the plain text, `html` the markup of an HTML compose). `field_vim_long_txt` and `field_vim_long_html` reply to a message of 5,000 lines and check that vim edits it and answers in time.
+// Vim editing in the message body of a reply, in plain text and in HTML compose. `field_vim_body_txt` leaves `vim_on_escape` off and enters vim with Alt+N. `field_vim_body_html` turns it on and enters with Escape. Both reply to a message, so the body holds the quote, the caret and the signature. The text is read back through `getComposeDetails` (`body` is the plain text, `html` the markup of an HTML compose). `field_vim_long_txt` and `field_vim_long_html` reply to a message of 5,000 lines and check that vim edits it and answers in time. `field_vim_rich_html` yanks, deletes and puts lines with links, images, formatting and list items.
 
 import { LONG_PIECE_DEADLINE_S } from "../registry.mjs";
 import { sleep, compose_opens, compose_tab, mail_window_ready, selects_inbox_s2 } from "../predicates.mjs";
 import { compare_draft, draft_view, html_shape } from "./_field_vim_draft.mjs";
+import { HOSTILE_MESSAGE_ID } from "../reading_fixture.mjs";
 
 export const areas = ["compose", "mode_label"];
 
@@ -255,8 +256,8 @@ const HTML_EDITS = [
   ["J joins two paragraphs and keeps the link", "ggJ", (_before, after, counts) => first_error(after[0] === "alpha link one beta two" ? null : `joined line ${JSON.stringify(after[0])}`, counts.a === 1 ? null : `${counts.a} links`, counts.img === 1 ? null : `${counts.img} images`)],
   ["dd then p moves a line", "ggddp", (_before, after) => (JSON.stringify(after.slice(0, 3)) === JSON.stringify(["beta two", "alpha link one", "gamma [IMG] three"]) ? null : `lines ${JSON.stringify(after.slice(0, 4))}`)],
   ["yy then p copies a line", "ggyyp", (_before, after) => (JSON.stringify(after.slice(0, 4)) === JSON.stringify(["alpha link one", "alpha link one", "beta two", "gamma [IMG] three"]) ? null : `lines ${JSON.stringify(after.slice(0, 5))}`)],
-  ["yy then p on a line with an image keeps the image and types no placeholder", "ggjjyyp", (_before, after, counts) => first_error(after.includes("gamma [IMG] three") ? null : "the original line changed", after.includes("gamma three") ? null : `the copy is not the text around the image: ${JSON.stringify(after.slice(0, 6))}`, counts.img === 1 ? null : `${counts.img} images`)],
-  ["dd then p on a line with an image moves the text and types no placeholder", "ggjjddp", (_before, after) => (after.includes("gamma three") ? null : `lines ${JSON.stringify(after.slice(0, 6))}`)],
+  ["yy then p on a line with an image copies the image", "ggjjyyp", (_before, after, counts) => first_error(after.filter((line) => line === "gamma [IMG] three").length === 2 ? null : `lines ${JSON.stringify(after.slice(0, 6))}`, counts.img === 2 ? null : `${counts.img} images`)],
+  ["dd then p on a line with an image moves the image", "ggjjddp", (_before, after, counts) => first_error(after[3] === "gamma [IMG] three" ? null : `lines ${JSON.stringify(after.slice(0, 6))}`, counts.img === 1 ? null : `${counts.img} images`)],
 ];
 const PLAIN_EDITS = [
   ["J joins the first two lines", "ggJ", (before, after) => (after.length === before.length - 1 && after[0].startsWith(before[0]) && after[0].includes(before[1]) ? null : `lines ${JSON.stringify(after.slice(0, 3))}`)],
@@ -313,6 +314,125 @@ async function run_field_vim_edits(instance, ctx, { escape_enters }) {
   check(app, kind, "the app survived", instance.exited() === null);
 }
 
+const LINKED = '<a href="https://example.org/a">link</a>';
+const RICH_ROWS = {
+  link: `<p>see ${LINKED} now</p><p>two</p>`,
+  image: `<p>a ${IMAGE} b</p><p>two</p>`,
+  bold: "<p>a <b>bold</b> b</p><p>two</p>",
+  list: `<ul><li>one ${LINKED}</li><li>two</li></ul><p>tail</p>`,
+  bullet: `<p>see ${LINKED} now</p><ul><li>one</li><li><br></li><li>three</li></ul>`,
+  same: `<p>${LINKED}</p><p>link</p>`,
+};
+const start_of = (html) => (html ?? "").replace(/^[\s\S]*?<body[^>]*>/i, "").replace(/\s+/g, " ");
+const times = (text, pattern) => (text.match(pattern) ?? []).length;
+const lines_start = (...wanted) => ({ text }) => (JSON.stringify(text.slice(0, wanted.length)) === JSON.stringify(wanted) ? null : `lines ${JSON.stringify(text.slice(0, wanted.length + 1))}`);
+const all = (...checks) => (shape, html) => first_error(...checks.map((each) => each(shape, html)));
+const holds = (name, count) => ({ counts }) => (counts[name] === count ? null : `${counts[name]} ${name}`);
+const html_has = (pattern, count) => (_shape, html) => (times(html, pattern) === count ? null : `${times(html, pattern)} times ${pattern}`);
+// [name, rows, keys, presses of u, check, images in the draft]
+const RICH_PUTS = [
+  ["dd p moves a link", "link", "ggddp", 2, all(lines_start("two", "see link now"), holds("a", 1)), 0],
+  ["dd p moves an image", "image", "ggddp", 2, all(lines_start("two", "a [IMG] b"), holds("img", 1)), 1],
+  ["yy p copies an image, and the draft holds it once", "image", "ggyyp", 1, all(lines_start("a [IMG] b", "a [IMG] b", "two"), holds("img", 2)), 1],
+  ["yy 3p copies bold text three times", "bold", "ggyy3p", 1, all(lines_start("a bold b", "a bold b", "a bold b", "a bold b", "two"), html_has(/<b\b[^>]*>bold<\/b>/g, 4)), 0],
+  ["a named register keeps the link", "link", 'gg"ayyj"ap', 1, all(lines_start("see link now", "two", "see link now"), holds("a", 2)), 0],
+  ["the dot puts the link again", "link", "ggyyp.", 2, all(lines_start("see link now", "see link now", "see link now", "two"), holds("a", 3)), 0],
+  ["yy P puts the link above", "link", "ggjyykyyP", 1, all(lines_start("see link now", "see link now", "two"), holds("a", 2)), 0],
+  ["dd p moves a list item inside its list", "list", "ggddp", 2, all(lines_start("two", "one link", "tail"), holds("li", 2), holds("ul", 1), holds("a", 1)), 0],
+  ["a list item put outside a list becomes a list of one", "list", "ggyyjjp", 1, all(lines_start("one link", "two", "tail", "one link"), holds("li", 3), holds("ul", 2), holds("a", 2)), 0],
+  ["p on an empty bullet adds an item below it", "bullet", "ggyyjjp", 1, all(html_has(/<li><br><\/li>\s*<li>see <a/g, 1), holds("li", 4), holds("a", 2)), 0],
+  ["a link over the same plain word", "same", "ggyiwjviwp", 1, all(lines_start("link", "link"), holds("a", 2)), 0],
+  // The rows of the reply follow: its attribution and two quoted lines. The put is after the last of them.
+  ["a put after the last quoted line stays in the quote", "link", "ggyyjjjjp", 1, all(holds("blockquote", 1), holds("a", 2), html_has(/<blockquote[^>]*>(?:(?!<\/blockquote>)[\s\S])*Second line of inbox-s2\.(?:(?!<\/blockquote>)[\s\S])*<a href="https:\/\/example\.org\/a">/g, 1)), 0],
+];
+// What a program outside the app put on the clipboard: a text, an image, the copied files of a file manager and a format no mail app knows.
+const CLIPBOARDS = [["text/plain", "the user's text"], ["image/png", Buffer.from(PNG, "base64")], ["text/uri-list", "file:///tmp/a.txt\r\n"], ["x-special/gnome-copied-files", "copy\nfile:///tmp/a.txt"], ["application/x-fixture-unknown", "unknown"]];
+
+// Yank, delete and put of links, images, formatting and list items in an HTML reply: the result, the saved draft, u, the clipboard of the session, a second window after the first closed, and the quote of a hostile message.
+async function run_field_vim_rich(instance, ctx) {
+  const { app, kind, check, note, report, close_compose, wait_for_state, key_and_state } = ctx;
+  const type_all = async (keys) => {
+    for (const key of keys) await instance.press([key]);
+  };
+  const html_now = async () => compose_tab(await instance.ask("state"))?.html ?? "";
+  const html_becomes = async (what, until) => compose_tab(await wait_for_state(instance, { what: `the body to ${what}`, until: (state) => until(compose_tab(state)?.html ?? ""), timeout_ms: 6000, soft: true }))?.html ?? "";
+  const show_rows = async (clean, rows) => {
+    await instance.ask("compose_set_html", 20000, { body: clean.replace(/(<body[^>]*>)/i, `$1${rows}`) });
+    const first = start_of(rows).slice(0, 12);
+    return html_becomes("show the rows", (html) => start_of(html).startsWith(first));
+  };
+
+  const clean = compose_tab((await open_reply(instance, ctx)).state).html;
+  await show_rows(clean, RICH_ROWS.link);
+  await instance.press(ESCAPE);
+  await sleep(500);
+  for (const [name, rows, keys, undos, expect, images] of RICH_PUTS) {
+    const before = await show_rows(clean, RICH_ROWS[rows]);
+    await type_all(keys);
+    const after = await html_becomes("take the put", (html) => html !== before && expect(html_shape(html), html) === null);
+    const problem = expect(html_shape(after), after);
+    check(app, kind, `${name} (${keys})`, problem === null, `${problem} | ${start_of(after).slice(0, 400)}`);
+    if (name.startsWith("yy p copies an image")) report.shots.push({ app, kind, path: await instance.shot(`${app}_${kind}_image`), name: "image", line: "the reply after yy p of the image line: two lines with the small image, then two" });
+    const draft = await draft_view(instance, false);
+    const compared = compare_draft(false, compose_tab(await instance.ask("state")), draft);
+    check(app, kind, `${name}: the saved draft equals the editor and holds ${images} image parts`, compared.equal && draft.images === images, `${draft.images} image parts, ${compared.diff.slice(0, 3).join(" || ")}`);
+    check(app, kind, `${name}: no placeholder or guard character is in the message`, !MARKER.test(after + draft.text));
+    await type_all("u".repeat(undos));
+    const restored = await html_becomes("come back", (html) => html === before);
+    check(app, kind, `${name}: u restores the body exactly`, restored === before, start_of(restored).slice(0, 300));
+  }
+
+  for (const [type, content] of CLIPBOARDS) {
+    const before = await show_rows(clean, RICH_ROWS.image);
+    await instance.clipboard.set(type, content);
+    const held = instance.clipboard.read(type);
+    const same = [];
+    for (const keys of ["ggyy", "p", "dd", "P", "jyyp"]) {
+      const was = await html_now();
+      await type_all(keys);
+      if (keys !== "ggyy") await html_becomes("change", (html) => html !== was);
+      same.push(instance.clipboard.read(type) === held);
+    }
+    check(app, kind, `the clipboard with ${type} on it is the same after each yank, delete and put`, same.every(Boolean) && (await html_now()) !== before, JSON.stringify(same));
+  }
+
+  // The register outlives the window it was filled in.
+  await show_rows(clean, RICH_ROWS.image.replace("a <img", `a ${LINKED} <img`));
+  await type_all("ggyy");
+  await sleep(300);
+  await close_compose(instance);
+  const second = compose_tab((await open_reply(instance, ctx, { first: false })).state).html;
+  const second_before = await show_rows(second, "<p>other</p>");
+  await instance.press(ESCAPE);
+  await sleep(500);
+  await type_all("ggp");
+  const carried = await html_becomes("take the put", (html) => html !== second_before);
+  const carried_shape = html_shape(carried);
+  check(app, kind, "a put in a second window, after the first closed, brings the link and the image", carried_shape.text[1] === "a link [IMG] b" && carried_shape.counts.a === 1 && carried_shape.counts.img === 1, start_of(carried).slice(0, 300));
+  check(app, kind, "the draft of the second window holds the image once", (await draft_view(instance, false)).images === 1);
+  await close_compose(instance);
+
+  // The reply to a stranger's mail, with the caret on the two rows of its quote.
+  await instance.ask(`select:${HOSTILE_MESSAGE_ID}`, 30000);
+  await key_and_state(instance, ["r"], compose_opens((tab) => Boolean(tab.subject) && (tab.html ?? "").includes("track.png")));
+  await instance.press(ESCAPE);
+  await sleep(700);
+  const quoted = await html_now();
+  const unsafe = /\son\w+=|<script|javascript:/gi;
+  const rows_above = html_shape(quoted).text.findIndex((line) => line.startsWith("remote"));
+  note(app, kind, "the quote of the hostile mail", start_of(quoted).slice(0, 700));
+  await type_all(`gg${"j".repeat(rows_above)}yyp`);
+  const copied = await html_becomes("take the copy of the remote image row", (html) => html !== quoted);
+  check(app, kind, "a copied row of a hostile quote keeps its image and bold text, and brings no script and no event handler", times(copied, /track\.png/g) === times(quoted, /track\.png/g) + 1 && times(copied, /<b\b/g) === times(quoted, /<b\b/g) + 1 && times(copied, unsafe) === times(quoted, unsafe), `unsafe ${times(quoted, unsafe)} to ${times(copied, unsafe)} | ${start_of(copied).slice(0, 900)}`);
+  await type_all("u");
+  check(app, kind, "u takes the copied row of the hostile quote out again", (await html_becomes("come back", (html) => html === quoted)) === quoted);
+  await type_all("jyyp");
+  const script_row = await html_becomes("take the copy of the script link row", (html) => html !== quoted);
+  check(app, kind, "a copied row with a script link keeps its text only", times(script_row, unsafe) === times(quoted, unsafe) && html_shape(script_row).text.filter((line) => line === "script link end").length === 2, start_of(script_row).slice(0, 900));
+  await close_compose(instance);
+  check(app, kind, "the app survived", instance.exited() === null);
+}
+
 export const pieces = [
   { kind: "field_vim_body_txt", section: "main", deadline_s: LONG_PIECE_DEADLINE_S, run: (instance, ctx) => run_field_vim_body(instance, ctx, { escape_enters: false }) },
   { kind: "field_vim_body_html", section: "main", seeds: { desertbird_settings: { vim_on_escape: true } }, deadline_s: LONG_PIECE_DEADLINE_S, run: (instance, ctx) => run_field_vim_body(instance, ctx, { escape_enters: true }) },
@@ -320,4 +440,5 @@ export const pieces = [
   { kind: "field_vim_long_html", section: "main", deadline_s: LONG_PIECE_DEADLINE_S, run: (instance, ctx) => run_field_vim_long(instance, ctx) },
   { kind: "field_vim_edits_txt", section: "main", profile_kind: "field_vim_body_txt", deadline_s: LONG_PIECE_DEADLINE_S, run: (instance, ctx) => run_field_vim_edits(instance, ctx, { escape_enters: false }) },
   { kind: "field_vim_edits_html", section: "main", profile_kind: "field_vim_body_html", seeds: { desertbird_settings: { vim_on_escape: true } }, deadline_s: LONG_PIECE_DEADLINE_S, run: (instance, ctx) => run_field_vim_edits(instance, ctx, { escape_enters: true }) },
+  { kind: "field_vim_rich_html", section: "main", profile_kind: "field_vim_body_html", seeds: { desertbird_settings: { vim_on_escape: true } }, deadline_s: LONG_PIECE_DEADLINE_S, run: run_field_vim_rich },
 ];

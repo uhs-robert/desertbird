@@ -1,6 +1,6 @@
 // One running app in an invisible labwc session: keys by wtype, screenshots by grim, state read back from the mbox files and from a result sink.
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import http from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -298,6 +298,19 @@ export async function start_app({ app, app_binary, work_dir, run_dir = work_dir,
       // The app needs the pointer motion before the button, or a press right after the move can miss the row under it.
       await new Promise((done) => setTimeout(done, 300));
       pointer("click", "left");
+    },
+    // The session's clipboard as a program outside the app sees it, through wl-copy and wl-paste. `set` keeps its program running as the owner of the content until another one copies.
+    clipboard: {
+      set: (type, content) => new Promise((done, fail) => {
+        const copy = spawn("wl-copy", ["--type", type], { env: session.env, stdio: ["pipe", "ignore", "ignore"] });
+        copy.on("error", fail).on("exit", (code) => (code === 0 ? done() : fail(new Error(`wl-copy ended with ${code}`))));
+        copy.stdin.end(content);
+      }),
+      // The types on offer and the bytes of `type`, as one string that two reads can compare.
+      read: (type) => {
+        const paste = (...args) => execFileSync("wl-paste", args, { env: session.env, timeout: 10000 });
+        return `${paste("--list-types").toString().trim()}\n${paste("--no-newline", "--type", type).toString("base64")}`;
+      },
     },
     // A screenshot of a region, "x,y WxH" as grim reads it. A region that leaves out the scrollbar draws the same twice when nothing in it changed.
     shot_region: async (name, region, format = "png") => { const path = join(out_dir, `${name}.${format}`); execFileSync("grim", ["-t", format, "-g", region, path], { env: session.env }); return path; },
