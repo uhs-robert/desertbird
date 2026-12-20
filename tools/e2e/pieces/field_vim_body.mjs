@@ -462,7 +462,7 @@ async function run_field_vim_rich_remote(instance, ctx) {
   const server = await count_requests();
   try {
     const image = `${server.url}/track.png`;
-    const mail = ["Message-ID: <tracked@fixture.invalid>", "Date: Sun, 01 Mar 2026 00:00:00 +0000", "From: Reading Sender <reading@fixture.invalid>", "To: Local <local@fixture.invalid>", "Subject: Tracked", "MIME-Version: 1.0", "Content-Type: text/html; charset=UTF-8", "", `<html><body><p>pic <img src="${image}"> <b>end</b></p><p>two <b>words</b></p></body></html>`, ""].join("\r\n");
+    const mail = ["Message-ID: <tracked@fixture.invalid>", "Date: Sun, 01 Mar 2026 00:00:00 +0000", "From: Reading Sender <reading@fixture.invalid>", "To: Local <local@fixture.invalid>", "Subject: Tracked", "MIME-Version: 1.0", "Content-Type: text/html; charset=UTF-8", "", `<html><body><p>pic <img src="${image}"> <b>end</b></p><p>two <b>words</b></p><p>three <a href="https://example.org/a">link</a></p></body></html>`, ""].join("\r\n");
     await instance.ask("import_mail", 30000, { path: "/Inbox", messages: [mail] });
     await instance.ask("select:tracked@fixture.invalid", 30000);
     await key_and_state(instance, ["r"], compose_opens((tab) => Boolean(tab.subject) && (tab.html ?? "").includes("track.png")));
@@ -473,32 +473,28 @@ async function run_field_vim_rich_remote(instance, ctx) {
     const to_picture = `gg${"j".repeat(picture_row)}`;
     const images = (html) => times(html, /track\.png/g);
     check(app, kind, "the quote holds the image and the window blocks it", picture_row >= 0 && images(quoted) === 1 && server.requests() === 0, `${server.requests()} requests | ${start_of(quoted).slice(0, 400)}`);
-    const restore = async () => {
-      let html = await html_now();
-      for (let presses = 0; html !== quoted && presses < 8; presses++) {
-        const was = html;
-        await type_all("u");
-        html = await html_becomes("take the undo", (now) => now !== was);
-      }
-      return html === quoted;
+    const restores = async (undos) => {
+      await type_all("u".repeat(undos));
+      return (await html_becomes("come back", (html) => html === quoted)) === quoted;
     };
     // After a paste in the window, such as the put of a bold row, the window blocks no new image.
     for (const when of ["before", "after"]) {
       if (when === "after") {
         await type_all(`${to_picture}jyyp`);
         await html_becomes("take the bold row", (html) => times(html, /<b\b/g) === 3);
-        check(app, kind, "u takes the bold row out again", await restore());
+        check(app, kind, "u takes the bold row out again", await restores(1));
       }
-      // [keys, images in the body after them, rows with the text of the image row alone]
-      for (const [keys, left, copies] of [["yy", 1, 0], ["yyp", 1, 1], ["yyP", 1, 1], ["yyjVp", 1, 1], ["dd", 0, 0], ["ddp", 0, 1], ["ddP", 0, 1]]) {
+      // [keys, images in the body after them, rows with the text of the image row alone, links, presses of u]
+      for (const [keys, left, copies, links, undos] of [["yy", 1, 0, 1, 0], ["yyp", 1, 1, 1, 1], ["yyP", 1, 1, 1, 1], ["3yyp", 1, 1, 2, 1], ["3yyjjp", 1, 1, 2, 1], ["yyjVp", 1, 1, 1, 1], ["dd", 0, 0, 1, 1], ["ddp", 0, 1, 1, 2], ["ddP", 0, 1, 1, 2]]) {
         await type_all(`${to_picture}${keys}`);
-        const is_right = (html) => images(html) === left && html_shape(html).text.filter((line) => /^pic\s+end$/.test(line)).length === copies;
+        const is_right = (html) => images(html) === left && html_shape(html).counts.blockquote === 1 && html_shape(html).counts.a === links && html_shape(html).text.filter((line) => /^pic\s+end$/.test(line)).length === copies;
         const after = await html_becomes("take the keys", is_right);
         await sleep(400);
-        if (keys === "yyp") ctx.report.shots.push({ app, kind, path: await instance.shot(`${app}_${kind}_blocked_${when}`), name: `blocked_${when}`, line: "yy p of a quoted row with a blocked image: the text of the row below it, and a message in the status bar" });
-        const restored = await restore();
+        if (keys === "yy") ctx.report.shots.push({ app, kind, path: await instance.shot(`${app}_${kind}_yank_${when}`), name: `yank_${when}`, line: "yy of a quoted row with a blocked image: the status bar says that an embedded item was left out" });
+        if (keys === "yyp") ctx.report.shots.push({ app, kind, path: await instance.shot(`${app}_${kind}_blocked_${when}`), name: `blocked_${when}`, line: "yy p of a quoted row with a blocked image: the text of the row below it, inside the quote that stays whole" });
+        const restored = await restores(undos);
         await sleep(400);
-        check(app, kind, `${keys} and its u on a quoted row with a blocked image, ${when} a paste, ask for nothing`, is_right(after) && restored && server.requests() === 0, `${server.requests()} requests, ${images(after)} images, restored ${restored} | ${start_of(after).slice(0, 600)}`);
+        check(app, kind, `${keys} and its u on a quoted row with a blocked image, ${when} a paste, keep the quote whole and the links, and ask for nothing`, is_right(after) && restored && server.requests() === 0, `${server.requests()} requests, ${images(after)} images, restored ${restored} | ${start_of(after).slice(0, 600)}`);
       }
     }
     await type_all(`${to_picture}"ayy`);
@@ -540,7 +536,7 @@ async function run_field_vim_rich_remote(instance, ctx) {
   note(app, kind, "the quote of the hostile mail", start_of(quoted).slice(0, 700));
   await type_all(`gg${"j".repeat(rows_above)}yyp`);
   const copied = await html_becomes("take the copy of the remote image row", (html) => html !== quoted);
-  check(app, kind, "a copied row of a hostile quote keeps its text, leaves the blocked image out, and brings no script and no event handler", times(copied, /track\.png/g) === times(quoted, /track\.png/g) && html_shape(copied).text.some((line) => /^remote\s+bold end$/.test(line)) && times(copied, unsafe) === times(quoted, unsafe), `unsafe ${times(quoted, unsafe)} to ${times(copied, unsafe)} | ${start_of(copied).slice(0, 900)}`);
+  check(app, kind, "a copied row of a hostile quote keeps its text, leaves the blocked image out, and brings no script and no event handler", times(copied, /track\.png/g) === times(quoted, /track\.png/g) && html_shape(copied).counts.blockquote === 1 && html_shape(copied).text.some((line) => /^remote\s+bold end$/.test(line)) && times(copied, unsafe) === times(quoted, unsafe), `unsafe ${times(quoted, unsafe)} to ${times(copied, unsafe)} | ${start_of(copied).slice(0, 900)}`);
   await type_all("u");
   check(app, kind, "u takes the copied row of the hostile quote out again", (await html_becomes("come back", (html) => html === quoted)) === quoted);
   await type_all("jyyp");
