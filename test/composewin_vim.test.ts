@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LABEL, compose_tree, compose_window, setup } from "./support/compose_window.ts";
 import type { FakeCompose } from "./support/compose_window.ts";
+import { stub_copy_encoder } from "./support/fake_body.ts";
 
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 const taken = (event: { cancelled: boolean }) => event.cancelled;
@@ -581,5 +582,123 @@ test("shutdown ends every vim session, and a window hooked again starts in inser
         assert.ok(passed(a.press("x")));
     } finally {
         second.done();
+    }
+});
+
+// A window whose vim waits for the clipboard: `during` runs inside the read, as Gecko runs key events while it waits.
+async function put_while(compose: FakeCompose, during: () => void, text: string | null = "Z"): Promise<void> {
+    const stub = stub_copy_encoder();
+    try {
+        if (text !== null) stub.clipboard.flavors = new Map([["text/plain", text]]);
+        let is_first = true;
+        stub.clipboard.on_read = () => {
+            if (is_first) during();
+            is_first = false;
+        };
+        type(compose, '"+P');
+        await settle();
+        await settle();
+    } finally {
+        stub.restore();
+    }
+}
+
+test("compose keys typed while a put waits run after it, sequences included", async () => {
+    const a = body_window(1, "<p>abc</p>");
+    const { done, emitted } = await setup([a]);
+    try {
+        a.press("n", alt_n);
+        await put_while(a, () => {
+            assert.ok(type(a, "gsq").every(taken));
+            assert.equal(a.label(), "-- VIM [N] --");
+        });
+        assert.equal(body_text(a), "Zabc");
+        assert.equal(a.window.document.activeElement, a.fields.subject);
+        assert.equal(a.label(), "-- INSERT --");
+        // The jump left vim, so the key after it went with the wait.
+        a.run_timers();
+        assert.deepEqual(a.commands, []);
+
+        a.focus("body");
+        a.press("Escape");
+        a.press("n", alt_n);
+        await put_while(a, () => void type(a, "?q"));
+        a.run_timers();
+        assert.deepEqual(a.commands, ["cmd_close"]);
+        assert.deepEqual(emitted.map(({ command }) => command), ["help.open"]);
+    } finally {
+        done();
+    }
+});
+
+test("native keys and shortcuts do nothing while a put waits, and work again however it ends", async () => {
+    const NATIVE: [string, object?][] = [["ArrowLeft"], ["ArrowRight", { shiftKey: true }], ["Home"], ["End"], ["PageDown"], ["Tab"], ["F6"], ["z", { ctrlKey: true }], ["s", { ctrlKey: true }], ["ArrowLeft", { ctrlKey: true }], ["Enter", { ctrlKey: true }]];
+    const a = window_with(1);
+    const b = window_with(2);
+    const { done } = await setup([a, b]);
+    try {
+        a.press("n", alt_n);
+        b.press("n", alt_n);
+        for (const text of ["Z", null]) {
+            const before = a.fields.subject.value;
+            await put_while(a, () => {
+                for (const [key, modifiers] of NATIVE) assert.ok(taken(a.press(key, modifiers)), key);
+                for (const [key, modifiers] of [["w", { ctrlKey: true }], ["q", { ctrlKey: true }], ["F4", { altKey: true }], ["Control", { ctrlKey: true }]] as const) assert.ok(passed(a.press(key, modifiers)), key);
+                assert.ok(passed(b.press("Home")));
+                assert.ok(passed(b.press("z", { ctrlKey: true })));
+            }, text);
+            assert.equal(a.fields.subject.value, `${text ?? ""}${before}`);
+            for (const [key, modifiers] of [["Home"], ["z", { ctrlKey: true }]] as [string, object?][]) assert.ok(passed(a.press(key, modifiers)), key);
+        }
+        // Vim that ends during the wait, and starts again before the read does.
+        await put_while(a, () => {
+            a.focus("from");
+            a.focus("subject");
+            assert.ok(taken(a.press("Home")));
+            a.fields.to.value = "ann";
+            a.focus("to");
+            assert.ok(passed(a.press("Home")), "the field that the focus moved to keeps its keys");
+        });
+        assert.ok(passed(a.press("Home")));
+    } finally {
+        done();
+    }
+});
+
+test("a window that leaves vim while a put waits ignores no key, also when it starts vim again", async () => {
+    const a = body_window(1, "<p>abc</p>");
+    const { api, done } = await setup([a]);
+    try {
+        a.press("n", alt_n);
+        await put_while(a, () => {
+            api.act({ windowId: 1, action: "focus", field: "subject" });
+            assert.ok(passed(a.press("Home")));
+            a.press("n", alt_n);
+            assert.ok(passed(a.press("Home")));
+            assert.ok(passed(a.press("z", { ctrlKey: true })));
+            a.press("x");
+            assert.equal(a.fields.subject.value, "ello world");
+        });
+        assert.equal(body_text(a), "abc");
+    } finally {
+        done();
+    }
+});
+
+test("a key that fails after a put does not keep the next ones waiting", async (context) => {
+    context.mock.method(console, "warn", () => {});
+    const a = window_with(1);
+    const { done } = await setup([a]);
+    try {
+        a.press("n", alt_n);
+        await put_while(a, () => {
+            const broken = a.press("x");
+            Object.defineProperty(broken, "key", { get: () => { throw new Error("gone"); } });
+            a.press("x");
+        });
+        // The put ends on its last character, which the second x deletes.
+        assert.equal(a.fields.subject.value, "hello world");
+    } finally {
+        done();
     }
 });

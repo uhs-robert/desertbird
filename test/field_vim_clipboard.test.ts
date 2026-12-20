@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { create_field_vim } from "../src/chrome/field_vim.ts";
+import type { FieldVim } from "../src/chrome/field_vim.ts";
 import { compose_window } from "./support/compose_window.ts";
 import { stub_copy_encoder } from "./support/fake_body.ts";
 
@@ -16,7 +17,10 @@ let stub: ReturnType<typeof stub_copy_encoder>;
 beforeEach(() => (stub = stub_copy_encoder()));
 afterEach(() => stub.restore());
 
-const vim_of = () => create_field_vim<never>({ set_label: () => {} });
+const vim_of = () => {
+    const vim: FieldVim<never> = create_field_vim<never>({ set_label: () => {}, replay: (window, event) => void vim.press(window, event, false, []) });
+    return vim;
+};
 
 function open(html = "<p>abcdef</p>", { vim = vim_of(), id = 1, plain_text = false, subject = undefined as string | undefined } = {}) {
     const compose = compose_window(id, html);
@@ -85,6 +89,33 @@ test("plain text of several lines and text that ends in a line break go on lines
         await type('"+p');
         assert.equal(html(), want);
     }
+});
+
+test("several lines of another program go into a field of one line at the cursor", async () => {
+    for (const text of ["new title\nsecond", "new title\nsecond\n"]) {
+        copy_elsewhere(text);
+        const { type, subject } = open(undefined, { subject: "one two six" });
+        await type('w"+P');
+        assert.equal(subject.value, "one new titlesecondtwo six");
+    }
+});
+
+test("markup that is offered and cannot be read, or not in time, leaves the text and says so", async (context) => {
+    context.mock.method(console, "warn", () => {});
+    let now = 0;
+    context.mock.method(Date, "now", () => now);
+    for (const on_read of [(flavor: string) => { if (flavor === "text/html") throw new Error("gone"); }, () => void (now += 1000)]) {
+        copy_elsewhere("a link b", `a ${LINK} b`);
+        stub.clipboard.on_read = on_read;
+        const { type, html, status } = open();
+        await type('"+P');
+        assert.equal(html(), "<p>a link babcdef</p>");
+        assert.equal(status(), TEXT_ONLY);
+    }
+    copy_elsewhere("plain");
+    const { type, status } = open();
+    await type('"+P');
+    assert.equal(status(), "");
 });
 
 test("text yanked in vim keeps its type while the clipboard holds it, also several lines yanked by characters", async () => {
@@ -197,6 +228,23 @@ test("a range with an image that the window blocks goes out as text only", async
     assert.equal(clipboard_text(), "see link\na  b\n");
 });
 
+for (const [where, row] of [
+    ["in the row", `<p>a <span style="background: url(https://example.org/track.png)">b</span> ${LINK}</p>`],
+    ["on its block", `<p style="background-image: url(https://example.org/track.png)">a b ${LINK}</p>`],
+    ["on a table around it", `<table background="https://example.org/track.png"><tbody><tr><td>a b ${LINK}</td></tr></tbody></table>`],
+] as const) {
+    test(`a range with a background picture ${where} goes out as text only`, async () => {
+        const { type, status } = open(row + `<p>see ${LINK}</p>`);
+        await type('"+yy');
+        assert.equal(status(), "An embedded item was left out");
+        assert.equal(stub.clipboard.flavors.has("text/html"), false);
+        assert.equal(clipboard_text(), "a b link\n");
+        // A row with none is not held back by its neighbour.
+        await type('j"+yy');
+        assert.equal(stub.clipboard.flavors.has("text/html"), true);
+    });
+}
+
 test("a range with a loaded image goes out with no placeholder in its text, and comes back with the image", async () => {
     const { type, body } = open('<p>a <img src="data:,x"> b</p><p>two</p>');
     await type('"+yy');
@@ -205,16 +253,33 @@ test("a range with a loaded image goes out with no placeholder in its text, and 
     assert.equal(body.document.querySelectorAll("img").length, 2);
 });
 
-test("a put of another program's copy lets no remote image load in any paste of a count, and gives the window its setting back", async () => {
-    for (const allowed of [false, true]) {
+test("a put of another program's copy lets no image load in any paste of a count, and gives the window its settings back, also when the put fails", async (context) => {
+    context.mock.method(console, "warn", () => {});
+    for (const allowed of [false, true]) for (const fails of [false, true]) {
         copy_elsewhere("a link b", `a ${LINK} b`);
-        const { type, body, status } = open();
+        const { type, html, body, status } = open();
         body.compose.allowRemoteContent = allowed;
+        if (fails) body.paste = () => { throw new Error("no paste"); };
         await type('3"+P');
-        assert.equal(status(), "");
-        assert.deepEqual(body.remote_in_paste, [false, false, false]);
+        assert.equal(status(), fails ? TEXT_ONLY : "");
+        assert.ok(body.images_in_paste.length && body.images_in_paste.every((can_load) => !can_load));
+        assert.equal(body.shell.allowImages, true);
         assert.equal(body.compose.allowRemoteContent, allowed);
+        if (fails) assert.equal(html(), "<p>a link ba link ba link babcdef</p>");
     }
+});
+
+test("a window that closes while the copy is pasted gets its settings back", async (context) => {
+    context.mock.method(console, "warn", () => {});
+    copy_elsewhere("a link b", `a ${LINK} b`);
+    const { type, body, vim, window } = open();
+    body.paste = () => {
+        vim.exit(window, true);
+        throw new TypeError("can't access dead object");
+    };
+    await type('"+P');
+    assert.equal(body.shell.allowImages, true);
+    assert.equal(body.compose.allowRemoteContent, false);
 });
 
 test("an image or a background picture of another program leaves the text only, with one u to undo it", async (context) => {

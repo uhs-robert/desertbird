@@ -140,7 +140,7 @@ export function create_compose_runtime<Window>(deps: ComposeDeps<Window>): Compo
     // `back` is the entry from typing.
     function enter_vim(window: Window, back: boolean): void {
         if (is_vim(modes.get(window))) return;
-        vim ??= deps.load_vim({ set_label: set_mode });
+        vim ??= deps.load_vim({ set_label: set_mode, replay: on_keydown });
         vim.enter(window, back);
     }
 

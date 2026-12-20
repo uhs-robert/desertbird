@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { create_field_vim } from "../src/chrome/field_vim.ts";
+import type { FieldVim } from "../src/chrome/field_vim.ts";
 import { compose_window } from "./support/compose_window.ts";
 import { stub_copy_encoder } from "./support/fake_body.ts";
 
@@ -14,7 +15,10 @@ let encoder: ReturnType<typeof stub_copy_encoder>;
 beforeEach(() => (encoder = stub_copy_encoder()));
 afterEach(() => encoder.restore());
 
-const vim_of = () => create_field_vim<never>({ set_label: () => {} });
+const vim_of = () => {
+    const vim: FieldVim<never> = create_field_vim<never>({ set_label: () => {}, replay: (window, event) => void vim.press(window, event, false, []) });
+    return vim;
+};
 
 function open(html: string, { vim = vim_of(), id = 1, plain_text = false } = {}) {
     const compose = compose_window(id, html);

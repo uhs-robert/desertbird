@@ -17,8 +17,8 @@ DesertBird keeps its settings, keymap, marks, quick replies, undo log, snoozes a
 - Opening a link from a message, or pressing `gu` to unsubscribe, opens the link in your default browser. That browser then loads the page, as for any link. DesertBird shows you the target first and never fetches or posts it itself.
 - `gu` with a mailto link opens a prefilled compose window. You send it yourself.
 - Saving attachments writes files to `Downloads/DesertBird/` on your disk. DesertBird never opens a saved file.
-- Yank commands write to your clipboard. In vim editing of a compose window only a yank or delete into `"+` or `"*` does. From the body of an HTML message it writes the formatting and link addresses too.
-- `"+p` and `"*p` in vim editing read your clipboard when you press them. DesertBird never loads a remote image or background picture that the clipboard refers to. It puts the text in instead.
+- Yank commands write to your clipboard. In vim editing of a compose window only a yank or delete into `"+` or `"*` does. From the body of an HTML message it writes the formatting and link addresses too. Text with a blocked image or with a background picture goes out as plain text, so the address of the picture stays in the message.
+- `"+p` and `"*p` in vim editing read your clipboard when you press them. DesertBird never loads a remote image or background picture that the clipboard refers to, also when you allowed remote content for the mail you reply to. It puts the text in instead.
 - DesertBird keeps the last text you copied with `"+` or `"*`, like the other vim registers, in memory until Thunderbird closes or the add-on stops.
 - Notifications for reminders, snoozes and new mail show on your desktop. A subject and a sender can show on the lock screen and in the notification history of your desktop.
 

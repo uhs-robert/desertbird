@@ -24,8 +24,10 @@ export interface FakeBody {
     plain_text: boolean;
     /** Whether the window lets remote images load. Its own paste handler turns that on, as in Thunderbird. */
     compose: { allowRemoteContent: boolean };
-    /** What `compose` said while each paste put its copy in. */
-    remote_in_paste: boolean[];
+    /** The docShell of the body. Without `allowImages` no image loads, whatever `compose` says. */
+    shell: { allowImages: boolean };
+    /** Whether images could load while each paste put its copy in. */
+    images_in_paste: boolean[];
 }
 
 /** The system clipboard: the string of each flavor on it. `on_read` runs inside each read, where Gecko runs other events while it waits for the program that owns the clipboard. */
@@ -87,7 +89,6 @@ export function stub_copy_encoder(): { copies: () => number; ranges: Set<Range>;
     const create_string = (data = "") => ({ data, QueryInterface() { return this; } });
     // As in Gecko, a read fills the first flavor it finds and no other.
     const service = {
-        kGlobalClipboard: 1,
         getData(into: ReturnType<typeof create_transferable>) {
             for (const flavor of into.wanted) clipboard.reads.push(flavor), clipboard.on_read?.(flavor);
             const found = into.wanted.find((flavor) => clipboard.flavors.has(flavor));
@@ -114,8 +115,8 @@ export function fake_body(html: string): FakeBody {
     let paste: FakeBody["paste"];
     let plain_text = false;
     const compose = { allowRemoteContent: false };
-    const remote_in_paste: boolean[] = [];
-    const paste_listeners = new Set<() => void>();
+    const shell = { allowImages: true };
+    const images_in_paste: boolean[] = [];
     const layout: FakeBody["layout"] = { view: 100, rect: undefined, scrolls: [] };
     const BLOCKS = new Set(["DIV", "P", "LI", "PRE", "BLOCKQUOTE", "H1", "H2", "H3", "TD"]);
     const install = (): void => {
@@ -142,12 +143,11 @@ export function fake_body(html: string): FakeBody {
             };
             ran.push("paste");
             compose.allowRemoteContent = true;
-            for (const listener of paste_listeners) listener();
-            remote_in_paste.push(compose.allowRemoteContent);
+            images_in_paste.push(shell.allowImages);
             if (paste) paste(paste_copy);
             else paste_copy();
         };
-        Object.defineProperty(dom.window, "docShell", { value: { editor: { get flags() { return plain_text ? 1 : 0; }, getModificationCount: () => past.length, pasteTransferable } }, configurable: true });
+        Object.defineProperty(dom.window, "docShell", { value: Object.assign(shell, { editor: { get flags() { return plain_text ? 1 : 0; }, getModificationCount: () => past.length, pasteTransferable } }), configurable: true });
         const snapshot = () => (past.push(doc.body.innerHTML), (future.length = 0));
         const block_of = (node: Node): Element | undefined => {
             for (let up: Node | null = node; up && up !== doc.body; up = up.parentNode) if (up.nodeType === 1 && BLOCKS.has((up as Element).tagName)) return up as Element;
@@ -270,8 +270,6 @@ export function fake_body(html: string): FakeBody {
         },
         focus: () => void focuses++,
         ownerDocument: { defaultView: { gMsgCompose: compose } },
-        addEventListener: (_type: string, listener: () => void) => void paste_listeners.add(listener),
-        removeEventListener: (_type: string, listener: () => void) => void paste_listeners.delete(listener),
     };
     return {
         editor,
@@ -283,7 +281,8 @@ export function fake_body(html: string): FakeBody {
         },
         ran,
         compose,
-        remote_in_paste,
+        shell,
+        images_in_paste,
         layout,
         focused: () => focuses,
         get after_edit() {
