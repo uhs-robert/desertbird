@@ -20,7 +20,7 @@ export type SessionDeps<Field = Element> = {
   set_mode: (mode: "insert" | "normal") => void;
   // The visual or replace part of the session, for the badge and the status bar.
   set_part: (part: "vim_visual" | "vim_visual_line" | "vim_visual_block" | "vim_replace" | undefined) => void;
-  // The block operations for the focused box, once the `vim_block` bundle is in. None until the bundle is loaded.
+  // The block operations for the focused box, once the `vim_block` bundle is in. None until the bundle is loaded. The session calls `clear_` on almost every key (each state change outside block mode), so it must be cheap, safe to repeat and must not throw.
   block: () => BlockOps | undefined;
   // The columns and the blank kind of `<` and `>`, from the settings now in force.
   indent: () => Indent;
@@ -140,6 +140,8 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
 
   const put = (next: VimState): void => {
     state = next;
+    // A key that ends block mode clears the drawing here, before its edit lands. A put of a payload register lands earlier, but no block key starts one. An edit made without a vim key (a native undo, a paste, a script) or a focus move clears nothing: the host handles those.
+    if (next.mode !== "visual_block") deps.block()?.clear_();
     deps.set_part(next.mode === "normal" ? undefined : `vim_${next.mode}`);
   };
 
