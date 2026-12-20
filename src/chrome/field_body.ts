@@ -27,27 +27,26 @@ interface CopyEncoder {
 
 interface BodyEditor {
     readonly flags: number;
+    getModificationCount(): number;
     pasteTransferable(held: Transferable): void;
 }
 
-/** The box of a body. `editor_` is the HTML editor, or undefined in a plain-text compose window, whose editor would take pasted elements although the message cannot hold them. */
-type BodyBox = RichBox & { exec: Exec; readonly editor_: BodyEditor | undefined };
-
-const PLAIN_TEXT_EDITOR = 1;
+/** The box of a body. `editor_` is the HTML editor, or undefined in a plain-text compose window, whose editor would take pasted elements although the message cannot hold them. `range_` is the one range of the box, moved to each place that is looked at: the editor updates every live range for every node it removes, so a range for each of thousands of rows makes their delete take seconds. */
+type BodyBox = RichBox & { exec: Exec; readonly editor_: BodyEditor | undefined; readonly range_: Range };
 
 /** The box over the body `host` of the editor window `win`. `focus_editor` gives the editor the focus: the editing commands run on the focused editor only. The text is read again after any mutation, so a text read right after an edit is the editor's own result. */
 export function create_body_box(win: RichWindow, host: HTMLElement, focus_editor: () => void): BodyBox {
     const rich = create_rich_box(win, host);
     // `setBaseAndExtent` never scrolls, so a motion would leave the caret out of view. The ranges of one key are set one after the other, so the scroll waits for the end of the key (a resolved promise: system modules have no `queueMicrotask`) and happens once, and only when the moving end of the selection is outside the view.
     let scroll_due = false;
+    const range = win.document.createRange();
     const follow_caret = () => {
         scroll_due = false;
         const selection = win.getSelection();
         const node = selection?.focusNode;
-        if (!selection || !node) return;
-        const at = selection.focusOffset;
-        const size = node.nodeType === 3 ? (node as Text).length : node.childNodes.length;
-        const range = win.document.createRange();
+        if (!node) return;
+        const at = selection!.focusOffset;
+        const size = (node as Text).data?.length ?? node.childNodes.length;
         range.setStart(node, size > at ? at : Math.max(at - 1, 0));
         range.setEnd(node, size > at ? at + 1 : at);
         const { top, bottom, height } = range.getBoundingClientRect();
@@ -55,10 +54,12 @@ export function create_body_box(win: RichWindow, host: HTMLElement, focus_editor
         if (top < 0) win.scrollBy(0, top);
         else if (bottom > win.innerHeight) win.scrollBy(0, bottom - win.innerHeight);
     };
+    const PLAIN_TEXT_EDITOR = 1;
     const { editor } = (win as unknown as { docShell: { editor: BodyEditor } }).docShell;
     // The rich box's getters stay live through the prototype: nothing is copied, so each read is current.
     const box: BodyBox = Object.assign(Object.create(rich) as RichBox, {
         editor_: editor.flags & PLAIN_TEXT_EDITOR ? undefined : editor,
+        range_: range,
         setSelectionRange: (start: number, end: number, direction?: string) => {
             focus_editor();
             rich.setSelectionRange(start, end, direction);
@@ -68,7 +69,7 @@ export function create_body_box(win: RichWindow, host: HTMLElement, focus_editor
         // Undo and redo are the editor's own commands, called directly: the key the rich box presses first does nothing in this editor, and `beginTransaction` breaks redo.
         exec: ((command, text) => {
             focus_editor();
-            return command === "undo" || command === "redo" ? win.document.execCommand(command) : run_command(win, host, box, command, text);
+            return /do$/.test(command) ? win.document.execCommand(command) : run_command(win, host, box, command, text);
         }) as Exec,
     });
     return box;
@@ -78,21 +79,20 @@ export function create_body_box(win: RichWindow, host: HTMLElement, focus_editor
 interface Row {
     text_: string;
     /** The command that makes the list the row was an item of. */
-    list_: string | undefined;
+    list_?: string;
     /** The copy of the row, for a row with more than plain text in it. */
     held_?: Transferable;
     /** How many links and images the copy holds, so a paste that lost one is noticed. */
-    marks_: number;
+    marks_?: number;
 }
 
 // `nsIDocumentEncoder.SkipInvisibleContent`, which an ordinary copy sets too: without it the copy takes scripts and hidden text along.
 const SKIP_INVISIBLE_CONTENT = 1 << 19;
 const MAX_HELD_CHARS = 1 << 20;
-// Each row of a put reads the whole text again, so the time grows with the square of the rows: about one second for 100.
-const MAX_ROWS = 100;
 const QUOTE = "blockquote[type=cite],[_moz_quote]";
-const LINK = "a[href]";
 const STYLED = ":not(br,span:not([style]))";
+// No blank, so the editor never collapses it.
+const GUARD = "\u2060";
 const TEXT_ONLY = { notice: "Only the text was kept" };
 
 const element_of = (node: Node): Element => (node.nodeType === 3 ? node.parentElement! : (node as Element));
@@ -102,36 +102,52 @@ function must<Answer>(answer: Answer): NonNullable<Answer> {
     return answer;
 }
 
-function range_in(box: BodyBox, start: number, text: string): Range {
-    const range = box.host_.ownerDocument.createRange();
-    const from = must(box.edge_at_(start));
-    const to = must(box.edge_at_(start + text.length));
+const block_at = (box: BodyBox, index: number): Element | undefined => box.edge_at_(index)?.block;
+
+// Sets the range of the box to the text of a row, or of a part of one, from index `start`. Answers the elements in it, and those around its start up to the block. A clone of the range has them too, but Gecko loads the images of a clone, and one that the window blocks tells its sender that the mail was read.
+function elements_in_row(box: BodyBox, start: number, text: string): Element[] {
+    const range = box.range_;
+    const from = box.edge_at_(start)!;
+    const to = box.edge_at_(start + text.length)!;
     range.setStart(from.node, from.offset);
     range.setEnd(to.node, to.offset);
-    return range;
+    const block = from.block!;
+    const found: Element[] = [];
+    for (let up = element_of(from.node); up !== block; up = up.parentElement!) found.push(up);
+    const SHOW_ELEMENT = 1;
+    const walker = block.ownerDocument.createTreeWalker(block, SHOW_ELEMENT);
+    let node: Node | null = (walker.currentNode = from.node.childNodes[from.offset] ?? from.node);
+    // `place` is -1 for a node that starts before the range, 0 in it and 1 after it.
+    for (let place: number; node && (place = range.comparePoint(node, 0)) < 1; node = walker.nextNode()) if (!place && node.nodeType === 1) found.push(node as Element);
+    return found;
 }
 
-const marks_in = (range: Range): number => range.cloneContents().querySelectorAll(`${LINK},img`).length + (element_of(range.commonAncestorContainer).closest(LINK) ? 1 : 0);
+const marks_in = (elements: Element[]): number => elements.filter((element) => element.matches("a[href],img")).length;
 
-// The copy of a range as an ordinary copy would put it on the clipboard, from the encoder behind that copy. The clipboard itself is not used: it can hold formats that cannot be put back or even seen. The markup goes into the held object as it is and nowhere else, so only the editor's paste ever reads it.
-function copy_of(range: Range): { held_: Transferable; size_: number } {
+// True for an image that was never loaded, because the window blocks it, and for any video or sound, which does not tell. A paste lets the window load what it brings, and that would tell the sender that the mail was read.
+const is_blocked = (element: Element): boolean => element.matches("video,audio") || (element as { getRequest?: (type: number) => unknown } & Element).getRequest?.(0) === null;
+
+const create = (contract: string, iface: string) => Cc[`@mozilla.org/${contract};1`]!.createInstance(Ci[iface]) as object;
+
+// Keeps the copy of a range in its row as an ordinary copy would put it on the clipboard, and answers its length. The copy comes from the encoder behind that copy. The clipboard itself is not used: it can hold formats that cannot be put back or even seen. The markup goes into the held object as it is and nowhere else, so only the editor's paste ever reads it.
+function copy_into(row: Row, range: Range): number {
     const encoder = Cu.createHTMLCopyEncoder();
     encoder.init(range.startContainer.ownerDocument!, "text/html", SKIP_INVISIBLE_CONTENT);
     encoder.setRange(range);
     const context: { value?: string } = {};
     const info: { value?: string } = {};
     const markup = encoder.encodeToStringWithContext(context, info);
-    const held_ = Cc["@mozilla.org/widget/transferable;1"]!.createInstance(Ci["nsITransferable"]) as Transferable;
-    held_.init(null);
+    const held = (row.held_ = create("widget/transferable", "nsITransferable") as Transferable);
+    held.init(null);
     for (const [flavor, data] of [
         ["text/html", markup],
         ["text/_moz_htmlcontext", context.value],
         ["text/_moz_htmlinfo", info.value],
     ] as const) {
-        held_.addDataFlavor(flavor);
-        held_.setTransferData(flavor, Object.assign(Cc["@mozilla.org/supports-string;1"]!.createInstance(Ci["nsISupportsString"]) as object, { data }));
+        held.addDataFlavor(flavor);
+        held.setTransferData(flavor, Object.assign(create("supports-string", "nsISupportsString"), { data }));
     }
-    return { held_, size_: markup.length };
+    return markup.length;
 }
 
 /** The hooks of the vendored `payload_port`: a yank or delete keeps the rows of a range that has more than text, and a put brings them back through the editor's own paste. A capture that throws leaves the register its text, and the user is told. */
@@ -139,38 +155,32 @@ export const body_payloads: Required<PayloadHooks> = {
     capture(text_box, { start, end, linewise }, appends_to) {
         const box = text_box as unknown as BodyBox;
         if (!box.editor_) return undefined;
-        const rich: [Row, Range][] = [];
+        const payload: Row[] = [];
         let is_rich = !!appends_to?.payload;
-        let is_signature = false;
+        let notice: { notice: string } | undefined;
+        let size = 0;
         let at = start;
-        const rows = box.value.slice(start, end).split("\n").map((text_): Row => {
-            const row: Row = { text_, list_: undefined, marks_: 0 };
-            const block = box.edge_at_(at)?.block;
-            const list = linewise && block?.closest("li")?.parentElement;
+        for (const text_ of box.value.slice(start, end).split("\n")) {
+            const row: Row = { text_ };
+            payload.push(row);
+            const list = linewise && block_at(box, at)?.closest("li")?.parentElement;
             if (list) (row.list_ = list.localName === "ol" ? "insertOrderedList" : "insertUnorderedList"), (is_rich = true);
             if (text_) {
-                const range = range_in(box, at, text_);
-                let up = element_of(range.commonAncestorContainer);
-                while (up !== block && !up.matches(STYLED)) up = up.parentElement!;
-                if (up !== block || range.cloneContents().querySelector(STYLED)) {
+                const elements = elements_in_row(box, at, text_);
+                if (elements.some((element) => element.matches(STYLED))) {
                     // The signature and the line above a quote belong to their place, so they go as text.
-                    if (up.closest(".moz-signature,.moz-cite-prefix")) is_signature = true;
-                    else (row.marks_ = marks_in(range)), rich.push([row, range]);
+                    if (element_of(box.range_.commonAncestorContainer).closest(".moz-signature,.moz-cite-prefix")) notice = TEXT_ONLY;
+                    else {
+                        is_rich = true;
+                        if (elements.some(is_blocked) || (!appends_to && (size += copy_into(row, box.range_)) > MAX_HELD_CHARS)) return TEXT_ONLY;
+                        row.marks_ = marks_in(elements);
+                    }
                 }
             }
             at += text_.length + 1;
-            return row;
-        });
-        is_rich ||= !!rich.length;
-        const notice = is_signature || (appends_to && is_rich) ? TEXT_ONLY : undefined;
-        if (!is_rich || appends_to) return notice;
-        let size = 0;
-        for (const [row, range] of rich) {
-            const { held_, size_ } = copy_of(range);
-            row.held_ = held_;
-            if ((size += size_) > MAX_HELD_CHARS) return TEXT_ONLY;
         }
-        return { payload: rows, ...notice };
+        if (!is_rich) return notice;
+        return appends_to ? TEXT_ONLY : { payload, ...notice };
     },
     // A false answer is silent, for a box that cannot hold more than text. A throw tells the user that only the text was kept.
     put(text_box, { register, count_, edit_: { start, end, insert }, lead_, tail_ }, step) {
@@ -178,65 +188,97 @@ export const body_payloads: Required<PayloadHooks> = {
         const editor = box.editor_;
         if (!editor) return false;
         const rows = register.payload as Row[];
-        const host = box.host_;
+        const { ownerDocument } = box.host_;
         const run = (edit: () => boolean) => must(step(edit));
-        const command = (name: string) => run(() => host.ownerDocument.execCommand(name));
-        const closest = (index: number, selector: string) => element_of(must(box.edge_at_(index)).node).closest(selector);
+        const command = (name: string) => run(() => ownerDocument.execCommand(name));
+        const closest = (index: number, selector: string) => element_of(box.edge_at_(index)!.node).closest(selector);
         const quote = closest(start, QUOTE);
         const place_caret = (at: number) => box.setSelectionRange(at, at);
+        const type = (text: string) => run(() => box.exec("insertText", text));
+        const erase = (from: number, to: number) => {
+            if (from === to) return;
+            box.setSelectionRange(from, to);
+            run(() => box.exec("delete"));
+        };
         // Enter takes the caret out of a quote, and a line break leaves it there. Elsewhere the box's own insert guards an empty list item, which Enter would take out of its list, and it leaves the caret above the break there.
-        const break_line = () => {
+        // `is_above` is for a break at the start of a row, which goes above it.
+        const break_line = (is_above?: boolean) => {
             const at = box.selectionStart;
-            if (quote) command("insertLineBreak");
-            else run(() => box.exec("insertText", "\n"));
+            if (quote) {
+                // A break at the edge of a link lands in it, and the row with it. A link that goes on past the break keeps the row.
+                const link = closest(at, "a[href]");
+                if (link && !link.contains(box.edge_at_(is_above ? at - 1 : at + 1)?.node as Node)) {
+                    const caret = ownerDocument.getSelection()!.getRangeAt(0);
+                    if (is_above) caret.setEndBefore(link);
+                    else caret.setStartAfter(link);
+                }
+                command("insertLineBreak");
+            } else type("\n");
             place_caret(at + 1);
         };
 
         const was = box.value.slice(start, end);
         const copies = rows.length * count_;
+        // Each row of a put reads the whole text again, so the time grows with the square of the rows: about one second for 100.
+        const MAX_ROWS = 100;
         must(copies <= MAX_ROWS);
         if (was && (copies > 1 || !rows[0]!.held_ || lead_ || was.includes("\n"))) {
             // The old text would show again halfway, where `u` stops.
             must(!insert.startsWith(was));
             // The rows after the first go before its text does: the editor leaves no block behind where whole blocks go in one delete.
             const row_end = start + `${was}\n`.indexOf("\n");
-            for (const [from, to] of [[row_end, end], [start, row_end]] as const) {
-                if (from === to) continue;
-                box.setSelectionRange(from, to);
-                run(() => box.exec("delete"));
-            }
+            erase(row_end, end);
+            erase(start, row_end);
         }
-        // The row below goes down first, so every copy lands on a row of its own in front of it.
-        if (tail_) {
-            break_line();
-            place_caret(start);
+        // The row below goes down first, so every copy lands on a row of its own in front of it. That holds for an item with a list inside it too: Enter at its end would tear that list off, and the start of the first inner item is the same place in the text.
+        const is_above_inner_list = lead_ && !tail_ && !quote && block_at(box, start + 1)?.parentElement?.closest("li") === block_at(box, start);
+        if (tail_ || is_above_inner_list) {
+            const at = start + (tail_ ? 0 : 1);
+            place_caret(at);
+            break_line(true);
+            place_caret(at);
         }
-        if (lead_) break_line();
+        if (lead_ && !is_above_inner_list) break_line();
         const first = box.selectionStart;
-        let made_list: string | undefined;
+        let last_list: string | undefined;
+        let is_styled = false;
         for (let nth = 0; nth < copies; nth++) {
             const { text_, list_, held_, marks_ } = rows[nth % rows.length]!;
             if (nth && (register.linewise || nth % rows.length)) break_line();
-            if (!text_) continue;
             const at = box.selectionStart;
+            const in_list = closest(at, "li");
+            const changes_list = !quote && (list_ ? !in_list : last_list && in_list);
             // A list is made before its text goes in: the undo walk stops at a last step that changed no text. Enter in the empty item leaves the list.
-            if (list_ ? !quote && !closest(at, "li") : made_list) command((made_list = list_) ?? "insertParagraph");
+            if (changes_list) command(list_ ?? "insertParagraph");
+            last_list = list_;
+            if (!held_) {
+                if (text_) {
+                    // Enter carries the bold of a copy above into a plain row.
+                    if (is_styled) command("removeFormat");
+                    is_styled = false;
+                    type(text_);
+                } else if (changes_list) {
+                    // So that step needs a character to add and take out again.
+                    type(GUARD);
+                    erase(at, at + 1);
+                }
+                continue;
+            }
+            is_styled = true;
             run(() => {
-                if (!held_) return box.exec("insertText", text_);
-                const seen = new (host.ownerDocument.defaultView as RichWindow).MutationObserver(() => {});
-                seen.observe(host, { subtree: true, childList: true, characterData: true });
+                // The paste answers nothing and can fail halfway, so the editor's count of its changes is the answer.
+                const changes = editor.getModificationCount();
                 try {
                     editor.pasteTransferable(held_);
                 } catch (error) {
                     console.warn("desertbird: vim paste", error);
                 }
-                // The paste answers nothing and can fail halfway, so its effect is the answer.
-                return seen.takeRecords().length > 0;
+                return editor.getModificationCount() !== changes;
             });
             // The paste drops what is not safe, such as a script link. Over the same text it stands as it is: a failure there would leave it for Ctrl+R to bring back.
-            if (marks_ && was !== insert) must(marks_in(range_in(box, at, text_)) >= marks_);
+            if (marks_ && was !== insert) must(marks_in(elements_in_row(box, at, text_)) >= marks_);
         }
-        for (const index of [first, box.selectionStart]) must(closest(index, QUOTE) === quote);
+        must([first, box.selectionStart].every((index) => closest(index, QUOTE) === quote));
         // The session takes the caret from the box where the editor landed the text its own way.
         if (register.linewise) place_caret(first);
         return true;

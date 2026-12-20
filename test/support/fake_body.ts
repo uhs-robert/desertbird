@@ -25,12 +25,14 @@ export interface FakeBody {
 }
 
 /** What `Cu`, `Cc` and `Ci` of a system module give the rich registers: the copy encoder, the transferable and the string object. The copy is the markup of the range, with the inline elements around it. Answers how many copies were made, and the undo of the stubs. */
-export function stub_copy_encoder(): { copies: () => number; broken: boolean; restore(): void } {
+export function stub_copy_encoder(): { copies: () => number; ranges: Set<Range>; broken: boolean; restore(): void } {
     const names = ["Cu", "Cc", "Ci"] as const;
     const before = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
     let copies = 0;
     const stub = {
         copies: () => copies,
+        /** The range objects the copies were made of. */
+        ranges: new Set<Range>(),
         broken: false,
         restore: () => names.forEach((name, nth) => (before[nth] ? Object.defineProperty(globalThis, name, before[nth]) : delete (globalThis as Record<string, unknown>)[name])),
     };
@@ -38,7 +40,7 @@ export function stub_copy_encoder(): { copies: () => number; broken: boolean; re
         let range: Range;
         return {
             init: () => {},
-            setRange: (given: Range) => void (range = given),
+            setRange: (given: Range) => void stub.ranges.add((range = given)),
             encodeToStringWithContext(context: { value?: string }, info: { value?: string }): string {
                 if (stub.broken) throw new Error("no encoder");
                 copies++;
@@ -101,7 +103,7 @@ export function fake_body(html: string): FakeBody {
             if (paste) paste(paste_copy);
             else paste_copy();
         };
-        Object.defineProperty(dom.window, "docShell", { value: { editor: { get flags() { return plain_text ? 1 : 0; }, pasteTransferable } }, configurable: true });
+        Object.defineProperty(dom.window, "docShell", { value: { editor: { get flags() { return plain_text ? 1 : 0; }, getModificationCount: () => past.length, pasteTransferable } }, configurable: true });
         const snapshot = () => (past.push(doc.body.innerHTML), (future.length = 0));
         const block_of = (node: Node): Element | undefined => {
             for (let up: Node | null = node; up && up !== doc.body; up = up.parentNode) if (up.nodeType === 1 && BLOCKS.has((up as Element).tagName)) return up as Element;
@@ -155,6 +157,8 @@ export function fake_body(html: string): FakeBody {
                     const item = block_of(at.startContainer);
                     if (item?.tagName === "LI" && !item.hasChildNodes()) item.append(doc.createElement("br"));
                     else if (item?.tagName === "LI" && !item.textContent && !item.querySelector("br,img")) item.replaceChildren(doc.createElement("br")), selection().collapse(item, 0);
+                    // So does a paragraph that had a guard character only.
+                    else if (item?.tagName === "P" && !item.textContent && !item.children.length) item.replaceChildren(doc.createElement("br")), selection().collapse(item, 0);
                 } else if (command === "insertUnorderedList" || command === "insertOrderedList") {
                     const block = block_of(at.startContainer)!;
                     const item = doc.createElement("li");
@@ -177,6 +181,19 @@ export function fake_body(html: string): FakeBody {
                     if (last && last !== block_of(at.startContainer) && !last.textContent) last.remove();
                     const fragment = at.createContextualFragment(value ?? "");
                     at.insertNode(fragment);
+                } else if (command === "insertParagraph" && block_of(at.startContainer)?.matches("li:not(:has(img))") && !block_of(at.startContainer)!.textContent) {
+                    // Enter in an empty item leaves the list: a paragraph stands in its place, and the items below it get a list of their own.
+                    const item = block_of(at.startContainer)!;
+                    const list = item.parentElement!;
+                    const paragraph = doc.createElement("p");
+                    paragraph.append(doc.createElement("br"));
+                    const rest = list.cloneNode(false) as Element;
+                    while (item.nextSibling) rest.append(item.nextSibling);
+                    item.remove();
+                    list.after(paragraph);
+                    if (rest.hasChildNodes()) paragraph.after(rest);
+                    if (!list.hasChildNodes()) list.remove();
+                    selection().collapse(paragraph, 0);
                 } else if (command === "insertParagraph") {
                     // The block holding the caret splits there: the rest moves to a new block after it.
                     at.deleteContents();
@@ -194,7 +211,7 @@ export function fake_body(html: string): FakeBody {
                     // A block marked `data-quote` splits as a reply quote does in Gecko: an extra empty line comes with the new one.
                     if ((block as Element).hasAttribute("data-quote")) block.parentNode!.insertBefore(Object.assign(doc.createElement("div"), { innerHTML: "<br>" }), fresh);
                     selection().collapse(fresh, 0);
-                } else return false;
+                } else if (command !== "removeFormat") return false;
                 if (doc.body.innerHTML !== text_before) after_edit?.(command);
                 return true;
             },
