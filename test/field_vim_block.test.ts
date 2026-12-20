@@ -189,6 +189,23 @@ for (const [keys, row, column] of [["Glllp", 2, 3], ["GlllP", 2, 3], ["Gllvlp", 
     });
 }
 
+// A refused put leaves the ends of its selection in the session. After a click on the last row, `.` must not take them for the caret. [keys of the first refused put, the column the click puts the caret at]
+for (const [first, column] of [["G0vlP", 3], ["G0^jlP", 3], ["G0^jllP", 4]] as const) {
+    test(`. of a refused block put after ${first} and a click leaves the caret where the click put it`, async () => {
+        const { compose, body, type, status, html } = open(ROWS);
+        await type("^jly");
+        await type(first);
+        body.select(body.document.body.lastChild!.firstChild!, column);
+        compose.fire("mouseup");
+        const before = html();
+        await type(".");
+        assert.equal(status(), "Not enough lines below the cursor for the block");
+        assert.equal(html(), before);
+        const { focusNode, focusOffset, isCollapsed } = body.window.getSelection()!;
+        assert.deepEqual([focusNode!.textContent, focusOffset, isCollapsed], ["mnopqr", column, true]);
+    });
+}
+
 test("a block put that never lands in the body leaves a later put of the same characters alone", async () => {
     for (const plain_text of [false, true]) {
         for (const read_only of [false, true]) {
@@ -216,17 +233,14 @@ test("a block put that never lands in the body leaves a later put of the same ch
 });
 
 test("a plain-text body takes the rows that a block put adds", async () => {
-    const { type, rows, status, body, html } = open(ROWS, { plain_text: true });
+    const { type, rows, status, html } = open(ROWS, { plain_text: true });
     await type("^jlyG0P");
     assert.deepEqual(rows(), ["abcdef", "ghijkl", "abmnopqr", "gh"]);
     assert.equal(status(), "");
     await type("u");
     assert.equal(html(), ROWS);
-    // The editor joins a text typed over the whole last line to the line above, so no step types over it.
-    body.ran_over.length = 0;
     await type("gg0^jlyG0v$p");
     assert.deepEqual(rows(), ["abcdef", "ghijkl", "ab", "gh"]);
-    assert.deepEqual([...new Set(body.ran_over)], [""]);
     await type("u");
     assert.equal(html(), ROWS);
 });

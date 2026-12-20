@@ -950,7 +950,7 @@ Measured on Betterbird and Thunderbird 153.7.0 ESR in HTML compose, over a body 
 | `dG` over 2,200 rows with real keys, right after a block over as many rows (median of eight pairs, with and without a block in turn) | 117 ms after a block and 134 ms without on Betterbird, 117 ms and 126 ms on Thunderbird. |
 | A motion key in a block over 2,200 rows | 2 ms at the median, 14 ms at most. |
 | A block `d` over 500 rows, and its `u` | 0.2 s, and 5.6 s in a body of 500 rows or 26 to 27 s in one of 2,300. `>` over the same rows in line visual mode: 0.1 to 0.2 s, and 5.2 s or 26 to 27 s. |
-| `insertText` over the whole last line of a plain-text body with no line break after it | The text joins the line above. With a line below it, it does not. |
+| `insertText` over the whole last line of a plain-text body with no line break after it | The text joins the line above. With a line below it, it does not. The shared vim code empties the row with `delete` first and then types, for a last row that has a line break above it. |
 
 The times with real keys are the synchronous time of the key handler. They were taken only while the whole machine, the app included, used at most 3 of its 10 cores, and samples with more were dropped.
 
