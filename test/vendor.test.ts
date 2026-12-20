@@ -21,6 +21,7 @@ import "../vendor/desertfox/vim_rich/box.ts";
 import "../vendor/desertfox/vim_rich/text.ts";
 import "../vendor/desertfox/vim_edit/index.ts";
 import "../vendor/desertfox/vim_edit/block.ts";
+import "../vendor/desertfox/vim_edit/block_draw.ts";
 import "../vendor/desertfox/text_object.ts";
 
 const vendor_dir = join(import.meta.dirname, "..", "vendor", "desertfox");

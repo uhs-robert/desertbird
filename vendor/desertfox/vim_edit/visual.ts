@@ -52,7 +52,7 @@ const selection_home = (text: string, mode: VimMode, { anchor, caret }: VisualEn
 // `char` is the character that `r` puts in place of every character of the selection.
 export type VisualContext = OperatorContext & { mode: VimMode; ends: VisualEnds; count: number; break_at: number | undefined; char?: string | undefined; want: VimState["want"]; block?: BlockOps | undefined; indent?: Indent | undefined; writable_?: VimView["writable_"]; puts_payload_?: VimView["puts_payload_"] };
 
-// The block operations of the `vim_block` bundle, which the engine reaches only through the view. `operate_` runs a key in block mode, `shape_` selects a recorded block again from the caret for `.`, `fill_` is the edit that copies the typed text into the other rows, and `put_` puts a block register. `draw_` and `clear_` show the block in the box.
+// The block operations of the `vim_block` bundle, which the engine reaches only through the view. `operate_` runs a key in block mode, `shape_` selects a recorded block again from the caret for `.`, `fill_` is the edit that copies the typed text into the other rows, and `put_` puts a block register. `draw_` and `clear_` show the block in the box. The session calls `clear_` on almost every key, so it must be cheap, safe to repeat and must not throw.
 export type BlockOps = {
   operate_: (key: string, c: VisualContext) => Done;
   shape_: (text: string, caret: number, shape: VisualShape) => ReplayEnds;
