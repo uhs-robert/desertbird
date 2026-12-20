@@ -174,6 +174,47 @@ test("a block put with more rows than an HTML body has left is refused with a me
     }
 });
 
+// [keys that lead to the refused put, the row and column the caret stood at].
+for (const [keys, row, column] of [["Glllp", 2, 3], ["GlllP", 2, 3], ["Gllvlp", 2, 3], ["Glllvhhp", 2, 1], ["G0^lllp", 2, 3], ["Glll^hhp", 2, 1], ["Glll.", 2, 3]] as const) {
+    test(`${keys} refused for its rows leaves the caret where it stood`, async () => {
+        const { body, type, status, html } = open(ROWS);
+        await type("^jly");
+        if (keys.endsWith(".")) await type("Pu");
+        const before = html();
+        await type(keys);
+        assert.equal(status(), "Not enough lines below the cursor for the block");
+        assert.equal(html(), before);
+        const { focusNode, focusOffset, isCollapsed } = body.window.getSelection()!;
+        assert.deepEqual([focusNode!.textContent, focusOffset, isCollapsed], [["abcdef", "ghijkl", "mnopqr"][row], column, true]);
+    });
+}
+
+test("a block put that never lands in the body leaves a later put of the same characters alone", async () => {
+    for (const plain_text of [false, true]) {
+        for (const read_only of [false, true]) {
+            const { compose, body, type, status, rows } = open("<p>abend</p><p>gh</p><p>end</p>", { plain_text, text: "end" });
+            // Both puts insert "abend" and "gh" at the start of a text "end", first as a block and then as characters.
+            await type("^jly");
+            if (read_only) {
+                body.document.body.ariaReadOnly = "true";
+                await type("G0P");
+                assert.equal(status(), "This field is read-only");
+                body.document.body.ariaReadOnly = null;
+            } else {
+                compose.focus("subject");
+                await type("P");
+                compose.focus("body");
+            }
+            compose.window.document.status.textContent = "";
+            body.ran_over.length = 0;
+            await type("gg0vjlyG0P");
+            assert.equal(status(), "");
+            assert.deepEqual(rows(), ["abend", "gh", "abend", "ghend"]);
+            assert.ok(!body.ran.includes("delete"), "landed as an ordinary put");
+        }
+    }
+});
+
 test("a plain-text body takes the rows that a block put adds", async () => {
     const { type, rows, status, body, html } = open(ROWS, { plain_text: true });
     await type("^jlyG0P");
@@ -258,12 +299,40 @@ test("a change of the text without a vim key ends the drawing, and the next key 
     assert.equal(labels.at(-1), "VIM [N]");
 });
 
+test("a change of the markup alone keeps the block drawn and the mode on", async () => {
+    const { body, type, drawn, labels, rows } = open(ROWS);
+    await type("^jjl");
+    const text = body.document.querySelectorAll("p")[1]!.firstChild!;
+    const bold = body.document.createElement("b");
+    text.replaceWith(bold);
+    bold.append("ghijkl");
+    await settle();
+    assert.deepEqual(drawn(), ["ab", "gh"]);
+    assert.equal(labels.at(-1), "VIM [VB]");
+    await type("d");
+    assert.deepEqual(rows(), ["cdef", "ijkl", "opqr"]);
+});
+
+test("a text that changes and comes back keeps the block drawn, as the mode goes on", async () => {
+    const { body, type, drawn } = open(ROWS);
+    await type("^jj");
+    const text = body.document.querySelectorAll("p")[1]!.firstChild!;
+    text.nodeValue = "other";
+    await settle();
+    assert.equal(drawn(), undefined);
+    text.nodeValue = "ghijkl";
+    await settle();
+    assert.deepEqual(drawn(), ["a", "g"]);
+});
+
 test("a blur hides the block and a focus shows it again, but not once the mode has ended", async () => {
     const { body, type, drawn, escape } = open(ROWS);
     const fire = (name: string) => body.window.dispatchEvent(new body.window.Event(name));
     await type("^jj");
     fire("blur");
     assert.equal(drawn(), undefined);
+    for (const name of ["scroll", "resize"]) fire(name);
+    assert.equal(drawn(), undefined, "without the focus");
     fire("focus");
     assert.deepEqual(drawn(), ["a", "g"]);
     fire("blur");

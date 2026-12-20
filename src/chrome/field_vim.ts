@@ -190,7 +190,7 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             block: () => entry.block,
             load_block: () => {
                 try {
-                    entry.block ??= ChromeUtils.importESModule(new URL("fieldvim_block.sys.mjs", import.meta.url).href).create_field_block(() => takes_markup(adapt(window, field())?.box));
+                    entry.block ??= ChromeUtils.importESModule(new URL("fieldvim_block.sys.mjs", import.meta.url).href).create_field_block(() => adapt(window, field()), () => entry.session.save().ends.caret);
                     return undefined;
                 } catch (error) {
                     console.warn("desertbird: vim block", error);
