@@ -153,18 +153,44 @@ test("a yank and a delete make no second image element, since the editor would l
     assert.equal(clones, encoder.copies());
 });
 
-test("a line with an image that the window blocks is put as text with a message, and a loaded image stays", async () => {
-    for (const [request, images, yank_says, put_says] of [[null, 1, TEXT_ONLY, "An embedded item was left out"], [{}, 2, "", ""]] as const) {
-        const { type, body, status } = open('<p>a <img src="https://example.org/track.png"> <b>b</b></p><p>two</p>');
-        Object.assign(body.window.HTMLImageElement.prototype, { getRequest: () => request });
-        await type("yy");
-        assert.equal(status(), yank_says);
-        assert.equal(encoder.copies(), images - 1);
-        await type("p");
-        assert.equal(status(), put_says);
-        assert.equal(body.document.querySelectorAll("img").length, images);
-        assert.equal(body.document.querySelectorAll("p").length, 3);
-    }
+const block_images = (body: ReturnType<typeof open>["body"], request: object | null) => void Object.assign(body.window.HTMLImageElement.prototype, { getRequest: () => request });
+
+test("a put in a quote leaves out the image that the window blocks, and keeps the quote whole and the links of the other lines", async () => {
+    const quoted = (middle: string) => `<blockquote type="cite"><p>one ${LINK} x</p><p>a <img src="https://example.org/track.png"> <b>b</b></p><p>three ${LINK} y${middle}</p></blockquote>`;
+    const { type, body, html, start, status } = open(quoted(""));
+    block_images(body, null);
+    await type("3yy");
+    assert.equal(status(), "An embedded item was left out");
+    assert.equal(encoder.copies(), 2);
+    await type("jjp");
+    assert.equal(html(), quoted(`<br>one ${LINK} x<br>a  b<br>three ${LINK} y<br>`));
+    await type("u");
+    assert.equal(html(), start);
+    // A visual put takes the row it replaces into the register, as a delete does.
+    await type('ggj"ayyVpp');
+    assert.equal(body.document.querySelectorAll("blockquote").length, 1);
+    assert.equal(body.document.querySelectorAll("img").length, 0);
+});
+
+test("a line with an image that the window loaded is put with the image", async () => {
+    const { type, body, status } = open('<p>a <img src="https://example.org/photo.png"> <b>b</b></p><p>two</p>');
+    block_images(body, {});
+    await type("yyp");
+    assert.equal(status(), "");
+    assert.equal(body.document.querySelectorAll("img").length, 2);
+});
+
+test("an image that the window blocks leaves the register alone, one character or appended, with a message", async () => {
+    const { type, body, html, status } = open('<p>a<img src="https://example.org/track.png">b</p><p>two</p>');
+    block_images(body, null);
+    await type("lx");
+    assert.equal(status(), "An embedded item was left out");
+    await type("p");
+    assert.equal(html(), "<p>ab</p><p>two</p>");
+    await type('u"ayyj"Ayy');
+    assert.equal(status(), TEXT_ONLY);
+    await type('"ap');
+    assert.equal(body.document.querySelectorAll("img").length, 1);
 });
 
 test("plain lines make no copy, and neither does a plain range beside a link", async () => {

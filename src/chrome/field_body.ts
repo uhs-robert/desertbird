@@ -152,7 +152,7 @@ function copy_into(row: Row, range: Range): number {
 
 /** The hooks of the vendored `payload_port`: a yank or delete keeps the rows of a range that has more than text, and a put brings them back through the editor's own paste. A capture that throws leaves the register its text, and the user is told. */
 export const body_payloads: Required<PayloadHooks> = {
-    capture(text_box, { start, end, linewise }, appends_to) {
+    capture(text_box, { start, end, linewise, register }, appends_to) {
         const box = text_box as unknown as BodyBox;
         if (!box.editor_) return undefined;
         const payload: Row[] = [];
@@ -172,13 +172,20 @@ export const body_payloads: Required<PayloadHooks> = {
                     if (element_of(box.range_.commonAncestorContainer).closest(".moz-signature,.moz-cite-prefix")) notice = TEXT_ONLY;
                     else {
                         is_rich = true;
-                        if (elements.some(is_blocked) || (!appends_to && (size += copy_into(row, box.range_)) > MAX_HELD_CHARS)) return TEXT_ONLY;
-                        row.marks_ = marks_in(elements);
+                        if (elements.some(is_blocked)) {
+                            row.text_ = box.writable_(text_);
+                            notice = { notice: "An embedded item was left out" };
+                        } else {
+                            if (!appends_to && (size += copy_into(row, box.range_)) > MAX_HELD_CHARS) return TEXT_ONLY;
+                            row.marks_ = marks_in(elements);
+                        }
                     }
                 }
             }
             at += text_.length + 1;
         }
+        // The put has to come to the text of its register, so the placeholder of an image that was left out goes from there too.
+        register.text = payload.map(({ text_ }) => text_).join("\n");
         if (!is_rich) return notice;
         return appends_to ? TEXT_ONLY : { payload, ...notice };
     },
