@@ -1,13 +1,14 @@
 // The register file: the unnamed register `"`, the yank register `0`, the delete registers `1` to `9` and `-`, the named registers `a` to `z`, and the black hole `_`.
 
+import { storage_name } from "../register_names.ts";
 import type { Register, RegisterWrite, Registers, VimView } from "./types.ts";
 
-export const is_register_name = (name: string): boolean => /^[a-zA-Z0-9"_-]$/.test(name);
+export const is_register_name = (name: string): boolean => /^[a-zA-Z0-9"_+*-]$/.test(name);
 
 // The register a put reads. `writable` is the field's filter of the text (see `VimView.writable_`). The register file itself keeps the whole text.
 export function read_register(registers: Registers, name: string | undefined, writable: VimView["writable_"]): Register | undefined {
   if (name === "_") return undefined;
-  const found = registers[name === undefined ? '"' : name.toLowerCase()];
+  const found = registers[name === undefined ? '"' : storage_name(name)];
   return found && writable ? { ...found, text: writable(found.text, found.block !== undefined) } : found;
 }
 
@@ -31,7 +32,7 @@ export function write_register(registers: Registers, name: string | undefined, v
   let stored = value;
   if (name !== undefined && name !== '"') {
     stored = /[A-Z]/.test(name) ? appended(registers[name.toLowerCase()], value) : value;
-    store(name.toLowerCase(), stored);
+    store(storage_name(name), stored);
   } else if (kind === "yank") {
     store("0", value);
   } else if (value.linewise || value.text.includes("\n")) {
