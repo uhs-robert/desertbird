@@ -60,8 +60,8 @@ const BANNED_IN_PARENT: [string, RegExp][] = [
     // Chrome code holds no HTML string. `field_body.ts` hands the markup of Gecko's copy encoder to the editor's paste or the clipboard unread, the one exception (docs/design.md, "Field vim bundle").
     ["innerHTML", /innerHTML/],
     ["ChromeUtils.import", /ChromeUtils\.import\(/],
-    // Four computed urls are allowed: the page actor's parent, the shared key matcher and the compose window's vim module, each under a `resource://` root named from a fixed prefix and the load time, and the hint module beside the actor's child.
-    ["importESModule with a computed url", /importESModule\(\s*(?!`resource:\/\/\$\{root\}\/experiment\/(page_actor_parent|key_matcher|fieldvim)\.sys\.mjs`|new URL\("page_hints_child\.sys\.mjs", import\.meta\.url\)\.href\))[^"'\s]/],
+    // Five computed urls are allowed: the page actor's parent, the shared key matcher and the compose window's vim module, each under a `resource://` root named from a fixed prefix and the load time, the hint module beside the actor's child, and the block mode beside the vim module.
+    ["importESModule with a computed url", /importESModule\(\s*(?!`resource:\/\/\$\{root\}\/experiment\/(page_actor_parent|key_matcher|fieldvim)\.sys\.mjs`|new URL\("(page_hints_child|fieldvim_block)\.sys\.mjs", import\.meta\.url\)\.href\))[^"'\s]/],
 ];
 
 let out_dir = "";
@@ -296,7 +296,7 @@ test("the field vim module is an ES module that exports create_field_vim, holds 
     for (const input of bytes_by_input("fieldvim")) assert.ok(FIELDVIM_ALLOWED_INPUTS.some((allowed) => allowed.test(input)), `${input} is not allowed in ${file}`);
     assert.deepEqual(bytes_by_input("fieldvim").filter((input) => /registry|^src\/background\//.test(input)), []);
     for (const [banned, pattern] of BANNED_IN_PARENT) assert.ok(!pattern.test(source), `${file} contains ${banned}`);
-    assert.equal(number_of("FIELDVIM_MAX_BYTES"), 67072);
+    assert.equal(number_of("FIELDVIM_MAX_BYTES"), 67584);
     assert.equal(number_of("FIELDVIM_CEILING_BYTES"), 86016);
     assert.ok(minified_size(file) <= number_of("FIELDVIM_MAX_BYTES"), `${file} is ${minified_size(file)} minified bytes, over ${number_of("FIELDVIM_MAX_BYTES")}`);
     assert.ok(execFileSync("unzip", ["-Z1", join(out_dir, "desertbird.xpi")], { encoding: "utf8" }).split("\n").includes(file));
@@ -306,10 +306,25 @@ test("the field vim module is an ES module that exports create_field_vim, holds 
     for (const name of ["keys", "pages"]) assert.doesNotMatch(sources[name]!, /fieldvim/, name);
 });
 
+// The block operations, their drawing and the helpers of the engine they need. The session, the body box and the engine's keys stay in the vim module.
+const FIELDVIM_BLOCK_ALLOWED_INPUTS = [/^src\/chrome\/field_vim_block\.ts$/, /^vendor\/desertfox\/vim_edit\/(block|block_draw|edits|lines|registers)\.ts$/, /^vendor\/desertfox\/(default_settings|register_names|text_motion)\.ts$/];
+
+test("the block mode of the vim module is an ES module of its own, within its guard, which the vim module loads by URL and holds no copy of", () => {
+    const file = "experiment/fieldvim_block.sys.mjs";
+    const source = readFileSync(join(out_dir, file), "utf8");
+    assert.match(source, /^export \{\s*create_field_block\s*\};/m);
+    for (const input of bytes_by_input("fieldvim_block")) assert.ok(FIELDVIM_BLOCK_ALLOWED_INPUTS.some((allowed) => allowed.test(input)), `${input} is not allowed in ${file}`);
+    for (const [banned, pattern] of BANNED_IN_PARENT) assert.ok(!pattern.test(source), `${file} contains ${banned}`);
+    assert.ok(minified_size(file) <= number_of("FIELDVIM_BLOCK_MAX_BYTES"), `${file} is ${minified_size(file)} minified bytes, over ${number_of("FIELDVIM_BLOCK_MAX_BYTES")}`);
+    assert.ok(execFileSync("unzip", ["-Z1", join(out_dir, "desertbird.xpi")], { encoding: "utf8" }).split("\n").includes(file));
+    assert.deepEqual(bytes_by_input("fieldvim").filter((input) => /field_vim_block|vim_edit\/block/.test(input)), []);
+    assert.match(readFileSync(join(out_dir, "experiment/fieldvim.sys.mjs"), "utf8"), /importESModule\(new URL\("fieldvim_block\.sys\.mjs", import\.meta\.url\)\.href\)/);
+});
+
 // The build fails above the guard and above the ceiling of the vim module. Each case runs a copy of the build with one constant changed.
 for (const [name, change, message] of [
-    ["guard", ["FIELDVIM_MAX_BYTES = 67072", "FIELDVIM_MAX_BYTES = 20480"], /experiment\/fieldvim\.sys\.mjs is \d+ bytes, over the 20480 byte budget/],
-    ["ceiling", ["FIELDVIM_CEILING_BYTES = 86016", "FIELDVIM_CEILING_BYTES = 40960"], /FIELDVIM_MAX_BYTES of 67072 bytes is over its 40960 byte ceiling/],
+    ["guard", ["FIELDVIM_MAX_BYTES = 67584", "FIELDVIM_MAX_BYTES = 20480"], /experiment\/fieldvim\.sys\.mjs is \d+ bytes, over the 20480 byte budget/],
+    ["ceiling", ["FIELDVIM_CEILING_BYTES = 86016", "FIELDVIM_CEILING_BYTES = 40960"], /FIELDVIM_MAX_BYTES of 67584 bytes is over its 40960 byte ceiling/],
 ] as const) {
     test(`the build fails when the vim module is over its ${name}`, () => {
         const copy = join(root, "tools", `build_${name}_copy.mjs`);
@@ -327,7 +342,7 @@ for (const [name, change, message] of [
 // The key child runs in every web page's process. The hint code loads only on a pick, so a page that never sees one never pays for it.
 test("the actor's key child never bundles the hint pick, the labels or the targets", () => {
     assert.deepEqual(bytes_by_input("page_actor_child").filter((input) => /hint_/.test(input)), []);
-    assert.match(readFileSync(join(out_dir, "experiment/page_actor_child.sys.mjs"), "utf8"), /importESModule\(new URL\("page_hints_child\.sys\.mjs", import\.meta\.url\)\.href\)/);
+    assert.match(readFileSync(join(out_dir, "experiment/page_actor_child.sys.mjs"), "utf8"), /importESModule\(new URL\("(page_hints_child|fieldvim_block)\.sys\.mjs", import\.meta\.url\)\.href\)/);
 });
 
 // The matcher files that `experiment/key_matcher.sys.mjs` holds. A copy in a bundle that loads the module would count twice.

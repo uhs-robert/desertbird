@@ -12,16 +12,20 @@ import type { FieldBox, FieldWindow } from "./field_boxes.ts";
 import { TEXT_ONLY, body_payloads, takes_markup } from "./field_body.ts";
 import { read_clipboard, write_clipboard } from "./field_clipboard.ts";
 import { CLIPBOARD_REGISTER } from "../../vendor/desertfox/register_names.ts";
+import type * as FieldVimBlock from "./field_vim_block.ts";
+
+declare const ChromeUtils: { importESModule(url: string): typeof FieldVimBlock };
 
 /** What the status bar label of a window in vim mode reads, and the color of the mode it takes. Replace mode shows as INSERT until it has a label of its own. The runtime keeps a label as the mode of the window, and the label drawing reads `name` and `color` from it. */
 export interface VimLabel {
-    readonly name: "VIM [N]" | "VIM [I]" | "VIM [V]" | "VIM [VL]";
+    readonly name: "VIM [N]" | "VIM [I]" | "VIM [V]" | "VIM [VL]" | "VIM [VB]";
     readonly color: "normal" | "insert" | "visual";
 }
 const NORMAL: VimLabel = { name: "VIM [N]", color: "normal" };
 const INSERT: VimLabel = { name: "VIM [I]", color: "insert" };
 const VISUAL: VimLabel = { name: "VIM [V]", color: "visual" };
 const VISUAL_LINE: VimLabel = { name: "VIM [VL]", color: "visual" };
+const VISUAL_BLOCK: VimLabel = { name: "VIM [VB]", color: "visual" };
 
 /** What the runtime does with a key: `take` means vim used it, `tree` means the compose keys read it, and `pass` means Thunderbird keeps it. */
 export type VimVerdict = "take" | "tree" | "pass";
@@ -66,8 +70,8 @@ const ARROW_KEYS = /^<(?:S-)?Arrow/;
 const WINDOW_KEYS = /^<(?:[CM]S?-w|[CM]-q|A-F4|[AM]-Tab)>$/;
 const EVENTS = ["mouseup", "input", "blur"] as const;
 const G_KEYS = /^[geE]$/;
-// Keys that vim claims although the compose keys bind them. `e` and `s` have Ctrl+E and Ctrl+S for the same jobs, and `,` is the reverse find, so the compose `,` prefix works in the compose normal mode only. The other prefixes, `g` apart, stay the compose keys'.
-const VIM_OVER_COMPOSE = /^[es,]$/;
+// Keys that vim claims although the compose keys bind them. `e` and `s` have Ctrl+E and Ctrl+S for the same jobs, and `,` is the reverse find, so the compose `,` prefix works in the compose normal mode only. The other prefixes, `g` apart, stay the compose keys'. Ctrl+V pastes while typing, whatever the compose keys bind it to.
+const VIM_OVER_COMPOSE = /^(?:[es,]|<C-v>)$/;
 const ARROWS: Record<string, string> = { "<ArrowLeft>": "h", "<ArrowRight>": "l", "<ArrowUp>": "k", "<ArrowDown>": "j" };
 const PUT_KEYS = /^[pP.]$/;
 // The registers that only the session holds, so nothing has to be read for them.
@@ -75,7 +79,7 @@ const OWN_REGISTER = /[\d-]/;
 
 type Phase = "normal" | "insert";
 type Part = "vim_visual" | "vim_visual_line" | "vim_visual_block" | "vim_replace" | undefined;
-const PART_LABELS: Record<NonNullable<Part>, VimLabel> = { vim_visual: VISUAL, vim_visual_line: VISUAL_LINE, vim_visual_block: VISUAL, vim_replace: INSERT };
+const PART_LABELS: Record<NonNullable<Part>, VimLabel> = { vim_visual: VISUAL, vim_visual_line: VISUAL_LINE, vim_visual_block: VISUAL_BLOCK, vim_replace: INSERT };
 
 interface Entry {
     session: ReturnType<typeof create_session<Element>>;
@@ -93,6 +97,8 @@ interface Entry {
     field: unknown;
     /** The text of the box while a visual mode shows it, so a change from outside is seen. */
     seen: string | undefined;
+    /** The block operations, once the first block key has loaded them. */
+    block: FieldVimBlock.FieldBlock | undefined;
     /** The event targets this entry listens on (the window of the fields and the document of the body), with the one listener. */
     watched: Map<FieldBox["events"], (event: Event) => void>;
 }
@@ -160,7 +166,7 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
 
     function create_entry(window: Window): Entry {
         const field = () => window.document.activeElement;
-        const entry: Entry = { session: undefined as never, phase: "normal", part: undefined, reading: null, held: [], quote: null, active: true, field: null, seen: undefined, watched: new Map() };
+        const entry: Entry = { session: undefined as never, phase: "normal", part: undefined, reading: null, held: [], quote: null, active: true, field: null, seen: undefined, block: undefined, watched: new Map() };
         entry.session = create_session<Element>({
             focused: field,
             as_box: (element) => adapt(window, element)?.box,
@@ -180,9 +186,16 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
                 entry.part = part;
                 if (entry.active) host.set_label(window, label_of(entry));
             },
-            // A compose field has no block mode, so Ctrl-V stays the paste of Thunderbird and `<` and `>` in a visual mode refuse.
-            block: () => undefined,
-            load_block: () => Promise.resolve({ ok: false, message: "Not available in a compose field" }),
+            block: () => entry.block,
+            load_block: () => {
+                try {
+                    entry.block ??= ChromeUtils.importESModule(new URL("fieldvim_block.sys.mjs", import.meta.url).href).create_field_block(() => takes_markup(adapt(window, field())?.box));
+                    return undefined;
+                } catch (error) {
+                    console.warn("desertbird: vim block", error);
+                    return Promise.resolve({ ok: false, message: "Visual block mode did not load" });
+                }
+            },
             indent: () => ({ width: 2, expand: true }),
             hold_keys: (until) => hold(window, entry, until),
             drop_held: () => {},
@@ -207,7 +220,10 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
                     }
                 }
             },
-            exec: (command, text) => adapt(window, field())?.exec(command, text) ?? false,
+            exec: (command, text) => {
+                const found = adapt(window, field());
+                return !!found && (entry.block?.land_put(found, text) ?? found.exec(command, text));
+            },
         });
         return entry;
     }
@@ -221,7 +237,7 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
     // The key of a vim mode that is not in insert. The session reads a key while a command is half typed, or in visual and Replace mode. With nothing half typed the key is a command of the compose keys (a bound key that vim does not claim) or of the engine.
     function normal_key(window: Window, entry: Entry, token: string, bound: boolean, prefix: readonly string[]): VimVerdict {
         // After a refused change the session drops every plain key until Escape and says so. No key may take another route (a put, a register name, the compose keys) meanwhile.
-        if (!is_chord(token) && entry.session.save().state.blocked) {
+        if ((token === "<C-v>" || !is_chord(token)) && entry.session.save().state.blocked) {
             entry.quote = null;
             entry.session.on_token(token);
             return "take";
@@ -268,7 +284,7 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
         press(window, event, bound, prefix) {
             const entry = entries.get(window);
             if (!entry?.active) return "tree";
-            // Ctrl+[ is Escape in vim. The other chords are Thunderbird's or the compose keys', except Ctrl+R, the redo of vim.
+            // Ctrl+[ is Escape in vim. The other chords are Thunderbird's or the compose keys', except Ctrl+R, the redo of vim, and Ctrl+V, its block mode.
             const typed = event_to_token(event);
             const token = typed === "<C-[>" ? "<Escape>" : typed;
             const field = window.document.activeElement;
@@ -281,7 +297,9 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             if (token === null) return "pass";
             // While a put waits, the keys of vim and of the compose keys wait with it, in order. A key of the field or of Thunderbird would overtake them, and it cannot be run later, so it does nothing. The field that the focus moved to keeps its keys.
             const waits = entry.reading && !moved;
-            const is_own_chord = is_chord(token) && token !== "<C-r>";
+            // The session has no typing phase for Replace mode, and Ctrl+V pastes there too.
+            const is_vim_chord = token === "<C-r>" || (token === "<C-v>" && entry.session.save().state.mode !== "replace");
+            const is_own_chord = is_chord(token) && !is_vim_chord;
             if (waits && !bound && (is_own_chord || NATIVE_KEYS.test(token) || ARROW_KEYS.test(token))) return WINDOW_KEYS.test(token) ? "tree" : "take";
             // Tab in the body is held back as in the compose normal mode: it would type a tab into the draft.
             if (NATIVE_KEYS.test(token)) return found?.body && TAB_KEYS.test(token) ? "tree" : "pass";

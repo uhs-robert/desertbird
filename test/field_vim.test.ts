@@ -83,11 +83,12 @@ test("g reaches the compose keys, then gg, ge and gE are vim's and the other g k
     assert.equal(subject.value, "one two three");
 });
 
-test("Ctrl+E and Ctrl+S and every other chord but Ctrl+R stay with the compose keys and Thunderbird", () => {
+test("Ctrl+E and Ctrl+S and every other chord but Ctrl+R and Ctrl+V stay with the compose keys and Thunderbird", () => {
     const { press } = start_vim();
-    for (const key of ["e", "s", "v", "n", "x"]) assert.equal(press(key, { ctrlKey: true }), "tree", `Ctrl+${key}`);
+    for (const key of ["e", "s", "n", "x"]) assert.equal(press(key, { ctrlKey: true }), "tree", `Ctrl+${key}`);
     assert.equal(press("Enter", { ctrlKey: true }), "tree");
     assert.equal(press("n", { altKey: true }, true), "tree");
+    assert.equal(press("v", { ctrlKey: true, shiftKey: true }), "tree", "Ctrl+Shift+V");
 });
 
 test("Tab, the function keys and the keys that move the caret natively pass to the field", () => {

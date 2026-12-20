@@ -939,6 +939,21 @@ Measured on Betterbird and Thunderbird 153.7.0 ESR in HTML compose, with the sam
 | A delete over two whole paragraphs | Leaves no block behind, so what follows lands as bare text. Deleting down to the first row and then its text keeps the paragraph. |
 | Time of a put of rows with a link each | 20 rows 0.05 s, 50 rows 0.2 s, 100 rows 0.7 to 0.9 s, 200 rows 3.3 to 3.5 s, and `u` about the same (one run each, load 6 to 12). `yG` over 5,000 plain rows 44 ms. |
 
+### Drawing a block
+
+Measured on Betterbird and Thunderbird 153.7.0 ESR in HTML compose, over a body of 2,300 rows with a link each. The highlight is `CSS.highlights` of the body's own window, with the rule in a user sheet.
+
+| Question | Result |
+| --- | --- |
+| What the drawing leaves in the document | Nothing. A `MutationObserver` sees no record, and neither a saved draft nor a mail sent with Send Later while a block shows holds a trace of it. |
+| A delete of 2,200 rows after 2,000 highlighted rows, with the highlight cleared just before (Betterbird, the editing command alone, three runs) | 11 to 12 ms with no range, 11 to 15 ms with a `StaticRange` for each row or for the 90 rows near the view, 17 to 18 ms with 90 live ranges, 109 to 113 ms with a live range for each row. An earlier run with live ranges took 3 to 8 s. |
+| `dG` over 2,200 rows with real keys, right after a block over as many rows (median of eight pairs, with and without a block in turn) | 117 ms after a block and 134 ms without on Betterbird, 117 ms and 126 ms on Thunderbird. |
+| A motion key in a block over 2,200 rows | 2 ms at the median, 14 ms at most. |
+| A block `d` over 500 rows, and its `u` | 0.2 s, and 5.6 s in a body of 500 rows or 26 to 27 s in one of 2,300. `>` over the same rows in line visual mode: 0.1 to 0.2 s, and 5.2 s or 26 to 27 s. |
+| `insertText` over the whole last line of a plain-text body with no line break after it | The text joins the line above. With a line below it, it does not. |
+
+The times with real keys are the synchronous time of the key handler. They were taken only while the whole machine, the app included, used at most 3 of its 10 cores, and samples with more were dropped.
+
 ### Keypress time in a long reply
 
 A reply to a message of 5,000 lines (a quote of 5,000 lines), measured in the app by timing `press` of the module around one key (a temporary `console.warn`, not shipped).

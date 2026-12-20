@@ -60,8 +60,12 @@ const COMPOSEWIN_MAX_BYTES = 7168;
 const COMPOSEWIN_CEILING_BYTES = 9216;
 
 // `experiment/fieldvim.sys.mjs`, vim editing in the text fields of a compose window, which `composewin.js` loads on the first key that starts vim mode. See docs/design.md, "Field vim bundle".
-const FIELDVIM_MAX_BYTES = 67072;
+const FIELDVIM_MAX_BYTES = 67584;
 const FIELDVIM_CEILING_BYTES = 86016;
+
+// `experiment/fieldvim_block.sys.mjs`, visual block mode for that module, which loads it on the first block key. See docs/design.md, "Field vim block bundle".
+const FIELDVIM_BLOCK_MAX_BYTES = 11264;
+const FIELDVIM_BLOCK_CEILING_BYTES = 17408;
 
 // `experiment/menukeys.js`, the keys that move an open native menu, hooked into every window at startup. See docs/design.md, "Menu keys bundle".
 const MENUKEYS_MAX_BYTES = 3072;
@@ -163,13 +167,14 @@ const plain_export_entry = (parent) => ({
     sourcefile: `src/chrome/${parent.name}_entry.ts`,
 });
 
-// The ES modules the chrome loads by URL: the actor halves and their hint module, the compose window's vim module, which the actor system finds by class name, and the shared key matcher. They build with no IIFE and no footer.
+// The ES modules the chrome loads by URL: the actor halves, which the actor system finds by class name, and their hint module, the compose window's vim module and its block mode, and the shared key matcher. They build with no IIFE and no footer.
 const ACTORS = [
     { name: "page_actor_child", entry: "src/chrome/page_actor_child.ts", max_bytes: ACTOR_CHILD_MAX_BYTES },
     { name: "page_actor_parent", entry: "src/chrome/page_actor_parent.ts", max_bytes: ACTOR_PARENT_MAX_BYTES },
     { name: "page_hints_child", entry: "src/chrome/page_hints_child.ts", max_bytes: ACTOR_HINTS_MAX_BYTES },
     { name: "context_actor_child", entry: "src/chrome/context_actor_child.ts", max_bytes: CONTEXT_ACTOR_MAX_BYTES },
     { name: "fieldvim", entry: "src/chrome/field_vim.ts", max_bytes: FIELDVIM_MAX_BYTES },
+    { name: "fieldvim_block", entry: "src/chrome/field_vim_block.ts", max_bytes: FIELDVIM_BLOCK_MAX_BYTES },
     { name: "key_matcher", entry: "src/shared/key_matcher.ts", max_bytes: KEY_MATCHER_MAX_BYTES },
 ];
 
