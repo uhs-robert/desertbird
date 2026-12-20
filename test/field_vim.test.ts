@@ -268,6 +268,17 @@ test("a command that cannot run says why in the status text, which clears itself
     assert.equal(status(), "");
 });
 
+test("a repeated status message stays up for its full time after the first timer fires", () => {
+    const { type, status, compose } = start_vim("text");
+    type("u");
+    type("u");
+    assert.equal(compose.timers.length, 2);
+    compose.timers.shift()!();
+    assert.match(status(), /Nothing to undo/);
+    compose.timers.shift()!();
+    assert.equal(status(), "");
+});
+
 test("entering vim again starts a fresh session, and the typed text of the first one is not repeated", async () => {
     const { type, vim, window, subject } = start_vim("abc", 0);
     type("d");
