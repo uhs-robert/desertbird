@@ -643,7 +643,7 @@ test("native keys and shortcuts do nothing while a put waits, and work again how
             const before = a.fields.subject.value;
             await put_while(a, () => {
                 for (const [key, modifiers] of NATIVE) assert.ok(taken(a.press(key, modifiers)), key);
-                for (const [key, modifiers] of [["w", { ctrlKey: true }], ["q", { ctrlKey: true }], ["F4", { altKey: true }], ["Control", { ctrlKey: true }]] as const) assert.ok(passed(a.press(key, modifiers)), key);
+                for (const [key, modifiers] of [["w", { ctrlKey: true }], ["w", { ctrlKey: true, shiftKey: true }], ["w", { metaKey: true, shiftKey: true }], ["q", { ctrlKey: true }], ["F4", { altKey: true }], ["Control", { ctrlKey: true }]] as const) assert.ok(passed(a.press(key, modifiers)), key);
                 assert.ok(passed(b.press("Home")));
                 assert.ok(passed(b.press("z", { ctrlKey: true })));
             }, text);

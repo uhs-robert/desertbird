@@ -118,8 +118,8 @@ function elements_in_row(box: BodyBox, start: number, text: string): Element[] {
 
 const marks_in = (elements: Element[]): number => elements.filter((element) => element.matches("a[href],img")).length;
 
-// A picture that the text of the body does not show.
-const BACKGROUNDS = "[background],[style*='url(']";
+// A picture that the text of the body does not show. A style attribute keeps the text its author wrote, so the name of the function can have capitals or an escape in it (`\75rl(`), and `image-set()` takes a bare string.
+const BACKGROUNDS = "[background],[style*='url(' i],[style*='image-set(' i],[style*='\\\\']";
 
 // True for an image that was never loaded, because the window blocks it, and for any background picture, video or sound, which do not tell. A paste lets the window load what it brings, and that would tell the sender that the mail was read.
 const is_blocked = (element: Element): boolean => element.matches(`video,audio,${BACKGROUNDS}`) || (element as { getRequest?: (type: number) => unknown } & Element).getRequest?.(0) === null;
