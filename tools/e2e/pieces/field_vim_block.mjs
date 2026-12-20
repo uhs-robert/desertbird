@@ -1,4 +1,4 @@
-// Visual block mode of vim editing in a compose window. `field_vim_block` replies in HTML compose: `ctrl_v` presses a real Ctrl+V in the subject, the To field and the body in each mode, `edits` runs the block keys over rows with a link, a quote, a list and an image, and `looks` takes the shots of the drawing and checks the saved draft and the sent mail. `field_vim_block_txt` does the same for what differs in plain text.
+// Visual block mode of vim editing in a compose window. `field_vim_block` replies in HTML compose: `ctrl_v` presses a real Ctrl+V in the subject, the To field and the body in each mode, `edits` runs the block keys over rows with a link, a quote, a list and an image, `states` checks what must survive a Ctrl+B, a refused put and a slow clipboard, and `looks` takes the shots of the drawing and checks the saved draft and the sent mail. `field_vim_block_txt` does the same for what differs in plain text.
 
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -299,6 +299,63 @@ async function run_looks(instance, ctx, { is_plain }) {
   check(app, kind, "the app survived", instance.exited() === null);
 }
 
+// The top of the body, where the first rows of a block show and its last row does not.
+const TOP_ROWS_REGION = "30,250 300x50";
+
+// What the keys and the editor leave of a block that Ctrl+B changes, of the caret after a refused put, and of a Ctrl+V typed while a slow program holds the clipboard.
+async function run_states(instance, ctx) {
+  const { app, kind, check, close_compose, hud_pixels } = ctx;
+  const shoot = shooter(instance, ctx);
+  const { html_now, html_becomes, show_rows } = rich_helpers(instance, ctx);
+  const { html: clean } = await start(instance, ctx);
+  const top_rows = (name) => hud_pixels(instance, `${app}_${kind}_${name}`, TOP_ROWS_REGION);
+
+  await show_rows(clean, Array.from({ length: 8 }, () => "<p>abcdef</p>").join(""));
+  await press_keys(instance, "gg0^7jl");
+  await sleep(400);
+  const drawn = await top_rows("drawn");
+  await instance.press(CTRL("b"));
+  const marked = await html_becomes("take the bold", (html) => /<b>ab<\/b>/.test(html));
+  await sleep(400);
+  await shoot("bold", "a block of two columns over eight rows after Ctrl+B: the last row is bold, and every row is still drawn");
+  check(app, kind, "Ctrl+B over a block makes the row of the caret bold", /<b>ab<\/b>/.test(marked), start_of(marked).slice(0, 300));
+  const after_bold = await top_rows("after_bold");
+  await press_keys(instance, "d");
+  const cut = await html_becomes("lose the columns", (html) => first_rows(html, 8).every((row) => row === "cdef"));
+  check(app, kind, "the block goes on after Ctrl+B, so d takes its columns from every row", first_rows(cut, 8).every((row) => row === "cdef"), start_of(cut).slice(0, 300));
+  await show_rows(clean, Array.from({ length: 8 }, () => "<p>abcdef</p>").join(""));
+  await press_keys(instance, "gg0^7jl!");
+  await sleep(400);
+  check(app, kind, "the other rows of a block are still drawn after Ctrl+B", after_bold === drawn && (await top_rows("undrawn")) !== drawn);
+
+  // The last row of the body is the signature. The x shows where the caret is.
+  const SIGNATURE = "E2E signature line";
+  const last_row = (html) => html_shape(html).text.findLast((row) => row.trim());
+  for (const [keys, column] of [["G0lllp", 3], ["G0lllP", 3], ["G0lllvhhp", 1], ["G0l^llp", 3]]) {
+    const before = await show_rows(clean, PLAIN_ROWS);
+    await press_keys(instance, `gg0^jjly${keys}`);
+    await sleep(500);
+    const kept = (await html_now()) === before;
+    await press_keys(instance, "x");
+    const wanted = SIGNATURE.slice(0, column) + SIGNATURE.slice(column + 1);
+    const after = await html_becomes("lose one character", (html) => last_row(html) === wanted);
+    check(app, kind, `a refused block put (${keys}) leaves the caret at column ${column}`, kept && last_row(after) === wanted, JSON.stringify(last_row(after)));
+  }
+
+  await show_rows(clean, PLAIN_ROWS);
+  await press_keys(instance, "gg0");
+  const text = "link";
+  await instance.clipboard.offer({ "text/plain;charset=utf-8": text, UTF8_STRING: text, "text/plain": text }, { delay_ms: 700 });
+  await instance.press(['"+Pi', ...CTRL_V, "x"]);
+  await html_becomes("take the put and the x", (html) => first_rows(html, 1)[0].includes("x"));
+  await sleep(500);
+  const typed = first_rows(await html_now(), 3);
+  check(app, kind, "Ctrl+V typed after an i while the clipboard is read types no letter, and the x after it goes in", JSON.stringify(typed) === JSON.stringify(["linxkabcdef", "ghijkl", "mnopqr"]), JSON.stringify(typed));
+  await press_keys(instance, "!");
+  await close_compose(instance);
+  check(app, kind, "the app survived", instance.exited() === null);
+}
+
 // The puts that differ in plain text: rows that a block put adds go in.
 async function run_plain(instance, ctx) {
   const { app, kind, check, close_compose, wait_for_state } = ctx;
@@ -339,6 +396,7 @@ const PLAIN = { kind: "field_vim_block_txt", profile_kind: "field_vim_body_txt",
 export const pieces = [
   { ...HTML, section: "ctrl_v", run: run_ctrl_v },
   { ...HTML, section: "edits", run: run_edits },
+  { ...HTML, section: "states", run: run_states },
   { ...HTML, section: "looks", run: (instance, ctx) => run_looks(instance, ctx, { is_plain: false }) },
   { ...PLAIN, section: "main", run: run_plain },
   { ...PLAIN, section: "looks", run: (instance, ctx) => run_looks(instance, ctx, { is_plain: true }) },
