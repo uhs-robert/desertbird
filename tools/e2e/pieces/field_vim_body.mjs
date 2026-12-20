@@ -2,7 +2,7 @@
 
 import http from "node:http";
 import { LONG_PIECE_DEADLINE_S } from "../registry.mjs";
-import { sleep, compose_opens, compose_tab, mail_window_ready, selects_inbox_s2 } from "../predicates.mjs";
+import { CTRL, sleep, compose_opens, compose_tab, mail_window_ready, selects_inbox_s2 } from "../predicates.mjs";
 import { compare_draft, draft_view, html_shape } from "./_field_vim_draft.mjs";
 import { HOSTILE_MESSAGE_ID } from "../reading_fixture.mjs";
 
@@ -357,6 +357,78 @@ const RICH_PUTS = [
   // The rows of the reply follow: its attribution and two quoted lines. The put is after the last of them.
   ["a put after the last quoted line stays in the quote", "link", "ggyyjjjjp", 1, all(holds("blockquote", 1), holds("a", 2), html_has(/<blockquote[^>]*>(?:(?!<\/blockquote>)[\s\S])*Second line of inbox-s2\.(?:(?!<\/blockquote>)[\s\S])*<a href="https:\/\/example\.org\/a">/g, 1)), 0],
 ];
+const lines_of = (body) => (body ?? "").replace(/\r/g, "").split("\n").map((row) => row.trimEnd());
+const SIGNATURE = "E2E signature line";
+
+// Changing the whole last row of a body with VU and Vr-: the text, then u, then Ctrl+R. The editor takes the break above such a row along when its text is typed over, so the row joined the one above or lost a blank row.
+async function run_field_vim_last_row(instance, ctx, { escape_enters }) {
+  const { app, kind, check, close_compose } = ctx;
+  const { state } = await open_reply(instance, ctx);
+  const clean = compose_tab(state).html;
+  const { html_now, html_becomes, show_rows } = rich_helpers(instance, ctx);
+  const { body_now, press_all } = helpers(instance, ctx);
+  const is_plain = compose_tab(state).is_plain !== false;
+  await instance.press(ESCAPE);
+  await sleep(500);
+  if (!escape_enters) {
+    await instance.press(ALT_N);
+    await sleep(500);
+  }
+  const rows_become = async (what, rows) => {
+    for (let waited = 0; waited < 5000; waited += 250) {
+      if (JSON.stringify(lines_of(await body_now()).slice(-rows.length)) === JSON.stringify(rows)) return true;
+      await sleep(250);
+    }
+    return false;
+  };
+  const cases = [["a signature's last line", undefined, ["--", SIGNATURE], ["--", SIGNATURE.toUpperCase()], ["--", "-".repeat(SIGNATURE.length)]], ["a last line with no break after it", ["one", "two"], ["one", "two"], ["one", "TWO"], ["one", "---"]], ["a last line with a blank line above it", ["one", "", "two"], ["one", "", "two"], ["one", "", "TWO"], ["one", "", "---"]]];
+  for (const [name, fill, original, upper, dashes] of cases) {
+    if (fill) {
+      if (is_plain) {
+        await press_all(["g", "g", "d", "G", "i"]);
+        for (const [nth, row] of fill.entries()) {
+          if (nth) await instance.press(["-k", "Return"]);
+          if (row) await instance.press([row]);
+        }
+        await instance.press(ESCAPE);
+        await sleep(400);
+      } else await show_rows(clean.replace(/(<body[^>]*>)[\s\S]*(<\/body>)/i, "$1$2"), fill.join("<br>"));
+    }
+    for (const [keys, wanted] of [[["V", "U"], upper], [["V", "r", "-"], dashes]]) {
+      for (const key of ["G", ...keys]) await instance.press(key === "-" ? ["-k", "minus"] : [key]);
+      await sleep(300);
+      check(app, kind, `${name}: ${keys.join("")} changes it and nothing else`, await rows_become("changed", wanted), JSON.stringify(lines_of(await body_now()).slice(-wanted.length - 1)));
+      await press_all(["u"]);
+      check(app, kind, `${name}: u after ${keys.join("")} brings the text back`, await rows_become("restored", original), JSON.stringify(lines_of(await body_now()).slice(-original.length - 1)));
+      await instance.press(CTRL("r"));
+      check(app, kind, `${name}: Ctrl+R after that u brings the change back`, await rows_become("redone", wanted), JSON.stringify(lines_of(await body_now()).slice(-wanted.length - 1)));
+      await press_all(["u"]);
+      await rows_become("restored", original);
+    }
+  }
+  if (escape_enters) {
+    // A join of 1,000 rows that each hold a link is given up as too large and taken back. The editor still holds that join as a step to redo, and Ctrl+R must not land it, also after the focus went to another field and came back.
+    const empty = clean.replace(/(<body[^>]*>)[\s\S]*(<\/body>)/i, "$1$2");
+    await show_rows(empty, Array.from({ length: 1000 }, (_, row) => `row ${row} ${LINKED}`).join("<br>"));
+    await press_all(["g", "g", "x"]);
+    const typed = await html_becomes("lose the first letter", (html) => !html.includes("row 0 ") && html.includes("ow 0 "));
+    await press_all(["V", "G", "J"]);
+    await sleep(4000);
+    check(app, kind, "J over 1,000 rows with a link each is refused and leaves the body as it was", (await html_now()) === typed);
+    for (const key of ["s", "m"]) {
+      await instance.press(["g"]);
+      await instance.press([key]);
+      await sleep(700);
+      await instance.press(ESCAPE);
+      await sleep(400);
+    }
+    await instance.press(CTRL("r"));
+    await sleep(1500);
+    check(app, kind, "Ctrl+R after that refusal, the subject and back lands nothing", (await html_now()) === typed);
+  }
+  await close_compose(instance);
+  check(app, kind, "the app survived", instance.exited() === null);
+}
 // A web server on this machine that counts what is asked of it and answers each request with a small image.
 export async function count_requests() {
   let requests = 0;
@@ -547,6 +619,8 @@ async function run_field_vim_rich_remote(instance, ctx) {
 }
 
 export const pieces = [
+  { kind: "field_vim_body_txt", section: "last_row", deadline_s: LONG_PIECE_DEADLINE_S, run: (instance, ctx) => run_field_vim_last_row(instance, ctx, { escape_enters: false }) },
+  { kind: "field_vim_body_html", section: "last_row", seeds: { desertbird_settings: { vim_on_escape: true } }, deadline_s: LONG_PIECE_DEADLINE_S, run: (instance, ctx) => run_field_vim_last_row(instance, ctx, { escape_enters: true }) },
   { kind: "field_vim_body_txt", section: "main", deadline_s: LONG_PIECE_DEADLINE_S, run: (instance, ctx) => run_field_vim_body(instance, ctx, { escape_enters: false }) },
   { kind: "field_vim_body_html", section: "main", seeds: { desertbird_settings: { vim_on_escape: true } }, deadline_s: LONG_PIECE_DEADLINE_S, run: (instance, ctx) => run_field_vim_body(instance, ctx, { escape_enters: true }) },
   { kind: "field_vim_long_txt", section: "main", deadline_s: LONG_PIECE_DEADLINE_S, run: (instance, ctx) => run_field_vim_long(instance, ctx) },
