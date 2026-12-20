@@ -323,11 +323,14 @@ async function run_clipboard_allowed(instance, ctx) {
     return server.requests() > asked;
   };
   try {
-    // A row with a background picture that its window blocks, for a plain put into the allowed replies.
+    // Rows with a background picture that their window blocks, each in a register of its own, for a plain put into the allowed replies.
     const blocked = await start(instance, ctx);
-    await show_rows(blocked, `<p>tinted <span style="background-image: url(${server.url}/tint.png)">row</span></p>`);
-    await type_all('gg"ayy');
-    await sleep(400);
+    const TINTS = [["a", "url()", (tint) => `url(${tint})`], ["b", "URL()", (tint) => `URL(${tint})`], ["c", "image-set() of a string", (tint) => `image-set('${tint}' 1x)`], ["d", "an escaped url()", (tint) => `\\75rl(${tint})`]];
+    await show_rows(blocked, TINTS.map(([register, , image]) => `<p>tinted <span style="background-image: ${image(`${server.url}/tint_${register}.png`)}">row ${register}</span></p>`).join(""));
+    for (const [nth, [register]] of TINTS.entries()) {
+      await type_all(`gg${"j".repeat(nth)}"${register}yy`);
+      await sleep(300);
+    }
     await close_compose(instance);
     // The bar over a mail with blocked pictures has a menu: its first item allows the message, its last one the sender.
     for (const [allowed, to_item] of [["message", "Down"], ["sender", "Up"]]) {
@@ -363,12 +366,14 @@ async function run_clipboard_allowed(instance, ctx) {
         const restored = await html_becomes("come back", (now) => now === before);
         check(app, kind, `${name}, with the ${allowed} allowed: the put, typing, the save and u ask for nothing and keep the text`, server.requests() === asked && !after.includes("track.png") && html_shape(after).text.join(" ").includes("pic") && restored === before, `${server.requests() - asked} requests | ${start_of(after).slice(0, 300)}`);
       }
-      const before_tint = await show_rows(clean, ROWS);
-      asked = server.requests();
-      await type_all('gg"ap');
-      const tinted = await html_becomes("take the row", (now) => now !== before_tint);
-      await sleep(700);
-      check(app, kind, `a plain put of a row whose background picture was blocked asks for nothing, with the ${allowed} allowed`, html_shape(tinted).text.includes("tinted row") && server.requests() === asked, `${server.requests() - asked} requests | ${start_of(tinted).slice(0, 300)}`);
+      for (const [register, image] of TINTS) {
+        const before_tint = await show_rows(clean, ROWS);
+        asked = server.requests();
+        await type_all(`gg"${register}p`);
+        const tinted = await html_becomes("take the row", (now) => now !== before_tint);
+        await sleep(700);
+        check(app, kind, `a plain put of a row whose background picture (${image}) was blocked asks for nothing, with the ${allowed} allowed`, html_shape(tinted).text.includes(`tinted row ${register}`) && server.requests() === asked, `${server.requests() - asked} requests | ${start_of(tinted).slice(0, 300)}`);
+      }
       // A row with a picture is copied whole only while the window holds the picture loaded.
       const rows = html_shape(await html_now()).text.findIndex((line) => line.startsWith("own"));
       await type_all(`gg${"j".repeat(rows)}yyp`);

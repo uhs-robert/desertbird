@@ -230,6 +230,9 @@ test("a range with an image that the window blocks goes out as text only", async
 
 for (const [where, row] of [
     ["in the row", `<p>a <span style="background: url(https://example.org/track.png)">b</span> ${LINK}</p>`],
+    ["named in capitals", `<p>a <span style="background: URL(https://example.org/track.png)">b</span> ${LINK}</p>`],
+    ["of an image set", `<p>a <span style="background-image: Image-Set('https://example.org/track.png' 1x)">b</span> ${LINK}</p>`],
+    ["named with an escape", `<p>a <span style="background: \\75rl(https://example.org/track.png)">b</span> ${LINK}</p>`],
     ["on its block", `<p style="background-image: url(https://example.org/track.png)">a b ${LINK}</p>`],
     ["on a table around it", `<table background="https://example.org/track.png"><tbody><tr><td>a b ${LINK}</td></tr></tbody></table>`],
 ] as const) {

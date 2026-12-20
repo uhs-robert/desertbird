@@ -63,7 +63,7 @@ const NATIVE_KEYS = /^<(?:S-)?(?:Tab|F\d+|Home|End|PageUp|PageDown)>$/;
 const TAB_KEYS = /^<(?:S-)?Tab>$/;
 const ARROW_KEYS = /^<(?:S-)?Arrow/;
 // What a put that waits must never block: close, quit and the window switch.
-const WINDOW_KEYS = /^<(?:[CM]-[qw]|A-F4|[AM]-Tab)>$/;
+const WINDOW_KEYS = /^<(?:[CM]S?-w|[CM]-q|A-F4|[AM]-Tab)>$/;
 const EVENTS = ["mouseup", "input", "blur"] as const;
 const G_KEYS = /^[geE]$/;
 // Keys that vim claims although the compose keys bind them. `e` and `s` have Ctrl+E and Ctrl+S for the same jobs, and `,` is the reverse find, so the compose `,` prefix works in the compose normal mode only. The other prefixes, `g` apart, stay the compose keys'.
