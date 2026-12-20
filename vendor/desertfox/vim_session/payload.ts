@@ -13,8 +13,8 @@ export type Captured = { payload?: unknown; notice?: string };
 export type Step = <Result>(edit: () => Result) => Result;
 
 export type PayloadHooks = {
-  // Runs before the edit of a yank or delete lands. `appends_to` is the register an uppercase name adds to. That write keeps no payload, so the hook has only the notice to give.
-  capture?: (box: TextBox, taken: Taken, appends_to: Register | undefined) => Captured | undefined;
+  // Runs before the edit of a yank or delete lands. `appends_to` is the register an uppercase name adds to. That write keeps no payload, so the hook has only the notice to give. `to` names every register the key writes (`+` for the clipboard, the unnamed one `"`, `0` to `9`, `-`, `a` to `z`). A hook that ignores it sees what it saw before.
+  capture?: (box: TextBox, taken: Taken, appends_to: Register | undefined, to: readonly string[]) => Captured | undefined;
   // Puts the payload in place of the text, over the range that is now selected, and answers whether it did. Every edit goes through `step`.
   // The undo walk knows the steps by their text, and cannot see one that changes the structure alone, as Enter in an empty list item does. So make the line breaks with the box's own guarded insert, and a put over the same text in one native edit, all copies of a count included, or answer no before the first edit.
   put?: (box: TextBox, put: Put, step: Step) => boolean;
@@ -55,7 +55,7 @@ export const payload_port =
       const { selectionStart, selectionEnd } = box;
       // Only an append writes another register than the one it took.
       const appends_to = wrote.at(-1)!.register === took_.register ? undefined : state.registers[wrote[0]!.name];
-      const captured = ask(() => hooks.capture!(box, took_, appends_to));
+      const captured = ask(() => hooks.capture!(box, took_, appends_to, wrote.map(({ name }) => name)));
       box.setSelectionRange(selectionStart!, selectionEnd!);
       return captured;
     }

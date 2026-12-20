@@ -3,6 +3,7 @@
 import { apply_edit, vim_key, initial_state, selection_through_break, visual_span } from "../vim_edit/index.ts";
 import type { BlockFill, BlockOps, Edit, Indent, VimResult, VimState, VimView, Register, RegisterWrite } from "../vim_edit/index.ts";
 import { is_chord } from "../keys/token.ts";
+import { storage_name } from "../register_names.ts";
 import type { Outcome } from "../messages/content.ts";
 import { caret_of, land_edit, place_caret, read_box, real_exec, step_left, walk_history } from "./direct_adapter.ts";
 import type { Exec, Landing, TextBox } from "./direct_adapter.ts";
@@ -41,8 +42,8 @@ export type SessionDeps<Field = Element> = {
 const DONE: Outcome = { ok: true };
 // Not an error: the command found nothing to act on, so the keys after it may go on.
 const NO_BOX: Outcome = { ok: true, cancelled: true };
-// The names the engine takes after `"` and the store knows: a letter, the unnamed register and the black hole.
-const ENGINE_REGISTER = /^[a-zA-Z"_]$/;
+// The names the engine takes after `"` and the store knows: a letter, the unnamed register, the black hole and the clipboard.
+const ENGINE_REGISTER = /^[a-zA-Z"_+*]$/;
 // Focus moves and function keys are no part of a half-typed command. They go on to the page.
 const PAGE_KEYS = /^<(?:S-)?(?:Tab|F\d+)>$/;
 // The chords that are keys of the engine, not of the page.
@@ -539,7 +540,7 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
       const change = keys[0] === "." ? state.last_change : undefined;
       const command = change?.keys ?? keys;
       const puts = command.length === 1 && /^[pP]$/.test(command[0]!);
-      return load_then(tokens, register?.toLowerCase() ?? (puts ? (change?.register?.toLowerCase() ?? '"') : undefined), puts);
+      return load_then(tokens, register === undefined ? (puts ? storage_name(change?.register ?? '"') : undefined) : storage_name(register), puts);
     },
     // The sink of the mode: a key after an operator, a text object or a find goes to the engine. With nothing half-typed the keymap reads it.
     on_token: (token: string): "handled" | "pass" => {
@@ -554,7 +555,7 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
       }
       if ((state.parse.typed.length === 0 && state.mode === "normal") || (chord && !ENGINE_CHORDS.test(token) && !(token === "<C-h>" && state.mode === "replace"))) return "pass";
       // Visual mode reads every key itself. A put there reads its register first.
-      const reads = state.mode.startsWith("visual") && !state.parse.wait && /^[pP]$/.test(token) ? (state.parse.register ?? '"').toLowerCase() : undefined;
+      const reads = state.mode.startsWith("visual") && !state.parse.wait && /^[pP]$/.test(token) ? storage_name(state.parse.register ?? '"') : undefined;
       void Promise.resolve(load_then([token], reads, reads !== undefined)).then((outcome) => outcome.ok || deps.show_toast(outcome.message));
       return "handled";
     },
