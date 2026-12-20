@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { write_fixtures } from "../measure/fixtures.mjs";
-import { write_reading_folder } from "./reading_fixture.mjs";
+import { write_hostile_folder, write_reading_folder } from "./reading_fixture.mjs";
 import { SHOTS_USER, shots_inbox_text, shots_receipts_text } from "./shots_fixture.mjs";
 
 const IDENTITY_PREFS = {
@@ -236,6 +236,7 @@ export function build_profile(profile_dir, { kind = "default" } = {}) {
     writeFileSync(join(folder_dir, "Threads"), threads_text());
   }
   write_reading_folder(folder_dir);
+  if (kind === "field_vim_body_html") write_hostile_folder(folder_dir);
   // The bulk folders only slow startup here. The Inbox keeps its collapsed threads.
   if (!scale) for (const entry of readdirSync(folder_dir)) if (/^Bulk\d+$/.test(entry)) rmSync(join(folder_dir, entry));
   if (kind === "shots") {

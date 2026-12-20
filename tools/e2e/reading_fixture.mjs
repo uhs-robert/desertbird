@@ -45,3 +45,11 @@ function entry({ id, subject, html, body }, index) {
 export function write_reading_folder(folder_dir) {
   writeFileSync(join(folder_dir, "Reading"), READING_MESSAGES.map(entry).join(""));
 }
+
+// A stranger's mail with a script, event handlers, a script link and a remote image, for a reply that quotes it. It has a folder of its own, since the checks of the Reading folder step through its messages in order.
+export const HOSTILE_MESSAGE_ID = "hostile@fixture.invalid";
+const HOSTILE_MESSAGE = { id: "hostile", subject: "Hostile", html: true, body: `<html><body><p>remote <img src="http://127.0.0.1:9/track.png" onerror="document.title='ran'" onload="document.title='ran'"> <b onclick="document.title='ran'">bold</b><script>document.title = "ran";</script> end</p><p>script <a href="javascript:document.title='ran'">link</a> end</p></body></html>` };
+
+export function write_hostile_folder(folder_dir) {
+  writeFileSync(join(folder_dir, "Hostile"), entry(HOSTILE_MESSAGE, 0));
+}
