@@ -443,3 +443,42 @@ test("a visual selection scrolls to its moving end, and an edit that sets severa
     }
     assert.ok(body.layout.scrolls.length <= 4, `each key scrolls once at most: ${body.layout.scrolls.length}`);
 });
+
+test("a native undo inside an insert keeps the redo mark of a refused edit, so the second Ctrl+R lands nothing", async () => {
+    const { compose, vim, window, body, press, type, text } = start_in_body("<div>hello world</div>");
+    const run = body.document.execCommand.bind(body.document);
+    let changes_next_edit = false;
+    // The editor takes the next edit over another text, which the session then takes back.
+    (body.document as unknown as { execCommand: typeof run }).execCommand = (command, show_ui, value) => {
+        if (changes_next_edit && command === "delete") {
+            changes_next_edit = false;
+            return run("insertText", show_ui, "ZZ");
+        }
+        return run(command, show_ui, value);
+    };
+    type("A");
+    run("insertText", false, "!");
+    compose.fire("input");
+    press("Escape");
+    await settle();
+    const typed = text();
+    changes_next_edit = true;
+    type("x");
+    await settle();
+    assert.equal(text(), typed, "the changed edit was taken back");
+    type("i");
+    run("undo");
+    const input = new body.window.Event("input") as Event & { inputType?: string };
+    input.inputType = "historyUndo";
+    body.window.dispatchEvent(input);
+    press("Escape");
+    await settle();
+    const redo = () => vim.press(window, { ...event("r"), ctrlKey: true }, false, []);
+    redo();
+    await settle();
+    const redone = text();
+    redo();
+    await settle();
+    assert.equal(text(), redone, "the second Ctrl+R lands nothing");
+    assert.ok(!text().includes("ZZ"), text());
+});

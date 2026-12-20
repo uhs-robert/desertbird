@@ -359,6 +359,8 @@ const RICH_PUTS = [
 ];
 const lines_of = (body) => (body ?? "").replace(/\r/g, "").split("\n").map((row) => row.trimEnd());
 const SIGNATURE = "E2E signature line";
+// The left of the status bar of the compose window, where its status text shows.
+const STATUS_REGION = "214,696 360x22";
 
 // Changing the whole last row of a body with VU and Vr-: the text, then u, then Ctrl+R. The editor takes the break above such a row along when its text is typed over, so the row joined the one above or lost a blank row.
 async function run_field_vim_last_row(instance, ctx, { escape_enters }) {
@@ -412,8 +414,10 @@ async function run_field_vim_last_row(instance, ctx, { escape_enters }) {
     await show_rows(empty, Array.from({ length: 1000 }, (_, row) => `row ${row} ${LINKED}`).join("<br>"));
     await press_all(["g", "g", "x"]);
     const typed = await html_becomes("lose the first letter", (html) => !html.includes("row 0 ") && html.includes("ow 0 "));
+    const status_before = await ctx.hud_pixels(instance, `${app}_${kind}_status_before`, STATUS_REGION);
     await press_all(["V", "G", "J"]);
-    await sleep(4000);
+    const status = await ctx.wait_pixels(instance, "the status text to say that the join is too large", `${app}_${kind}_status_refused`, STATUS_REGION, (hash) => hash !== status_before, { timeout_ms: 15000 });
+    check(app, kind, "the refused join shows its reason in the status text", status !== status_before);
     check(app, kind, "J over 1,000 rows with a link each is refused and leaves the body as it was", (await html_now()) === typed);
     for (const key of ["s", "m"]) {
       await instance.press(["g"]);
