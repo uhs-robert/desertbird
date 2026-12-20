@@ -206,6 +206,20 @@ for (const [first, column] of [["G0vlP", 3], ["G0^jlP", 3], ["G0^jllP", 4]] as c
     });
 }
 
+// The editor's own undo leaves the text it restored selected, and the vim mode is still normal.
+test(". of a refused block put after a native undo selected text leaves the caret at the start of the selection", async () => {
+    const { body, type, status, html } = open(ROWS);
+    await type("^jly");
+    await type("G0vlP");
+    body.select(body.document.body.lastChild!.firstChild!, 3, 5);
+    const before = html();
+    await type(".");
+    assert.equal(status(), "Not enough lines below the cursor for the block");
+    assert.equal(html(), before);
+    const { focusNode, focusOffset, isCollapsed } = body.window.getSelection()!;
+    assert.deepEqual([focusNode!.textContent, focusOffset, isCollapsed], ["mnopqr", 3, true]);
+});
+
 test("a block put that never lands in the body leaves a later put of the same characters alone", async () => {
     for (const plain_text of [false, true]) {
         for (const read_only of [false, true]) {
