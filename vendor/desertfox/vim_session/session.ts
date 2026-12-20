@@ -95,6 +95,7 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
   const land = (target: TextBox, edit: Edit): Landing => {
     const before = target.value;
     const landing = land_edit(target, edit, exec, deps.accept_changed);
+    if (target.value !== before) refused_at.delete(target);
     // A refused edit leaves nothing behind where the editor can change what was asked or land it in steps. A rich box has `writable_`.
     const after = target.value;
     if (!landing.ok && (deps.accept_changed || target.writable_)) {
@@ -277,7 +278,7 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
     landed += began.inputs;
     if (began.moved) {
       lose_history();
-      drop_redo(began.box);
+      drop_redo();
     } else record(began.box, began.before, began.secret);
   }
 
@@ -310,15 +311,14 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
     return true;
   }
 
-  // A new edit empties the redo side of the page. At the text of the refusal the refused edit came after it, as with the repeat of a count, so the mark stays.
-  const drop_redo = (target: TextBox): void => {
+  // A new edit empties the redo side of the page. The mark of a refusal goes where an edit lands or text is typed, not here: the page's own undo changes the text too and leaves its redo side alone.
+  const drop_redo = (): void => {
     redo_groups = [];
-    if (refused_at.get(target) !== target.value) refused_at.delete(target);
   };
 
   // An edit of a Replace run is one undo step, and the edits of one run, up to the key that ends it, are one group.
-  function count_step(target: TextBox): void {
-    drop_redo(target);
+  function count_step(): void {
+    drop_redo();
     groups.push(run_open ? (groups.pop() as number) + 1 : 1);
     run_open = true;
   }
@@ -329,7 +329,7 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
     const after = target.value;
     if (after === before && !idle) return;
     check_history(target, before);
-    drop_redo(target);
+    drop_redo();
     run_open = false;
     groups = [...groups.slice(-19), before === undefined || secret || after === before ? 1 : { before, after, cap: landed + 9, idle }];
     counted(target, secret);
@@ -360,13 +360,14 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
     let changed = false;
     if (edit) {
       const landing = payload?.landing_ ?? land(target, edit);
+      if (payload?.landing_ && target.value !== before) refused_at.delete(target);
       if (!landing.ok) return refuse(landing, target, result, before_key, replay);
       changed = !!landing.changed_;
       // A changed edit moves what follows it, so the engine's caret holds only up to where the texts agree. Typing goes on where the editor put its caret.
       if (changed && (result.insert || state.replace || !target.value.startsWith(apply_edit(before, edit).slice(0, caret)))) caret = caret_of(target);
       if (in_run && target.value !== before) {
         check_history(target, before);
-        count_step(target);
+        count_step();
         counted(target, secret);
       }
     }
@@ -539,8 +540,10 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
       if (insert && (/^(?:Arrow|Home|End|Page)/.test(event.key) || ((event.ctrlKey || event.metaKey) && event.key === "a"))) insert.moved = true;
     },
     // An input event in the page, during an insert of the session: typing, Enter, a paste.
-    count_input: (): void => {
-      if (insert) insert.inputs++;
+    count_input: (event?: Event): void => {
+      if (!insert) return;
+      insert.inputs++;
+      if (!(event as InputEvent | undefined)?.inputType?.startsWith("history")) refused_at.delete(insert.box);
     },
     // A mouse button went up. A selection in the box is the user's, and the next key reads it as visual. In an insert, the click moved the caret.
     mouse_up: (): void =>
