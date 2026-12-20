@@ -1,4 +1,4 @@
-// Vim editing in the message body of a reply, in plain text and in HTML compose. `field_vim_body_txt` leaves `vim_on_escape` off and enters vim with Alt+N. `field_vim_body_html` turns it on and enters with Escape. Both reply to a message, so the body holds the quote, the caret and the signature. The text is read back through `getComposeDetails` (`body` is the plain text, `html` the markup of an HTML compose). `field_vim_long_txt` and `field_vim_long_html` reply to a message of 5,000 lines and check that vim edits it and answers in time. `field_vim_rich_html` yanks, deletes and puts lines with links, images, formatting and list items, and its section `remote` does so in quotes with an image that the window blocks.
+// Vim editing in the message body of a reply, in plain text and in HTML compose. `field_vim_body_txt` leaves `vim_on_escape` off and enters vim with Alt+N. `field_vim_body_html` turns it on and enters with Escape. Both reply to a message, so the body holds the quote, the caret and the signature. The text is read back through `getComposeDetails` (`body` is the plain text, `html` the markup of an HTML compose). `field_vim_body_txt/last_row` and `field_vim_body_html/last_row` change the last line of a body with VU and Vr-, then u and Ctrl+R, and the html one presses Ctrl+R after a refused edit. `field_vim_long_txt` and `field_vim_long_html` reply to a message of 5,000 lines and check that vim edits it and answers in time. `field_vim_rich_html` yanks, deletes and puts lines with links, images, formatting and list items, and its section `remote` does so in quotes with an image that the window blocks.
 
 import http from "node:http";
 import { LONG_PIECE_DEADLINE_S } from "../registry.mjs";
@@ -425,6 +425,9 @@ async function run_field_vim_last_row(instance, ctx, { escape_enters }) {
     await instance.press(CTRL("r"));
     await sleep(1500);
     check(app, kind, "Ctrl+R after that refusal, the subject and back lands nothing", (await html_now()) === typed);
+    // Keys that never reached vim in the body would pass both checks above, so the u must take the x back.
+    await press_all(["u"]);
+    check(app, kind, "u after that refusal takes the x back, so the keys reached vim in the body", (await html_becomes("get the first letter back", (html) => html.includes("row 0 "))).includes("row 0 "));
   }
   await close_compose(instance);
   check(app, kind, "the app survived", instance.exited() === null);

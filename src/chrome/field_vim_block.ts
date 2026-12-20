@@ -109,20 +109,19 @@ function create_painter() {
     return { paint, clear };
 }
 
-/** The block operations of one compose window, whose focused field `focused` answers. `visual_caret` is where the caret of a visual mode stood before the key, which the selection of the box does not tell. In the body of an HTML window a put that adds rows is refused: the editor would type every row of the put again, and their links and images would be lost. */
-export function create_field_block(focused: () => FieldBox | undefined, visual_caret: () => number): FieldBlock {
+/** The block operations of one compose window, whose focused field `focused` answers. `visual_caret` is where the caret of a visual mode stood before the key, which the selection of the box does not tell, and undefined outside a visual mode. In the body of an HTML window a put that adds rows is refused: the editor would type every row of the put again, and their links and images would be lost. */
+export function create_field_block(focused: () => FieldBox | undefined, visual_caret: () => number | undefined): FieldBlock {
     const { paint, clear } = create_painter();
     // The put at hand, when it adds rows to the body. Nothing else may find it: a later edit can insert the same text.
     let put_with_new_rows: { insert: string; caret: number } | undefined;
     // The engine has no refusal with a reason, and one without would lose the register that a visual `p` fills. So the edit goes on, and `land_put` refuses it.
-    const check_rows = <Put extends ReturnType<BlockOps["put_"]>>(text: string, caret: number, put: Put): Put => {
+    const check_rows = <Put extends ReturnType<BlockOps["put_"]>>(text: string, caret: number | undefined, put: Put): Put => {
         const { edit } = put;
         const { box, body } = focused() ?? {};
         // A read-only body never asks for the landing.
         const adds_rows = body && !box!.readOnly && edit && rows_in(edit.insert) > rows_in(text.slice(edit.start, edit.end));
-        // A caret that stands alone is the caret to restore, whatever the ends of the last visual selection say: `.` replays a visual put from a caret, and after a click the ends are stale.
-        const alone = box && box.selectionStart === box.selectionEnd;
-        put_with_new_rows = adds_rows ? { insert: edit.insert, caret: alone ? box.selectionStart! : caret } : undefined;
+        // Outside a visual mode `caret` is undefined and the caret is the start of the box's selection: `.` replays a visual put from there, and after a click or the editor's own undo the ends of the last visual selection are stale.
+        put_with_new_rows = adds_rows ? { insert: edit.insert, caret: caret ?? box!.selectionStart! } : undefined;
         return put;
     };
     return {
@@ -131,7 +130,7 @@ export function create_field_block(focused: () => FieldBox | undefined, visual_c
         operate_(key, context) {
             const done = BLOCK_OPS.operate_(key, context);
             const puts_block = /p/i.test(key) && read_register(context.registers, context.register, undefined)?.block !== undefined;
-            return puts_block ? check_rows(context.text, context.ends.caret, done) : done;
+            return puts_block ? check_rows(context.text, visual_caret() === undefined ? undefined : context.ends.caret, done) : done;
         },
         draw_: (box, ends) => draw_block(box, ends, (rows) => paint(box as unknown as BodyBox, rows)),
         clear_: clear,
