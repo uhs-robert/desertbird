@@ -45,6 +45,13 @@ const remote_copies = (url, name) => [
   ["a table background", "pic end", `<table background="${url}/track.png?table-${name}"><tbody><tr><td>pic end</td></tr></tbody></table>`],
 ];
 
+// Thunderbird's own paste. In vim normal mode Ctrl+V starts block mode.
+async function paste_while_typing(instance) {
+  await instance.press(["i"]);
+  await instance.press(CTRL_V);
+  await instance.press(ESCAPE);
+}
+
 async function start(instance, ctx, { first = true, alt_n = false } = {}) {
   const tab = compose_tab((await open_reply(instance, ctx, { first })).state);
   await instance.press(ESCAPE);
@@ -247,7 +254,7 @@ async function run_clipboard_remote(instance, ctx) {
       if (when === "after") {
         await show_rows(clean, ROWS);
         await instance.clipboard.offer(offered("pasted", "<b>pasted</b>"));
-        await instance.press(CTRL_V);
+        await paste_while_typing(instance);
         await html_becomes("take the paste", (now) => now.includes("pasted"));
       }
       for (const [name, text, html] of remote_copies(url, when)) {
@@ -270,7 +277,7 @@ async function run_clipboard_remote(instance, ctx) {
     await show_rows(clean, ROWS);
     const asked = server.requests();
     await instance.clipboard.offer(offered("pic", `<p>pic <img src="${url}/control.png"></p>`));
-    await instance.press(CTRL_V);
+    await paste_while_typing(instance);
     for (let waited = 0; server.requests() === asked && waited < 5000; waited += 100) await sleep(100);
     check(app, kind, "an ordinary paste of the picture asks for it", server.requests() > asked);
     await close_compose(instance);
@@ -382,7 +389,7 @@ async function run_clipboard_allowed(instance, ctx) {
       await show_rows(clean, ROWS);
       asked = server.requests();
       await instance.clipboard.offer(offered("pic", `<p>pic <img src="${url}/control.png"></p>`));
-      await instance.press(CTRL_V);
+      await paste_while_typing(instance);
       check(app, kind, `an ordinary paste after the puts still loads its picture, with the ${allowed} allowed`, await asks_more(asked));
       await close_compose(instance);
     }

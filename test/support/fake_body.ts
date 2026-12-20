@@ -9,6 +9,8 @@ export interface FakeBody {
     document: Document;
     /** Every editing command the document ran, in order. */
     ran: string[];
+    /** The text that each `insertText` was typed over, in order. */
+    ran_over: string[];
     /** How many times the editor was focused. */
     focused: () => number;
     /** Replaces the document, as a format switch does: the editor element stays, its document and body are new. */
@@ -16,6 +18,9 @@ export interface FakeBody {
     select(node: Node, start: number, end?: number): void;
     /** What the window says about the layout, which jsdom has none of: the height of the view, the rectangle of a range (none by default) and the scrolls asked for, as the vertical distance of each. */
     layout: { view: number; rect: ((range: Range) => { top: number; bottom: number; height: number }) | undefined; scrolls: number[] };
+    /** The highlights drawn over the document by name, and the style sheets added to its window. */
+    highlights: Map<string, { ranges: StaticRange[] }>;
+    sheets: string[];
     /** Runs after each editing command that changed the document, to stand for an editor that lands an edit its own way. */
     after_edit: ((command: string) => void) | undefined;
     /** Stands in for the editor's paste of a held copy. Without it the paste puts the copy in, as one undo step. */
@@ -108,6 +113,7 @@ export function stub_copy_encoder(): { copies: () => number; ranges: Set<Range>;
 export function fake_body(html: string): FakeBody {
     let dom = new JSDOM(`<!doctype html><body>${html}</body>`);
     const ran: string[] = [];
+    const ran_over: string[] = [];
     let focuses = 0;
     const past: string[] = [];
     const future: string[] = [];
@@ -117,6 +123,8 @@ export function fake_body(html: string): FakeBody {
     const compose = { allowRemoteContent: false };
     const shell = { allowImages: true };
     const images_in_paste: boolean[] = [];
+    const highlights: FakeBody["highlights"] = new Map();
+    const sheets: string[] = [];
     const layout: FakeBody["layout"] = { view: 100, rect: undefined, scrolls: [] };
     const BLOCKS = new Set(["DIV", "P", "LI", "PRE", "BLOCKQUOTE", "H1", "H2", "H3", "TD"]);
     const install = (): void => {
@@ -125,6 +133,11 @@ export function fake_body(html: string): FakeBody {
         win.Range.prototype.getBoundingClientRect = function (this: Range) {
             return layout.rect?.(this) ?? { top: 0, bottom: 0, height: 0 };
         };
+        Object.assign(dom.window, {
+            Highlight: class { ranges: StaticRange[]; constructor(...ranges: StaticRange[]) { this.ranges = ranges; } },
+            CSS: { highlights },
+            windowUtils: { USER_SHEET: 1, loadSheetUsingURIString: (uri: string) => void sheets.push(decodeURIComponent(uri)) },
+        });
         win.scrollBy = (_x, y) => void layout.scrolls.push(y);
         Object.defineProperty(dom.window, "innerHeight", { get: () => layout.view, configurable: true });
         const selection = () => dom.window.getSelection()!;
@@ -187,6 +200,7 @@ export function fake_body(html: string): FakeBody {
                 snapshot();
                 const text_before = doc.body.innerHTML;
                 if (command === "insertText") {
+                    ran_over.push(at.toString());
                     delete_range(at);
                     const text = doc.createTextNode(value ?? "");
                     at.insertNode(text);
@@ -280,10 +294,13 @@ export function fake_body(html: string): FakeBody {
             return dom.window.document;
         },
         ran,
+        ran_over,
         compose,
         shell,
         images_in_paste,
         layout,
+        highlights,
+        sheets,
         focused: () => focuses,
         get after_edit() {
             return after_edit;
