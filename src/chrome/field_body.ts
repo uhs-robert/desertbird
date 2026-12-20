@@ -26,8 +26,14 @@ interface BodyEditor {
     pasteTransferable(held: Transferable): void;
 }
 
-/** The box of a body. `editor_` is the HTML editor, or undefined in a plain-text compose window, whose editor would take pasted elements although the message cannot hold them. `range_` is the one range of the box, moved to each place that is looked at: the editor updates every live range for every node it removes, so a range for each of thousands of rows makes their delete take seconds. `element_` is the editor element of the compose window. */
-type BodyBox = RichBox & { exec: Exec; readonly editor_: BodyEditor | undefined; readonly range_: Range; readonly element_: Element };
+interface BodyShell {
+    readonly editor: BodyEditor;
+    /** False refuses every image load of the document, background pictures included, whatever the mail's own rules say. */
+    allowImages: boolean;
+}
+
+/** The box of a body. `editor_` is the HTML editor, or undefined in a plain-text compose window, whose editor would take pasted elements although the message cannot hold them. `shell_` is the docShell of the body. `range_` is the one range of the box, moved to each place that is looked at: the editor updates every live range for every node it removes, so a range for each of thousands of rows makes their delete take seconds. `element_` is the editor element of the compose window. */
+type BodyBox = RichBox & { exec: Exec; readonly editor_: BodyEditor | undefined; readonly shell_: BodyShell; readonly range_: Range; readonly element_: Element };
 
 /** The box over the body `host` of the editor window `win`, which sits in `element_` of the compose window. `focus_editor` gives the editor the focus: the editing commands run on the focused editor only. The text is read again after any mutation, so a text read right after an edit is the editor's own result. */
 export function create_body_box(win: RichWindow, host: HTMLElement, element_: Element, focus_editor: () => void): BodyBox {
@@ -50,10 +56,12 @@ export function create_body_box(win: RichWindow, host: HTMLElement, element_: El
         else if (bottom > win.innerHeight) win.scrollBy(0, bottom - win.innerHeight);
     };
     const PLAIN_TEXT_EDITOR = 1;
-    const { editor } = (win as unknown as { docShell: { editor: BodyEditor } }).docShell;
+    const shell_ = (win as unknown as { docShell: BodyShell }).docShell;
+    const { editor } = shell_;
     // The rich box's getters stay live through the prototype: nothing is copied, so each read is current.
     const box: BodyBox = Object.assign(Object.create(rich) as RichBox, {
         editor_: editor.flags & PLAIN_TEXT_EDITOR ? undefined : editor,
+        shell_,
         range_: range,
         element_,
         setSelectionRange: (start: number, end: number, direction?: string) => {
@@ -78,7 +86,8 @@ const QUOTE = "blockquote[type=cite],[_moz_quote]";
 const STYLED = ":not(br,span:not([style]))";
 // No blank, so the editor never collapses it.
 const GUARD = "\u2060";
-const TEXT_ONLY = { notice: "Only the text was kept" };
+export const TEXT_ONLY = { notice: "Only the text was kept" };
+const LEFT_OUT = { notice: "An embedded item was left out" };
 
 const element_of = (node: Node): Element => (node.nodeType === 3 ? node.parentElement! : (node as Element));
 
@@ -109,8 +118,11 @@ function elements_in_row(box: BodyBox, start: number, text: string): Element[] {
 
 const marks_in = (elements: Element[]): number => elements.filter((element) => element.matches("a[href],img")).length;
 
-// True for an image that was never loaded, because the window blocks it, and for any video or sound, which does not tell. A paste lets the window load what it brings, and that would tell the sender that the mail was read.
-const is_blocked = (element: Element): boolean => element.matches("video,audio") || (element as { getRequest?: (type: number) => unknown } & Element).getRequest?.(0) === null;
+// A picture that the text of the body does not show.
+const BACKGROUNDS = "[background],[style*='url(']";
+
+// True for an image that was never loaded, because the window blocks it, and for any background picture, video or sound, which do not tell. A paste lets the window load what it brings, and that would tell the sender that the mail was read.
+const is_blocked = (element: Element): boolean => element.matches(`video,audio,${BACKGROUNDS}`) || (element as { getRequest?: (type: number) => unknown } & Element).getRequest?.(0) === null;
 
 // The copy of a range as an ordinary copy would put it on the clipboard, and its length. The copy comes from the encoder behind that copy. A plain yank never uses the clipboard itself: it can hold formats that cannot be put back or even seen. The markup goes into the held object as it is and nowhere else, so only the editor's paste ever reads it.
 function copy_of(range: Range): [held: Transferable, length: number] {
@@ -128,23 +140,21 @@ function copy_of(range: Range): [held: Transferable, length: number] {
 // True when the focused box takes formatting: the body of an HTML compose window.
 export const takes_markup = (box: unknown): boolean => !!(box as BodyBox | undefined)?.editor_;
 
-// Runs a put of another program's copy with the remote images of the window off, whatever the window allows. Its paste handler turns them on, so the listener after it turns them off again before the editor puts anything in. The old value comes back after the microtasks of the put, in which Gecko starts an image.
-function without_remote_images<Answer>(element: Element, put: () => Answer): Answer {
-    const compose = (element.ownerDocument.defaultView as unknown as { gMsgCompose: { allowRemoteContent: boolean } }).gMsgCompose;
-    const before = compose.allowRemoteContent;
-    const block = () => void (compose.allowRemoteContent = false);
-    element.addEventListener("paste", block);
+// Runs a put of another program's copy with no image load in the body. `allowRemoteContent` cannot do that: in a reply, Thunderbird lets in what the original mail or its sender may load, whatever the window says. The window's paste handler turns it on, so the put gives its old value back too. Both come back after the microtasks of the put, in which Gecko starts an image.
+function without_images<Answer>({ shell_, element_ }: BodyBox, put: () => Answer): Answer {
+    const compose = (element_.ownerDocument.defaultView as unknown as { gMsgCompose: { allowRemoteContent: boolean } }).gMsgCompose;
+    const { allowRemoteContent } = compose;
+    const { allowImages } = shell_;
+    shell_.allowImages = false;
     try {
         return put();
     } finally {
-        element.removeEventListener("paste", block);
-        block();
-        void Promise.resolve().then(() => void (compose.allowRemoteContent = before));
+        void Promise.resolve().then(() => {
+            compose.allowRemoteContent = allowRemoteContent;
+            shell_.allowImages = allowImages;
+        });
     }
 }
-
-// A picture that the text of the body does not show, so the put has to look for it.
-const BACKGROUNDS = "[background],[style*='url(']";
 
 const hooks: Required<PayloadHooks> = {
     capture(text_box, { start, end, linewise, register }, appends_to, to) {
@@ -169,7 +179,7 @@ const hooks: Required<PayloadHooks> = {
                         is_rich = true;
                         if (elements.some(is_blocked)) {
                             row.text_ = box.writable_(text_);
-                            notice = { notice: "An embedded item was left out" };
+                            notice = LEFT_OUT;
                         } else {
                             if (!appends_to) {
                                 const [held, length] = copy_of(box.range_);
@@ -193,7 +203,9 @@ const hooks: Required<PayloadHooks> = {
             const [from, until] = [box.edge_at_(start)!, box.edge_at_(end)!];
             box.range_.setStart(from.node, from.offset);
             box.range_.setEnd(until.node, until.offset);
-            payload.whole_ = copy_of(box.range_)[0];
+            // The copy can hold the blocks of the rows and what is around them, which the look at each row leaves out.
+            if ([...box.host_.querySelectorAll(BACKGROUNDS)].some((element) => box.range_.intersectsNode(element))) notice = LEFT_OUT;
+            else payload.whole_ = copy_of(box.range_)[0];
         }
         return { payload, ...notice };
     },
@@ -312,6 +324,6 @@ export const body_payloads: Required<PayloadHooks> = {
     ...hooks,
     put: (box, put, step) => {
         const run = () => hooks.put(box, put, step);
-        return (put.register.payload as Payload).foreign_ ? without_remote_images((box as unknown as BodyBox).element_, run) : run();
+        return (put.register.payload as Payload).foreign_ ? without_images(box as unknown as BodyBox, run) : run();
     },
 };

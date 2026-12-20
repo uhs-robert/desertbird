@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { create_field_vim } from "../src/chrome/field_vim.ts";
-import type { VimKeyEvent, VimLabel } from "../src/chrome/field_vim.ts";
+import type { FieldVim, VimKeyEvent, VimLabel } from "../src/chrome/field_vim.ts";
 import { compose_window } from "./support/compose_window.ts";
 
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -13,7 +13,7 @@ const event = (key: string): VimKeyEvent => ({ key, code: "", ctrlKey: false, al
 function start_in_body(html = "<div>hello world</div><div>second line</div>", caret = 0, subject = "subject") {
     const compose = compose_window(1, html);
     const labels: string[] = [];
-    const vim = create_field_vim<never>({ set_label: (_window, label) => labels.push(label === "normal" ? "normal" : (label as VimLabel).name) });
+    const vim: FieldVim<never> = create_field_vim<never>({ set_label: (_window, label) => labels.push(label === "normal" ? "normal" : (label as VimLabel).name), replay: (window, event) => void vim.press(window, event, false, []) });
     const window = compose.window as never;
     Object.assign(compose.fields.subject, { value: subject });
     compose.fields.subject.setSelectionRange(0, 0);

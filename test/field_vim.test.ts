@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { create_field_vim } from "../src/chrome/field_vim.ts";
-import type { VimKeyEvent, VimLabel } from "../src/chrome/field_vim.ts";
+import type { FieldVim, VimKeyEvent, VimLabel } from "../src/chrome/field_vim.ts";
 import { compose_window, fake_input } from "./support/compose_window.ts";
 import type { FakeInput } from "./support/compose_window.ts";
 
@@ -13,7 +13,7 @@ const event = (key: string, modifiers: Partial<VimKeyEvent> = {}): VimKeyEvent =
 function start_vim(text = "hello world", caret = 0) {
     const compose = compose_window(1);
     const labels: string[] = [];
-    const vim = create_field_vim<never>({ set_label: (_window, label) => labels.push(label === "normal" ? "normal" : (label as VimLabel).name) });
+    const vim: FieldVim<never> = create_field_vim<never>({ set_label: (_window, label) => labels.push(label === "normal" ? "normal" : (label as VimLabel).name), replay: (window, event) => void vim.press(window, event, false, []) });
     const window = compose.window as never;
     const subject = compose.fields.subject;
     Object.assign(subject, { value: text });
@@ -406,7 +406,7 @@ test("a half-typed quote of a register name is dropped when the focus moves to a
 });
 
 test("a window with no state answers the compose keys, and exit of an unknown window is harmless", () => {
-    const vim = create_field_vim<never>({ set_label() {} });
+    const vim = create_field_vim<never>({ set_label() {}, replay() {} });
     const compose = compose_window(3);
     assert.equal(vim.press(compose.window as never, event("x"), false, []), "tree");
     vim.exit(compose.window as never);
