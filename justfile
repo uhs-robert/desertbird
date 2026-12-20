@@ -1,3 +1,4 @@
+# List the recipes.
 default:
     @just --list
 
