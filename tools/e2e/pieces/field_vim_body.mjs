@@ -1,5 +1,6 @@
-// Vim editing in the message body of a reply, in plain text and in HTML compose. `field_vim_body_txt` leaves `vim_on_escape` off and enters vim with Alt+N. `field_vim_body_html` turns it on and enters with Escape. Both reply to a message, so the body holds the quote, the caret and the signature. The text is read back through `getComposeDetails` (`body` is the plain text, `html` the markup of an HTML compose). `field_vim_long_txt` and `field_vim_long_html` reply to a message of 5,000 lines and check that vim edits it and answers in time. `field_vim_rich_html` yanks, deletes and puts lines with links, images, formatting and list items.
+// Vim editing in the message body of a reply, in plain text and in HTML compose. `field_vim_body_txt` leaves `vim_on_escape` off and enters vim with Alt+N. `field_vim_body_html` turns it on and enters with Escape. Both reply to a message, so the body holds the quote, the caret and the signature. The text is read back through `getComposeDetails` (`body` is the plain text, `html` the markup of an HTML compose). `field_vim_long_txt` and `field_vim_long_html` reply to a message of 5,000 lines and check that vim edits it and answers in time. `field_vim_rich_html` yanks, deletes and puts lines with links, images, formatting and list items, and its section `remote` does so in quotes with an image that the window blocks.
 
+import http from "node:http";
 import { LONG_PIECE_DEADLINE_S } from "../registry.mjs";
 import { sleep, compose_opens, compose_tab, mail_window_ready, selects_inbox_s2 } from "../predicates.mjs";
 import { compare_draft, draft_view, html_shape } from "./_field_vim_draft.mjs";
@@ -322,6 +323,11 @@ const RICH_ROWS = {
   list: `<ul><li>one ${LINKED}</li><li>two</li></ul><p>tail</p>`,
   bullet: `<p>see ${LINKED} now</p><ul><li>one</li><li><br></li><li>three</li></ul>`,
   same: `<p>${LINKED}</p><p>link</p>`,
+  quoted: `<p>new <b>bold</b> text</p><blockquote type="cite"><p>see ${LINKED}</p><p>${LINKED} starts</p></blockquote>`,
+  nested: `<p>see ${LINKED} now</p><ul><li>one<ul><li>inner</li></ul></li><li>two</li></ul>`,
+  empty_item: "<ul><li>one</li><li><br></li></ul><p>tail</p>",
+  mixed: "<ul><li>one</li></ul><p>plain</p><ul><li>aa</li><li>bb</li></ul>",
+  bold_end: "<p>a <b>bold</b></p><p>plain</p><p>tail</p>",
 };
 const start_of = (html) => (html ?? "").replace(/^[\s\S]*?<body[^>]*>/i, "").replace(/\s+/g, " ");
 const times = (text, pattern) => (text.match(pattern) ?? []).length;
@@ -342,15 +348,30 @@ const RICH_PUTS = [
   ["a list item put outside a list becomes a list of one", "list", "ggyyjjp", 1, all(lines_start("one link", "two", "tail", "one link"), holds("li", 3), holds("ul", 2), holds("a", 2)), 0],
   ["p on an empty bullet adds an item below it", "bullet", "ggyyjjp", 1, all(html_has(/<li><br><\/li>\s*<li>see <a/g, 1), holds("li", 4), holds("a", 2)), 0],
   ["a link over the same plain word", "same", "ggyiwjviwp", 1, all(lines_start("link", "link"), holds("a", 2)), 0],
+  ["a put below a quoted row that ends in a link leaves the link as it is", "quoted", "ggyyjp", 1, all(lines_start("new bold text", "see link", "new bold text", "link starts"), html_has(/<a [^>]*>link<\/a>/g, 2), html_has(/<b\b[^>]*>bold<\/b>/g, 2)), 0],
+  ["a put above a quoted row that starts with a link leaves the link as it is", "quoted", "ggyyjjP", 1, all(lines_start("new bold text", "see link", "new bold text", "link starts"), html_has(/<a [^>]*>link<\/a>/g, 2), html_has(/<b\b[^>]*>bold<\/b>/g, 2)), 0],
+  ["p on an item with a list inside it keeps the link", "nested", "ggyyjp", 1, all(lines_start("see link now", "one", "see link now", "inner", "two"), holds("a", 2), holds("li", 4), holds("ul", 2)), 0],
+  ["an empty list item put outside a list stays an item", "empty_item", "ggjyyjp", 1, all(holds("li", 3), holds("ul", 2)), 0],
+  ["a list item and the paragraph after it, put in a list, end the list before the paragraph", "mixed", "ggyjjjp", 1, all(lines_start("one", "plain", "aa", "one", "plain", "bb"), holds("li", 4), holds("ul", 3)), 0],
+  ["a plain row put after a bold one stays plain", "bold_end", "ggyjjjp", 1, all(html_has(/<b\b[^>]*>bold<\/b>/g, 2), html_has(/<b\b/g, 2)), 0],
   // The rows of the reply follow: its attribution and two quoted lines. The put is after the last of them.
   ["a put after the last quoted line stays in the quote", "link", "ggyyjjjjp", 1, all(holds("blockquote", 1), holds("a", 2), html_has(/<blockquote[^>]*>(?:(?!<\/blockquote>)[\s\S])*Second line of inbox-s2\.(?:(?!<\/blockquote>)[\s\S])*<a href="https:\/\/example\.org\/a">/g, 1)), 0],
 ];
+// A web server on this machine that counts what is asked of it and answers each request with a small image.
+async function count_requests() {
+  let requests = 0;
+  const server = http.createServer((_request, response) => {
+    requests++;
+    response.writeHead(200, { "content-type": "image/png", "cache-control": "no-store" }).end(Buffer.from(PNG, "base64"));
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  return { url: `http://127.0.0.1:${server.address().port}`, requests: () => requests, close: () => { server.close(); server.closeAllConnections(); } };
+}
 // What a program outside the app put on the clipboard: a text, an image, the copied files of a file manager and a format no mail app knows.
 const CLIPBOARDS = [["text/plain", "the user's text"], ["image/png", Buffer.from(PNG, "base64")], ["text/uri-list", "file:///tmp/a.txt\r\n"], ["x-special/gnome-copied-files", "copy\nfile:///tmp/a.txt"], ["application/x-fixture-unknown", "unknown"]];
 
-// Yank, delete and put of links, images, formatting and list items in an HTML reply: the result, the saved draft, u, the clipboard of the session, a second window after the first closed, and the quote of a hostile message.
-async function run_field_vim_rich(instance, ctx) {
-  const { app, kind, check, note, report, close_compose, wait_for_state, key_and_state } = ctx;
+function rich_helpers(instance, ctx) {
+  const { wait_for_state } = ctx;
   const type_all = async (keys) => {
     for (const key of keys) await instance.press([key]);
   };
@@ -361,6 +382,13 @@ async function run_field_vim_rich(instance, ctx) {
     const first = start_of(rows).slice(0, 12);
     return html_becomes("show the rows", (html) => start_of(html).startsWith(first));
   };
+  return { type_all, html_now, html_becomes, show_rows };
+}
+
+// Yank, delete and put of links, images, formatting and list items in an HTML reply: the result, the saved draft, u, the clipboard of the session, and a second window after the first closed.
+async function run_field_vim_rich(instance, ctx) {
+  const { app, kind, check, note, report, close_compose } = ctx;
+  const { type_all, html_now, html_becomes, show_rows } = rich_helpers(instance, ctx);
 
   const clean = compose_tab((await open_reply(instance, ctx)).state).html;
   await show_rows(clean, RICH_ROWS.link);
@@ -396,6 +424,15 @@ async function run_field_vim_rich(instance, ctx) {
     check(app, kind, `the clipboard with ${type} on it is the same after each yank, delete and put`, same.every(Boolean) && (await html_now()) !== before, JSON.stringify(same));
   }
 
+  // A delete of many rows with a link each. With a live range kept for each row it takes seconds.
+  const many = await show_rows(clean, Array.from({ length: 2000 }, (_, row) => `row ${row} ${LINKED}<br>`).join(""));
+  await type_all("ggd");
+  const delete_began = Date.now();
+  await type_all("G");
+  const emptied = await html_becomes("lose its rows", (html) => html.length < 1000);
+  note(app, kind, "dG over 2,000 rows with a link each, with the time of reading the state", `${Date.now() - delete_began} ms`);
+  check(app, kind, "dG deletes 2,000 rows with a link each", many.length > 100000 && emptied.length < 1000);
+
   // The register outlives the window it was filled in.
   await show_rows(clean, RICH_ROWS.image.replace("a <img", `a ${LINKED} <img`));
   await type_all("ggyy");
@@ -412,6 +449,86 @@ async function run_field_vim_rich(instance, ctx) {
   check(app, kind, "the draft of the second window holds the image once", (await draft_view(instance, false)).images === 1);
   await close_compose(instance);
 
+  check(app, kind, "the app survived", instance.exited() === null);
+}
+
+// Replies to mail of strangers: the image of a quote that the window blocks, which vim must never ask for, and a quote with a script, event handlers and a script link.
+async function run_field_vim_rich_remote(instance, ctx) {
+  const { app, kind, check, note, close_compose, key_and_state } = ctx;
+  const { type_all, html_now, html_becomes, show_rows } = rich_helpers(instance, ctx);
+  await open_reply(instance, ctx);
+  await close_compose(instance);
+
+  const server = await count_requests();
+  try {
+    const image = `${server.url}/track.png`;
+    const mail = ["Message-ID: <tracked@fixture.invalid>", "Date: Sun, 01 Mar 2026 00:00:00 +0000", "From: Reading Sender <reading@fixture.invalid>", "To: Local <local@fixture.invalid>", "Subject: Tracked", "MIME-Version: 1.0", "Content-Type: text/html; charset=UTF-8", "", `<html><body><p>pic <img src="${image}"> <b>end</b></p><p>two <b>words</b></p></body></html>`, ""].join("\r\n");
+    await instance.ask("import_mail", 30000, { path: "/Inbox", messages: [mail] });
+    await instance.ask("select:tracked@fixture.invalid", 30000);
+    await key_and_state(instance, ["r"], compose_opens((tab) => Boolean(tab.subject) && (tab.html ?? "").includes("track.png")));
+    await instance.press(ESCAPE);
+    await sleep(700);
+    const quoted = await html_now();
+    const picture_row = html_shape(quoted).text.findIndex((line) => line.startsWith("pic"));
+    const to_picture = `gg${"j".repeat(picture_row)}`;
+    const images = (html) => times(html, /track\.png/g);
+    check(app, kind, "the quote holds the image and the window blocks it", picture_row >= 0 && images(quoted) === 1 && server.requests() === 0, `${server.requests()} requests | ${start_of(quoted).slice(0, 400)}`);
+    const restore = async () => {
+      let html = await html_now();
+      for (let presses = 0; html !== quoted && presses < 8; presses++) {
+        const was = html;
+        await type_all("u");
+        html = await html_becomes("take the undo", (now) => now !== was);
+      }
+      return html === quoted;
+    };
+    // After a paste in the window, such as the put of a bold row, the window blocks no new image.
+    for (const when of ["before", "after"]) {
+      if (when === "after") {
+        await type_all(`${to_picture}jyyp`);
+        await html_becomes("take the bold row", (html) => times(html, /<b\b/g) === 3);
+        check(app, kind, "u takes the bold row out again", await restore());
+      }
+      // [keys, images in the body after them, rows with the text of the image row alone]
+      for (const [keys, left, copies] of [["yy", 1, 0], ["yyp", 1, 1], ["yyP", 1, 1], ["yyjVp", 1, 1], ["dd", 0, 0], ["ddp", 0, 1], ["ddP", 0, 1]]) {
+        await type_all(`${to_picture}${keys}`);
+        const is_right = (html) => images(html) === left && html_shape(html).text.filter((line) => /^pic\s+end$/.test(line)).length === copies;
+        const after = await html_becomes("take the keys", is_right);
+        await sleep(400);
+        if (keys === "yyp") ctx.report.shots.push({ app, kind, path: await instance.shot(`${app}_${kind}_blocked_${when}`), name: `blocked_${when}`, line: "yy p of a quoted row with a blocked image: the text of the row below it, and a message in the status bar" });
+        const restored = await restore();
+        await sleep(400);
+        check(app, kind, `${keys} and its u on a quoted row with a blocked image, ${when} a paste, ask for nothing`, is_right(after) && restored && server.requests() === 0, `${server.requests()} requests, ${images(after)} images, restored ${restored} | ${start_of(after).slice(0, 600)}`);
+      }
+    }
+    await type_all(`${to_picture}"ayy`);
+    await sleep(300);
+    await close_compose(instance);
+
+    const clean = compose_tab((await open_reply(instance, ctx, { first: false })).state).html;
+    const second = await show_rows(clean, "<p>other <b>row</b></p>");
+    await instance.press(ESCAPE);
+    await sleep(500);
+    await type_all("ggyyp");
+    await html_becomes("take the bold row", (html) => times(html, /<b\b/g) === 2);
+    await type_all("u");
+    await html_becomes("come back", (html) => html === second);
+    await type_all('gg"ap');
+    const carried = await html_becomes("take the row of the first window", (html) => html !== second);
+    await sleep(400);
+    check(app, kind, "a put of that row in a second window, after a paste there, asks for nothing and brings the text", server.requests() === 0 && images(carried) === 0 && /^pic\s+end$/.test(html_shape(carried).text[1]), `${server.requests()} requests | ${start_of(carried).slice(0, 300)}`);
+
+    const loaded = await show_rows(clean, `<p>own <img src="${image}"> row</p><p>two</p>`);
+    for (let waited = 0; server.requests() === 0 && waited < 5000; waited += 100) await sleep(100);
+    const was_loaded = server.requests() > 0;
+    await type_all("ggyyp");
+    const copied = await html_becomes("take the copy", (html) => html !== loaded && images(html) === 2);
+    check(app, kind, "yyp on a row with a remote image that the window loaded copies the image", was_loaded && images(copied) === 2, `loaded: ${was_loaded} | ${start_of(copied).slice(0, 300)}`);
+    await close_compose(instance);
+  } finally {
+    server.close();
+  }
+
   // The reply to a stranger's mail, with the caret on the two rows of its quote.
   await instance.ask(`select:${HOSTILE_MESSAGE_ID}`, 30000);
   await key_and_state(instance, ["r"], compose_opens((tab) => Boolean(tab.subject) && (tab.html ?? "").includes("track.png")));
@@ -423,7 +540,7 @@ async function run_field_vim_rich(instance, ctx) {
   note(app, kind, "the quote of the hostile mail", start_of(quoted).slice(0, 700));
   await type_all(`gg${"j".repeat(rows_above)}yyp`);
   const copied = await html_becomes("take the copy of the remote image row", (html) => html !== quoted);
-  check(app, kind, "a copied row of a hostile quote keeps its image and bold text, and brings no script and no event handler", times(copied, /track\.png/g) === times(quoted, /track\.png/g) + 1 && times(copied, /<b\b/g) === times(quoted, /<b\b/g) + 1 && times(copied, unsafe) === times(quoted, unsafe), `unsafe ${times(quoted, unsafe)} to ${times(copied, unsafe)} | ${start_of(copied).slice(0, 900)}`);
+  check(app, kind, "a copied row of a hostile quote keeps its text, leaves the blocked image out, and brings no script and no event handler", times(copied, /track\.png/g) === times(quoted, /track\.png/g) && html_shape(copied).text.some((line) => /^remote\s+bold end$/.test(line)) && times(copied, unsafe) === times(quoted, unsafe), `unsafe ${times(quoted, unsafe)} to ${times(copied, unsafe)} | ${start_of(copied).slice(0, 900)}`);
   await type_all("u");
   check(app, kind, "u takes the copied row of the hostile quote out again", (await html_becomes("come back", (html) => html === quoted)) === quoted);
   await type_all("jyyp");
@@ -441,4 +558,5 @@ export const pieces = [
   { kind: "field_vim_edits_txt", section: "main", profile_kind: "field_vim_body_txt", deadline_s: LONG_PIECE_DEADLINE_S, run: (instance, ctx) => run_field_vim_edits(instance, ctx, { escape_enters: false }) },
   { kind: "field_vim_edits_html", section: "main", profile_kind: "field_vim_body_html", seeds: { desertbird_settings: { vim_on_escape: true } }, deadline_s: LONG_PIECE_DEADLINE_S, run: (instance, ctx) => run_field_vim_edits(instance, ctx, { escape_enters: true }) },
   { kind: "field_vim_rich_html", section: "main", profile_kind: "field_vim_body_html", seeds: { desertbird_settings: { vim_on_escape: true } }, deadline_s: LONG_PIECE_DEADLINE_S, run: run_field_vim_rich },
+  { kind: "field_vim_rich_html", section: "remote", profile_kind: "field_vim_body_html", seeds: { desertbird_settings: { vim_on_escape: true } }, deadline_s: LONG_PIECE_DEADLINE_S, run: run_field_vim_rich_remote },
 ];
