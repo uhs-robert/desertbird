@@ -22,11 +22,27 @@ export interface FakeBody {
     paste: ((paste_copy: () => void) => void) | undefined;
     /** Makes the editor a plain-text one, whose windows hold no markup. */
     plain_text: boolean;
+    /** Whether the window lets remote images load. Its own paste handler turns that on, as in Thunderbird. */
+    compose: { allowRemoteContent: boolean };
+    /** What `compose` said while each paste put its copy in. */
+    remote_in_paste: boolean[];
 }
 
-/** What `Cu`, `Cc` and `Ci` of a system module give the rich registers: the copy encoder, the transferable and the string object. The copy is the markup of the range, with the inline elements around it. Answers how many copies were made, and the undo of the stubs. */
-export function stub_copy_encoder(): { copies: () => number; ranges: Set<Range>; broken: boolean; restore(): void } {
-    const names = ["Cu", "Cc", "Ci"] as const;
+/** The system clipboard: the string of each flavor on it. `on_read` runs inside each read, where Gecko runs other events while it waits for the program that owns the clipboard. */
+export interface FakeClipboard {
+    flavors: Map<string, string>;
+    on_read: ((flavor: string) => void) | undefined;
+    /** The flavors read, in order. */
+    reads: string[];
+    /** How often the module wrote, and whether a write is refused. */
+    writes: number;
+    refuses: boolean;
+}
+
+/** What the globals of a system module give the registers: the copy encoder, the transferable, the string object and the clipboard. The copy is the markup of the range, with the inline elements around it. Answers how many copies were made, and the undo of the stubs. */
+export function stub_copy_encoder(): { copies: () => number; ranges: Set<Range>; broken: boolean; clipboard: FakeClipboard; restore(): void } {
+    const names = ["Cu", "Cc", "Ci", "Services"] as const;
+    const clipboard: FakeClipboard = { flavors: new Map(), on_read: undefined, reads: [], writes: 0, refuses: false };
     const before = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
     let copies = 0;
     const stub = {
@@ -34,6 +50,7 @@ export function stub_copy_encoder(): { copies: () => number; ranges: Set<Range>;
         /** The range objects the copies were made of. */
         ranges: new Set<Range>(),
         broken: false,
+        clipboard,
         restore: () => names.forEach((name, nth) => (before[nth] ? Object.defineProperty(globalThis, name, before[nth]) : delete (globalThis as Record<string, unknown>)[name])),
     };
     const create_encoder = () => {
@@ -60,9 +77,30 @@ export function stub_copy_encoder(): { copies: () => number; ranges: Set<Range>;
     };
     const create_transferable = () => {
         const data = new Map<string, unknown>();
-        return { init: () => {}, addDataFlavor: () => {}, setTransferData: (flavor: string, value: unknown) => void data.set(flavor, value), data };
+        const wanted: string[] = [];
+        const getTransferData = (flavor: string, into: { value?: unknown }) => {
+            if (!data.has(flavor)) throw new Error("no such flavor");
+            into.value = data.get(flavor);
+        };
+        return { init: () => {}, addDataFlavor: (flavor: string) => void wanted.push(flavor), setTransferData: (flavor: string, value: unknown) => void data.set(flavor, value), getTransferData, wanted, data };
     };
-    Object.assign(globalThis, { Cu: { createHTMLCopyEncoder: create_encoder }, Ci: {}, Cc: { "@mozilla.org/widget/transferable;1": { createInstance: create_transferable }, "@mozilla.org/supports-string;1": { createInstance: () => ({}) } } });
+    const create_string = (data = "") => ({ data, QueryInterface() { return this; } });
+    // As in Gecko, a read fills the first flavor it finds and no other.
+    const service = {
+        kGlobalClipboard: 1,
+        getData(into: ReturnType<typeof create_transferable>) {
+            for (const flavor of into.wanted) clipboard.reads.push(flavor), clipboard.on_read?.(flavor);
+            const found = into.wanted.find((flavor) => clipboard.flavors.has(flavor));
+            if (found) into.data.set(found, create_string(clipboard.flavors.get(found)));
+        },
+        setData(from: ReturnType<typeof create_transferable>) {
+            if (clipboard.refuses) throw new Error("refused");
+            clipboard.writes++;
+            clipboard.flavors = new Map([...from.data].map(([flavor, value]) => [flavor, (value as { data: string }).data]));
+        },
+        hasDataMatchingFlavors: (flavors: string[]) => flavors.some((flavor) => clipboard.flavors.has(flavor)),
+    };
+    Object.assign(globalThis, { Cu: { createHTMLCopyEncoder: create_encoder }, Ci: {}, Cc: { "@mozilla.org/widget/transferable;1": { createInstance: create_transferable }, "@mozilla.org/supports-string;1": { createInstance: () => create_string() } }, Services: { clipboard: service } });
     return stub;
 }
 
@@ -75,6 +113,9 @@ export function fake_body(html: string): FakeBody {
     let after_edit: FakeBody["after_edit"];
     let paste: FakeBody["paste"];
     let plain_text = false;
+    const compose = { allowRemoteContent: false };
+    const remote_in_paste: boolean[] = [];
+    const paste_listeners = new Set<() => void>();
     const layout: FakeBody["layout"] = { view: 100, rect: undefined, scrolls: [] };
     const BLOCKS = new Set(["DIV", "P", "LI", "PRE", "BLOCKQUOTE", "H1", "H2", "H3", "TD"]);
     const install = (): void => {
@@ -100,6 +141,9 @@ export function fake_body(html: string): FakeBody {
                 selection().collapse(last.nodeType === 3 ? last : holder, last.nodeType === 3 ? (last as Text).length : Array.from(holder.childNodes).indexOf(last as ChildNode) + 1);
             };
             ran.push("paste");
+            compose.allowRemoteContent = true;
+            for (const listener of paste_listeners) listener();
+            remote_in_paste.push(compose.allowRemoteContent);
             if (paste) paste(paste_copy);
             else paste_copy();
         };
@@ -225,6 +269,9 @@ export function fake_body(html: string): FakeBody {
             return dom.window.document;
         },
         focus: () => void focuses++,
+        ownerDocument: { defaultView: { gMsgCompose: compose } },
+        addEventListener: (_type: string, listener: () => void) => void paste_listeners.add(listener),
+        removeEventListener: (_type: string, listener: () => void) => void paste_listeners.delete(listener),
     };
     return {
         editor,
@@ -235,6 +282,8 @@ export function fake_body(html: string): FakeBody {
             return dom.window.document;
         },
         ran,
+        compose,
+        remote_in_paste,
         layout,
         focused: () => focuses,
         get after_edit() {

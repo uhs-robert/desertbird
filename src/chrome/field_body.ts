@@ -2,21 +2,16 @@
 
 import { create_rich_box } from "../../vendor/desertfox/vim_rich/box.ts";
 import type { RichBox } from "../../vendor/desertfox/vim_rich/box.ts";
+import { CLIPBOARD_REGISTER } from "../../vendor/desertfox/register_names.ts";
 import { run_command } from "../../vendor/desertfox/vim_rich/box.ts";
 import type { RichWindow } from "../../vendor/desertfox/vim_rich/text.ts";
 import type { PayloadHooks } from "../../vendor/desertfox/vim_session/payload.ts";
 import { ignore_refusal } from "../shared/swallow.ts";
 import type { Exec } from "../../vendor/desertfox/vim_session/direct_adapter.ts";
+import { HTML_FLAVORS, create_transferable, hold_text } from "./field_clipboard.ts";
+import type { Payload, Row, Transferable } from "./field_clipboard.ts";
 
-declare const Cc: Record<string, { createInstance(iface: unknown): unknown }>;
-declare const Ci: Record<string, unknown>;
 declare const Cu: { createHTMLCopyEncoder(): CopyEncoder };
-
-interface Transferable {
-    init(context: null): void;
-    addDataFlavor(flavor: string): void;
-    setTransferData(flavor: string, data: unknown): void;
-}
 
 /** What the editor's own copy fills the clipboard with: the markup of a range, the elements around it and the depth of its ends in them. */
 interface CopyEncoder {
@@ -31,11 +26,11 @@ interface BodyEditor {
     pasteTransferable(held: Transferable): void;
 }
 
-/** The box of a body. `editor_` is the HTML editor, or undefined in a plain-text compose window, whose editor would take pasted elements although the message cannot hold them. `range_` is the one range of the box, moved to each place that is looked at: the editor updates every live range for every node it removes, so a range for each of thousands of rows makes their delete take seconds. */
-type BodyBox = RichBox & { exec: Exec; readonly editor_: BodyEditor | undefined; readonly range_: Range };
+/** The box of a body. `editor_` is the HTML editor, or undefined in a plain-text compose window, whose editor would take pasted elements although the message cannot hold them. `range_` is the one range of the box, moved to each place that is looked at: the editor updates every live range for every node it removes, so a range for each of thousands of rows makes their delete take seconds. `element_` is the editor element of the compose window. */
+type BodyBox = RichBox & { exec: Exec; readonly editor_: BodyEditor | undefined; readonly range_: Range; readonly element_: Element };
 
-/** The box over the body `host` of the editor window `win`. `focus_editor` gives the editor the focus: the editing commands run on the focused editor only. The text is read again after any mutation, so a text read right after an edit is the editor's own result. */
-export function create_body_box(win: RichWindow, host: HTMLElement, focus_editor: () => void): BodyBox {
+/** The box over the body `host` of the editor window `win`, which sits in `element_` of the compose window. `focus_editor` gives the editor the focus: the editing commands run on the focused editor only. The text is read again after any mutation, so a text read right after an edit is the editor's own result. */
+export function create_body_box(win: RichWindow, host: HTMLElement, element_: Element, focus_editor: () => void): BodyBox {
     const rich = create_rich_box(win, host);
     // `setBaseAndExtent` never scrolls, so a motion would leave the caret out of view. The ranges of one key are set one after the other, so the scroll waits for the end of the key (a resolved promise: system modules have no `queueMicrotask`) and happens once, and only when the moving end of the selection is outside the view.
     let scroll_due = false;
@@ -60,6 +55,7 @@ export function create_body_box(win: RichWindow, host: HTMLElement, focus_editor
     const box: BodyBox = Object.assign(Object.create(rich) as RichBox, {
         editor_: editor.flags & PLAIN_TEXT_EDITOR ? undefined : editor,
         range_: range,
+        element_,
         setSelectionRange: (start: number, end: number, direction?: string) => {
             focus_editor();
             rich.setSelectionRange(start, end, direction);
@@ -73,17 +69,6 @@ export function create_body_box(win: RichWindow, host: HTMLElement, focus_editor
         }) as Exec,
     });
     return box;
-}
-
-/** One row of a register with more than text. It holds no object of its window, which can close before the put. */
-interface Row {
-    text_: string;
-    /** The command that makes the list the row was an item of. */
-    list_?: string;
-    /** The copy of the row, for a row with more than plain text in it. */
-    held_?: Transferable;
-    /** How many links and images the copy holds, so a paste that lost one is noticed. */
-    marks_?: number;
 }
 
 // `nsIDocumentEncoder.SkipInvisibleContent`, which an ordinary copy sets too: without it the copy takes scripts and hidden text along.
@@ -127,42 +112,52 @@ const marks_in = (elements: Element[]): number => elements.filter((element) => e
 // True for an image that was never loaded, because the window blocks it, and for any video or sound, which does not tell. A paste lets the window load what it brings, and that would tell the sender that the mail was read.
 const is_blocked = (element: Element): boolean => element.matches("video,audio") || (element as { getRequest?: (type: number) => unknown } & Element).getRequest?.(0) === null;
 
-const create = (contract: string, iface: string) => Cc[`@mozilla.org/${contract};1`]!.createInstance(Ci[iface]) as object;
-
-// Keeps the copy of a range in its row as an ordinary copy would put it on the clipboard, and answers its length. The copy comes from the encoder behind that copy. The clipboard itself is not used: it can hold formats that cannot be put back or even seen. The markup goes into the held object as it is and nowhere else, so only the editor's paste ever reads it.
-function copy_into(row: Row, range: Range): number {
+// The copy of a range as an ordinary copy would put it on the clipboard, and its length. The copy comes from the encoder behind that copy. A plain yank never uses the clipboard itself: it can hold formats that cannot be put back or even seen. The markup goes into the held object as it is and nowhere else, so only the editor's paste ever reads it.
+function copy_of(range: Range): [held: Transferable, length: number] {
     const encoder = Cu.createHTMLCopyEncoder();
     encoder.init(range.startContainer.ownerDocument!, "text/html", SKIP_INVISIBLE_CONTENT);
     encoder.setRange(range);
     const context: { value?: string } = {};
     const info: { value?: string } = {};
     const markup = encoder.encodeToStringWithContext(context, info);
-    const held = (row.held_ = create("widget/transferable", "nsITransferable") as Transferable);
-    held.init(null);
-    for (const [flavor, data] of [
-        ["text/html", markup],
-        ["text/_moz_htmlcontext", context.value],
-        ["text/_moz_htmlinfo", info.value],
-    ] as const) {
-        held.addDataFlavor(flavor);
-        held.setTransferData(flavor, Object.assign(create("supports-string", "nsISupportsString"), { data }));
-    }
-    return markup.length;
+    const held = create_transferable();
+    [markup, context.value, info.value].forEach((data, nth) => hold_text(held, HTML_FLAVORS[nth]!, data));
+    return [held, markup.length];
 }
 
-/** The hooks of the vendored `payload_port`: a yank or delete keeps the rows of a range that has more than text, and a put brings them back through the editor's own paste. A capture that throws leaves the register its text, and the user is told. */
-export const body_payloads: Required<PayloadHooks> = {
-    capture(text_box, { start, end, linewise, register }, appends_to) {
+// True when the focused box takes formatting: the body of an HTML compose window.
+export const takes_markup = (box: unknown): boolean => !!(box as BodyBox | undefined)?.editor_;
+
+// Runs a put of another program's copy with the remote images of the window off, whatever the window allows. Its paste handler turns them on, so the listener after it turns them off again before the editor puts anything in. The old value comes back after the microtasks of the put, in which Gecko starts an image.
+function without_remote_images<Answer>(element: Element, put: () => Answer): Answer {
+    const compose = (element.ownerDocument.defaultView as unknown as { gMsgCompose: { allowRemoteContent: boolean } }).gMsgCompose;
+    const before = compose.allowRemoteContent;
+    const block = () => void (compose.allowRemoteContent = false);
+    element.addEventListener("paste", block);
+    try {
+        return put();
+    } finally {
+        element.removeEventListener("paste", block);
+        block();
+        void Promise.resolve().then(() => void (compose.allowRemoteContent = before));
+    }
+}
+
+// A picture that the text of the body does not show, so the put has to look for it.
+const BACKGROUNDS = "[background],[style*='url(']";
+
+const hooks: Required<PayloadHooks> = {
+    capture(text_box, { start, end, linewise, register }, appends_to, to) {
         const box = text_box as unknown as BodyBox;
         if (!box.editor_) return undefined;
-        const payload: Row[] = [];
+        const rows_: Row[] = [];
         let is_rich = !!appends_to?.payload;
         let notice: { notice: string } | undefined;
         let size = 0;
         let at = start;
         for (const text_ of box.value.slice(start, end).split("\n")) {
             const row: Row = { text_ };
-            payload.push(row);
+            rows_.push(row);
             const list = linewise && block_at(box, at)?.closest("li")?.parentElement;
             if (list) (row.list_ = list.localName === "ol" ? "insertOrderedList" : "insertUnorderedList"), (is_rich = true);
             if (text_) {
@@ -176,7 +171,11 @@ export const body_payloads: Required<PayloadHooks> = {
                             row.text_ = box.writable_(text_);
                             notice = { notice: "An embedded item was left out" };
                         } else {
-                            if (!appends_to && (size += copy_into(row, box.range_)) > MAX_HELD_CHARS) return TEXT_ONLY;
+                            if (!appends_to) {
+                                const [held, length] = copy_of(box.range_);
+                                row.held_ = held;
+                                if ((size += length) > MAX_HELD_CHARS) return TEXT_ONLY;
+                            }
                             row.marks_ = marks_in(elements);
                         }
                     }
@@ -185,16 +184,25 @@ export const body_payloads: Required<PayloadHooks> = {
             at += text_.length + 1;
         }
         // The put has to come to the text of its register, so the placeholder of an image that was left out goes from there too.
-        register.text = payload.map(({ text_ }) => text_).join("\n");
+        register.text = rows_.map(({ text_ }) => text_).join("\n");
         if (!is_rich) return notice;
-        return appends_to ? TEXT_ONLY : { payload, ...notice };
+        if (appends_to) return TEXT_ONLY;
+        const payload: Payload = { rows_ };
+        // A row kept as text has something in it that must not leave with the markup of the range.
+        if (!notice && to.includes(CLIPBOARD_REGISTER)) {
+            const [from, until] = [box.edge_at_(start)!, box.edge_at_(end)!];
+            box.range_.setStart(from.node, from.offset);
+            box.range_.setEnd(until.node, until.offset);
+            payload.whole_ = copy_of(box.range_)[0];
+        }
+        return { payload, ...notice };
     },
     // A false answer is silent, for a box that cannot hold more than text. A throw tells the user that only the text was kept.
     put(text_box, { register, count_, edit_: { start, end, insert }, lead_, tail_ }, step) {
         const box = text_box as unknown as BodyBox;
         const editor = box.editor_;
         if (!editor) return false;
-        const rows = register.payload as Row[];
+        const { rows_: rows, foreign_ } = register.payload as Payload;
         const { ownerDocument } = box.host_;
         const run = (edit: () => boolean) => must(step(edit));
         const command = (name: string) => run(() => ownerDocument.execCommand(name));
@@ -225,6 +233,8 @@ export const body_payloads: Required<PayloadHooks> = {
         };
 
         const was = box.value.slice(start, end);
+        const backgrounds = () => box.host_.querySelectorAll(BACKGROUNDS).length;
+        const backgrounds_before = backgrounds();
         const copies = rows.length * count_;
         // Each row of a put reads the whole text again, so the time grows with the square of the rows: about one second for 100.
         const MAX_ROWS = 100;
@@ -272,6 +282,7 @@ export const body_payloads: Required<PayloadHooks> = {
                 continue;
             }
             is_styled = true;
+            const below = box.value.slice(box.selectionEnd!);
             run(() => {
                 // The paste answers nothing and can fail halfway, so the editor's count of its changes is the answer.
                 const changes = editor.getModificationCount();
@@ -282,12 +293,25 @@ export const body_payloads: Required<PayloadHooks> = {
                 }
                 return editor.getModificationCount() !== changes;
             });
+            // Blocks pasted into the empty row of the put leave that row below them.
+            const pasted_to = box.selectionStart;
+            if (foreign_ && register.linewise && box.value.slice(pasted_to) === `\n${below}`) erase(pasted_to, pasted_to + 1);
             // The paste drops what is not safe, such as a script link. Over the same text it stands as it is: a failure there would leave it for Ctrl+R to bring back.
             if (marks_ && was !== insert) must(marks_in(elements_in_row(box, at, text_)) >= marks_);
         }
+        must(!foreign_ || backgrounds() === backgrounds_before);
         must([first, box.selectionStart].every((index) => closest(index, QUOTE) === quote));
         // The session takes the caret from the box where the editor landed the text its own way.
         if (register.linewise) place_caret(first);
         return true;
+    },
+};
+
+/** The hooks of the vendored `payload_port`: a yank or delete keeps the rows of a range that has more than text, and a put brings them back through the editor's own paste. A capture that throws leaves the register its text, and the user is told. */
+export const body_payloads: Required<PayloadHooks> = {
+    ...hooks,
+    put: (box, put, step) => {
+        const run = () => hooks.put(box, put, step);
+        return (put.register.payload as Payload).foreign_ ? without_remote_images((box as unknown as BodyBox).element_, run) : run();
     },
 };

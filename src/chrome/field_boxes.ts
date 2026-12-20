@@ -76,7 +76,7 @@ export const body_adapter: FieldAdapter<FieldWindow> = {
             if (!body || !win) return undefined;
             let found = bodies.get(body);
             if (!found) {
-                const box = create_body_box(win, body, () => (browser.focus(), body.focus()));
+                const box = create_body_box(win, body, field, () => (browser.focus(), body.focus()));
                 bodies.set(body, (found = { box, exec: box.exec, events: win, body: true }));
             }
             return found;
