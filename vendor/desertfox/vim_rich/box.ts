@@ -338,7 +338,7 @@ export function run_command(win: RichWindow, host: HTMLElement, box: RichBox, co
     replace(row, row);
   }
   // Firefox drops a blank beside one typed at the edge of a link or a style, which joins two words, so it is typed again.
-  const lost = landed && box.value.length < expected.length && cuts_of(box.value, expected, 0)[0];
+  const lost = landed && text === " " && box.value.length < expected.length && cuts_of(box.value, expected, 0)[0];
   const retyped = lost && lost.insert_ === " " && lost.start_ === lost.end_ && replace(lost.start_, lost.start_, " ");
   if (landed) box.landed_cuts_ = cuts.length + +!!retyped;
   return landed;
