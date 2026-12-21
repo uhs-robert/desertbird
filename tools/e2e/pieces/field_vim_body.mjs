@@ -108,6 +108,23 @@ async function run_field_vim_body(instance, ctx, { escape_enters }) {
   await press_all(["u"]);
   check(app, kind, "one u undoes the insert", (await body_becomes("restored", (body) => body === before)) === before);
 
+  // A large edit after older typing: 200p puts 200 rows. One u restores the body with the older typing still there, and the next u undoes that typing. The real editor makes at least one native undo step per changed row, so the first u must walk them all.
+  await press_all(["G", "A"]);
+  await instance.press([" older"]);
+  await instance.press(ESCAPE);
+  await sleep(400);
+  const older = await body_becomes("with the older typing", (body) => body.includes("older"));
+  await press_all(["g", "g", "y", "y", "2", "0", "0", "p"]);
+  const large = await body_becomes("with 200 more rows", (body) => body.split("\n").length >= older.split("\n").length + 200);
+  check(app, kind, "200p after older typing puts 200 rows", large.split("\n").length >= older.split("\n").length + 200, `${large.split("\n").length} rows, was ${older.split("\n").length}`);
+  const undo_started = Date.now();
+  await press_all(["u"]);
+  const after_large_undo = await body_becomes("back to the older typing", (body) => body === older);
+  note(app, kind, "ms from u to the body restored after 200p (the 300 ms of press_all included)", String(Date.now() - undo_started));
+  check(app, kind, "one u after a 200-row put restores the body exactly, older typing kept", after_large_undo === older, `${after_large_undo.split("\n").length} rows, expected ${older.split("\n").length}`);
+  await press_all(["u"]);
+  check(app, kind, "the next u undoes the older typing", (await body_becomes("restored", (body) => body === before)) === before);
+
   // o inside the quote: the editor's own result stays, and the text and the signature survive. u brings the body back in one or two steps.
   await press_all(["g", "g", "j", "o"]);
   report.shots.push({ app, kind, path: await instance.shot(`${app}_${kind}_o_in_quote`), name: "o_in_quote", line: "compose window right after o on a quoted line: the label and the status text" });
