@@ -15,3 +15,11 @@ export const body_of = (...parts: string[]): string => HEAD + parts.join("") + T
 export const REPLY_BELOW = body_of(CITE_LINE, QUOTE, CURSOR_LINE, SIGNATURE_BELOW);
 /** A reply above the quote with the signature above it too (`reply_on_top` 1, `sig_bottom` false). */
 export const REPLY_ABOVE = body_of(CURSOR_LINE, SIGNATURE_ABOVE, CITE_LINE, QUOTE);
+
+// The next layouts were recorded on Betterbird 153.7.0.
+/** A reply above the quote with the signature below it (`reply_on_top` 1, `sig_bottom` true). */
+export const REPLY_ABOVE_SIGNATURE_BELOW = body_of(CURSOR_LINE, CITE_LINE, QUOTE, SIGNATURE_BELOW);
+/** A reply above the quote from an identity with no signature. */
+export const REPLY_ABOVE_UNSIGNED = body_of(CURSOR_LINE, CITE_LINE, QUOTE);
+/** `REPLY_ABOVE` with `mail.compose.default_to_paragraph` off, where the cursor line is a bare break. */
+export const REPLY_ABOVE_BREAKS = body_of("<br>", SIGNATURE_ABOVE, "<br>", CITE_LINE, QUOTE, "<br>");

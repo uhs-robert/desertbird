@@ -1,14 +1,24 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { JSDOM } from "jsdom";
 import { check_args } from "../vendor/desertfox/registry/check_args.ts";
 import { create_body_requests } from "../src/background/body_requests.ts";
 import type { BodyRequestApi } from "../src/background/body_requests.ts";
 import { DEFAULT_KEYMAP, registry } from "../src/background/commands/index.ts";
 import { message_background_commands } from "../src/background/commands/tab_keymaps.ts";
-import { insert_into_plain } from "../src/background/compose_insert.ts";
+import { insert_into_html, insert_into_plain } from "../src/background/compose_insert.ts";
 import { create_quick_reply_store, migrate_quick_reply_record, QUICK_REPLY_STORAGE_KEY } from "../src/background/quick_reply_store.ts";
 import { create_router } from "../src/background/router.ts";
+import { CITE_LINE, CURSOR_LINE, QUOTE, REPLY_ABOVE, REPLY_ABOVE_BREAKS, REPLY_ABOVE_SIGNATURE_BELOW, REPLY_ABOVE_UNSIGNED, REPLY_BELOW, SIGNATURE_ABOVE, SIGNATURE_BELOW, body_of } from "./compose_bodies.ts";
 import { fake_api, fake_storage } from "./fake_api.ts";
+
+// The compose insert parses the HTML body with the page's `DOMParser`.
+(globalThis as { DOMParser?: unknown }).DOMParser = new JSDOM("").window.DOMParser;
+
+const inner_body = (html: string): string => new JSDOM(html).window.document.body.innerHTML;
+const inserted_into = (html: string): string => inner_body(insert_into_html(html, "Hi"));
+const parts = (...nodes: string[]): string => inner_body(body_of(...nodes));
+const TEXT = "<div>Hi</div>";
 
 const invocation = (slot: number) => ({ command: "msg.reply_with", args: { slot }, windowId: 1, messageIds: [5], count: 1 });
 const MESSAGES = [{ id: 5, headerMessageId: "m5", folder: { accountId: "a1" } }];
@@ -47,6 +57,22 @@ test("an empty slot refuses with a message and opens nothing", async () => {
 
 test("plain insert keeps the quote and drops the leading blank lines of the draft", () => {
     assert.equal(insert_into_plain("\n\nOn x wrote:\n> q\n\n-- \nsig", "Hi"), "Hi\n\nOn x wrote:\n> q\n\n-- \nsig");
+});
+
+test("in a reply above the quote the text replaces the cursor line, ahead of the signature and the quote", () => {
+    assert.equal(inserted_into(REPLY_ABOVE), parts(TEXT, CURSOR_LINE, SIGNATURE_ABOVE, CITE_LINE, QUOTE));
+    assert.equal(inserted_into(REPLY_ABOVE_SIGNATURE_BELOW), parts(TEXT, CURSOR_LINE, CITE_LINE, QUOTE, SIGNATURE_BELOW));
+    assert.equal(inserted_into(REPLY_ABOVE_UNSIGNED), parts(TEXT, CURSOR_LINE, CITE_LINE, QUOTE));
+    assert.equal(inserted_into(REPLY_ABOVE_BREAKS), parts(TEXT, CURSOR_LINE, SIGNATURE_ABOVE, "<br>", CITE_LINE, QUOTE, "<br>"));
+});
+
+test("typed text above a reply's quote is no cursor line and stays", () => {
+    assert.equal(inserted_into(body_of("typed", "<br>", CITE_LINE, QUOTE)), parts("typed", "<br>", TEXT, CURSOR_LINE, CITE_LINE, QUOTE));
+});
+
+test("a reply below the quote and a new message keep their blank lines", () => {
+    assert.equal(inserted_into(REPLY_BELOW), parts(TEXT, CURSOR_LINE, CITE_LINE, QUOTE, CURSOR_LINE, SIGNATURE_BELOW));
+    assert.equal(inserted_into(body_of(CURSOR_LINE, SIGNATURE_BELOW)), parts(TEXT, CURSOR_LINE, CURSOR_LINE, SIGNATURE_BELOW));
 });
 
 test("the store keeps nine slots, pads short lists and drops bad entries", async () => {

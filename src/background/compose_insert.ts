@@ -49,6 +49,8 @@ const ELEMENT_NODE = 1;
 const TEXT_NODE = 3;
 const NO_LINKS_INSIDE = new Set(["a", "pre", "code"]);
 
+const is_blank_text = (node: Node): boolean => node.nodeType === TEXT_NODE && (node.nodeValue ?? "").trim() === "";
+
 /** Turns the bare `https://` addresses in the text nodes under `nodes` into links, except inside a link or code. Returns the nodes to use in place of `nodes`. */
 function link_bare_urls(document: Document, nodes: Node[]): Node[] {
     return nodes.flatMap((node) => {
@@ -59,16 +61,36 @@ function link_bare_urls(document: Document, nodes: Node[]): Node[] {
     });
 }
 
+/** Thunderbird's cursor line as it opens it: a paragraph that holds only a break, or a bare break when the app writes no paragraphs. */
+function is_empty_line(node: Node): boolean {
+    if (node.nodeType !== ELEMENT_NODE) return false;
+    const element = node as Element;
+    if (element.localName === "br") return true;
+    const inside = Array.from(element.childNodes).filter((child) => !is_blank_text(child));
+    return element.localName === "p" && inside.length === 1 && (inside[0] as Element).localName === "br";
+}
+
 /**
- * HTML compose: one `div` per line, then an empty paragraph, before the first quote node or at the top when there is no quote. Lines are set as text nodes or `textContent`, so the text is escaped when the document is written out and never read as markup. The empty paragraph is Thunderbird's own blank line, which survives `setComposeDetails` where an empty `div` does not.
+ * The cursor line of a reply above the quote, which opens the body ahead of the signature and the quote. A reply below the quote opens with the quote and a message without one has no such line, so both answer `undefined`.
+ * Only the first node counts, text nodes included: in `typed<br>` the break ends a line the user wrote.
+ */
+function cursor_line_above_quote(body: HTMLElement): ChildNode | undefined {
+    if (!Array.from(body.children).some((child) => child.matches(QUOTE_SELECTOR))) return undefined;
+    const first = Array.from(body.childNodes).find((node) => !is_blank_text(node));
+    return first !== undefined && is_empty_line(first) ? first : undefined;
+}
+
+/**
+ * HTML compose: one `div` per line, then an empty paragraph. In a reply above the quote they replace Thunderbird's cursor line, so the signature and the quote follow them. Otherwise they go before the first quote node, or at the top when there is no quote. Lines are set as text nodes or `textContent`, so the text is escaped when the document is written out and never read as markup. The empty paragraph is Thunderbird's own blank line, which survives `setComposeDetails` where an empty `div` does not.
  * `link_urls` turns bare `https://` addresses into links, still without any string HTML.
  * `markdown_nodes` replaces the per-line divs with nodes the caller built from an allowlist (`compose_markdown.ts`). They are DOM nodes and never a string, so the body is still never read as markup.
- * Known limit: with reply on top and the signature above the quote, the text lands below the signature.
  */
 export function insert_into_html(html: string, text: string, options: { link_urls?: boolean; markdown_nodes?: (target: Document) => Node[] } = {}): string {
     const document = new DOMParser().parseFromString(html, "text/html");
-    const anchor = document.body.querySelector(QUOTE_SELECTOR) ?? document.body.firstChild;
+    const cursor_line = cursor_line_above_quote(document.body);
+    const anchor = cursor_line ?? document.body.querySelector(QUOTE_SELECTOR) ?? document.body.firstChild;
     for (const block of [...text_nodes(document, text, options), blank_paragraph(document)]) document.body.insertBefore(block, anchor);
+    cursor_line?.remove();
     return document.documentElement.outerHTML;
 }
 

@@ -23,6 +23,8 @@ async function run_quick_replies(instance, ctx) {
   const at_text = body.indexOf("Quick reply one.");
   const at_quote = body.indexOf("Body of inbox-s2.");
   const at_signature = body.indexOf("E2E signature line");
+  const is_html = kind !== "quick_reply_plain";
+  const above_quote = kind === "quick_reply_html_top";
   check(app, kind, "g r 1 opens a reply with the slot text", tab?.subject?.startsWith("Re: ") === true && at_text >= 0, `subject ${JSON.stringify(tab?.subject)}, body ${JSON.stringify(body)}`);
   // Single 2 carries a Reply-To that differs from its sender: gr1 must answer the Reply-To, as the plain Reply command does.
   const to_text = JSON.stringify(tab?.to ?? "");
@@ -30,13 +32,20 @@ async function run_quick_replies(instance, ctx) {
   check(app, kind, "g r 1 answers the Reply-To address and not the sender", to_text.includes("reply-to-s2@fixture.invalid") && !to_text.includes("single2@fixture.invalid"), `To ${to_text}, Reply-To ${REPLY_TO_S2}`);
   check(app, kind, "the slot text sits above the quote and the quote survives", at_text >= 0 && at_quote > at_text, `text at ${at_text}, quote at ${at_quote}`);
   check(app, kind, "the compose is plain or HTML as the identity says", tab?.is_plain === (kind === "quick_reply_plain"), `isPlainText ${tab?.is_plain}`);
-  if (kind === "quick_reply_html") check(app, kind, "markup in the slot text is escaped and not live", /&lt;b&gt;line&lt;\/b&gt;/.test(tab?.html ?? "") && !/<b>line/.test(tab?.html ?? ""), `html ${JSON.stringify(tab?.html)}`);
-  check(app, kind, "the signature survives below the quote", at_signature > at_quote, `quote at ${at_quote}, signature at ${at_signature}`);
-  check(app, kind, "a blank line separates the slot text from the cite line", /line<\/b>\.\n\n+On /.test(body), `body ${JSON.stringify(body)}`);
+  if (is_html) check(app, kind, "markup in the slot text is escaped and not live", /&lt;b&gt;line&lt;\/b&gt;/.test(tab?.html ?? "") && !/<b>line/.test(tab?.html ?? ""), `html ${JSON.stringify(tab?.html)}`);
+  if (above_quote) {
+    const html = tab?.html ?? "";
+    check(app, kind, "the reply starts with the slot text, with no empty line above it", /<body[^>]*>\s*<div>Quick reply one\./.test(html), `html ${JSON.stringify(html)}`);
+    check(app, kind, "one blank line separates the slot text from the signature", /line&lt;\/b&gt;\.<\/div>\s*<p><br><\/p>\s*<pre class="moz-signature"/.test(html), `html ${JSON.stringify(html)}`);
+    check(app, kind, "the signature sits above the quote", at_signature > at_text && at_signature < at_quote, `text at ${at_text}, signature at ${at_signature}, quote at ${at_quote}`);
+  } else {
+    check(app, kind, "the signature survives below the quote", at_signature > at_quote, `quote at ${at_quote}, signature at ${at_signature}`);
+    check(app, kind, "a blank line separates the slot text from the cite line", /line<\/b>\.\n\n+On /.test(body), `body ${JSON.stringify(body)}`);
+  }
   note(app, kind, "quick reply draft layout", `text at ${at_text}, quote at ${at_quote}, signature at ${at_signature} (-1 means absent), body ${JSON.stringify(body)}`);
   const quick_draft = await save_draft_raw(instance, 30000);
   // An element of the label, even an empty one, would show as markup after the body of a saved HTML draft.
-  const label_free = !/-- (INSERT|NORMAL) --/.test(quick_draft) && (kind !== "quick_reply_html" || /<\/body>\s*<\/html>/.test(quick_draft));
+  const label_free = !/-- (INSERT|NORMAL) --/.test(quick_draft) && (!is_html || /<\/body>\s*<\/html>/.test(quick_draft));
   check(app, kind, "the mode label leaves no text and no element in the saved draft", /Quick reply one/.test(quick_draft) && label_free, `draft ${JSON.stringify(quick_draft.slice(-200))}`);
   report.shots.push({ app, kind, path: await instance.shot(`${app}_after_gr1_${kind}`), name: `after_gr1_${kind}`, line: "compose window with the quick reply above the quote" });
   await close_compose(instance);
@@ -47,7 +56,7 @@ async function run_quick_replies(instance, ctx) {
   check(app, kind, "the app survived the quick reply keys", instance.exited() === null);
 }
 
-export const pieces = ["quick_reply_plain", "quick_reply_html"].map((kind) => ({
+export const pieces = ["quick_reply_plain", "quick_reply_html", "quick_reply_html_top"].map((kind) => ({
   kind,
   section: "main",
   toast_seed: true,
