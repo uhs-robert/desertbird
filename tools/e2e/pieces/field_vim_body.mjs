@@ -108,22 +108,28 @@ async function run_field_vim_body(instance, ctx, { escape_enters }) {
   await press_all(["u"]);
   check(app, kind, "one u undoes the insert", (await body_becomes("restored", (body) => body === before)) === before);
 
-  // A large edit after older typing: 200p puts 200 rows. One u restores the body with the older typing still there, and the next u undoes that typing. The real editor makes at least one native undo step per changed row, so the first u must walk them all.
+  // A large edit after older typing. 200p puts 200 rows as one group, and VG~ over all of them then changes each row with a cut of its own, which is the many-cut edit whose undo steps the walk skips unread. The undos go back one group at a time: u gives the body after the put, then the body before it with the older typing, then the body before the older typing. The real editor makes at least one native undo step per changed row, so the first u must walk them all and stop at the group.
   await press_all(["G", "A"]);
   await instance.press([" older"]);
   await instance.press(ESCAPE);
   await sleep(400);
   const older = await body_becomes("with the older typing", (body) => body.includes("older"));
   await press_all(["g", "g", "y", "y", "2", "0", "0", "p"]);
-  const large = await body_becomes("with 200 more rows", (body) => body.split("\n").length >= older.split("\n").length + 200);
-  check(app, kind, "200p after older typing puts 200 rows", large.split("\n").length >= older.split("\n").length + 200, `${large.split("\n").length} rows, was ${older.split("\n").length}`);
+  const rows_of = (body) => body.split("\n").length;
+  const put = await body_becomes("with 200 more rows", (body) => rows_of(body) >= rows_of(older) + 200);
+  check(app, kind, "200p after older typing puts 200 rows", rows_of(put) >= rows_of(older) + 200, `${rows_of(put)} rows, was ${rows_of(older)}`);
+  await press_all(["g", "g", "V", "G", "~"]);
+  const swapped = await body_becomes("with the case of every row changed", (body) => body !== put);
+  check(app, kind, "VG~ over the 207 rows changes the text and keeps the row count", swapped !== put && rows_of(swapped) === rows_of(put), `${rows_of(swapped)} rows`);
   const undo_started = Date.now();
   await press_all(["u"]);
-  const after_large_undo = await body_becomes("back to the older typing", (body) => body === older);
-  note(app, kind, "ms from u to the body restored after 200p (the 300 ms of press_all included)", String(Date.now() - undo_started));
-  check(app, kind, "one u after a 200-row put restores the body exactly, older typing kept", after_large_undo === older, `${after_large_undo.split("\n").length} rows, expected ${older.split("\n").length}`);
+  const after_swap_undo = await body_becomes("back to the put", (body) => body === put);
+  note(app, kind, "ms from u to the body restored after VG~ over 207 rows (the 300 ms of press_all included)", String(Date.now() - undo_started));
+  check(app, kind, "one u after VG~ over 207 rows restores the body exactly as it was after the put", after_swap_undo === put, `${rows_of(after_swap_undo)} rows`);
   await press_all(["u"]);
-  check(app, kind, "the next u undoes the older typing", (await body_becomes("restored", (body) => body === before)) === before);
+  check(app, kind, "the next u undoes the 200-row put and keeps the older typing", (await body_becomes("with the put gone", (body) => body === older)) === older);
+  await press_all(["u"]);
+  check(app, kind, "the third u undoes the older typing", (await body_becomes("restored", (body) => body === before)) === before);
 
   // o inside the quote: the editor's own result stays, and the text and the signature survive. u brings the body back in one or two steps.
   await press_all(["g", "g", "j", "o"]);
