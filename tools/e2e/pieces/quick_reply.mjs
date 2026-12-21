@@ -3,6 +3,7 @@
 import { compose_opens, compose_tab, reply_is_loaded, mail_window_ready, selects_inbox_s2 } from "../predicates.mjs";
 import { QUICK_REPLY_SEED } from "../seed.mjs";
 import { REPLY_TO_S2 } from "../../measure/fixtures.mjs";
+import { save_draft_raw } from "./_field_vim_draft.mjs";
 
 export const areas = ["quick_reply", "compose", "hud", "mode_label"];
 
@@ -33,10 +34,10 @@ async function run_quick_replies(instance, ctx) {
   check(app, kind, "the signature survives below the quote", at_signature > at_quote, `quote at ${at_quote}, signature at ${at_signature}`);
   check(app, kind, "a blank line separates the slot text from the cite line", /line<\/b>\.\n\n+On /.test(body), `body ${JSON.stringify(body)}`);
   note(app, kind, "quick reply draft layout", `text at ${at_text}, quote at ${at_quote}, signature at ${at_signature} (-1 means absent), body ${JSON.stringify(body)}`);
-  const quick_draft = await instance.ask("save_draft_raw", 30000);
+  const quick_draft = await save_draft_raw(instance, 30000);
   // An element of the label, even an empty one, would show as markup after the body of a saved HTML draft.
-  const label_free = !/-- (INSERT|NORMAL) --/.test(quick_draft.raw ?? "") && (kind !== "quick_reply_html" || /<\/body>\s*<\/html>/.test(quick_draft.raw ?? ""));
-  check(app, kind, "the mode label leaves no text and no element in the saved draft", /Quick reply one/.test(quick_draft.raw ?? "") && label_free, `draft ${JSON.stringify((quick_draft.raw ?? "").slice(-200))}`);
+  const label_free = !/-- (INSERT|NORMAL) --/.test(quick_draft) && (kind !== "quick_reply_html" || /<\/body>\s*<\/html>/.test(quick_draft));
+  check(app, kind, "the mode label leaves no text and no element in the saved draft", /Quick reply one/.test(quick_draft) && label_free, `draft ${JSON.stringify(quick_draft.slice(-200))}`);
   report.shots.push({ app, kind, path: await instance.shot(`${app}_after_gr1_${kind}`), name: `after_gr1_${kind}`, line: "compose window with the quick reply above the quote" });
   await close_compose(instance);
   const refused_slot = await toast_cycle(instance, `${app}_gr2_${kind}`, ["2"], ["g", "r"]);
