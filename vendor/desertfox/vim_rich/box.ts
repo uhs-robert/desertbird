@@ -23,6 +23,8 @@ export type RichBox = {
   refusal_?: string;
   // How many steps of the browser's undo a command that stopped halfway takes at the least (see `TextBox`).
   sure_steps_?: number;
+  // How many cuts the last command landed, each one undo step or more, and 0 where that is not certain (see `TextBox`).
+  landed_cuts_?: number;
 };
 
 export type RichCommand = "insertText" | "delete" | "undo" | "redo";
@@ -37,6 +39,7 @@ export function create_rich_box(win: RichWindow, host: HTMLElement): RichBox {
   const observer = new win.MutationObserver(() => (model = undefined));
   observer.observe(host, { subtree: true, childList: true, characterData: true });
   let stale = false;
+  let cuts_landed = 0;
   const current = (): RichText => {
     if (observer.takeRecords().length) model = undefined;
     return (model ??= build_rich_text(win, host));
@@ -64,6 +67,13 @@ export function create_rich_box(win: RichWindow, host: HTMLElement): RichBox {
       return focus < anchor ? "backward" : "forward";
     },
     maxLength: -1,
+    // An editor with a history of its own takes its steps as it likes, so no count of cuts holds there. Read when a group is recorded, not at each edit.
+    get landed_cuts_() {
+      return has_own_history(host) ? 0 : cuts_landed;
+    },
+    set landed_cuts_(count) {
+      cuts_landed = count;
+    },
     get readOnly() {
       return host.ariaReadOnly === "true";
     },
@@ -221,6 +231,7 @@ export function run_command(win: RichWindow, host: HTMLElement, box: RichBox, co
   box.refusal_ = "";
   if (/do$/.test(command)) return walk_history(win, host, box, command as "undo" | "redo");
   box.sure_steps_ = 0;
+  box.landed_cuts_ = 0;
   // The adapter reads the unchanged text as an edit the field did not take.
   if (box.stale_) return false;
   const { value, selectionStart, selectionEnd } = box;
@@ -321,5 +332,6 @@ export function run_command(win: RichWindow, host: HTMLElement, box: RichBox, co
     if (!row || !is_whole_row(row, row, now)) break;
     replace(row, row);
   }
+  if (landed) box.landed_cuts_ = cuts.length;
   return landed;
 }

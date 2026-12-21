@@ -20,6 +20,8 @@ export type TextBox = {
   refusal_?: string;
   // How many undo steps the edits of a refused command take at the least, so the walk back need not read the text before each of them. Set with `refusal_`, and 0 where that is not certain. The box sets it to 0 too when an undo step was not the browser's own.
   sure_steps_?: number;
+  // How many cuts the last command landed in the page, each one undo step or more. 0 where that is not certain: a page with a history of its own, or an edit that was not landed cut by cut.
+  landed_cuts_?: number;
 };
 
 // The page's editing command, `document.execCommand`. A fake stands in for it in tests.
@@ -67,16 +69,18 @@ export function land_edit(box: TextBox, edit: Edit, exec: Exec = real_exec, acce
   return { ok: false, why: "refused", message: box.refusal_ || (after === before ? "The field did not take the edit" : "The field changed the edit") };
 }
 
-// The page's own undo or redo, `goal` times, or until the text is `goal`, and how many steps the page took. The walk to a text stops after a step that changes no text and after `cap` steps, so an editor that never shows that text is not walked to the start of its history. A step that changed no text (a bold) still counts, so a walk back takes it back too. A walk back passes `idle_ends` false, so it goes on over such a step and stops only at its text or its cap. With `skips_sure` the first `sure_steps_` steps of the box read no text, which takes most of the time in a long one. The count is read at each step, since the box takes it back when the page has an undo of its own. The caller places the caret, since the focus can leave the box during the walk.
+// The page's own undo or redo, `goal` times, or until the text is `goal`, and how many steps the page took. The walk to a text stops after a step that changes no text and after `cap` steps, so an editor that never shows that text is not walked to the start of its history. A step that changed no text (a bold) still counts, so a walk back takes it back too. A walk back passes `idle_ends` false, so it goes on over such a step and stops only at its text or its cap. With `skips_sure` the steps after the first, as many as `sure_steps_` of the box says, read no text, which takes most of the time in a long one. The first step is always read, so a step that changed no text (a bold) ends the walk as it does without it. The count is read at each step, since the box takes it back when the page has an undo of its own. The caller places the caret, since the focus can leave the box during the walk.
 export function walk_history(box: TextBox, kind: "undo" | "redo", goal: number, exec?: Exec): number;
 export function walk_history(box: TextBox, kind: "undo" | "redo", goal: string, exec: Exec, cap: number, idle_ends?: boolean, skips_sure?: boolean): number;
 export function walk_history(box: TextBox, kind: "undo" | "redo", goal: number | string, exec: Exec = real_exec, cap = goal as number, idle_ends = typeof goal === "string", skips_sure = false): number {
   let steps = 0;
-  while (steps < cap && ((skips_sure && steps < (box.sure_steps_ ?? 0)) || box.value !== goal)) {
-    const was = idle_ends && box.value;
+  while (steps < cap) {
+    const skipping = skips_sure && steps > 0 && steps < (box.sure_steps_ ?? 0);
+    if (!skipping && box.value === goal) break;
+    const was = idle_ends && !skipping && box.value;
     if (!as_own_edit(() => exec(kind))) break;
     steps++;
-    if (idle_ends && box.value === was) break;
+    if (idle_ends && !skipping && box.value === was) break;
   }
   return steps;
 }
