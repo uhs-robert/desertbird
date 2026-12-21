@@ -70,6 +70,10 @@ test("typed text above a reply's quote is no cursor line and stays", () => {
     assert.equal(inserted_into(body_of("typed", "<br>", CITE_LINE, QUOTE)), parts("typed", "<br>", TEXT, CURSOR_LINE, CITE_LINE, QUOTE));
 });
 
+test("a paragraph with content at the top of a reply is no cursor line and stays", () => {
+    for (const typed of ["<p>typed</p>", "<p>typed<br></p>"]) assert.equal(inserted_into(body_of(typed, CITE_LINE, QUOTE)), parts(typed, TEXT, CURSOR_LINE, CITE_LINE, QUOTE));
+});
+
 test("a reply below the quote and a new message keep their blank lines", () => {
     assert.equal(inserted_into(REPLY_BELOW), parts(TEXT, CURSOR_LINE, CITE_LINE, QUOTE, CURSOR_LINE, SIGNATURE_BELOW));
     assert.equal(inserted_into(body_of(CURSOR_LINE, SIGNATURE_BELOW)), parts(TEXT, CURSOR_LINE, CURSOR_LINE, SIGNATURE_BELOW));
