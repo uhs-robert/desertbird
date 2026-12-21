@@ -43,7 +43,9 @@ export function mime_parts(raw) {
 
 /** Saves the open compose window as a draft and reads the part that carries the body. */
 export async function draft_view(instance, is_plain) {
-  const raw = (await instance.ask("save_draft_raw", 40000)).raw ?? "";
+  const reply = await instance.ask("save_draft_raw", 40000);
+  if (reply.error) throw new Error(`save_draft_raw: ${reply.error}`);
+  const raw = reply.raw ?? "";
   const parts = mime_parts(raw);
   return { raw, text: parts.find((part) => part.type === (is_plain ? "text/plain" : "text/html"))?.text ?? "", images: parts.filter((part) => part.type.startsWith("image/")).length };
 }

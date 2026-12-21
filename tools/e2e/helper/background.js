@@ -80,10 +80,37 @@ async function close_compose_windows() {
   for (const window of await browser.windows.getAll({ windowTypes: ["messageCompose"] })) await browser.windows.remove(window.id);
 }
 
-// Saves the open compose window as a draft and returns the raw source of the saved message, to check what a draft holds.
+// Thunderbird shows its send progress window during a draft save and closes it about 50 ms after `saveMessage` resolves. A key sent before the compose window has the focus back goes to that window and is lost (#322). The API does not list the progress window, but the compose window's focus changes show it: away (WINDOW_ID_NONE) and back.
+const FOCUS_BACK_MS = 5000;
+// No focus change this long after the save means the progress window never took the focus. The latest change seen came about 60 ms after the save.
+const FOCUS_QUIET_MS = 300;
+
+async function save_then_await_compose_focus(window_id, save) {
+  // undefined until the first focus change during the save, then the id of the window that got the focus (WINDOW_ID_NONE when it went to a window the API does not list).
+  let last_focused_id;
+  const on_focus_changed = (focused_id) => (last_focused_id = focused_id);
+  browser.windows.onFocusChanged.addListener(on_focus_changed);
+  try {
+    const was_focused = (await browser.windows.get(window_id)).focused;
+    const saved = await save();
+    const saved_at = Date.now();
+    // A compose window behind another window has no focus to get back.
+    if (!was_focused) return saved;
+    while (Date.now() - saved_at < FOCUS_BACK_MS) {
+      const focus_is_back = last_focused_id === undefined ? Date.now() - saved_at >= FOCUS_QUIET_MS : last_focused_id === window_id;
+      if (focus_is_back && (await browser.windows.get(window_id)).focused) return saved;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw new Error(`the compose window did not get the focus back within ${FOCUS_BACK_MS} ms of the draft save (last focus change to window ${last_focused_id ?? "none"})`);
+  } finally {
+    browser.windows.onFocusChanged.removeListener(on_focus_changed);
+  }
+}
+
+// Saves the open compose window as a draft and returns the raw source of the saved message, to check what a draft holds. It answers once the compose window has the focus back, so the next key reaches it.
 async function save_draft_raw() {
   const [window] = await browser.windows.getAll({ populate: true, windowTypes: ["messageCompose"] });
-  const saved = await browser.compose.saveMessage(window.tabs[0].id, { mode: "draft" });
+  const saved = await save_then_await_compose_focus(window.id, () => browser.compose.saveMessage(window.tabs[0].id, { mode: "draft" }));
   const raw = await browser.messages.getRaw(saved.messages[0].id, { data_format: "File" });
   return await raw.text();
 }
