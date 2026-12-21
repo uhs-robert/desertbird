@@ -3,6 +3,7 @@
 import { existsSync } from "node:fs";
 import { ALT_QUESTION, sleep, HUD_REGION, drawn_since, compose_opens, compose_tab, reply_is_loaded, mail_window_ready, selects_inbox_s2 } from "../predicates.mjs";
 import { EDITED_TEXT, DESERTFOX_HOST, COMPOSE_EDITOR_HTML_KINDS, install_editor_host } from "../seed.mjs";
+import { save_draft_raw } from "./_field_vim_draft.mjs";
 
 export const areas = ["compose", "mode_label"];
 
@@ -155,13 +156,13 @@ async function run_compose_editor(instance, ctx) {
 
   // The label must not reach the body or a saved draft.
   await instance.press(["-k", "Escape"]);
-  const draft = await instance.ask("save_draft_raw", 30000);
+  const draft = await save_draft_raw(instance, 30000);
   state = await instance.ask("state");
   const label_pattern = /-- (INSERT|NORMAL) --/;
   await instance.press(["-M", "shift", "-k", "Tab", "-m", "shift"]);
   await sleep(500);
   report.shots.push({ app, kind, path: await instance.shot(`${app}_unfocused_label`), name: "unfocused_label", line: "compose window with focus out of the body, no label" });
-  check(app, kind, "the mode label is in neither the body nor the saved draft", !label_pattern.test(compose_tab(state)?.html ?? "") && !label_pattern.test(body_of(state)) && !label_pattern.test(draft.raw ?? "") && (draft.raw ?? "").includes(EDITED_TEXT), `draft ${JSON.stringify((draft.raw ?? "").slice(-300))}`);
+  check(app, kind, "the mode label is in neither the body nor the saved draft", !label_pattern.test(compose_tab(state)?.html ?? "") && !label_pattern.test(body_of(state)) && !label_pattern.test(draft) && (draft).includes(EDITED_TEXT), `draft ${JSON.stringify((draft).slice(-300))}`);
   await close_compose(instance);
   // ? opens the help page in a tab of the main window, since the compose window has no tab bar.
   state = await reply_again();

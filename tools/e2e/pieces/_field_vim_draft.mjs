@@ -1,4 +1,4 @@
-// Shared by the field vim pieces: the saved draft of a compose window set against what the editor showed. The draft is the MIME text that `save_draft_raw` returns, and both sides are cut down to the lines and the elements a reader sees (blanks and the source's line wrapping are not content).
+// Shared by the pieces that save a draft (field vim, compose editor, quick reply): the saved draft of a compose window set against what the editor showed. The draft is the MIME text that `save_draft_raw` returns, and both sides are cut down to the lines and the elements a reader sees (blanks and the source's line wrapping are not content).
 
 const decode_entities = (text) => text.replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
 const squeeze = (line) => line.replace(/\s+/g, " ").trim();
@@ -41,11 +41,16 @@ export function mime_parts(raw) {
   return [{ type, text: type.startsWith("text/") ? decode_part(headers, body) : null }];
 }
 
+/** Saves the open compose window as a draft and answers its raw source. A helper error, such as the compose window not getting the focus back, throws rather than reading as an empty draft. */
+export async function save_draft_raw(instance, timeout_ms) {
+  const reply = await instance.ask("save_draft_raw", timeout_ms);
+  if (reply.error) throw new Error(`save_draft_raw: ${reply.error}`);
+  return reply.raw ?? "";
+}
+
 /** Saves the open compose window as a draft and reads the part that carries the body. */
 export async function draft_view(instance, is_plain) {
-  const reply = await instance.ask("save_draft_raw", 40000);
-  if (reply.error) throw new Error(`save_draft_raw: ${reply.error}`);
-  const raw = reply.raw ?? "";
+  const raw = await save_draft_raw(instance, 40000);
   const parts = mime_parts(raw);
   return { raw, text: parts.find((part) => part.type === (is_plain ? "text/plain" : "text/html"))?.text ?? "", images: parts.filter((part) => part.type.startsWith("image/")).length };
 }
