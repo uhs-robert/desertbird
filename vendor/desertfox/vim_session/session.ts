@@ -329,9 +329,9 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
   };
 
   // An edit of a Replace run is one undo step, and the edits of one run, up to the key that ends it, are one group.
-  function count_step(): void {
+  function count_step(steps = 1): void {
     drop_redo();
-    groups.push(run_open ? (groups.pop() as number) + 1 : 1);
+    groups.push((run_open ? (groups.pop() as number) : 0) + steps);
     run_open = true;
   }
 
@@ -384,7 +384,8 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
       if (changed && (result.insert || state.replace || !target.value.startsWith(apply_edit(before, edit).slice(0, caret)))) caret = caret_of(target);
       if (in_run && target.value !== before) {
         check_history(target, before);
-        count_step();
+        // A rich box can take a step more than the key, where it types again a blank that the page dropped.
+        count_step(Math.max(1, target.landed_cuts_ ?? 0));
         counted(target, secret);
       }
     }
