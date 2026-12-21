@@ -52,10 +52,13 @@ const ENGINE_CHORDS = /^<C-[rv[]>$/;
 // The insert a command began: where it started and how long the text was, so the text typed in it is what grew between them. `before` is the text at the command's key, the start of its undo group, and a password keeps none.
 // `moved` is set by a caret key, a selection shortcut or a click during the insert, which split its typing into several steps of the page's undo, as in Vim. `inputs` counts the page's input events in it: ProseMirror starts an undo entry after each pause of over 500 ms, so each can be one.
 type Insert = { box: TextBox; start: number; length: number; count: number; line: boolean; secret: boolean; fill: BlockFill | undefined; before: string | undefined; moved?: boolean; inputs: number };
+// How many of the cuts an edit landed may have made no undo step of their own, which the bound of the steps a walk skips leaves out.
+const SURE_MARGIN = 9;
 // One undo group: a count of the page's undo steps (a Replace run, or any edit in a password), or the text before and after the group's edits, which `u` and `<C-r>` walk to however many steps the page took for them.
 // `cap` bounds the steps of a walk: it is sized from the edits the group landed, not from the box, so a long text costs no long walk.
+// `sure` is the steps of the walk after the first that surely belong to the group, so a walk reads no text for them.
 // `idle` marks the put of a payload, where a step in the middle can leave the text as it is, so the walk goes on over such a step. One that put the same text back, such as a link over its plain word, is a count of one step.
-type Group = number | { before: string; after: string; cap: number; idle?: boolean };
+type Group = number | { before: string; after: string; cap: number; sure?: number; idle?: boolean };
 // The text typed in the last insert of the session, which `.` types again. It belongs to a password only while the session lasts.
 type Typed = { text: string; secret: boolean };
 type Failed = Extract<Landing, { ok: false }>;
@@ -76,6 +79,8 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
   const focused_box = (): TextBox | undefined => deps.as_box(deps.focused());
   // The page's undo entries the edits of the current command can make, counted high: a rich box lands a text one command per row, or a line, a line break and a guard for each line.
   let landed = 0;
+  // The undo steps of the last edit that the page surely took, so far as its cuts show: a walk skips them without reading the text. The margin covers an editor that merges the first step into typing before it (ProseMirror does within 500 ms) and a cut that took no step.
+  let sure = 0;
   // The box an undo or redo walks. A step that moved the focus to another editor ends the walk, so no step lands there.
   let walking: TextBox | undefined;
   let strayed = false;
@@ -230,7 +235,14 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
   function walk_group(target: TextBox, kind: "undo" | "redo", group: Group): Group | string | undefined {
     if (typeof group === "number") return walk_history(target, kind, group, exec) || undefined;
     const [goal, start] = kind === "undo" ? [group.before, group.after] : [group.after, group.before];
-    let steps = walk_history(target, kind, goal, exec, group.idle ? 1 : group.cap);
+    // A missing or bad count from a stored record is 0. The box takes the count back when the page's own history takes a step.
+    target.sure_steps_ = Number.isSafeInteger(group.sure) ? Math.max(0, Math.min(group.sure!, group.cap)) : 0;
+    let steps: number;
+    try {
+      steps = walk_history(target, kind, goal, exec, group.idle ? 1 : group.cap, undefined, true);
+    } finally {
+      target.sure_steps_ = 0;
+    }
     // A first step that changed no text is no part of the put, whose last edit changes the text.
     if (group.idle && target.value !== start) steps += walk_history(target, kind, goal, exec, group.cap, false);
     if (target.value === goal) return steps ? group : undefined;
@@ -331,7 +343,7 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
     check_history(target, before);
     drop_redo();
     run_open = false;
-    groups = [...groups.slice(-19), before === undefined || secret || after === before ? 1 : { before, after, cap: landed + 9, idle }];
+    groups = [...groups.slice(-19), before === undefined || secret || after === before ? 1 : { before, after, cap: landed + 9, sure: idle ? 0 : sure, idle }];
     counted(target, secret);
   }
 
@@ -356,12 +368,17 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
     // A rich box can take eight entries to join two rows, and lands the parts of a row around an inline item one by one.
     landed = edit ? 8 * (before.slice(edit.start, edit.end).split(/[\n\ufffc]/).length - 1) : 0;
     landed += payload?.steps_ ?? 0;
+    sure = 0;
     let { caret } = result;
     let changed = false;
     if (edit) {
+      // An edit that changes nothing runs no command of the box, so the count of the edit before it must not stay.
+      target.landed_cuts_ = 0;
       const landing = payload?.landing_ ?? land(target, edit);
       if (payload?.landing_ && target.value !== before) refused_at.delete(target);
       if (!landing.ok) return refuse(landing, target, result, before_key, replay);
+      // A landing the page changed does not show that each cut made a step.
+      if (!payload?.landing_ && !landing.changed_) sure = Math.max(0, (target.landed_cuts_ ?? 0) - SURE_MARGIN);
       changed = !!landing.changed_;
       // A changed edit moves what follows it, so the engine's caret holds only up to where the texts agree. Typing goes on where the editor put its caret.
       if (changed && (result.insert || state.replace || !target.value.startsWith(apply_edit(before, edit).slice(0, caret)))) caret = caret_of(target);

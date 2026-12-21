@@ -388,6 +388,22 @@ test("a change over many rows reads the text a few times, not once for each row"
     assert.equal(body.document.body.children[rows - 1]!.textContent, "LINE 299");
 });
 
+test("u after a change over many rows reads the text a few times, not once for each row, and restores the text", async () => {
+    const rows = 300;
+    const { type, body, text } = start_in_body(Array.from({ length: rows }, (_, n) => `<div>line ${n}</div>`).join(""));
+    const before = text();
+    type("VG~");
+    await settle();
+    const view = body.window as unknown as { getComputedStyle: (element: Element) => CSSStyleDeclaration };
+    const original = view.getComputedStyle.bind(view);
+    let reads = 0;
+    view.getComputedStyle = (element) => (element === body.document.body && reads++, original(element));
+    type("u");
+    await settle();
+    assert.ok(reads < rows / 5, `${reads} reads for one u over ${rows} rows`);
+    assert.equal(text(), before);
+});
+
 test("after a refused change command plain keys are dropped with a message until Escape, and no key reaches the compose keys, a put or a register", async () => {
     const { compose, body, press, type, text } = start_in_body("<div>hello world</div><div>second line</div>");
     const real = body.document.execCommand.bind(body.document);
