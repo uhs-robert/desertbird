@@ -204,7 +204,8 @@ function merge_bare_joins(win: RichWindow, value: string, cuts: PlacedCut[]): Pl
   for (const cut of cuts) {
     const above = merged.at(-1);
     cut.is_bare_ = is_bare_text(cut.from_, cut.to_);
-    if (above?.is_bare_ && is_bare_text(above.to_, cut.to_)) {
+    // Not into a join that takes the line feed that ends the text: Firefox then also drops the one before the typed text.
+    if (above?.is_bare_ && cut.end_ < value.length && is_bare_text(above.to_, cut.to_)) {
       between.setStart(above.to_!.node, above.to_!.offset);
       between.setEnd(cut.from_!.node, cut.from_!.offset);
       const row = between.toString();
@@ -248,6 +249,10 @@ export function run_command(win: RichWindow, host: HTMLElement, box: RichBox, co
     const row = value.indexOf("\n", start) + 1;
     const [above, first, last, below] = [start, row, end, end + 1].map(box.edge_at_);
     const block = last?.block;
+    // The rows beside the block above go first, each with its own break, and then the rows of that block, so neither loses the break that ends it.
+    let border = row;
+    while (border < end && box.edge_at_(border)?.block !== block) border = value.indexOf("\n", border) + 1;
+    if (border > row && above?.block === first?.block) return cut_rows(border - 1, end, empties_below) && cut_rows(start, border - 1);
     // The `<br>` of the last row stands after its text, or is its point where it has none.
     const own_break = last && ((last.node.childNodes[last.offset] ?? last.node.nextSibling) as Element | null);
     // Rows that stand beside the block above them go with their own `<br>`, not with the break before them. That one is the last of the block above, and Firefox would draw one in its place that a mail editor leaves out of the saved text.
@@ -332,6 +337,9 @@ export function run_command(win: RichWindow, host: HTMLElement, box: RichBox, co
     if (!row || !is_whole_row(row, row, now)) break;
     replace(row, row);
   }
-  if (landed) box.landed_cuts_ = cuts.length;
+  // Firefox drops a blank beside one typed at the edge of a link or a style, which joins two words, so it is typed again.
+  const lost = landed && box.value.length < expected.length && cuts_of(box.value, expected, 0)[0];
+  const retyped = lost && lost.insert_ === " " && lost.start_ === lost.end_ && replace(lost.start_, lost.start_, " ");
+  if (landed) box.landed_cuts_ = cuts.length + +!!retyped;
   return landed;
 }
