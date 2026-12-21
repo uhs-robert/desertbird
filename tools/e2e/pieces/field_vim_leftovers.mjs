@@ -2,7 +2,7 @@
 import { LONG_PIECE_DEADLINE_S } from "../registry.mjs";
 import { sleep, compose_tab } from "../predicates.mjs";
 import { compare_draft, draft_view, html_shape } from "./_field_vim_draft.mjs";
-import { open_reply } from "./field_vim_body.mjs";
+import { open_reply, start_of } from "./field_vim_body.mjs";
 
 export const areas = ["compose"];
 
@@ -45,21 +45,28 @@ async function run_replace_at_edge(instance, ctx) {
       const { state } = await open_reply(instance, ctx, { first });
       first = false;
       await sleep(1000);
-      await instance.ask("compose_set_html", 20000, { body: compose_tab(state).html.replace(/(<body[^>]*>)[\s\S]*(<\/body>)/i, `$1${inner}$2`) });
+      await instance.ask("compose_set_html", 20000, { body: compose_tab(state).html.replace(/(<body[^>]*>)[\s\S]*(<\/body>)/i, `$1${inner}<p>tail</p>$2`) });
       await sleep(1500);
       await instance.press(ESCAPE);
       await sleep(500);
-      const before = html_shape((await tab_now(instance)).html).text;
-      await type_keys(instance, keys);
+      // An ordinary edit first, so the undo stack holds a step older than the Replace run: one u must take back the run and nothing more.
+      await type_keys(instance, "Gx");
+      const edited = await tab_now(instance);
+      const edited_rows = html_shape(edited.html).text;
+      check(app, kind, `${name}: the edit before the run deleted the first letter of the last row`, as_json(edited_rows) === as_json([html_shape(inner).text[0], "ail"]), as_json(edited_rows));
+      await type_keys(instance, `gg${keys.replace(/^gg/, "")}`);
       const editor = await tab_now(instance);
       const text = html_shape(editor.html).text;
       const draft = await draft_view(instance, false);
       const compared = compare_draft(false, editor, draft);
-      check(app, kind, `${name} (${keys}): the text keeps the blank and the right letter`, as_json(text) === as_json([wanted]), as_json(text));
-      check(app, kind, `${name} (${keys}): the saved draft equals the editor`, compared.equal && as_json(html_shape(draft.text).text) === as_json([wanted]), as_json(compared.diff));
+      check(app, kind, `${name} (${keys}): the text keeps the blank and the right letter`, as_json(text) === as_json([wanted, "ail"]), as_json(text));
+      check(app, kind, `${name} (${keys}): the saved draft equals the editor`, compared.equal && as_json(html_shape(draft.text).text) === as_json([wanted, "ail"]), as_json(compared.diff));
       await type_keys(instance, "u");
-      const undone = html_shape((await tab_now(instance)).html).text;
-      check(app, kind, `${name} (${keys}): one u restores the text`, as_json(undone) === as_json(before), as_json(undone));
+      const undone = await tab_now(instance);
+      check(app, kind, `${name} (${keys}): one u lands on the text and markup after the edit before the run`, as_json(html_shape(undone.html).text) === as_json(edited_rows) && start_of(undone.html) === start_of(edited.html), `${as_json(html_shape(undone.html).text)} | ${start_of(undone.html).slice(0, 200)} | ${start_of(edited.html).slice(0, 200)}`);
+      await type_keys(instance, "u");
+      const back = html_shape((await tab_now(instance)).html).text;
+      check(app, kind, `${name} (${keys}): a second u takes back the edit before the run`, as_json(back) === as_json([html_shape(inner).text[0], "tail"]), as_json(back));
     } catch (error) {
       check(app, kind, `${name}: the scenario ran`, false, String(error?.stack ?? error).slice(0, 300));
     }
