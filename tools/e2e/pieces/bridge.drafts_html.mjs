@@ -1,4 +1,5 @@
 // `mail draft` for an HTML identity with a signature: the saved draft is HTML, the body is escaped text, a bare https address is a link, and a reply keeps the quote and the signature.
+// Kind "bridge_draft_html_top" replies above the quote with the signature above it, where the text must come first.
 
 import { existsSync, writeFileSync } from "node:fs";
 import { sleep, mail_window_ready } from "../predicates.mjs";
@@ -9,10 +10,10 @@ export const areas = ["bridge", "compose"];
 
 const BODY = "Hello <b>there</b> & welcome\nSee https://example.org/path?a=1&b=2. Not javascript:alert(1) or http://example.org\n";
 
-async function run_bridge_drafts_html(instance, ctx) {
-  const { check, note, wait_for_state, report } = ctx;
-  const app = instance.app;
-  const kind = "bridge_draft_html";
+/** The body path, the bridge host and the permission to draft. Answers the `desertfox` caller, or undefined when this machine or this run has no bridge. */
+async function connect_bridge(instance, ctx) {
+  const { check, note, wait_for_state } = ctx;
+  const { app, kind } = instance;
   const missing = [DESERTFOX_HOST, BRIDGE_HOST, DESERTFOX_CLI].find((path) => !existsSync(path));
   if (missing) {
     note(app, kind, "bridge drafts not run", `no ${missing}; set E2E_DESERTFOX_HOST to the DesertFox host beside the bridge host and the CLI`);
@@ -28,6 +29,15 @@ async function run_bridge_drafts_html(instance, ctx) {
   }
   check(app, kind, "the bridge host connects and answers state", connected.status === 0, show(connected));
   if (connected.status !== 0) return;
+  return { desertfox, show };
+}
+
+async function run_bridge_drafts_html(instance, ctx) {
+  const { check, note, report } = ctx;
+  const { app, kind } = instance;
+  const bridge = await connect_bridge(instance, ctx);
+  if (!bridge) return;
+  const { desertfox, show } = bridge;
 
   const body_path = `${ctx.piece_dir}/body.txt`;
   writeFileSync(body_path, BODY);
@@ -76,11 +86,35 @@ async function run_bridge_drafts_html(instance, ctx) {
   check(app, kind, "the app survived the drafts", instance.exited() === null);
 }
 
-export const piece = {
-  kind: "bridge_draft_html",
+async function run_bridge_drafts_html_top(instance, ctx) {
+  const { check } = ctx;
+  const { app, kind } = instance;
+  const bridge = await connect_bridge(instance, ctx);
+  if (!bridge) return;
+  const { desertfox, show } = bridge;
+
+  const reply_id = (await instance.ask("message_api_id", 20000, { header_id: "inbox-s2@fixture.invalid" })).id;
+  check(app, kind, "the message to reply to is found", typeof reply_id === "number", `id ${reply_id}`);
+  if (typeof reply_id !== "number") return;
+  const markdown_path = `${ctx.piece_dir}/reply.md`;
+  writeFileSync(markdown_path, "Hello **there** and welcome\n");
+  const answer = desertfox("mail", "draft", "--reply-to", String(reply_id), "--subject", "Re: E2E top reply", "--markdown", "--body-file", markdown_path);
+  check(app, kind, "mail draft --reply-to --markdown answers ok", answer.status === 0, show(answer));
+  const raw = (await instance.ask("newest_draft_raw", 30000)).raw ?? "";
+  const tail = JSON.stringify(raw.slice(-900));
+  check(app, kind, "the saved reply starts with the text, with no empty line above it", /<body[^>]*>\s*<p>Hello <(?:b|strong)>there/.test(raw), tail);
+  check(app, kind, "one blank line, then the signature, then the quote", /welcome<\/p>\s*<p><br>\s*<\/p>\s*<pre class="moz-signature"[^>]*>E2E signature line<\/pre>\s*<div class="moz-cite-prefix">/.test(raw) && raw.indexOf("Body of inbox-s2.") > raw.indexOf("moz-cite-prefix"), tail);
+
+  check(app, kind, "the app survived the draft", instance.exited() === null);
+}
+
+export const pieces = [
+  { kind: "bridge_draft_html", run: run_bridge_drafts_html },
+  { kind: "bridge_draft_html_top", run: run_bridge_drafts_html_top },
+].map((entry) => ({
+  ...entry,
   section: "main",
   seeds: { desertbird_settings: BASE_SETTINGS },
   extra_script: SETTINGS_SCRIPT,
   prepare: (work_dir) => install_bridge_host(work_dir),
-  run: (instance, ctx) => run_bridge_drafts_html(instance, ctx),
-};
+}));

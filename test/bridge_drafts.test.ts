@@ -8,6 +8,7 @@ import { create_compose_markdown } from "../src/background/compose_markdown.ts";
 import type { MarkdownGlobals } from "../src/background/compose_markdown.ts";
 import { SETTING_DEFAULTS } from "../src/background/config/settings.ts";
 import type { DraftSaveResult, DraftwinApi } from "../src/shared/protocol.ts";
+import { CITE_LINE, CURSOR_LINE, QUOTE, REPLY_ABOVE, SIGNATURE_ABOVE, body_of } from "./compose_bodies.ts";
 import { fake_timers } from "./hud_fakes.ts";
 
 // The compose insert parses the HTML body with the page's `DOMParser`.
@@ -45,7 +46,7 @@ interface HiddenWindow {
     body_held?: Held;
 }
 
-function drafts_under_test(options: { settings?: Partial<DraftSettings>; save_fails?: boolean; begin_fails?: boolean; tab?: { id?: number; windowId?: number }; remove_fails?: boolean; identities_fail?: boolean; hung_saves?: number; hung_second_save?: boolean; html?: boolean; plain_tail?: string; details_fail?: "get" | "set"; focused?: { id?: number; focused?: boolean }; auto?: Partial<Recipients>; reply_recipients?: Partial<Recipients>; on_save?: (recipients: Recipients, save: number) => void; saved_read_fails?: boolean; hidden?: HiddenWindow } = {}) {
+function drafts_under_test(options: { settings?: Partial<DraftSettings>; save_fails?: boolean; begin_fails?: boolean; tab?: { id?: number; windowId?: number }; remove_fails?: boolean; identities_fail?: boolean; hung_saves?: number; hung_second_save?: boolean; html?: boolean; reply_html?: string; plain_tail?: string; details_fail?: "get" | "set"; focused?: { id?: number; focused?: boolean }; auto?: Partial<Recipients>; reply_recipients?: Partial<Recipients>; on_save?: (recipients: Recipients, save: number) => void; saved_read_fails?: boolean; hidden?: HiddenWindow } = {}) {
     const calls: Call[] = [];
     const timers = fake_timers();
     let hung_saves = options.hung_saves ?? 0;
@@ -78,7 +79,7 @@ function drafts_under_test(options: { settings?: Partial<DraftSettings>; save_fa
                 if (options.details_fail === "get") throw new Error("getComposeDetails failed: me@work.example");
                 if (options.saved_read_fails && saves > 0) throw new Error("Invalid compose tab: 70");
                 const reply = tab_id === 71;
-                return { ...structuredClone(recipients), ...(options.html ? { isPlainText: false, body: reply ? REPLY_HTML : SIGNATURE_HTML } : { isPlainText: true, plainTextBody: reply ? REPLY_PLAIN : (options.plain_tail ?? NEW_PLAIN) }) };
+                return { ...structuredClone(recipients), ...(options.html ? { isPlainText: false, body: reply ? (options.reply_html ?? REPLY_HTML) : SIGNATURE_HTML } : { isPlainText: true, plainTextBody: reply ? REPLY_PLAIN : (options.plain_tail ?? NEW_PLAIN) }) };
             },
             setComposeDetails: async (...args: unknown[]) => {
                 calls.push(["compose.setComposeDetails", ...args]);
@@ -445,6 +446,13 @@ test("an identity lookup that fails answers fixed text, not a missing identity",
         assert.deepEqual(await draft({ ...GOOD, ...(from && { from }) }), { ok: false, message: "the identities could not be read" });
         assert.deepEqual(compose_calls(), []);
     }
+});
+
+test("a Markdown reply above the quote starts with its text, then the signature, then the quote", async () => {
+    const { draft, calls } = drafts_under_test({ html: true, reply_html: REPLY_ABOVE });
+    await draft({ ...GOOD, to: [], reply_to_id: 42, body: "**hi**", format: "markdown" });
+    const inner_body = (html: string): string => new JSDOM(html).window.document.body.innerHTML;
+    assert.equal(inner_body(set_details(calls).body!), inner_body(body_of("<p><strong>hi</strong></p>", CURSOR_LINE, SIGNATURE_ABOVE, CITE_LINE, QUOTE)));
 });
 
 const MARKDOWN_BODY = "# Title\n\nsome **bold** and *italic* text\n\n- one\n- two\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nsee https://example.org/x. and [lnk](https://example.org/y)";
