@@ -547,10 +547,9 @@ test("compose.save saves the targeted compose window, not another open one and n
     assert.deepEqual(saved, [120]);
 });
 
-test("no run changes the setting that turns the act prompt off", async () => {
+test("no run changes the settings that let a program act or download", async () => {
     const { run, routed } = run_under_test({});
-    for (const command of ["settings.set bridge_confirm_actions false", "set bridge_confirm_actions false", "settings.toggle bridge_confirm_actions", "toggle bridge_confirm_actions", "settings.unset bridge_confirm_actions", "unset all"]) {
-        assert.equal((await run(command)).ok, false, command);
-    }
+    const changes = [["bridge_confirm_actions", "false"], ["bridge_allow_link_downloads", "true"]].flatMap(([name, value]) => [`settings.set ${name} ${value}`, `set ${name} ${value}`, `settings.toggle ${name}`, `toggle ${name}`, `settings.unset ${name}`, `unset ${name}`]);
+    for (const command of [...changes, "unset all"]) assert.equal((await run(command)).ok, false, command);
     assert.deepEqual(routed, []);
 });

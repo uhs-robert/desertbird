@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MAX_ADDRESS_CHARS, MAX_DOCUMENT_LINKS, MAX_OTHER_LINKS } from "../src/background/bridge/message_links.ts";
 import { MAX_FIELD_CHARS, MAX_REPLY_BYTES, create_bridge_reads } from "../src/background/bridge/reads.ts";
+import { SETTING_DEFAULTS } from "../src/background/config/settings.ts";
 import type { ReadsApi, ShareSettings } from "../src/background/bridge/reads.ts";
 import { fake_attachment_deps, fake_reads_api, parse_html } from "./fake_api.ts";
 
-const ALL_ON: ShareSettings = { bridge: true, bridge_share_headers: true, bridge_share_bodies: true, bridge_share_attachments: true, bridge_share_attachment_files: true, bridge_share_folders: true, bridge_share_contacts: true, bridge_allow_drafts: true };
+const ALL_ON: ShareSettings = { bridge: true, bridge_share_headers: true, bridge_share_bodies: true, bridge_share_attachments: true, bridge_share_attachment_files: true, bridge_share_folders: true, bridge_share_contacts: true, bridge_allow_link_downloads: true, bridge_allow_drafts: true };
 const REF = /^[0-9a-f]{32}$/;
 
 interface Link { kind: string; text: string; host: string; url?: string; ref?: string; matched_by?: string }
@@ -26,6 +27,7 @@ function reads_of(full: object, { settings = {}, header = {}, attachments = [], 
         reads,
         shown: async (id = 1) => ((await reads.read("message", { id })) as unknown as { message: Shown }).message,
         listed: async () => (await reads.read("attachments", { id: 1 })) as unknown as Listed,
+        linked: async (ref: unknown, id: unknown = 1) => (await reads.read("linked_document", { id, ref })) as Record<string, unknown>,
     };
 }
 const links_in = async (html: string): Promise<Link[]> => (await reads_of(html_message(html)).shown()).links ?? [];
@@ -311,4 +313,117 @@ test("a part is inline by its disposition or because the HTML shows it", async (
     ];
     const { listed } = reads_of(html_message('<img src="cid:b%40x">'), { attachments });
     assert.deepEqual((await listed()).attachments.map((row) => row.inline), [true, true, false, false]);
+});
+
+const OFFER = '<a href="https://files.example/r/abc?t=1">Offer 12.pdf</a>';
+const NO_SUCH_LINK = { ok: false, message: "no such document link in the message, read the message again" };
+const UNREADABLE = { ok: false, message: "the links of the message could not be read" };
+
+async function silencing_warnings(run: () => Promise<void>): Promise<void> {
+    const { warn } = console;
+    console.warn = () => {};
+    try {
+        await run();
+    } finally {
+        console.warn = warn;
+    }
+}
+
+test("a linked document gives its address and name for the ref the message read gave", async () => {
+    const { shown, linked } = reads_of(html_message(`<a href="https://news.example/u">Unsubscribe</a>${OFFER}<a href="https://b.example/plan.docx"></a>`));
+    const [, offer, plan] = (await shown()).links!;
+    assert.deepEqual(await linked(offer!.ref), { ok: true, url: "https://files.example/r/abc?t=1", name: "Offer 12.pdf" });
+    assert.deepEqual(await linked(plan!.ref), { ok: true, url: "https://b.example/plan.docx", name: "document" });
+});
+
+test("the name of a linked document is one safe, short file name that keeps its extension", async () => {
+    const { shown, linked } = reads_of(html_message(`<a href="https://a.example/1">../../etc/Offer\u202e:12.pdf</a><a href="https://a.example/2">${"long ".repeat(60)}.docx</a>`));
+    const names = await Promise.all((await shown()).links!.map(async (link) => (await linked(link.ref)).name as string));
+    assert.equal(names[0], "_.._etc_Offer_12.pdf");
+    assert.match(names[1]!, /^long .*\.docx$/);
+    assert.ok(names[1]!.length <= 100);
+});
+
+test("a ref that names no downloadable link of the message is refused, and the refusal shows no address", async () => {
+    const html = `${OFFER}<a href="http://plain.example/x">Plain.pdf</a><a href="https://ann:pw@login.example/x">Login.pdf</a><a href="https://news.example/u">Unsubscribe</a>`;
+    const { shown, listed, linked, deps } = reads_of(html_message(html), { attachments: [{ name: "a.pdf", partName: "1.2" }] });
+    const header = { id: 1, folder: "a1://INBOX", subject: "Offer", author: "Ann <ann@x.invalid>", recipients: ["me@x.invalid"] };
+    // The refs these links would have, had the report given them one.
+    const unlisted = await Promise.all([["http://plain.example/x", "Plain.pdf"], ["https://ann:pw@login.example/x", "Login.pdf"], ["https://news.example/u", "Unsubscribe"], ["https://made-up.example/x.pdf", "x.pdf"]].map(([url, text]) => deps.refs.link_ref_of(header, { url: url!, text: text! })));
+    assert.equal(await deps.refs.link_ref_of(header, { url: "https://files.example/r/abc?t=1", text: "Offer 12.pdf" }), (await shown()).links![0]!.ref);
+    const other_message = (await shown(2)).links![0]!.ref;
+    assert.deepEqual(await linked(other_message, 2), { ok: true, url: "https://files.example/r/abc?t=1", name: "Offer 12.pdf" });
+    for (const ref of ["0".repeat(32), other_message, (await listed()).attachments[0]!.ref, ...unlisted]) assert.deepEqual(await linked(ref), NO_SUCH_LINK);
+});
+
+test("a linked document that left the message or changed its address is refused", async () => {
+    const full = html_message(OFFER);
+    const { shown, linked } = reads_of(full);
+    const { ref } = (await shown()).links![0]!;
+    for (const html of ["<p>Nothing</p>", OFFER.replace("t=1", "t=2"), OFFER.replace("12", "13")]) {
+        full.parts = html_message(html).parts;
+        assert.deepEqual(await linked(ref), NO_SUCH_LINK, html);
+    }
+});
+
+test("a bad id or ref of a linked document is refused with fixed text", async () => {
+    const { shown, linked } = reads_of(html_message(OFFER));
+    const { ref } = (await shown()).links![0]!;
+    for (const [bad_ref, id] of [[undefined, 1], ["https://files.example/r/abc?t=1", 1], [ref!.toUpperCase(), 1], [`${ref}0`, 1], [0, 1], [[ref], 1], [ref, "1"], [ref, 0], [ref, null]] as const) {
+        assert.deepEqual(await linked(bad_ref, id), { ok: false, message: "the request has a missing or bad field" }, JSON.stringify([bad_ref, id]));
+    }
+    assert.deepEqual(await linked(ref, 999), { ok: false, message: "no such message" });
+});
+
+test("a scan or ref that fails is not reported as a missing link", async () => {
+    let fails = false;
+    const parse = (html: string) => {
+        if (fails) throw new Error("no parser");
+        return parse_html(html);
+    };
+    const full = html_message(OFFER);
+    const { shown, linked, deps } = reads_of(full, { parse });
+    const { ref } = (await shown()).links![0]!;
+    await silencing_warnings(async () => {
+        fails = true;
+        assert.deepEqual(await linked(ref), UNREADABLE);
+        fails = false;
+        full.parts = html_message(OFFER + "<b>".repeat(40_001)).parts;
+        assert.deepEqual(await linked(ref), UNREADABLE);
+        full.parts = html_message(OFFER).parts;
+        deps.refs.link_ref_of = async () => Promise.reject(new Error("no session storage"));
+        assert.deepEqual(await linked(ref), UNREADABLE);
+    });
+});
+
+test("an encrypted or partly downloaded message gives no linked document", async () => {
+    const encrypted = reads_of({ ...html_message(OFFER), decryptionStatus: "skipped" });
+    assert.deepEqual(await encrypted.linked("0".repeat(32)), { ok: false, message: "the message is encrypted, so its body never leaves Thunderbird" });
+    const partial = reads_of(html_message(OFFER), { header: { headersOnly: true } });
+    assert.deepEqual(await partial.linked("0".repeat(32)), { ok: false, message: "only the headers of the message are downloaded, so its links cannot be read" });
+});
+
+test("a linked document needs all four settings, before the scan and after it", async () => {
+    assert.equal(SETTING_DEFAULTS.bridge_allow_link_downloads, false);
+    for (const name of ["bridge", "bridge_share_headers", "bridge_share_bodies", "bridge_allow_link_downloads"] as const) {
+        const settings: Partial<ShareSettings> = {};
+        let scans = 0;
+        let turn_off_in_scan = false;
+        const parse = (html: string) => {
+            scans++;
+            if (turn_off_in_scan) settings[name] = false;
+            return parse_html(html);
+        };
+        const { shown, linked } = reads_of(html_message(OFFER), { settings, parse });
+        const { ref } = (await shown()).links![0]!;
+        const refusal = { ok: false, message: name === "bridge" ? "the bridge is off, set bridge to true" : "link downloads are off, set bridge_share_headers, bridge_share_bodies and bridge_allow_link_downloads to true" };
+        turn_off_in_scan = true;
+        assert.deepEqual(await linked(ref), refusal, `${name} turned off during the scan`);
+        assert.equal(scans, 2);
+        assert.deepEqual(await linked(ref), refusal, `${name} off`);
+        assert.equal(scans, 2, "a refused request scans nothing");
+        settings[name] = true;
+        turn_off_in_scan = false;
+        assert.equal((await linked(ref)).ok, true);
+    }
 });
