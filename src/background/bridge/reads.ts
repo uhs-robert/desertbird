@@ -205,8 +205,9 @@ function fit_rows<T>(rows: T[], reply_of: (rows: T[], truncated: boolean) => Rep
     return reply_of(kept, cut);
 }
 
-/** Why the share settings of the verb refuse now, or undefined. */
+/** Why `bridge` or the share settings of the verb refuse now, or undefined. */
 export function share_refusal(verb: ReadVerb, settings: Partial<ShareSettings>): Reply & { ok: false } | undefined {
+    if (!settings.bridge) return refuse("the bridge is off, set bridge to true");
     const gate = GATES[verb];
     return gate.settings.every((name) => settings[name]) ? undefined : refuse(gate.refusal);
 }
@@ -332,9 +333,7 @@ export function create_bridge_reads(deps: BridgeReadsDeps) {
 
     /** Why the settings refuse the verb now, or undefined. Read from storage each time, so a setting turned off a moment ago already refuses. */
     async function settings_refusal(verb: ReadVerb): Promise<Reply | undefined> {
-        const settings = await deps.read_settings();
-        if (!settings.bridge) return refuse("the bridge is off, set bridge to true");
-        return share_refusal(verb, settings);
+        return share_refusal(verb, await deps.read_settings());
     }
 
     /** Answers one read frame. */

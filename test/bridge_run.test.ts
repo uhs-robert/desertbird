@@ -63,7 +63,7 @@ function run_under_test(options: RunOptions = {}) {
         encryption_api: { messages: { getFull: options.get_full ?? (async () => ({ decryptionStatus: "none" })) } },
         read_settings: async () => {
             if (options.settings_reads) options.settings_reads.count++;
-            return { bridge_share_tags: false, bridge_share_folders: false, bridge_allow_drafts: false, bridge_share_attachments: false, bridge_share_attachment_files: false, ...options.settings };
+            return { bridge: true, bridge_share_tags: false, bridge_share_folders: false, bridge_allow_drafts: false, bridge_share_attachments: false, bridge_share_attachment_files: false, ...options.settings };
         },
         route: async (invocation) => {
             routed.push(invocation);
@@ -414,11 +414,12 @@ test("save_attachments is refused unless both attachment sharing settings are on
     }
 });
 
-test("a sharing setting turned off during the encryption checks saves nothing", async () => {
-    for (const name of ["bridge_share_attachments", "bridge_share_attachment_files"] as const) {
-        const settings = { ...SHARE_FILES };
+test("bridge or a sharing setting turned off during the encryption checks saves nothing", async () => {
+    const sharing_off = "attachment file sharing is off, set bridge_share_attachments and bridge_share_attachment_files to true";
+    for (const [name, message] of [["bridge", "the bridge is off, set bridge to true"], ["bridge_share_attachments", sharing_off], ["bridge_share_attachment_files", sharing_off]] as const) {
+        const settings = { bridge: true, ...SHARE_FILES };
         const { run, calls } = save_under_test({ settings, during_check: () => void (settings[name] = false) });
-        assert.deepEqual(await run("msg.save_attachments"), { ok: false, message: "attachment file sharing is off, set bridge_share_attachments and bridge_share_attachment_files to true" }, name);
+        assert.deepEqual(await run("msg.save_attachments"), { ok: false, message }, name);
         assert.deepEqual(calls, []);
     }
 });

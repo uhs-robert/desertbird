@@ -59,7 +59,7 @@ const NEEDS_SETTING: Record<string, keyof BridgeRunSettings> = { "msg.tag": "bri
 // It writes the files the `attachment` read sends, so over the bridge it follows the settings and the encryption rule of that read. The key and the command line never come here.
 const SAVES_ATTACHMENTS = "msg.save_attachments";
 
-export type BridgeRunSettings = Pick<ShareSettings, "bridge_share_folders" | "bridge_allow_drafts" | "bridge_share_attachments" | "bridge_share_attachment_files"> & { bridge_share_tags: boolean };
+export type BridgeRunSettings = Pick<ShareSettings, "bridge" | "bridge_share_folders" | "bridge_allow_drafts" | "bridge_share_attachments" | "bridge_share_attachment_files"> & { bridge_share_tags: boolean };
 
 export const never_listed = (id: string): boolean => NEVER_GROUPS.includes(id.split(".")[0] ?? "") || NEVER_GROUP_IDS.has(id) || NEVER_IDS.includes(id) || OPENS_URL_IDS.includes(id);
 
