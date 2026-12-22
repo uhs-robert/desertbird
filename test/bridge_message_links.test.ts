@@ -135,10 +135,74 @@ test("the largest reply stays under the cap with the whole body", async () => {
 
 test("hostile lengths take no quadratic time", async () => {
     const run = 300_000;
+    const nested = Array.from({ length: 150 }, (_, index) => `<a href="https://a.example/${index}"><marquee>`).join("");
     const started = performance.now();
-    await links_in(`<a href="https://a.example/x">${" .".repeat(run)}x</a><img src="https://a.example/p" width="1${" ".repeat(run)}x" style="width:1px${" ".repeat(run)}x">`);
-    await reads_of(message_of(part("text/plain", `https://a.example/${".".repeat(run)}x ${"https://".repeat(run / 10)}`))).shown();
+    await links_in(`<a href="https://a.example/x">${".".repeat(run)}x</a><img src="https://a.example/p" width="1${" ".repeat(run)}x" style="width:1px${" ".repeat(run)}x">`);
+    await reads_of(message_of(part("text/plain", `https://a.example/${".".repeat(run)}x https://a.example/${"()".repeat(run)} ${"https://".repeat(run / 10)}`))).shown();
+    assert.equal((await links_in(`${nested}${"\u{1F600}".repeat(run)}`)).length, MAX_OTHER_LINKS);
+    assert.equal((await links_in(`${nested}${'<img alt="x">'.repeat(15_000)}`)).length, MAX_OTHER_LINKS);
     assert.ok(performance.now() - started < 5000, `${performance.now() - started} ms`);
+});
+
+test("open formatting tags are not copied into every later paragraph", async () => {
+    let elements = 0;
+    const parse = (html: string) => {
+        const parsed = parse_html(html);
+        elements = parsed.querySelectorAll("*").length;
+        return parsed;
+    };
+    await reads_of(html_message(`<p>${Array.from({ length: 200 }, (_, index) => `<b id=${index}>`).join("")}</p>${"<p>x</p>".repeat(200)}`), { parse }).shown();
+    assert.ok(elements < 500, `${elements} elements`);
+});
+
+test("a formatting tag inside a value or a link changes neither", async () => {
+    const [link] = await links_in('<a href="https://a.example/?q=<b>" title="<B >Offer.pdf"><b>Op</b>en</a>');
+    assert.deepEqual([link?.url, link?.text], ["https://a.example/?q=%3Cb%3E", "<B >Offer.pdf"]);
+    assert.equal((await links_in('<a href="https://a.example/x"><FONT color=red>Off</FONT>er<b>.pdf</b></a>'))[0]?.text, "Offer.pdf");
+});
+
+test("HTML that could hold the parser too long is not parsed, and the reply claims no zero", async () => {
+    const { warn } = console;
+    console.warn = () => {};
+    try {
+        for (const html of ["<div>".repeat(40_001), `<a ${"x ".repeat(100_001)}>`, `<a ${'x=""'.repeat(50_001)}>`]) {
+            let is_parsed = false;
+            const parse = (given: string) => ((is_parsed = true), parse_html(given));
+            const message = await reads_of(html_message(html), { parse }).shown();
+            assert.equal(is_parsed, false);
+            assert.equal(message.body, "See the offer.");
+            assert.equal("links" in message, false);
+        }
+    } finally {
+        console.warn = warn;
+    }
+});
+
+test("an invisible mark or white space after the file name does not hide the document", async () => {
+    for (const end of ["\u200B", "&zwnj;", " \u200B\n ", "\uFEFF", "&nbsp;", "</span>\u200B<span>"]) {
+        const [link] = await links_in(`<a href="https://a.example/x"><span>Offer.pdf${end}</span></a>`);
+        assert.deepEqual([link?.kind, link?.text, link?.ref !== undefined], ["document", "Offer.pdf", true], JSON.stringify(end));
+    }
+    const [titled] = await links_in('<a href="https://a.example/x" title="Offer.pdf\u200B">Open</a>');
+    assert.equal(titled?.kind, "document");
+    const [long] = await links_in(`<a href="https://a.example/x">${"a".repeat(3000)}.docx\u200B</a>`);
+    assert.deepEqual([long?.kind, long?.text.length], ["document", MAX_FIELD_CHARS]);
+});
+
+test("a nested link has its own text and pictures, and the outer one has both", async () => {
+    const links = await links_in('<a href="https://a.example/1">One <marquee><a href="https://a.example/2">Two<img alt="Two.pdf"></a></marquee> end</a><a href="https://a.example/3"><img alt=""><img alt="Three"></a>');
+    assert.deepEqual(links.map((link) => [link.kind, link.text]), [["document", "Two.pdf"], ["document", "Two.pdf"], ["other", "Three"]]);
+    assert.deepEqual((await links_in('<a href="https://a.example/1">One <marquee><a href="https://a.example/2">Two</a></marquee> end</a>')).map((link) => link.text), ["One Two end", "Two"]);
+});
+
+test("a closing bracket stays when the address opens it", async () => {
+    const cases: [string, string][] = [
+        ["(see https://a.example/offer.pdf?x=(1))", "https://a.example/offer.pdf?x=(1)"],
+        ["[https://a.example/b.pdf?x=[1]].", "https://a.example/b.pdf?x=[1]"],
+        ["(https://a.example/c.pdf),", "https://a.example/c.pdf"],
+        ["https://a.example/d.pdf?x={1}!", "https://a.example/d.pdf?x={1}"],
+    ];
+    for (const [text, url] of cases) assert.equal((await reads_of(message_of(part("text/plain", text))).shown()).links?.[0]?.url, new URL(url).href, text);
 });
 
 test("plain text gives its addresses only when the message has no HTML", async () => {
@@ -155,13 +219,14 @@ test("plain text gives its addresses only when the message has no HTML", async (
 
 test("pictures are counted by where they come from", async () => {
     const html = `<img src="https://a.example/1.png"><img src="http://a.example/2.gif" width="1" height="40"><img src="https://a.example/3" style="border:0; HEIGHT: 1px"><img src="https://a.example/4" width="100" style="max-width:1px">
+        <img src="https://a.example/6" width="2.5" height="2.9px" style="width:2.5px; height: 2.1px"><img src="https://a.example/7" width="2.0"><img src="https://a.example/8" style="width:40px;height:2px !important">
         <img srcset="https://a.example/5 2x"><img src="data:image/png;base64,AA"><img src="data:text/html,x"><img src="cid:logo%40x"><img src="CID:b"><img src="spacer.gif"><img>`;
-    assert.deepEqual((await reads_of(html_message(html)).shown()).pictures, { remote: 5, remote_tiny: 2, data: 1, embedded: 2 });
+    assert.deepEqual((await reads_of(html_message(html)).shown()).pictures, { remote: 8, remote_tiny: 4, data: 1, embedded: 2 });
 });
 
 test("every HTML part is read, and an attached message or file is not", async () => {
     const link = (name: string) => part("text/html", `<a href="https://a.example/${name}">${name}.pdf</a>`);
-    const full = { contentType: "message/rfc822", parts: [{ contentType: "multipart/mixed", parts: [link("one"), link("two"), { ...link("file"), name: "file.html" }, { contentType: "message/rfc822", parts: [link("inner")] }] }] };
+    const full = { contentType: "message/rfc822", parts: [{ contentType: "multipart/mixed", parts: [link("one"), link("two"), { ...link("file"), name: "file.html" }, { ...link("nameless"), name: "" }, { contentType: "message/rfc822", parts: [link("inner")] }] }] };
     assert.deepEqual((await reads_of(full).shown()).links?.map((each) => each.text), ["one.pdf", "two.pdf"]);
 });
 
@@ -172,12 +237,13 @@ test("a failed scan keeps the body and the list and claims no zero", async () =>
     const { warn } = console;
     console.warn = () => {};
     try {
-        const { shown, listed } = reads_of(html_message('<a href="https://a.example/x">a.pdf</a>'), { parse, attachments: [{ name: "a.pdf", partName: "1.2" }] });
+        const { shown, listed } = reads_of(html_message('<a href="https://a.example/x">a.pdf</a>'), { parse, attachments: [{ name: "a.pdf", partName: "1.2", contentDisposition: "attachment" }, { name: "b.png", partName: "1.3", contentDisposition: "inline" }] });
         const message = await shown();
         assert.equal(message.body, "See the offer.");
         assert.deepEqual(["links", "links_truncated", "pictures"].filter((field) => field in message), []);
         const list = await listed();
-        assert.equal(list.attachments.length, 1);
+        assert.deepEqual(list.attachments.map((row) => row.inline), [undefined, true]);
+        assert.equal("inline" in list.attachments[0]!, false);
         assert.equal("linked_documents" in list, false);
     } finally {
         console.warn = warn;
