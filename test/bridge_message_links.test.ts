@@ -144,21 +144,38 @@ test("hostile lengths take no quadratic time", async () => {
     assert.ok(performance.now() - started < 5000, `${performance.now() - started} ms`);
 });
 
-test("open formatting tags are not copied into every later paragraph", async () => {
-    let elements = 0;
-    const parse = (html: string) => {
-        const parsed = parse_html(html);
-        elements = parsed.querySelectorAll("*").length;
-        return parsed;
-    };
-    await reads_of(html_message(`<p>${Array.from({ length: 200 }, (_, index) => `<b id=${index}>`).join("")}</p>${"<p>x</p>".repeat(200)}`), { parse }).shown();
-    assert.ok(elements < 500, `${elements} elements`);
-});
+const PARAGRAPHS = "<p>x".repeat(200);
+const OPEN_TAGS: [string, number, string][] = [
+    ["200 open formatting tags are", 0, `<p>${Array.from({ length: 200 }, (_, index) => `<b id=${index}>`).join("")}${PARAGRAPHS}`],
+    ["an open link with many attributes is", 1, `<p><a href="https://a.example/x" ${Array.from({ length: 200 }, (_, index) => `a${index}`).join(" ")}>${PARAGRAPHS}`],
+    ["an open link with a long address is", 1, `<p><a href="https://a.example/${"y".repeat(20_000)}">${PARAGRAPHS}`],
+];
+for (const [what, link_count, html] of OPEN_TAGS) {
+    test(`${what} not copied into later paragraphs`, async () => {
+        let elements = 0;
+        let attribute_chars = 0;
+        const parse = (given: string) => {
+            const parsed = parse_html(given);
+            for (const element of parsed.querySelectorAll("*")) {
+                elements++;
+                for (const { name, value } of element.attributes) attribute_chars += name.length + value.length;
+            }
+            return parsed;
+        };
+        const { links } = await reads_of(html_message(html), { parse }).shown();
+        assert.equal(links?.length, link_count);
+        assert.ok(elements < 500, `${elements} elements`);
+        // Each renamed tag gains a mark of fewer than 100 characters.
+        assert.ok(attribute_chars < html.length + 200 * 100, `${attribute_chars} characters of attributes from ${html.length} of HTML`);
+    });
+}
 
-test("a formatting tag inside a value or a link changes neither", async () => {
-    const [link] = await links_in('<a href="https://a.example/?q=<b>" title="<B >Offer.pdf"><b>Op</b>en</a>');
-    assert.deepEqual([link?.url, link?.text], ["https://a.example/?q=%3Cb%3E", "<B >Offer.pdf"]);
-    assert.equal((await links_in('<a href="https://a.example/x"><FONT color=red>Off</FONT>er<b>.pdf</b></a>'))[0]?.text, "Offer.pdf");
+test("a tag inside a value or a text comes back as written", async () => {
+    const [link] = await links_in('<a href="https://a.example/?q=<b>&r=</A >" title="<A x></a><B >Offer.pdf"><b>Op</b>en</a>');
+    assert.deepEqual([link?.url, link?.text], ["https://a.example/?q=%3Cb%3E&r=%3C/A%20%3E", "<A x></a><B >Offer.pdf"]);
+    assert.equal((await links_in('<a href="https://a.example/x"><textarea><A b></a></I/>.pdf</textarea></a>'))[0]?.text, "<A b></a></I/>.pdf");
+    assert.equal((await links_in('<A\nHREF="https://a.example/x"><FONT color=red>Off</FONT>er<b>.pdf</b></A\n>'))[0]?.text, "Offer.pdf");
+    assert.deepEqual((await links_in('<abbr href="https://a.example/x">x.pdf</abbr><wbr href="https://a.example/x">')), []);
 });
 
 test("HTML that could hold the parser too long is not parsed, and the reply claims no zero", async () => {
@@ -189,10 +206,17 @@ test("an invisible mark or white space after the file name does not hide the doc
     assert.deepEqual([long?.kind, long?.text.length], ["document", MAX_FIELD_CHARS]);
 });
 
-test("a nested link has its own text and pictures, and the outer one has both", async () => {
-    const links = await links_in('<a href="https://a.example/1">One <marquee><a href="https://a.example/2">Two<img alt="Two.pdf"></a></marquee> end</a><a href="https://a.example/3"><img alt=""><img alt="Three"></a>');
-    assert.deepEqual(links.map((link) => [link.kind, link.text]), [["document", "Two.pdf"], ["document", "Two.pdf"], ["other", "Three"]]);
-    assert.deepEqual((await links_in('<a href="https://a.example/1">One <marquee><a href="https://a.example/2">Two</a></marquee> end</a>')).map((link) => link.text), ["One Two end", "Two"]);
+test("a link ends at its end tag, the next link or the end of its table cell", async () => {
+    const cases: [string, string[]][] = [
+        ['<a href="https://a.example/1">One</a> after <a href="https://a.example/2">Two<a href="https://a.example/3">Three', ["One", "Two", "Three"]],
+        ['<a href="https://a.example/1">One <marquee><a href="https://a.example/2">Two</a></marquee> end</a>', ["One", "Two"]],
+        ['<a href="https://a.example/1">One<a name="x">anchor</a>', ["One"]],
+        ['<table><tr><td><a href="https://a.example/1">One</td><td>beside</td></tr></table>', ["One"]],
+        ['<a href="https://a.example/1"><table><tr><td><img alt=""></td><td>Offer.pdf</td></tr></table></a>after', ["Offer.pdf"]],
+        ['<a href="https://a.example/1"><div><p>Offer</p> 1.pdf</div></a>', ["Offer 1.pdf"]],
+        ['<a href="https://a.example/1"><img alt=""><img alt="Three"></a><img alt="Four.pdf">', ["Three"]],
+    ];
+    for (const [html, texts] of cases) assert.deepEqual((await links_in(html)).map((link) => link.text), texts, html);
 });
 
 test("a closing bracket stays when the address opens it", async () => {
