@@ -281,6 +281,55 @@ test("a read that hangs is refused at its deadline and frees the slot", async ()
     assert.equal((await save(ref)).ok, true);
 });
 
+test("an abandoned read stops at its next step and never touches a newer one", async () => {
+    // Each call that a slow server can hold up, at its first use in a save.
+    for (const slow of ["get", "getFull", "listAttachments", "getAttachmentFile"] as const) {
+        const { api, calls, ref_of, save, timers } = bridge_under_test();
+        const ref = await ref_of();
+        const messages = api.messages as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+        const answer = messages[slow] as (...args: unknown[]) => Promise<unknown>;
+        let encoded = 0;
+        const file = new Blob([PDF]);
+        file.slice = (...args) => (encoded++, Blob.prototype.slice.apply(file, args));
+        const releases: (() => void)[] = [];
+        messages[slow] = async (...args) => {
+            const value = slow === "getAttachmentFile" ? (await answer(...args), file) : await answer(...args);
+            await new Promise<void>((resolve) => releases.push(resolve));
+            return value;
+        };
+        const old = save(ref);
+        while (releases.length === 0) await settle();
+        timers.advance(READ_DEADLINE_MS);
+        assert.deepEqual(await old, refused("timed_out"), slow);
+
+        // A newer read holds the slot while the old one comes back.
+        const newer = save(ref);
+        while (releases.length === 1) await settle();
+        const before = calls.length;
+        releases[0]?.();
+        for (let turn = 0; turn < 20; turn++) await settle();
+        assert.equal(calls.length, before, `${slow}: the old read made another call`);
+        assert.equal(encoded, 0, slow);
+        assert.deepEqual(await save(ref), refused("busy"), slow);
+
+        messages[slow] = answer;
+        releases[1]?.();
+        assert.equal((await newer).ok, true, slow);
+    }
+});
+
+test("a deadline during the encoding stops it at the next slice", async () => {
+    const abandoned = new AbortController();
+    const file = new Blob([new Uint8Array(3 * 768 * 1024)]);
+    let slices = 0;
+    file.slice = (...args) => {
+        if (++slices === 2) abandoned.abort();
+        return Blob.prototype.slice.apply(file, args);
+    };
+    await assert.rejects(base64_of(file, abandoned.signal));
+    assert.equal(slices, 2);
+});
+
 test("base64 matches the bytes at every slice edge", async () => {
     const slice = 768 * 1024;
     for (const size of [0, 1, 2, 3, slice - 1, slice, slice + 1, 2 * slice + 2]) {
