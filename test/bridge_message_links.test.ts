@@ -333,7 +333,30 @@ test("a linked document gives its address and name for the ref the message read 
     const { shown, linked } = reads_of(html_message(`<a href="https://news.example/u">Unsubscribe</a>${OFFER}<a href="https://b.example/plan.docx"></a>`));
     const [, offer, plan] = (await shown()).links!;
     assert.deepEqual(await linked(offer!.ref), { ok: true, url: "https://files.example/r/abc?t=1", name: "Offer 12.pdf" });
-    assert.deepEqual(await linked(plan!.ref), { ok: true, url: "https://b.example/plan.docx", name: "document" });
+    assert.deepEqual(await linked(plan!.ref), { ok: true, url: "https://b.example/plan.docx", name: "plan.docx" });
+});
+
+test("the name of every linked document ends in a document extension, from its text or else its address", async () => {
+    const long_name = "a".repeat(300);
+    const cases: [string, string][] = [
+        ['<a href="https://a.example/plan.docx">Offer.pdf</a>', "Offer.pdf"],
+        ['<a href="https://a.example/files/plan%20B.docx?t=1">Open</a>', "plan B.docx"],
+        ['<a href="https://a.example/get?t=1&file=docs%2Fprice%20list.XLSX">Open</a>', "price list.XLSX"],
+        ['<a href="https://click.example/c?u=https%3A%2F%2Fa.example%2Fmy%2520plan.pptx%3Ft%3D1">Open</a>', "my plan.pptx"],
+        ['<a href="https://a.example/plan.odt"></a>', "plan.odt"],
+        ['<a href="https://a.example/plan.ods%EF%BB%BF">Open</a>', "plan.ods"],
+        ['<a href="https://a.example/.docx">Open</a>', "document.docx"],
+        ['<a href="https://a.example/x">.. .pdf</a>', "document.pdf"],
+        [`<a href="https://a.example/${long_name}.docx">Open</a>`, `${"a".repeat(95)}.docx`],
+        [`<a href="https://a.example/x">${long_name.repeat(4)}.xlsx</a>`, `${"a".repeat(95)}.xlsx`],
+        ['<a href="https://a.example/..%2F..%2Fetc%2Fx%E2%80%AE.pdf">Open</a>', "_.._etc_x_.pdf"],
+    ];
+    for (const [html, name] of cases) {
+        const { shown, linked } = reads_of(html_message(html));
+        const [link] = (await shown()).links!;
+        assert.equal("named_as" in link!, false);
+        assert.equal((await linked(link!.ref)).name, name, html.slice(0, 120));
+    }
 });
 
 test("the name of a linked document is one safe, short file name that keeps its extension", async () => {

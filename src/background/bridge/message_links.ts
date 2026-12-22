@@ -2,7 +2,8 @@
 
 import { body_texts } from "../handlers/clipboard.ts";
 import type { MessagePart } from "../handlers/clipboard.ts";
-import { clean_line } from "./reads.ts";
+import { safe_filename } from "../safe_filename.ts";
+import { MAX_FIELD_CHARS, clean_line, cut_to_chars } from "./reads.ts";
 
 export type ParseHtml = (html: string) => Document;
 
@@ -22,6 +23,8 @@ export interface DocumentLink {
     /** The address as the message has it, a redirect never unwrapped. Missing when it is too long, since a cut address leads elsewhere. */
     url?: string;
     matched_by: "text" | "address";
+    /** The label or the part of the address that names a document, as the sender wrote it, so it ends in a document extension. Uncut and unsafe: only `document_file_name` may turn it into a name that leaves. */
+    named_as: string;
     /** Whether a download could save it: https, a whole address and no user name or password in it. */
     downloadable: boolean;
 }
@@ -75,25 +78,45 @@ function web_address(raw: string | null | undefined): URL | undefined {
     }
 }
 
-const path_names_document = (url: URL): boolean => DOCUMENT_NAME.test(decoded(url.pathname.split("/").at(-1) ?? "").trim());
+const last_segment = (path: string): string => path.split("/").at(-1) ?? "";
 
-/** Looks into the query too, where a redirect carries the address or the file name it leads to. */
-function address_names_document(url: URL): boolean {
-    if (path_names_document(url)) return true;
-    return [...url.searchParams.values()].some((value) => {
+function document_name_in_path(url: URL): string | undefined {
+    const name = decoded(last_segment(url.pathname)).trim();
+    return DOCUMENT_NAME.test(name) ? name : undefined;
+}
+
+/** The document the address names, if any. Looks into the query too, where a redirect carries the address or the file name it leads to. */
+function document_name_in_address(url: URL): string | undefined {
+    const in_path = document_name_in_path(url);
+    if (in_path !== undefined) return in_path;
+    for (const value of url.searchParams.values()) {
         const nested = web_address(value);
-        return DOCUMENT_NAME.test(value.trim()) || (nested !== undefined && path_names_document(nested));
-    });
+        const in_nested_path = nested && document_name_in_path(nested);
+        if (in_nested_path !== undefined) return in_nested_path;
+        if (DOCUMENT_NAME.test(value.trim())) return last_segment(value.trim());
+    }
+    return undefined;
+}
+
+/** A safe file name for the link that always ends in a document extension, which tells a download what file to expect. */
+export function document_file_name({ named_as }: DocumentLink): string {
+    const extension = DOCUMENT_NAME.exec(named_as)?.[0] ?? "";
+    // `safe_filename` takes quadratic time on a long run of dots.
+    const stem = cut_to_chars(named_as.slice(0, named_as.length - extension.length), MAX_FIELD_CHARS).text;
+    const name = safe_filename(`${stem}${extension}`, "document");
+    // Of a name that is only an extension, such as `.pdf`, no more than `pdf` is left.
+    return DOCUMENT_NAME.test(name) ? name : `document${extension}`;
 }
 
 /** `labels` holds what the message calls the link, cleaned, the visible text first. The one that names a document is reported, since it says which document. */
 function classified(url: URL, labels: string[]): MessageLink {
     const document_label = labels.find((label) => DOCUMENT_NAME.test(label));
     const text = clean_line(document_label ?? labels.find((label) => label !== ""));
-    if (document_label === undefined && !address_names_document(url)) return { kind: "other", text, host: url.host };
+    const named_as = document_label ?? document_name_in_address(url);
+    if (named_as === undefined) return { kind: "other", text, host: url.host };
     const is_whole = url.href.length <= MAX_ADDRESS_CHARS;
     const downloadable = is_whole && url.protocol === "https:" && url.username === "" && url.password === "";
-    return { kind: "document", text, host: url.host, ...(is_whole && { url: url.href }), matched_by: document_label === undefined ? "address" : "text", downloadable };
+    return { kind: "document", text, host: url.host, ...(is_whole && { url: url.href }), matched_by: document_label === undefined ? "address" : "text", named_as, downloadable };
 }
 
 /** How much a link says. Of two links with one address, such as a preview picture and the file name below it, the one that says more is kept. */
