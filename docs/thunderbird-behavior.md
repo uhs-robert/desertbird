@@ -549,9 +549,20 @@ Taken from the API schemas. Not yet measured on a running Thunderbird or Betterb
 
 - `downloads.download` resolves when the download starts, not when it ends. The command ends then too. The blob URL stays until `downloads.onChanged` reports `complete` or `interrupted`, with a ten-minute fallback for a download that never reports one, so a large file is not cut short.
 - `filename` is relative to the Downloads directory, so the add-on cannot write elsewhere.
-- `messages.listAttachments` returns `contentDisposition` and `type` on 153. The handler skips inline parts and every part whose type is not `normal` (a deleted attachment leaves a placeholder, a detached or linked part has no bytes in the message) and reports how many it skipped.
+- `messages.listAttachments` returns `contentDisposition` and `type` on 153. The handler skips inline parts and every part whose type is not `normal` (a deleted attachment leaves a placeholder, a detached or linked part has no bytes in the message) and reports how many it skipped. A removed attachment still reports `normal` on real mail (see the next section), so the handler saves its placeholder.
 - An explicit `saveAs` wins over the "always ask where to save" setting, so `where: downloads` sets `saveAs: false` and never shows the dialog. A canceled dialog rejects the call and counts as not saved.
-- Hand checks: the bytes of a saved file against the fixture attachment, a tens-of-MB attachment, Betterbird, a mail with a hostile file name, and a mail with a deleted attachment and an inline logo.
+- Hand checks: the bytes of a file saved with `g a`, a tens-of-MB attachment, Betterbird, a mail with a hostile file name, and a mail with a deleted attachment and an inline logo.
+
+## Read one attachment for the bridge
+
+Measured by the e2e piece `bridge/attachments` on Thunderbird 153.7.0 ESR and Betterbird 153.9.0, through the real host and command line, in a Local Folders mbox. An IMAP message that is not stored offline was not measured.
+
+- `messages.getAttachmentFile` returns the exact bytes: a PDF of 1.5 MiB, one of exactly 25 MiB, an inline PDF, a UTF-8 text file and a message that is a single PDF with no multipart (its part is `1`). The 25 MiB file took about 5 s from the command to the saved file.
+- `size` in `messages.listAttachments` counts characters for a text part. A UTF-8 file of 1,350 bytes was listed with 1,150.
+- A removed attachment reports the type `normal`, not `deleted` or `detached`. Thunderbird writes `X-Mozilla-Altered: AttachmentDeleted; date="..."` and the API compares the whole header with `AttachmentDeleted`. The `headers` of the listed attachment hold the real answer, and a deleted one also has the content type `text/x-moz-deleted`. `getAttachmentFile` returns the placeholder text for it.
+- `listAttachments` lists an inline PDF, a deleted attachment and an attached message (`message/rfc822`), and never the text of the message.
+- `storage.session` is empty after a restart of the application on the same profile.
+- A message got the id 1 before a restart and 62 after it, so an id kept across a restart names another message or none.
 
 ## New-mail notifications
 

@@ -4,6 +4,7 @@ import { copyFileSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { write_fixtures } from "../measure/fixtures.mjs";
+import { write_attachments_folder } from "./attachments_fixture.mjs";
 import { write_hostile_folder, write_reading_folder } from "./reading_fixture.mjs";
 import { SHOTS_USER, shots_inbox_text, shots_receipts_text } from "./shots_fixture.mjs";
 
@@ -223,6 +224,7 @@ const feed_text = (port) => Array.from({ length: 40 }, (_, index) => index + 1).
 // kind "lists" adds the Lists folder (List-Id headers and three days). kind "owner" adds it too.
 // kind "message_header" adds the Header folder (a message with Cc, a tag and an attachment) and the dark scheme.
 // kinds "quick_reply_plain", "quick_reply_html" and "bridge_draft_html" have an identity with a signature, and the last two have a "_top" kind that replies above the quote with the signature above it. kind "default" has an identity. kind "reply_no_identity" has an account with none. kind "mail_account" adds a default mail account with two identities and gives Local Folders none.
+// kind "bridge_attachments" adds the Attachments folder of attachments_fixture.mjs (about 70 MB) for the bridge/attachments piece.
 // kind "feed" adds the RSS account Feeds, whose Fixture folder holds 40 items, and shows a feed item's web page, not its summary. The feed piece starts its server first and passes the port in E2E_FEED_PORT.
 export function build_profile(profile_dir, { kind = "default" } = {}) {
   rmSync(profile_dir, { recursive: true, force: true });
@@ -237,6 +239,7 @@ export function build_profile(profile_dir, { kind = "default" } = {}) {
   }
   write_reading_folder(folder_dir);
   if (kind === "field_vim_body_html") write_hostile_folder(folder_dir);
+  if (kind === "bridge_attachments") write_attachments_folder(folder_dir);
   // The bulk folders only slow startup here. The Inbox keeps its collapsed threads.
   if (!scale) for (const entry of readdirSync(folder_dir)) if (/^Bulk\d+$/.test(entry)) rmSync(join(folder_dir, entry));
   if (kind === "shots") {
@@ -278,7 +281,7 @@ export function build_profile(profile_dir, { kind = "default" } = {}) {
   const prefs = { ...BASE_PREFS, ...(kind === "owner" ? {} : E2E_ONLY_PREFS), ...event_tab_prefs, ...identity_prefs, ...owner_prefs, ...start_page_prefs, ...mail_prefs, ...remote_prefs, ...feed_prefs, ...header_prefs, ...shots_prefs, ...layout_prefs, ...THEME_PREFS[process.env.E2E_THEME ?? ""], ...(process.env.E2E_CONSOLE ? CONSOLE_PREFS : {}), "mail.server.server1.directory": folder_dir };
   writeFileSync(join(profile_dir, "user.js"), Object.entries(prefs).map(([name, value]) => `user_pref(${JSON.stringify(name)}, ${JSON.stringify(value)});`).join("\n") + "\n");
   // nativeMessaging is an optional permission that the Settings page asks for with a prompt, and a headless run has no one to allow it. The app keeps granted optional permissions in the profile's extension-preferences.json. The editor kinds and the bridge kind need the grant for the native host.
-  if (kind.startsWith("compose_editor") || kind === "bridge" || kind.startsWith("bridge_draft_html") || kind === "bridge_compose_set") writeFileSync(join(profile_dir, "extension-preferences.json"), JSON.stringify({ "desertbird@uhs-robert": { permissions: ["nativeMessaging"], origins: [] } }));
+  if (kind.startsWith("compose_editor") || kind === "bridge" || kind === "bridge_attachments" || kind.startsWith("bridge_draft_html") || kind === "bridge_compose_set") writeFileSync(join(profile_dir, "extension-preferences.json"), JSON.stringify({ "desertbird@uhs-robert": { permissions: ["nativeMessaging"], origins: [] } }));
   if (kind !== "owner") {
     mkdirSync(join(profile_dir, "chrome"), { recursive: true });
     writeFileSync(join(profile_dir, "chrome", "userChrome.css"), E2E_ONLY_USER_CHROME);
