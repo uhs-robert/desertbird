@@ -572,6 +572,8 @@ Measured by the e2e piece `bridge/links` on Thunderbird 153.7.0 ESR and Betterbi
 - `listAttachments` lists each embedded PNG of a `multipart/related` part: one with `Content-Disposition: inline`, one with a name and no disposition, and one with neither a name nor a disposition. Its `getAttachmentFile` bytes are exact.
 - `contentDisposition` is `attachment` for a part with no such header (read in `convertAttachment` of Betterbird's `ext-messages.js`), so it does not tell an embedded picture from an attached file. The `content-id` in `headers`, matched with the `cid:` pictures of the HTML, does.
 - `messages.getFull` with `decrypt: false` gives the HTML part beside the plain part, with its `cid:` addresses as sent.
+- `getFull` gives no `body` for an attached `text/html` part, with a file name or without, and marks each with a `name`, empty in the second case (read in `convertMessagePart` of Betterbird's `ext-messages.js`). The HTML of an attached message sits below a `message/rfc822` part. No link of the three reached the `message` read.
+- `DOMParser` takes quadratic time on some HTML. Measured by hand in headless Firefox: 37 KB of open `<b>` tags with distinct attributes and then paragraphs took 12 s, since each paragraph gets a copy of every open one, 500 KB of open `<div>` tags took 12 s, and 1 MB of attributes on one tag took 4.6 s.
 - `DOMParser` in the background page made no connection for HTML with remote pictures (`src` and `srcset`), style sheets, `preload` and `preconnect` links, scripts, frames, media, event handlers and a refresh, in a profile that lets mail load remote content. Showing the same message connected at least 18 times.
 
 ## New-mail notifications

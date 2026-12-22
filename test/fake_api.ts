@@ -363,10 +363,10 @@ export function fake_reads_api(options: {
     return { api, calls };
 }
 
-/** The attachment parts of the bridge reader, over the same fake messages. */
 const dom_parser = new new JSDOM().window.DOMParser();
 export const parse_html = (html: string): Document => dom_parser.parseFromString(html, "text/html");
 
+/** The attachment parts of the bridge reader, over the same fake messages. */
 export function fake_attachment_deps(api: object) {
     const refs = create_attachment_refs(undefined);
     return { refs, attachment_file: create_attachment_file({ api: api as AttachmentFileApi, refs, timers: { set: () => undefined, clear: () => {} } }) };

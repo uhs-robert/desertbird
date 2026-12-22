@@ -210,10 +210,12 @@ function fit_rows<T>(rows: T[], reply_of: (rows: T[], truncated: boolean) => Rep
     return reply_of(kept, cut);
 }
 
-/** Whether the message shows the attachment in its text. A sender may leave out the disposition of an embedded picture, and Thunderbird then reports `attachment`. */
-function is_inline({ contentDisposition, headers }: { contentDisposition?: string; headers?: Record<string, string[]> }, contents: MessageContents | undefined): boolean {
+/** Whether the message shows the attachment in its text, or undefined when only an unread HTML part could tell. A sender may leave out the disposition of an embedded picture, and Thunderbird then reports `attachment`. */
+function is_inline({ contentDisposition, headers }: { contentDisposition?: string; headers?: Record<string, string[]> }, contents: MessageContents | undefined): boolean | undefined {
+    if (contentDisposition === "inline") return true;
+    if (contents === undefined) return undefined;
     const content_id = headers?.["content-id"]?.[0]?.trim().replace(/^<|>$/g, "");
-    return contentDisposition === "inline" || (content_id !== undefined && contents?.shown_content_ids.has(content_id) === true);
+    return content_id !== undefined && contents.shown_content_ids.has(content_id);
 }
 
 /** Why `bridge` or the share settings of the verb refuse now, or undefined. */
@@ -335,7 +337,10 @@ export function create_bridge_reads(deps: BridgeReadsDeps) {
         const linked = contents && { linked_documents: contents.document_count };
         // The content leaves only through the `attachment` frame, which has its own setting and asks for the `ref`.
         const rows = await Promise.all(
-            listed.slice(0, MAX_ATTACHMENTS).map(async (attachment) => ({ part: clean_line(attachment.partName), name: clean_name(attachment.name), size: attachment.size ?? 0, content_type: clean_line(attachment.contentType), inline: is_inline(attachment, contents), ref: await deps.refs.ref_of(header, attachment) })),
+            listed.slice(0, MAX_ATTACHMENTS).map(async (attachment) => {
+                const inline = is_inline(attachment, contents);
+                return { part: clean_line(attachment.partName), name: clean_name(attachment.name), size: attachment.size ?? 0, content_type: clean_line(attachment.contentType), ...(inline !== undefined && { inline }), ref: await deps.refs.ref_of(header, attachment) };
+            }),
         );
         return fit_rows(rows, (kept, truncated) => ({ ok: true, attachments: kept, truncated, ...linked }), listed.length > MAX_ATTACHMENTS);
     }
