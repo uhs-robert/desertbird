@@ -6,7 +6,7 @@ import type { AttachmentFileApi } from "../src/background/bridge/attachment_file
 import { REF_SECRET_KEY, create_attachment_refs } from "../src/background/bridge/attachment_ref.ts";
 import { create_bridge_reads } from "../src/background/bridge/reads.ts";
 import type { ReadsApi, ShareSettings } from "../src/background/bridge/reads.ts";
-import { fake_reads_api } from "./fake_api.ts";
+import { fake_reads_api, parse_html } from "./fake_api.ts";
 import { fake_timers, settle } from "./hud_fakes.ts";
 
 const ALL_ON: ShareSettings = { bridge: true, bridge_share_headers: false, bridge_share_bodies: false, bridge_share_attachments: true, bridge_share_attachment_files: true, bridge_share_folders: false, bridge_share_contacts: false, bridge_allow_drafts: false };
@@ -37,7 +37,7 @@ function bridge_under_test(session = session_store()) {
     const timers = fake_timers();
     const refs = create_attachment_refs(session);
     const attachment_file = create_attachment_file({ api: api as unknown as AttachmentFileApi, refs, timers });
-    const reads = create_bridge_reads({ api: api as unknown as ReadsApi, refs, attachment_file, compose: async () => ({ ok: true }), read_settings: async () => ({ ...settings }), address_books_granted: async () => false });
+    const reads = create_bridge_reads({ api: api as unknown as ReadsApi, parse_html, refs, attachment_file, compose: async () => ({ ok: true }), read_settings: async () => ({ ...settings }), address_books_granted: async () => false });
     const list = async (id = 1) => ((await reads.read("attachments", { id })) as unknown as { attachments: { part: string; ref: string }[] }).attachments;
     const ref_of = async (id = 1, part = "1.2") => (await list(id)).find((row) => row.part === part)?.ref ?? "";
     const save = (ref: unknown, { id = 1, part = "1.2" }: { id?: unknown; part?: unknown } = {}) => reads.read("attachment", { id, part, ref });

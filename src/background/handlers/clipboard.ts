@@ -29,9 +29,9 @@ type WriteText = (text: string) => Promise<void>;
 
 export const write_to_clipboard: WriteText = (text) => navigator.clipboard.writeText(text);
 
-// The walk stops at a named part (an attachment, even a text one) and at an attached message, whose own body is not this message's body.
+// The text of every body part whose type starts with `content_type`, in order. The walk stops at a named part (an attachment, even a text one) and at an attached message, whose own body is not this message's body.
 // The root part of `getFull` is itself `message/rfc822`, so the message rule applies to the parts below it.
-const body_texts = (part: MessagePart, content_type: string, is_root = true): string[] => {
+export const body_texts = (part: MessagePart, content_type: string, is_root = true): string[] => {
     if (part.name !== undefined || (!is_root && part.contentType?.toLowerCase().startsWith("message/"))) return [];
     if (part.contentType?.toLowerCase().startsWith(content_type) && part.body !== undefined) return [part.body];
     return (part.parts ?? []).flatMap((child) => body_texts(child, content_type, false));

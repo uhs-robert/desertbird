@@ -7,6 +7,8 @@ import { safe_filename } from "../safe_filename.ts";
 import { is_attachment_request } from "./attachment_file.ts";
 import type { create_attachment_file } from "./attachment_file.ts";
 import type { AttachmentRefs } from "./attachment_ref.ts";
+import { scan_message } from "./message_links.ts";
+import type { MessageContents, MessageLink, ParseHtml } from "./message_links.ts";
 
 export const READ_VERBS = ["folders", "messages", "message", "attachments", "attachment", "contacts", "compose"] as const;
 export type ReadVerb = (typeof READ_VERBS)[number];
@@ -42,6 +44,7 @@ interface ReadHeader {
     recipients?: string[];
     read?: boolean;
     flagged?: boolean;
+    headersOnly?: boolean;
 }
 
 /** The fields of a `contacts.quickSearch` node that the reader looks at. The node holds far more (phones, addresses, notes, the whole vCard), and none of it is read. */
@@ -67,7 +70,7 @@ export interface ReadsApi {
         getFull(id: number, options: { decrypt: false }): Promise<FullPart>;
         query(query: { folderId: string; unread?: true }): Promise<{ id: string | null; messages: ReadHeader[] }>;
         continueList(list_id: string): Promise<{ id: string | null; messages: ReadHeader[] }>;
-        listAttachments(id: number): Promise<{ name?: string; partName: string; size?: number; contentType?: string }[]>;
+        listAttachments(id: number): Promise<{ name?: string; partName: string; size?: number; contentType?: string; contentDisposition?: string; headers?: Record<string, string[]> }[]>;
     };
     messengerUtilities: { convertToPlainText(html: string): Promise<string> };
     contacts: { quickSearch(query_info: { searchString: string; includeLocal: boolean; includeRemote: boolean; includeReadOnly: boolean; includeReadWrite: boolean }): Promise<ReadContact[]> };
@@ -81,6 +84,8 @@ export interface BridgeReadsDeps {
     refs: AttachmentRefs;
     /** The `attachment` frame, which `attachment_file.ts` builds. */
     attachment_file: ReturnType<typeof create_attachment_file>;
+    /** Must give a document without a window, as `DOMParser` does, so a hostile message loads and runs nothing. */
+    parse_html: ParseHtml;
     /** The `compose` frame, which `compose_read.ts` builds. */
     compose(): Promise<Reply>;
 }
@@ -205,6 +210,12 @@ function fit_rows<T>(rows: T[], reply_of: (rows: T[], truncated: boolean) => Rep
     return reply_of(kept, cut);
 }
 
+/** Whether the message shows the attachment in its text. A sender may leave out the disposition of an embedded picture, and Thunderbird then reports `attachment`. */
+function is_inline({ contentDisposition, headers }: { contentDisposition?: string; headers?: Record<string, string[]> }, contents: MessageContents | undefined): boolean {
+    const content_id = headers?.["content-id"]?.[0]?.trim().replace(/^<|>$/g, "");
+    return contentDisposition === "inline" || (content_id !== undefined && contents?.shown_content_ids.has(content_id) === true);
+}
+
 /** Why `bridge` or the share settings of the verb refuse now, or undefined. */
 export function share_refusal(verb: ReadVerb, settings: Partial<ShareSettings>): Reply & { ok: false } | undefined {
     if (!settings.bridge) return refuse("the bridge is off, set bridge to true");
@@ -250,6 +261,24 @@ export function create_bridge_reads(deps: BridgeReadsDeps) {
         return fit_rows(rows, (kept, truncated) => ({ ok: true, messages: kept, truncated }), seen > rows.length);
     }
 
+    /** The links and pictures of the message, or undefined when they are unknown. The reply then leaves its fields out, because a zero would say that the message has none. */
+    function contents_of(header: ReadHeader, root: FullPart): MessageContents | undefined {
+        // Thunderbird gives such a message a placeholder body.
+        if (header.headersOnly) return undefined;
+        try {
+            return scan_message(root, deps.parse_html);
+        } catch (error) {
+            console.warn("desertbird: the links of a message could not be read", error);
+            return undefined;
+        }
+    }
+
+    async function link_row(header: ReadHeader, link: MessageLink): Promise<Record<string, unknown>> {
+        if (link.kind === "other") return { ...link };
+        const { downloadable, url, ...row } = link;
+        return { ...row, ...(url !== undefined && { url }), ...(downloadable && url !== undefined && { ref: await deps.refs.link_ref_of(header, { url, text: link.text }) }) };
+    }
+
     async function message(request: Record<string, unknown>): Promise<Reply> {
         const { id } = request;
         if (!is_message_id(id)) return BAD_REQUEST;
@@ -266,42 +295,49 @@ export function create_bridge_reads(deps: BridgeReadsDeps) {
         // Thunderbird's own converter turns HTML into text. It resolves no link and loads nothing.
         const text = await plain_body(root, (html) => ((html_stripped = true), api.messengerUtilities.convertToPlainText(html)));
         const body = cut_to_bytes(clean_body(text), MAX_BODY_BYTES);
-        return {
-            ok: true,
-            message: {
-                id,
-                from: clean_line(header.author),
-                to: (header.recipients ?? []).slice(0, MAX_RECIPIENTS).map(clean_line),
-                subject: clean_line(header.subject),
-                date: iso_date(header.date),
-                // The root of `getFull` is always `message/rfc822`. The message's own top-level type is its first part.
-                content_type: clean_line(root.parts?.[0]?.contentType ?? root.contentType),
-                body: body.text,
-                untrusted: true,
-                html_stripped,
-                truncated: body.cut,
-            },
+        const shown = {
+            id,
+            from: clean_line(header.author),
+            to: (header.recipients ?? []).slice(0, MAX_RECIPIENTS).map(clean_line),
+            subject: clean_line(header.subject),
+            date: iso_date(header.date),
+            // The root of `getFull` is always `message/rfc822`. The message's own top-level type is its first part.
+            content_type: clean_line(root.parts?.[0]?.contentType ?? root.contentType),
+            body: body.text,
+            untrusted: true,
+            html_stripped,
+            truncated: body.cut,
         };
+        const contents = contents_of(header, root);
+        // A ref needs session storage, and a failure there must not cost the caller the body.
+        const links = contents && (await refused_as(Promise.all(contents.links.map((link) => link_row(header, link))), undefined));
+        if (contents === undefined || links === undefined) return { ok: true, message: shown };
+        return fit_rows(links, (kept, links_truncated) => ({ ok: true, message: { ...shown, links: kept, links_truncated, pictures: contents.pictures } }), contents.links_truncated);
     }
 
     async function attachments(request: Record<string, unknown>): Promise<Reply> {
         const { id } = request;
         if (!is_message_id(id)) return BAD_REQUEST;
         let header: ReadHeader;
+        let root: FullPart;
         let listed: Awaited<ReturnType<ReadsApi["messages"]["listAttachments"]>>;
         try {
             header = await api.messages.get(id);
             // `listAttachments` decrypts an encrypted message, which can ask for a passphrase and lists encrypted names. So the check comes first.
-            if (is_encrypted(await api.messages.getFull(id, { decrypt: false }))) return ENCRYPTED;
+            root = await api.messages.getFull(id, { decrypt: false });
+            if (is_encrypted(root)) return ENCRYPTED;
             listed = await api.messages.listAttachments(id);
         } catch {
             return NO_SUCH_MESSAGE;
         }
+        const contents = contents_of(header, root);
+        // Only the count leaves here. The text and address of a link are part of the body, which has its own setting.
+        const linked = contents && { linked_documents: contents.document_count };
         // The content leaves only through the `attachment` frame, which has its own setting and asks for the `ref`.
         const rows = await Promise.all(
-            listed.slice(0, MAX_ATTACHMENTS).map(async (attachment) => ({ part: clean_line(attachment.partName), name: clean_name(attachment.name), size: attachment.size ?? 0, content_type: clean_line(attachment.contentType), ref: await deps.refs.ref_of(header, attachment) })),
+            listed.slice(0, MAX_ATTACHMENTS).map(async (attachment) => ({ part: clean_line(attachment.partName), name: clean_name(attachment.name), size: attachment.size ?? 0, content_type: clean_line(attachment.contentType), inline: is_inline(attachment, contents), ref: await deps.refs.ref_of(header, attachment) })),
         );
-        return fit_rows(rows, (kept, truncated) => ({ ok: true, attachments: kept, truncated }), listed.length > MAX_ATTACHMENTS);
+        return fit_rows(rows, (kept, truncated) => ({ ok: true, attachments: kept, truncated, ...linked }), listed.length > MAX_ATTACHMENTS);
     }
 
     async function contacts(request: Record<string, unknown>): Promise<Reply> {

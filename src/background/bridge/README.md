@@ -11,7 +11,8 @@ The add-on's end of the native bridge host. A program outside Thunderbird, such 
 | `compose_read.ts` | The `compose` read frame: the target compose window's recipients, subject, format, own text and quote, with a revision token. `compose_plain_split.ts` (in `src/background/`) finds the own text in a plain body, `user_part()` of `compose_markdown.ts` in an HTML one |
 | `compose_set.ts` | The `compose_set` write frame behind `bridge_allow_drafts`: replaces the own text of the target compose window in place when the revision still matches, using the read's split (`compose_read.ts`). It never saves or sends |
 | `attachment_file.ts` | The `attachment` read frame: every check before and after the content read, the slot and deadline of a read, and the base64 |
-| `attachment_ref.ts` | The `ref` of a listed attachment and the random value behind it |
+| `attachment_ref.ts` | The `ref` of a listed attachment or linked document and the random value behind it |
+| `message_links.ts` | The scan behind `links`, `pictures` and `linked_documents`: parses the HTML of a message and sorts its links and pictures. It loads nothing |
 | `reads.ts` | The seven read frames, each behind its own share setting: `folders`, `messages`, `message`, `attachments`, `attachment` (answered by `attachment_file.ts`), `contacts` and `compose` (answered by `compose_read.ts`). It cleans every string a sender controls and refuses an encrypted body |
 | `confirm.ts` | The y or n prompt a write waits on: `request_confirm` resolves `yes`, `no`, `timeout` or `busy`. One request at a time, in memory only. It mounts the command line surface in the last focused main window, and only that page's `confirm.answer` with the prompt's token counts |
 | `drafts.ts` | The `draft` frame behind `bridge_allow_drafts`: checks every field, picks the identity, saves it to Drafts through the hidden compose window of the `draftwin` Experiment, or through a visible one where that does not work, and checks the recipients it was saved with. It never sends. `in_progress` tells `run.ts` that an open compose window may be a draft's own, and `takes_focus` tells `focus_record.ts` that a visible one may hold the focus |
@@ -84,8 +85,8 @@ Each read needs `bridge` and its own share setting, all off by default. The add-
 | --- | --- | --- | --- |
 | `folders` | none | `bridge_share_folders` | `folders: [{ id, name, path, account, unread, total }]`, `truncated` |
 | `messages` | `folder` (an id from `folders`, at most 1024 characters), `limit` (1 to 200, default 50), `unread_only` | `bridge_share_headers` and `bridge_share_folders` | `messages: [{ id, from, subject, date, folder, read, flagged }]` newest first, `truncated`. `folder` is the opaque id, never the name |
-| `message` | `id` (a positive integer) | `bridge_share_headers` and `bridge_share_bodies` | `message: { id, from, to, subject, date, content_type, body, untrusted: true, html_stripped, truncated }` |
-| `attachments` | `id` | `bridge_share_attachments` | `attachments: [{ part, name, size, content_type, ref }]`, `truncated`. `ref` is 32 lowercase hex characters |
+| `message` | `id` (a positive integer) | `bridge_share_headers` and `bridge_share_bodies` | `message: { id, from, to, subject, date, content_type, body, untrusted: true, html_stripped, truncated, links, links_truncated, pictures }`. See Links and pictures |
+| `attachments` | `id` | `bridge_share_attachments` | `attachments: [{ part, name, size, content_type, inline, ref }]`, `truncated`, `linked_documents`. `ref` is 32 lowercase hex characters. `inline` is true when the disposition says so or the HTML shows the part as a `cid:` picture |
 | `attachment` | `id`, `part` and `ref`, as `attachments` gave them | `bridge_share_attachments` and `bridge_share_attachment_files` | `name`, `size` (the bytes of the file), `content_type`, `data` (the file as standard base64). At most 25 MiB |
 | `contacts` | `query` (words of at least 2 characters each, at most 5 words and 100 characters), `limit` (1 to 20, default 20) | `bridge_share_contacts`, and the optional `addressBooks` permission | `contacts: [{ name, emails }]`, `untrusted: true`, `truncated`. Name and bare addresses only |
 | `compose` | none | `bridge_share_bodies` and `bridge_allow_drafts` | `compose: { identity, to, cc, subject, format, own_text, quoted_text, untrusted_fields: ["to", "cc", "subject", "quoted_text"], truncated, revision }` |
@@ -107,6 +108,19 @@ Each read needs `bridge` and its own share setting, all off by default. The add-
 - A list reply over 900 KiB drops rows from its end and says `truncated`, so it stays under the host's 1 MiB cap. Only an `attachment` reply passes it, and the host allows that. `messages` reads every page of the folder and keeps only the newest `limit` rows so far, so it finds the newest mail of any folder with memory for one page plus `limit` rows.
 - The CLI wraps a body in delimiters with a nonce it makes itself. The add-on makes no nonce.
 - `list` never carries folder names or tags, whatever `bridge_share_folders` says: a dynamic param gives only its `{ from }` source.
+
+### Links and pictures
+
+A plain text body hides where a link leads and that a picture is there, so a message whose document is a link looks as if it had none. The `message` reply lists the links and counts the pictures of every HTML part, also when a plain part supplies `body`. A message with no HTML gives the web addresses in its plain text, with an empty `text`.
+
+- `links` holds, in the order of the message, `{ kind: "document", text, host, url, matched_by, ref }` or `{ kind: "other", text, host }`. A link is a document when its visible text, a picture's `alt` in it, its `title` or its `download` ends in pdf, doc, docx, xls, xlsx, ppt, pptx, odt, ods or rtf (`matched_by: "text"`, and `text` is that label), or when the last part of its path or a value in its query does (`"address"`). Every other web link is `other`, and its address stays out. Links with another scheme, relative links and hosts longer than 253 characters are left out.
+- `url` is the whole address after URL parsing, which leaves only plain ASCII. A redirect is not unwrapped, so `url` and `host` are the redirect's. A `url` over 4,096 characters is left out, never cut.
+- `ref` names the link in this message, as an attachment's `ref` names a part, and dies with the session. Only a link that a download could save has one: https, with its `url`, and no user name or password in it. No frame takes it yet. It never matches an attachment.
+- Links with the same address are one row. At most 50 documents and 50 others are listed, and `links_truncated` says that some are missing. A reply over 900 KiB drops links from the end, never the body.
+- `pictures` counts `img` elements: `remote` (every one on a web server), `remote_tiny` (those of them declared at most 2 pixels wide or high, mostly trackers), `data` (written into the HTML) and `embedded` (parts of the message, which `attachments` lists). Pictures that only a style sheet names are not counted.
+- `linked_documents` in `attachments` is the number of linked documents, those past the limit included. It needs only `bridge_share_attachments`. The text and address of a link are part of the body and leave only with it.
+- When the scan fails, or only the headers of the message are downloaded, `links`, `links_truncated`, `pictures` and `linked_documents` are missing. Missing means unknown, never zero.
+- The HTML goes through `DOMParser` into a document with no window, which loads and runs nothing. The e2e piece `bridge/links` reads a message full of remote content and checks that its server gets no connection.
 
 ## Drafts
 
