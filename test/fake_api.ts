@@ -1,3 +1,6 @@
+import { create_attachment_file } from "../src/background/bridge/attachment_file.ts";
+import type { AttachmentFileApi } from "../src/background/bridge/attachment_file.ts";
+import { create_attachment_refs } from "../src/background/bridge/attachment_ref.ts";
 import { create_snooze_store } from "../src/background/snooze_store.ts";
 import { create_followup_store } from "../src/background/followup_store.ts";
 import type { SnoozeStore } from "../src/background/snooze_store.ts";
@@ -281,9 +284,11 @@ export function fake_storage(data: Record<string, unknown> = {}, write_delay_ms 
 export function fake_reads_api(options: {
     folders?: { id: string; name?: string; path: string; accountId: string; isRoot?: boolean; unread?: number; total?: number }[];
     accounts?: { id: string; name?: string }[];
-    headers?: { id: number; folder: string; author?: string; subject?: string; date?: Date; recipients?: string[]; read?: boolean; flagged?: boolean }[];
+    headers?: { id: number; folder: string; author?: string; subject?: string; date?: Date; recipients?: string[]; read?: boolean; flagged?: boolean; headerMessageId?: string; headersOnly?: boolean }[];
     full?: Record<number, object>;
-    attachments?: Record<number, { name?: string; partName: string; size?: number; contentType?: string }[]>;
+    attachments?: Record<number, { name?: string; partName: string; size?: number; contentType?: string; type?: string }[]>;
+    /** The content of each part of a message, body parts included, as Thunderbird gives any part it is asked for. */
+    files?: Record<number, Record<string, Blob>>;
     page_size?: number;
     contacts?: object[];
 } = {}) {
@@ -343,9 +348,22 @@ export function fake_reads_api(options: {
                 return { id: list_id, messages: next };
             },
             listAttachments: async (id: number) => (calls.push(`messages.listAttachments ${id}`), header_of(id), options.attachments?.[id] ?? []),
+            getAttachmentFile: async (id: number, part_name: string) => {
+                calls.push(`messages.getAttachmentFile ${id} ${part_name}`);
+                header_of(id);
+                const file = options.files?.[id]?.[part_name];
+                if (file === undefined) throw new Error(`Part ${part_name} not found in message ${id}.`);
+                return file;
+            },
         },
         messengerUtilities: { convertToPlainText: async (html: string) => (calls.push("convertToPlainText"), html.replace(/<[^>]*>/g, "")) },
         contacts: { quickSearch: async (query_info: object) => (calls.push(`contacts.quickSearch ${JSON.stringify(query_info)}`), options.contacts ?? []) },
     };
     return { api, calls };
+}
+
+/** The attachment parts of the bridge reader, over the same fake messages. */
+export function fake_attachment_deps(api: object) {
+    const refs = create_attachment_refs(undefined);
+    return { refs, attachment_file: create_attachment_file({ api: api as AttachmentFileApi, refs, timers: { set: () => undefined, clear: () => {} } }) };
 }
