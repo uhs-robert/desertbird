@@ -2,6 +2,7 @@
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import net from "node:net";
 import { join } from "node:path";
 import { mail_window_ready, sleep } from "../predicates.mjs";
 import { DESERTFOX_HOST } from "../seed.mjs";
@@ -33,6 +34,25 @@ export function bridge_cli(piece_dir) {
     show: (answer) => `exit ${answer.status}, ${JSON.stringify(answer.out)}`,
     refused_with: (answer, text) => answer.status !== 0 && answer.out.includes(text),
   };
+}
+
+// One request on the bridge socket of the piece and the reply as the host passes it on. The CLI never prints some replies, such as the address it is about to fetch.
+export function ask_bridge(piece_dir, request) {
+  return new Promise((resolve, reject) => {
+    const socket = net.connect(join(piece_dir, "runtime", "desertbird", "bridge.sock"));
+    let received = "";
+    socket.setEncoding("utf8");
+    socket.setTimeout(20000, () => socket.destroy(new Error("the bridge did not answer in time")));
+    socket.on("connect", () => socket.write(`${JSON.stringify(request)}\n`));
+    socket.on("data", (data) => {
+      received += data;
+      if (!received.includes("\n")) return;
+      socket.destroy();
+      resolve(JSON.parse(received.split("\n")[0]));
+    });
+    socket.on("error", reject);
+    socket.on("close", () => reject(new Error("the bridge closed the connection without an answer")));
+  });
 }
 
 // wlrctl segfaulted now and then (2026-12-18). The count runs synchronously inside loops that watch for a window, so a failed run is repeated at once, with no pause that could hide the window appearing or closing.
