@@ -6,7 +6,7 @@ export const REF_SECRET_KEY = "bridge_attachment_ref_secret";
 const REF_BYTES = 16;
 const REF = /^[0-9a-f]{32}$/;
 
-export const is_attachment_ref = (value: unknown): value is string => typeof value === "string" && REF.test(value);
+export const is_ref = (value: unknown): value is string => typeof value === "string" && REF.test(value);
 
 export interface RefHeader {
     id: number;

@@ -1,4 +1,4 @@
-// The seven read frames of the bridge: `folders`, `messages`, `message`, `attachments`, `attachment` (answered by `attachment_file.ts`), `contacts` and `compose` (answered by `compose_read.ts`). Each is off until its share setting and `bridge` are on, checked in storage at request time. Every string a sender controls is cleaned here, and a body leaves only as marked, untrusted text.
+// The eight read frames of the bridge: `folders`, `messages`, `message`, `linked_document`, `attachments`, `attachment` (answered by `attachment_file.ts`), `contacts` and `compose` (answered by `compose_read.ts`). Each is off until its share setting and `bridge` are on, checked in storage at request time. Every string a sender controls is cleaned here, and a body leaves only as marked, untrusted text.
 
 import { refused_as } from "../../shared/swallow.ts";
 import { plain_body } from "../handlers/clipboard.ts";
@@ -6,11 +6,12 @@ import type { MessagePart } from "../handlers/clipboard.ts";
 import { safe_filename } from "../safe_filename.ts";
 import { is_attachment_request } from "./attachment_file.ts";
 import type { create_attachment_file } from "./attachment_file.ts";
+import { is_ref } from "./attachment_ref.ts";
 import type { AttachmentRefs } from "./attachment_ref.ts";
 import { scan_message } from "./message_links.ts";
 import type { MessageContents, MessageLink, ParseHtml } from "./message_links.ts";
 
-export const READ_VERBS = ["folders", "messages", "message", "attachments", "attachment", "contacts", "compose"] as const;
+export const READ_VERBS = ["folders", "messages", "message", "linked_document", "attachments", "attachment", "contacts", "compose"] as const;
 export type ReadVerb = (typeof READ_VERBS)[number];
 
 export interface ShareSettings {
@@ -21,6 +22,8 @@ export interface ShareSettings {
     bridge_share_attachment_files: boolean;
     bridge_share_folders: boolean;
     bridge_share_contacts: boolean;
+    /** Read with the share settings because the `linked_document` frame needs it too. */
+    bridge_allow_link_downloads: boolean;
     /** Read with the share settings because the `compose` frame needs it too. */
     bridge_allow_drafts: boolean;
 }
@@ -100,6 +103,10 @@ const NO_SUCH_FOLDER = refuse("no such folder");
 export const NO_SUCH_MESSAGE = refuse("no such message");
 export const ENCRYPTED = refuse("the message is encrypted, so its body never leaves Thunderbird");
 
+const LINKS_HEADERS_ONLY = refuse("only the headers of the message are downloaded, so its links cannot be read");
+const LINKS_UNREADABLE = refuse("the links of the message could not be read");
+const NO_SUCH_LINK = refuse("no such document link in the message, read the message again");
+
 const NO_CONTACTS_PERMISSION = refuse("the addressBooks permission is not granted, run :permissions.grant addressBooks and press Grant");
 const QUERY_TOO_SHORT = refuse("the query is too short, every word needs at least 2 characters");
 const CONTACTS_FAILED = refuse("the address book could not be searched");
@@ -109,6 +116,8 @@ const GATES: Record<ReadVerb, { settings: (keyof ShareSettings)[]; refusal: stri
     // A folder id is the folder's path, so a "no such folder" answer would confirm a guessed name while folder sharing is off.
     messages: { settings: ["bridge_share_headers", "bridge_share_folders"], refusal: "header or folder sharing is off, set bridge_share_headers and bridge_share_folders to true" },
     message: { settings: ["bridge_share_headers", "bridge_share_bodies"], refusal: "body sharing is off, set bridge_share_headers and bridge_share_bodies to true" },
+    // The address is part of the body, and the message id comes from the headers.
+    linked_document: { settings: ["bridge_share_headers", "bridge_share_bodies", "bridge_allow_link_downloads"], refusal: "link downloads are off, set bridge_share_headers, bridge_share_bodies and bridge_allow_link_downloads to true" },
     attachments: { settings: ["bridge_share_attachments"], refusal: "attachment sharing is off, set bridge_share_attachments to true" },
     attachment: { settings: ["bridge_share_attachments", "bridge_share_attachment_files"], refusal: "attachment file sharing is off, set bridge_share_attachments and bridge_share_attachment_files to true" },
     contacts: { settings: ["bridge_share_contacts"], refusal: "contact sharing is off, set bridge_share_contacts to true" },
@@ -181,7 +190,13 @@ export function is_encrypted(part: FullPart): boolean {
     return (part.parts ?? []).some(is_encrypted);
 }
 
+interface LinkedDocumentRequest {
+    id: number;
+    ref: string;
+}
+
 export const is_message_id = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0;
+const is_linked_document_request = (request: Record<string, unknown>): request is Record<string, unknown> & LinkedDocumentRequest => is_message_id(request.id) && is_ref(request.ref);
 const is_folder_id = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= MAX_FOLDER_ID_CHARS;
 
 const iso_date = (date: Date | string | undefined): string => {
@@ -275,10 +290,17 @@ export function create_bridge_reads(deps: BridgeReadsDeps) {
         }
     }
 
+    /** The ref of a link that a download could save, or undefined for every other link. */
+    async function download_ref(header: ReadHeader, link: MessageLink): Promise<string | undefined> {
+        if (link.kind === "other" || !link.downloadable || link.url === undefined) return undefined;
+        return deps.refs.link_ref_of(header, { url: link.url, text: link.text });
+    }
+
     async function link_row(header: ReadHeader, link: MessageLink): Promise<Record<string, unknown>> {
         if (link.kind === "other") return { ...link };
-        const { downloadable, url, ...row } = link;
-        return { ...row, ...(url !== undefined && { url }), ...(downloadable && url !== undefined && { ref: await deps.refs.link_ref_of(header, { url, text: link.text }) }) };
+        const { downloadable: _downloadable, ...row } = link;
+        const ref = await download_ref(header, link);
+        return { ...row, ...(ref !== undefined && { ref }) };
     }
 
     async function message(request: Record<string, unknown>): Promise<Reply> {
@@ -315,6 +337,26 @@ export function create_bridge_reads(deps: BridgeReadsDeps) {
         const links = contents && (await refused_as(Promise.all(contents.links.map((link) => link_row(header, link))), undefined));
         if (contents === undefined || links === undefined) return { ok: true, message: shown };
         return fit_rows(links, (kept, links_truncated) => ({ ok: true, message: { ...shown, links: kept, links_truncated, pictures: contents.pictures } }), contents.links_truncated);
+    }
+
+    /** The address of one linked document, for the command line to fetch. The message is scanned again, so only a link it still holds has an answer, and no caller can bring an address of its own. */
+    async function linked_document({ id, ref }: LinkedDocumentRequest): Promise<Reply> {
+        let header: ReadHeader;
+        let root: FullPart;
+        try {
+            header = await api.messages.get(id);
+            root = await api.messages.getFull(id, { decrypt: false });
+        } catch {
+            return NO_SUCH_MESSAGE;
+        }
+        if (is_encrypted(root)) return ENCRYPTED;
+        if (header.headersOnly) return LINKS_HEADERS_ONLY;
+        const contents = contents_of(header, root);
+        const refs = contents && (await refused_as(Promise.all(contents.links.map((link) => download_ref(header, link))), undefined));
+        if (contents === undefined || refs === undefined) return LINKS_UNREADABLE;
+        const link = contents.links[refs.indexOf(ref)];
+        if (link?.kind !== "document" || link.url === undefined) return NO_SUCH_LINK;
+        return { ok: true, url: link.url, name: safe_filename(link.text, "document") };
     }
 
     async function attachments(request: Record<string, unknown>): Promise<Reply> {
@@ -370,7 +412,7 @@ export function create_bridge_reads(deps: BridgeReadsDeps) {
 
     const attachment = async (request: Record<string, unknown>): Promise<Reply> => (is_attachment_request(request) ? deps.attachment_file.read(request) : BAD_REQUEST);
 
-    const READERS: Record<ReadVerb, (request: Record<string, unknown>) => Promise<Reply>> = { folders, messages, message, attachments, attachment, contacts, compose: () => deps.compose() };
+    const READERS: Record<ReadVerb, (request: Record<string, unknown>) => Promise<Reply>> = { folders, messages, message, linked_document: async (request) => (is_linked_document_request(request) ? linked_document(request) : BAD_REQUEST), attachments, attachment, contacts, compose: () => deps.compose() };
 
     /** Why the settings refuse the verb now, or undefined. Read from storage each time, so a setting turned off a moment ago already refuses. */
     async function settings_refusal(verb: ReadVerb): Promise<Reply | undefined> {
@@ -383,8 +425,8 @@ export function create_bridge_reads(deps: BridgeReadsDeps) {
         const refusal = await settings_refusal(verb);
         if (refusal) return refusal;
         const reply = await READERS[verb](request);
-        // A file takes seconds to read, long enough for the owner to turn the setting off, and then nothing leaves.
-        return (verb === "attachment" ? await settings_refusal(verb) : undefined) ?? reply;
+        // A file or a scan takes seconds, long enough for the owner to turn the setting off, and then nothing leaves.
+        return (verb === "attachment" || verb === "linked_document" ? await settings_refusal(verb) : undefined) ?? reply;
     }
 
     return { read };

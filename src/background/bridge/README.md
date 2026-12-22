@@ -13,7 +13,7 @@ The add-on's end of the native bridge host. A program outside Thunderbird, such 
 | `attachment_file.ts` | The `attachment` read frame: every check before and after the content read, the slot and deadline of a read, and the base64 |
 | `attachment_ref.ts` | The `ref` of a listed attachment or linked document and the random value behind it |
 | `message_links.ts` | The scan behind `links`, `pictures` and `linked_documents`: parses the HTML of a message and sorts its links and pictures. It loads nothing |
-| `reads.ts` | The seven read frames, each behind its own share setting: `folders`, `messages`, `message`, `attachments`, `attachment` (answered by `attachment_file.ts`), `contacts` and `compose` (answered by `compose_read.ts`). It cleans every string a sender controls and refuses an encrypted body |
+| `reads.ts` | The eight read frames, each behind its own settings: `folders`, `messages`, `message`, `linked_document`, `attachments`, `attachment` (answered by `attachment_file.ts`), `contacts` and `compose` (answered by `compose_read.ts`). It cleans every string a sender controls and refuses an encrypted body |
 | `confirm.ts` | The y or n prompt a write waits on: `request_confirm` resolves `yes`, `no`, `timeout` or `busy`. One request at a time, in memory only. It mounts the command line surface in the last focused main window, and only that page's `confirm.answer` with the prompt's token counts |
 | `drafts.ts` | The `draft` frame behind `bridge_allow_drafts`: checks every field, picks the identity, saves it to Drafts through the hidden compose window of the `draftwin` Experiment, or through a visible one where that does not work, and checks the recipients it was saved with. It never sends. `in_progress` tells `run.ts` that an open compose window may be a draft's own, and `takes_focus` tells `focus_record.ts` that a visible one may hold the focus |
 | `acts.ts` | The `act` frame behind `bridge_allow_actions`: archive, trash or move, after a yes on the confirm prompt unless `bridge_confirm_actions` lets the request run without one, through the same handlers as the keys, so `u` reverses it. It never deletes |
@@ -79,13 +79,14 @@ A `commands` row has `id` and `label`, and `name`, `aliases`, `intent`, `params`
 
 ## Reads
 
-Each read needs `bridge` and its own share setting, all off by default. The add-on reads the settings from storage at each request, never the host.
+Each read needs `bridge` and the settings in the table, all off by default. The add-on reads the settings from storage at each request, never the host.
 
 | Frame | Request fields | Setting | Reply |
 | --- | --- | --- | --- |
 | `folders` | none | `bridge_share_folders` | `folders: [{ id, name, path, account, unread, total }]`, `truncated` |
 | `messages` | `folder` (an id from `folders`, at most 1024 characters), `limit` (1 to 200, default 50), `unread_only` | `bridge_share_headers` and `bridge_share_folders` | `messages: [{ id, from, subject, date, folder, read, flagged }]` newest first, `truncated`. `folder` is the opaque id, never the name |
 | `message` | `id` (a positive integer) | `bridge_share_headers` and `bridge_share_bodies` | `message: { id, from, to, subject, date, content_type, body, untrusted: true, html_stripped, truncated, links, links_truncated, pictures }`. See Links and pictures |
+| `linked_document` | `id`, and `ref` as `message` gave it | `bridge_share_headers`, `bridge_share_bodies` and `bridge_allow_link_downloads` | `url` (the whole address), `name` (the link's text as a safe file name, `document` when it has none). See Linked document |
 | `attachments` | `id` | `bridge_share_attachments` | `attachments: [{ part, name, size, content_type, inline, ref }]`, `truncated`, `linked_documents`. `ref` is 32 lowercase hex characters. `inline` is true when the disposition says so or the HTML shows the part as a `cid:` picture, and missing when that is unknown |
 | `attachment` | `id`, `part` and `ref`, as `attachments` gave them | `bridge_share_attachments` and `bridge_share_attachment_files` | `name`, `size` (the bytes of the file), `content_type`, `data` (the file as standard base64). At most 25 MiB |
 | `contacts` | `query` (words of at least 2 characters each, at most 5 words and 100 characters), `limit` (1 to 20, default 20) | `bridge_share_contacts`, and the optional `addressBooks` permission | `contacts: [{ name, emails }]`, `untrusted: true`, `truncated`. Name and bare addresses only |
@@ -115,7 +116,7 @@ A plain text body hides where a link leads and that a picture is there, so a mes
 
 - `links` holds, in the order of the message, `{ kind: "document", text, host, url, matched_by, ref }` or `{ kind: "other", text, host }`. A link is a document when its visible text, a picture's `alt` in it, its `title` or its `download` ends in pdf, doc, docx, xls, xlsx, ppt, pptx, odt, ods or rtf (`matched_by: "text"`, and `text` is that label), or when the last part of its path or a value in its query does (`"address"`). Every other web link is `other`, and its address stays out. Links with another scheme, relative links and hosts longer than 253 characters are left out.
 - `url` is the whole address after URL parsing, which leaves only plain ASCII. A redirect is not unwrapped, so `url` and `host` are the redirect's. A `url` over 4,096 characters is left out, never cut.
-- `ref` names the link in this message, as an attachment's `ref` names a part, and dies with the session. Only a link that a download could save has one: https, with its `url`, and no user name or password in it. No frame takes it yet. It never matches an attachment.
+- `ref` names the link in this message, as an attachment's `ref` names a part, and dies with the session. Only a link that a download could save has one: https, with its `url`, and no user name or password in it. The `linked_document` frame takes it. It never matches an attachment.
 - Links with the same address are one row. At most 50 documents and 50 others are listed, and `links_truncated` says that some are missing. A reply over 900 KiB drops links from the end, never the body.
 - `pictures` counts `img` elements: `remote` (every one on a web server), `remote_tiny` (those of them declared at most 2 pixels wide or high, mostly trackers), `data` (written into the HTML) and `embedded` (parts of the message, which `attachments` lists). Pictures that only a style sheet names are not counted.
 - A picture that the HTML names by a `Content-Location` address, and not by `cid:`, is not marked `inline` unless its disposition says so. It is still listed and can be saved.
@@ -123,6 +124,16 @@ A plain text body hides where a link leads and that a picture is there, so a mes
 - `linked_documents` in `attachments` is the number of linked documents, those past the limit included. It needs only `bridge_share_attachments`. The text and address of a link are part of the body and leave only with it.
 - When the scan fails, only the headers of the message are downloaded, or its HTML has over 40,000 tags or 100,000 words and attributes, `links`, `links_truncated`, `pictures` and `linked_documents` are missing, and so is `inline` for a part whose disposition does not say inline. Missing means unknown, never zero or false. The limits are there because the HTML parser takes quadratic time on some hostile input, and the scan holds the background page. The slowest of about 40 hostile inputs within them took 3.2 s in headless Firefox.
 - The HTML goes through `DOMParser` into a document with no window, which loads and runs nothing. The e2e piece `bridge/links` reads a message full of remote content and checks that its server gets no connection.
+
+### Linked document
+
+A `linked_document` read gives the address of one listed link to the `desertfox` command line, which downloads the document. The add-on and the host make no request. The caller names the link by its `ref` and never by an address, so text in a mail cannot get an address fetched that the message does not hold as a link.
+
+- The settings are read before the message and once more just before the address leaves, so a setting turned off during the scan wins.
+- The message is scanned again for each request, by the scan behind `links`. A `ref` matches only a link that the scan would list with a `ref` now. A made-up `ref`, one of another message or of an attachment, one from an earlier session, and one whose link left the message or changed all get `no such document link in the message, read the message again`.
+- `name` follows the rules for attachment names: one path segment, no control or format characters, at most 100 bytes, a short extension kept.
+- The other refusals: `the request has a missing or bad field`, `no such message`, the text for an encrypted message, `only the headers of the message are downloaded, so its links cannot be read`, `the links of the message could not be read` (the scan failed or refused the HTML, so the link may still be there) and `link downloads are off, set bridge_share_headers, bridge_share_bodies and bridge_allow_link_downloads to true`. No refusal shows an address.
+- No command on the bridge can change `bridge_allow_link_downloads`.
 
 ## Drafts
 

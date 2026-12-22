@@ -12,7 +12,7 @@ import { fake_compose_windows, html_details, plain_details } from "./compose_fak
 import type { FakeComposeDetails } from "./compose_fake.ts";
 
 const dom = new JSDOM("").window;
-const ALL_ON: ShareSettings = { bridge: true, bridge_share_headers: true, bridge_share_bodies: true, bridge_share_attachments: true, bridge_share_attachment_files: true, bridge_share_folders: true, bridge_share_contacts: true, bridge_allow_drafts: true };
+const ALL_ON: ShareSettings = { bridge: true, bridge_share_headers: true, bridge_share_bodies: true, bridge_share_attachments: true, bridge_share_attachment_files: true, bridge_share_folders: true, bridge_share_contacts: true, bridge_allow_link_downloads: true, bridge_allow_drafts: true };
 
 type Compose = Record<string, unknown>;
 const UNTRUSTED = ["to", "cc", "subject", "quoted_text"];

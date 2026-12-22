@@ -5,7 +5,7 @@ import type { ReadVerb, ReadsApi, ShareSettings } from "../src/background/bridge
 import { SETTING_DEFAULTS } from "../src/background/config/settings.ts";
 import { fake_attachment_deps, fake_reads_api, parse_html } from "./fake_api.ts";
 
-const ALL_ON: ShareSettings = { bridge: true, bridge_share_headers: true, bridge_share_bodies: true, bridge_share_attachments: true, bridge_share_attachment_files: true, bridge_share_folders: true, bridge_share_contacts: true, bridge_allow_drafts: true };
+const ALL_ON: ShareSettings = { bridge: true, bridge_share_headers: true, bridge_share_bodies: true, bridge_share_attachments: true, bridge_share_attachment_files: true, bridge_share_folders: true, bridge_share_contacts: true, bridge_allow_link_downloads: true, bridge_allow_drafts: true };
 
 function reads_under_test(options: Parameters<typeof fake_reads_api>[0] = {}, settings: Partial<ShareSettings> = {}, address_books = true) {
     const { api, calls } = fake_reads_api(options);
@@ -29,6 +29,9 @@ test("each read refuses while its setting is off and makes no API call", async (
         ["messages", { bridge_share_folders: false }, /bridge_share_folders/],
         ["message", { bridge_share_bodies: false }, /bridge_share_bodies/],
         ["message", { bridge_share_headers: false }, /bridge_share_headers/],
+        ["linked_document", { bridge_allow_link_downloads: false }, /bridge_allow_link_downloads/],
+        ["linked_document", { bridge_share_bodies: false }, /bridge_share_bodies/],
+        ["linked_document", { bridge_share_headers: false }, /bridge_share_headers/],
         ["attachments", { bridge_share_attachments: false }, /bridge_share_attachments/],
         ["contacts", { bridge_share_contacts: false }, /bridge_share_contacts/],
     ];
@@ -42,7 +45,7 @@ test("each read refuses while its setting is off and makes no API call", async (
 });
 
 test("every share setting is inert while bridge is off", async () => {
-    for (const verb of ["folders", "messages", "message", "attachments", "contacts"] as const) {
+    for (const verb of ["folders", "messages", "message", "linked_document", "attachments", "contacts"] as const) {
         const { read, calls } = reads_under_test({ folders: [INBOX], headers: [header(1)] }, { bridge: false });
         assert.deepEqual(await read(verb, { id: 1, folder: INBOX.id, query: "ann" }), { ok: false, message: "the bridge is off, set bridge to true" });
         assert.deepEqual(calls, []);

@@ -1,7 +1,7 @@
 // The `attachment` read frame: the content of one listed attachment, as base64. The settings gate lives in `reads.ts`.
 
 import type { Timers } from "../hud/toasts.ts";
-import { is_attachment_ref } from "./attachment_ref.ts";
+import { is_ref } from "./attachment_ref.ts";
 import type { AttachmentRefs, RefAttachment, RefHeader } from "./attachment_ref.ts";
 import { ENCRYPTED, NO_SUCH_MESSAGE, clean_line, clean_name, is_encrypted, is_message_id, refuse } from "./reads.ts";
 import type { FullPart, Reply } from "./reads.ts";
@@ -63,7 +63,7 @@ interface AttachmentRequest {
 
 export function is_attachment_request(request: Record<string, unknown>): request is Record<string, unknown> & AttachmentRequest {
     const { id, part, ref } = request;
-    return is_message_id(id) && typeof part === "string" && part.length > 0 && part.length <= MAX_PART_CHARS && is_attachment_ref(ref);
+    return is_message_id(id) && typeof part === "string" && part.length > 0 && part.length <= MAX_PART_CHARS && is_ref(ref);
 }
 
 // A multiple of 3, so the base64 of each slice joins with no padding inside.

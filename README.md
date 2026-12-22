@@ -70,7 +70,7 @@ The other permissions are the ones the commands need:
 | `addressBooks` (optional) | The bridge contact lookup. Thunderbird asks for it when you set `bridge_share_contacts` to true on DesertBird's Settings page. The add-on only searches contacts |
 | `nativeMessaging` (optional) | The native host. Thunderbird asks for it when you set `external_editor` or `bridge` to true on DesertBird's Settings page |
 
-DesertBird makes no network request of its own. See [docs/privacy.md](docs/privacy.md).
+DesertBird makes no network request of its own. With `bridge_allow_link_downloads` on (it is off by default), the separate `desertfox` command line can download a document that a mail links to. See [docs/privacy.md](docs/privacy.md).
 
 ### From source
 
@@ -302,6 +302,12 @@ With all seven off, the bridge sends no mail, no attachments, no folder names, n
 
 With `bridge_share_bodies` and `bridge_allow_drafts` both on, a program can also read the open compose window: its recipients, subject, format, the text you typed, and the quoted mail, which stays marked untrusted.
 
+One setting lets a script download a document that a message links to. It is off by default and inert while `bridge`, `bridge_share_headers` or `bridge_share_bodies` is off:
+
+| Setting | What it allows |
+| --- | --- |
+| `bridge_allow_link_downloads` | The `desertfox` command line downloads one linked document at a time from the server the sender chose, and saves it. DesertBird only hands over the address and contacts nobody. The request can tell the sender that you opened the message, when, and from which IP address. Nobody is asked first. Only an https link to a document that the message still holds can be named, never an address of the script's own |
+
 Two settings let a script write, each off by default and inert while `bridge` is off:
 
 | Setting | What it allows |
@@ -323,7 +329,7 @@ Saving a draft needs the `compose.save` permission, which Thunderbird shows on i
 
 ## 🔒 Privacy
 
-DesertBird has no account, no telemetry and makes no network requests of its own. Settings stay in Thunderbird storage on your device. The optional bridge talks only to programs on your own computer. See [docs/privacy.md](docs/privacy.md).
+DesertBird has no account, no telemetry and makes no network requests of its own. Settings stay in Thunderbird storage on your device. The optional bridge talks only to programs on your own computer. One of them, the `desertfox` command line, contacts a sender's server only for a download that `bridge_allow_link_downloads` allows. See [docs/privacy.md](docs/privacy.md).
 
 ## 💛 Support
 

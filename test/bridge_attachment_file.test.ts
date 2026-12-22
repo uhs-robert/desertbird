@@ -9,7 +9,7 @@ import type { ReadsApi, ShareSettings } from "../src/background/bridge/reads.ts"
 import { fake_reads_api, parse_html } from "./fake_api.ts";
 import { fake_timers, settle } from "./hud_fakes.ts";
 
-const ALL_ON: ShareSettings = { bridge: true, bridge_share_headers: false, bridge_share_bodies: false, bridge_share_attachments: true, bridge_share_attachment_files: true, bridge_share_folders: false, bridge_share_contacts: false, bridge_allow_drafts: false };
+const ALL_ON: ShareSettings = { bridge: true, bridge_share_headers: false, bridge_share_bodies: false, bridge_share_attachments: true, bridge_share_attachment_files: true, bridge_share_folders: false, bridge_share_contacts: false, bridge_allow_link_downloads: false, bridge_allow_drafts: false };
 const PDF = Buffer.from("%PDF-1.7 some content");
 const ENCRYPTED = { ok: false, message: "the message is encrypted, so its body never leaves Thunderbird" };
 const BAD_REQUEST = { ok: false, message: "the request has a missing or bad field" };
