@@ -44,13 +44,15 @@ interface Stored {
 const inbox = (header: string, id: number, more: Partial<Stored> = {}): Stored => ({ id, header, folder: "inbox", subject: `Subject ${header}`, author: `Sender <${header}>`, ...more });
 
 /** A mail store that behaves as the API does where the act depends on it: a move gives a message a new id, an archive files into a year folder, and `messages.delete` would delete a message in Trash for good. */
-function acts_under_test(stored: Stored[], options: { settings?: Partial<ActSettings>; answer?: ConfirmResult; fail_move_after?: number; archive_skips?: string[]; main_in_front?: boolean } = {}) {
+function acts_under_test(stored: Stored[], options: { settings?: Partial<ActSettings>; answer?: ConfirmResult; fail_move_after?: number; archive_skips?: string[]; main_in_front?: boolean; during_move?: () => Promise<void> } = {}) {
     const folders = structuredClone(FOLDERS);
     const box = new Map(stored.map((message) => [message.id, { ...message }]));
     let next_id = 100;
     const calls: string[] = [];
     const prompts: ConfirmRequest[] = [];
-    const settings: ActSettings = { bridge: true, bridge_allow_actions: true, bridge_share_folders: true, ...options.settings };
+    const settings: ActSettings = { bridge: true, bridge_allow_actions: true, bridge_confirm_actions: true, bridge_share_folders: true, ...options.settings };
+    const notices: string[] = [];
+    let on_get: (id: number) => void = () => {};
     let moves_left = options.fail_move_after ?? Infinity;
     const folder = (id: string) => folders.find((entry) => entry.id === id)!;
     const known = (id: number) => {
@@ -71,7 +73,11 @@ function acts_under_test(stored: Stored[], options: { settings?: Partial<ActSett
     let on_prompt: () => void = () => {};
     const api = {
         messages: {
-            get: async (id: number) => header_of(known(id)),
+            get: async (id: number) => {
+                const header = header_of(known(id));
+                on_get(id);
+                return header;
+            },
             delete: async (ids: number[]) => void calls.push(`delete ${ids.join(",")}`),
             archive: async (ids: number[]) => {
                 calls.push(`archive ${ids.join(",")}`);
@@ -81,6 +87,7 @@ function acts_under_test(stored: Stored[], options: { settings?: Partial<ActSett
             },
             move: async (ids: number[], folder_id: string) => {
                 calls.push(`move ${ids.join(",")} ${folder_id}`);
+                await options.during_move?.();
                 relocate(ids, folder_id);
             },
             query: async (query: { headerMessageId?: string; folderId?: string; includeSubFolders?: boolean }) => {
@@ -101,7 +108,12 @@ function acts_under_test(stored: Stored[], options: { settings?: Partial<ActSett
             query: async (query: { accountId?: string; specialUse?: string[] }) => folders.filter((entry) => (query.accountId === undefined || entry.accountId === query.accountId) && (query.specialUse === undefined || query.specialUse.some((use) => entry.specialUse?.includes(use)))),
         },
         accounts: { list: async () => [{ id: "a1", name: "Work" }, { id: "a2", name: "Home" }] },
-        notifications: { create: async () => "n1" },
+        notifications: {
+            create: async (_id: undefined, shown: { message: string }) => {
+                notices.push(shown.message);
+                return "n1";
+            },
+        },
         keys: undefined,
         undo: { log, retry_delays_ms: [1, 1] },
     };
@@ -121,6 +133,8 @@ function acts_under_test(stored: Stored[], options: { settings?: Partial<ActSett
         act: (request: Record<string, unknown>) => acts.act({ verb: "act", request_id: 1, ...request }),
         calls,
         prompts,
+        notices,
+        on_get: (run: (id: number) => void) => void (on_get = run),
         settings,
         places: () => [...box.values()].map((message) => `${message.header}@${message.folder}`).sort(),
         id_of: (header: string) => [...box.values()].find((message) => message.header === header)!.id,
@@ -290,4 +304,101 @@ test("a write refuses at once when the main window is not in front, and prompts 
     const front = acts_under_test([inbox("a@x", 1)], { main_in_front: true });
     assert.deepEqual(await front.act({ action: "trash", ids: [1] }), { ok: true, count: 1 });
     assert.equal(front.prompts.length, 1);
+});
+
+const UNPROMPTED = { settings: { bridge_confirm_actions: false } };
+
+test("bridge_confirm_actions defaults to on, and a prompted act leaves no notice", async () => {
+    assert.equal(SETTING_DEFAULTS.bridge_confirm_actions, true);
+    const mail = acts_under_test([inbox("a@x", 1)]);
+    await mail.act({ action: "archive", ids: [1] });
+    assert.equal(mail.prompts.length, 1);
+    assert.deepEqual(mail.notices, []);
+});
+
+test("a confirm setting that reads as anything but false prompts", async () => {
+    for (const value of [undefined, null, 0, "false"]) {
+        const mail = acts_under_test([inbox("a@x", 1)], { settings: { bridge_confirm_actions: value as unknown as boolean }, answer: "no" });
+        assert.deepEqual(await mail.act({ action: "archive", ids: [1] }), ACT_REFUSALS.denied, String(value));
+        assert.deepEqual(mail.moves(), []);
+    }
+});
+
+test("with the prompt off each action runs with another window in front, says so, and u reverses it", async () => {
+    for (const [request, after] of [
+        [{ action: "archive", ids: [1, 2] }, ["a@x@archives-2026", "b@x@archives-2026"]],
+        [{ action: "move", ids: [1, 2], folder: "work" }, ["a@x@work", "b@x@work"]],
+        [{ action: "trash", ids: [1, 2] }, ["a@x@trash", "b@x@trash"]],
+    ] as const) {
+        const mail = acts_under_test([inbox("a@x", 1), inbox("b@x", 2)], { ...UNPROMPTED, main_in_front: false });
+        assert.deepEqual(await mail.act(request), { ok: true, count: 2 }, request.action);
+        assert.deepEqual(mail.prompts, []);
+        assert.deepEqual(mail.places(), after, request.action);
+        assert.deepEqual(mail.notices, ["A program moved 2 messages. u undoes it."]);
+        await mail.undo();
+        assert.deepEqual(mail.places(), ["a@x@inbox", "b@x@inbox"], `${request.action} undone`);
+    }
+});
+
+test("with the prompt off, trash across two accounts runs, since each message stays in its account", async () => {
+    const mail = acts_under_test([inbox("a@x", 1), inbox("b@x", 2, { folder: "imap-inbox" })], UNPROMPTED);
+    assert.deepEqual(await mail.act({ action: "trash", ids: [1, 2] }), { ok: true, count: 2 });
+    assert.deepEqual(mail.prompts, []);
+});
+
+test("with the prompt off, one message without a Message-ID or in another account than the target makes the whole request prompt", async () => {
+    for (const [name, stored, request] of [
+        ["no Message-ID, archive", [inbox("a@x", 1), inbox("", 2)], { action: "archive", ids: [1, 2] }],
+        ["no Message-ID, trash", [inbox("", 1)], { action: "trash", ids: [1] }],
+        ["other account", [inbox("a@x", 1), inbox("b@x", 2, { folder: "imap-inbox" })], { action: "move", ids: [1, 2], folder: "work" }],
+    ] as const) {
+        const mail = acts_under_test([...stored], { ...UNPROMPTED, answer: "no" });
+        assert.deepEqual(await mail.act(request), ACT_REFUSALS.denied, name);
+        assert.equal(mail.prompts[0]?.count, request.ids.length, name);
+        assert.deepEqual(mail.moves(), [], name);
+        const behind = acts_under_test([...stored], { ...UNPROMPTED, main_in_front: false });
+        assert.deepEqual(await behind.act(request), ACT_REFUSALS.not_in_front, name);
+        assert.deepEqual(behind.moves(), [], name);
+    }
+    const approved = acts_under_test([inbox("a@x", 1, { folder: "imap-inbox" })], UNPROMPTED);
+    assert.deepEqual(await approved.act({ action: "move", ids: [1], folder: "work" }), { ok: true, count: 1 });
+    assert.deepEqual(approved.notices, [], "a person saw this one");
+});
+
+test("with the prompt off, a setting or a message that changes between the check and the move still counts", async () => {
+    for (const setting of ["bridge", "bridge_allow_actions", "bridge_share_folders"] as const) {
+        const mail = acts_under_test([inbox("a@x", 1)], UNPROMPTED);
+        mail.on_get(() => (mail.settings[setting] = false));
+        assert.deepEqual(await mail.act({ action: "move", ids: [1], folder: "work" }), ACT_REFUSALS.off, setting);
+        assert.deepEqual(mail.moves(), [], setting);
+    }
+    const mail = acts_under_test([inbox("a@x", 1), inbox("b@x", 2)], UNPROMPTED);
+    mail.on_get((id) => {
+        if (id !== 2) return;
+        mail.on_get(() => {});
+        mail.move_away(2, "work");
+    });
+    assert.deepEqual(await mail.act({ action: "archive", ids: [1, 2] }), { ok: false, message: "moved 1 of 2" });
+    assert.deepEqual(mail.places(), ["a@x@archives-2026", "b@x@work"]);
+    assert.deepEqual(mail.notices, ["A program moved 1 message. u undoes it."]);
+});
+
+test("with the prompt off, a move that fails part way promises no undo, and one that moves nothing says nothing", async () => {
+    const part = acts_under_test([inbox("a@x", 1), inbox("b@x", 2)], { ...UNPROMPTED, fail_move_after: 1 });
+    assert.deepEqual(await part.act({ action: "move", ids: [1, 2], folder: "work" }), { ok: false, message: "moved 1 of 2" });
+    assert.deepEqual(part.notices, ["A program moved 1 message. u cannot undo this."]);
+    const none = acts_under_test([inbox("a@x", 1)], { ...UNPROMPTED, fail_move_after: 0 });
+    assert.deepEqual(await none.act({ action: "trash", ids: [1] }), { ok: false, message: "moved 0 of 1" });
+    assert.deepEqual(none.notices, []);
+});
+
+test("a second act while one is still moving is busy, and the next one after it runs", async () => {
+    let release = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    const mail = acts_under_test([inbox("a@x", 1), inbox("b@x", 2)], { ...UNPROMPTED, during_move: () => held });
+    const first = mail.act({ action: "move", ids: [1], folder: "work" });
+    assert.deepEqual(await mail.act({ action: "move", ids: [2], folder: "work" }), ACT_REFUSALS.busy);
+    release();
+    assert.deepEqual(await first, { ok: true, count: 1 });
+    assert.deepEqual(await mail.act({ action: "move", ids: [2], folder: "work" }), { ok: true, count: 1 });
 });
