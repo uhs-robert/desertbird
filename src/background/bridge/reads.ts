@@ -87,7 +87,7 @@ export interface BridgeReadsDeps {
 
 export type Reply = { ok: true; [field: string]: unknown } | { ok: false; message: string };
 
-export const refuse = (message: string): Reply => ({ ok: false, message });
+export const refuse = (message: string): Reply & { ok: false } => ({ ok: false, message });
 
 // Fixed refusals: none echoes what the caller sent.
 const BAD_REQUEST = refuse("the request has a missing or bad field");
@@ -203,6 +203,12 @@ function fit_rows<T>(rows: T[], reply_of: (rows: T[], truncated: boolean) => Rep
         cut = true;
     }
     return reply_of(kept, cut);
+}
+
+/** Why the share settings of the verb refuse now, or undefined. */
+export function share_refusal(verb: ReadVerb, settings: Partial<ShareSettings>): Reply & { ok: false } | undefined {
+    const gate = GATES[verb];
+    return gate.settings.every((name) => settings[name]) ? undefined : refuse(gate.refusal);
 }
 
 export function create_bridge_reads(deps: BridgeReadsDeps) {
@@ -328,8 +334,7 @@ export function create_bridge_reads(deps: BridgeReadsDeps) {
     async function settings_refusal(verb: ReadVerb): Promise<Reply | undefined> {
         const settings = await deps.read_settings();
         if (!settings.bridge) return refuse("the bridge is off, set bridge to true");
-        const gate = GATES[verb];
-        return gate.settings.every((name) => settings[name]) ? undefined : refuse(gate.refusal);
+        return share_refusal(verb, settings);
     }
 
     /** Answers one read frame. */
