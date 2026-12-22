@@ -127,7 +127,7 @@ A plain text body hides where a link leads and that a picture is there, so a mes
 
 ### Linked document
 
-A `linked_document` read gives the address of one listed link to the `desertfox` command line, which downloads the document. The add-on and the host make no request. The caller names the link by its `ref` and never by an address, so text in a mail cannot get an address fetched that the message does not hold as a link.
+A `linked_document` read gives the address of one listed link to any program on the bridge socket that asks. It is there for the `desertfox` command line, which downloads the document. The add-on and the host make no request. The caller names the link by its `ref` and never by an address, so text in a mail cannot get an address fetched that the message does not hold as a link.
 
 - The settings are read before the message and once more just before the address leaves, so a setting turned off during the scan wins.
 - The message is scanned again for each request, by the scan behind `links`. A `ref` matches only a link that the scan would list with a `ref` now. A made-up `ref`, one of another message or of an attachment, one from an earlier session, and one whose link left the message or changed all get `no such document link in the message, read the message again`.
