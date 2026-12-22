@@ -199,6 +199,11 @@ test("the ref of one message does not open the same attachment of another", asyn
     assert.deepEqual(await save(await ref_of(1), { id: 2 }), refused("changed"));
 });
 
+test("the ref tells apart two messages that differ only in their id", async () => {
+    const refs = create_attachment_refs(undefined);
+    assert.notEqual(await refs.ref_of(header(1), pdf_part()), await refs.ref_of({ ...header(1), id: 2 }, pdf_part()));
+});
+
 test("a moved message has no such id, so its ref opens nothing", async () => {
     const { mailbox, ref_of, save } = bridge_under_test();
     const ref = await ref_of();
