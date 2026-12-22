@@ -72,6 +72,7 @@ async function run_bridge_links(instance, ctx) {
   check(app, kind, "the body still comes from the plain part", message.body.trim() === "Hello from the plain part.", JSON.stringify(message.body));
   const [quote, plan, unsubscribe] = message.links;
   check(app, kind, "the links are the two documents and the other link, in order", message.links.length === 3 && message.links_truncated === false, JSON.stringify(message.links));
+  check(app, kind, "no link of an attached page or message is reported", !JSON.stringify(message).includes("attached.example"), JSON.stringify(message.links.map((link) => link.host)));
   check(app, kind, "an http document has its address and no ref", quote.kind === "document" && quote.text === "Quote 12.pdf" && quote.host === web && quote.url === `http://${web}/r/quote` && quote.matched_by === "text" && !("ref" in quote), JSON.stringify(quote));
   check(app, kind, "an https document has a ref, and its picture link and text link are one row", plan.kind === "document" && plan.text === "Plan.docx" && plan.url === `https://${web}/r/secure` && REF.test(plan.ref), JSON.stringify(plan));
   check(app, kind, "another link has its text and host only", JSON.stringify(unsubscribe) === JSON.stringify({ kind: "other", text: "Unsubscribe", host: "news.example" }), JSON.stringify(unsubscribe));
