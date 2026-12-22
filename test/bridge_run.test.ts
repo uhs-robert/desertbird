@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type BridgeRunSettings, MAX_COMMAND_CHARS, create_bridge_run, list_bridge_commands, never_listed } from "../src/background/bridge/run.ts";
+import type { FullPart } from "../src/background/bridge/reads.ts";
 import { registry } from "../src/background/commands/index.ts";
+import { save_attachments } from "../src/background/handlers/attachments.ts";
+import type { AttachmentsApi } from "../src/background/handlers/attachments.ts";
 import type { ComposewinActArgs, KeysActArgs, KeysInvocation, PagesActArgs } from "../src/shared/protocol.ts";
+import { fake_api } from "./fake_api.ts";
 
 interface RunOptions {
     window_id?: number | undefined;
@@ -20,6 +24,7 @@ interface RunOptions {
     /** Whether the front tab of the main window is the mail tab. Defaults to true. */
     mail_tab_in_front?: boolean;
     start_in_list?: (args: KeysActArgs) => Promise<void>;
+    get_full?: (id: number, options: { decrypt: boolean }) => Promise<FullPart>;
 }
 
 function run_under_test(options: RunOptions = {}) {
@@ -55,9 +60,10 @@ function run_under_test(options: RunOptions = {}) {
             await options.start_in_compose?.(args);
         },
         selected_message_ids: async () => options.selection ?? [],
+        encryption_api: { messages: { getFull: options.get_full ?? (async () => ({ decryptionStatus: "none" })) } },
         read_settings: async () => {
             if (options.settings_reads) options.settings_reads.count++;
-            return { bridge_share_tags: false, bridge_share_folders: false, bridge_allow_drafts: false, ...options.settings };
+            return { bridge_share_tags: false, bridge_share_folders: false, bridge_allow_drafts: false, bridge_share_attachments: false, bridge_share_attachment_files: false, ...options.settings };
         },
         route: async (invocation) => {
             routed.push(invocation);
@@ -261,7 +267,7 @@ test("list holds exactly the commands run accepts", async () => {
     for (const id of listed) {
         const answer = await run(id);
         // A command with a required value refuses in the validator, never in the bridge rules.
-        if (!answer.ok && !/ needs bridge_(share_|allow_drafts)/.test(answer.message)) assert.doesNotMatch(answer.message, /bridge|runs on a key/, id);
+        if (!answer.ok && !/ needs bridge_(share_|allow_drafts)|^attachment file sharing is off/.test(answer.message)) assert.doesNotMatch(answer.message, /bridge|runs on a key/, id);
     }
     for (const command of registry.list()) if (!listed.includes(command.id)) assert.match(((await run(command.id)) as { message: string }).message, /bridge/, command.id);
 });
@@ -365,15 +371,78 @@ test("a command with no sharing rule does not read the settings", async () => {
     assert.equal(settings_reads.count, 0);
 });
 
+const SHARE_FILES = { bridge_share_attachments: true, bridge_share_attachment_files: true };
+
 test("msg.tag is gated through a quoted first word too, and save_attachments takes only the default destination", async () => {
     const off = run_under_test({ selection: [1] });
     assert.deepEqual(await off.run('"msg.tag" work'), { ok: false, message: "msg.tag needs bridge_share_tags through the bridge" });
     assert.deepEqual(off.routed, []);
-    const { run, routed } = run_under_test({ selection: [1] });
+    const { run, routed } = run_under_test({ selection: [1], settings: SHARE_FILES });
     assert.deepEqual(await run("msg.save_attachments --where=ask"), { ok: false, message: "msg.save_attachments saves only to Downloads through the bridge" });
     assert.deepEqual(await run("msg.save_attachments -a"), { ok: false, message: "msg.save_attachments saves only to Downloads through the bridge" });
     assert.deepEqual(routed, []);
     assert.deepEqual(await run("msg.save_attachments"), { ok: true });
+});
+
+// The route runs the real handler, so "nothing saved" means no download started.
+function save_under_test(options: { full?: Record<number, { closed?: FullPart; opened?: FullPart }>; settings?: Partial<BridgeRunSettings>; unreadable?: number } = {}) {
+    const selection = [1, 2, 3];
+    const attachments = Object.fromEntries(selection.map((id) => [id, [{ name: `file${id}.pdf`, partName: "1.2" }]]));
+    const { api, calls } = fake_api({ attachments, messages: selection.map((id) => ({ id, subject: `Subject ${id}` })) });
+    const save = (message_ids: number[]) => save_attachments({ api: api as unknown as AttachmentsApi, window_id: 4, message_ids, count: 1 }, { where: "downloads" }, { create: () => "blob:x", revoke: () => {} });
+    const checks: string[] = [];
+    const get_full = async (id: number, { decrypt }: { decrypt: boolean }): Promise<FullPart> => {
+        checks.push(`${id} ${decrypt}`);
+        if (id === options.unreadable) throw new Error("gone");
+        return options.full?.[id]?.[decrypt ? "opened" : "closed"] ?? { decryptionStatus: "none" };
+    };
+    const { run } = run_under_test({ selection, settings: options.settings ?? SHARE_FILES, get_full, route: (invocation) => save(invocation.messageIds) });
+    const downloads = () => calls.filter((call) => call.startsWith("download ")).length;
+    return { run, save, selection, calls, checks, downloads };
+}
+
+const ENCRYPTED_REFUSAL = { ok: false, message: "the message is encrypted, so its body never leaves Thunderbird" };
+
+test("save_attachments is refused unless both attachment sharing settings are on, and reads no mail then", async () => {
+    for (const name of ["bridge_share_attachments", "bridge_share_attachment_files"] as const) {
+        const { run, calls, checks } = save_under_test({ settings: { ...SHARE_FILES, [name]: false } });
+        for (const text of ["msg.save_attachments", '"msg.save_attachments"']) {
+            assert.deepEqual(await run(text), { ok: false, message: "attachment file sharing is off, set bridge_share_attachments and bridge_share_attachment_files to true" }, name);
+        }
+        assert.deepEqual([calls, checks], [[], []]);
+    }
+});
+
+test("save_attachments saves the whole selection with both settings on", async () => {
+    const { run, downloads } = save_under_test();
+    assert.deepEqual(await run("msg.save_attachments"), { ok: true });
+    assert.equal(downloads(), 3);
+});
+
+test("one openly encrypted message among several saves nothing, and no message is decrypted", async () => {
+    const { run, calls, checks } = save_under_test({ full: { 3: { closed: { contentType: "multipart/encrypted" } } } });
+    assert.deepEqual(await run("msg.save_attachments"), ENCRYPTED_REFUSAL);
+    assert.deepEqual(calls, []);
+    assert.deepEqual(checks, ["1 false", "2 false", "3 false"]);
+});
+
+test("a message that only the decrypting check catches saves nothing", async () => {
+    const { run, calls } = save_under_test({ full: { 3: { opened: { decryptionStatus: "success" } } } });
+    assert.deepEqual(await run("msg.save_attachments"), ENCRYPTED_REFUSAL);
+    assert.deepEqual(calls, []);
+});
+
+test("a message that cannot be checked saves nothing", async () => {
+    const { run, calls } = save_under_test({ unreadable: 2 });
+    assert.deepEqual(await run("msg.save_attachments"), { ok: false, message: "msg.save_attachments failed" });
+    assert.deepEqual(calls, []);
+});
+
+test("the key path saves an encrypted message as before, with no check and no setting", async () => {
+    const { save, selection, checks, downloads } = save_under_test({ settings: {}, full: { 1: { closed: { contentType: "multipart/encrypted" } } } });
+    await save(selection);
+    assert.equal(downloads(), 3);
+    assert.deepEqual(checks, []);
 });
 
 // A path under a folder that cannot hold subfolders fails, and an unknown account fails, so the answer would show that a folder or account of that name exists.

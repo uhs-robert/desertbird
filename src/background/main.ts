@@ -425,6 +425,7 @@ const bridge_run = create_bridge_run({
     // A mail tab reports its own type. Every other tab, a message tab included, reports another.
     front_tab_is_mail: async (window_id) => (await ignore_refusal((messenger as unknown as SelectionApi).tabs.query({ windowId: window_id, active: true })))?.[0]?.type === "mail",
     selected_message_ids: (window_id) => ignore_refusal(selected_message_ids(window_id)).then((ids) => ids ?? []),
+    encryption_api: messenger as unknown as AttachmentFileApi,
     route: (invocation) => router.route(invocation),
 });
 const bridge_compose_read = create_compose_read({

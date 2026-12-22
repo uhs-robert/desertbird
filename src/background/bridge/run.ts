@@ -6,8 +6,12 @@ import { parse_command_line } from "../../../vendor/desertfox/registry/command_l
 import { KEYS_ACT_IDS, PAGES_ACT_IDS } from "../../shared/protocol.ts";
 import type { ComposewinActArgs, JsonValue, KeysActArgs, KeysInvocation, PagesActArgs } from "../../shared/protocol.ts";
 import { GROUPS, registry } from "../commands/index.ts";
+import { decrypts_to_plain_text } from "./attachment_file.ts";
+import type { AttachmentFileApi } from "./attachment_file.ts";
 import type { ComposeTarget } from "./compose_target.ts";
 import type { MessageTarget } from "./message_target.ts";
+import { ENCRYPTED, is_encrypted, share_refusal } from "./reads.ts";
+import type { ShareSettings } from "./reads.ts";
 
 /** One row of the `list` reply. */
 export type BridgeCommand = Pick<CommandDef, "id" | "label"> & Partial<Pick<CommandDef, "name" | "aliases" | "intent" | "params" | "count">>;
@@ -52,7 +56,10 @@ const ARG_RULES: Record<string, (args: Record<string, unknown>) => string | unde
 // `compose.save` writes to Drafts and syncs to an IMAP server, as the draft frame does, so it needs the same setting.
 const NEEDS_SETTING: Record<string, keyof BridgeRunSettings> = { "msg.tag": "bridge_share_tags", "filter.by": "bridge_share_folders", "folder.create": "bridge_share_folders", "compose.save": "bridge_allow_drafts" };
 
-export type BridgeRunSettings = { bridge_share_tags: boolean; bridge_share_folders: boolean; bridge_allow_drafts: boolean };
+// It writes the files the `attachment` read sends, so over the bridge it follows the settings and the encryption rule of that read. The key and the command line never come here.
+const SAVES_ATTACHMENTS = "msg.save_attachments";
+
+export type BridgeRunSettings = Pick<ShareSettings, "bridge_share_folders" | "bridge_allow_drafts" | "bridge_share_attachments" | "bridge_share_attachment_files"> & { bridge_share_tags: boolean };
 
 export const never_listed = (id: string): boolean => NEVER_GROUPS.includes(id.split(".")[0] ?? "") || NEVER_GROUP_IDS.has(id) || NEVER_IDS.includes(id) || OPENS_URL_IDS.includes(id);
 
@@ -80,6 +87,8 @@ export interface BridgeRunDeps {
     front_tab_is_mail(window_id: number): Promise<boolean>;
     /** The ids of the messages selected in that window, read once per `run`. Empty when nothing is selected or the window has no list. */
     selected_message_ids(window_id: number): Promise<number[]>;
+    /** For the encryption checks of a saved attachment. */
+    encryption_api: { messages: Pick<AttachmentFileApi["messages"], "getFull"> };
     /** Runs one checked invocation through the router. It throws on a refusal or a failure. */
     route(invocation: KeysInvocation): Promise<void>;
 }
@@ -147,6 +156,13 @@ export function create_bridge_run(deps: BridgeRunDeps) {
         return { ok: true };
     }
 
+    // Every message passes the first check before any reaches the second, which decrypts. Both run over the whole selection before the handler, which decrypts and saves message by message.
+    async function any_encrypted(ids: number[]): Promise<boolean> {
+        for (const id of ids) if (is_encrypted(await deps.encryption_api.messages.getFull(id, { decrypt: false }))) return true;
+        for (const id of ids) if (await decrypts_to_plain_text(deps.encryption_api, id)) return true;
+        return false;
+    }
+
     async function run(command_text: string): Promise<BridgeAnswer> {
         if (command_text.length > MAX_COMMAND_CHARS) return refuse("the command text is too long");
         // A refused command is refused on its first word, before its args are parsed. A quoted first word skips this and is caught after the parse.
@@ -164,6 +180,10 @@ export function create_bridge_run(deps: BridgeRunDeps) {
         if (refusal !== undefined) return refuse(refusal);
         const setting = NEEDS_SETTING[command.id];
         if (setting !== undefined && (await deps.read_settings())[setting] !== true) return refuse(`${command.id} needs ${setting} through the bridge`);
+        if (command.id === SAVES_ATTACHMENTS) {
+            const off = share_refusal("attachment", await deps.read_settings());
+            if (off) return off;
+        }
         // An `@source` parses to an object. DesertBird has no context sources.
         if (Object.values(parsed.invocation.args ?? {}).some((value) => typeof value === "object" && value !== null)) return refuse(`${command.id} does not take @sources through the bridge`);
         const checked = check_args(command, parsed.invocation.args);
@@ -177,7 +197,9 @@ export function create_bridge_run(deps: BridgeRunDeps) {
         if (window_id === undefined) return refuse("no mail window is open");
         try {
             // The selection of the window, as at a key press. The handlers refuse an empty one.
-            await deps.route({ command: command.id, args: (parsed.invocation.args ?? {}) as Record<string, JsonValue>, count: 1, windowId: window_id, messageIds: await deps.selected_message_ids(window_id) });
+            const message_ids = await deps.selected_message_ids(window_id);
+            if (command.id === SAVES_ATTACHMENTS && (await any_encrypted(message_ids))) return ENCRYPTED;
+            await deps.route({ command: command.id, args: (parsed.invocation.args ?? {}) as Record<string, JsonValue>, count: 1, windowId: window_id, messageIds: message_ids });
         } catch {
             // A handler refusal can name a folder or a subject, so the caller gets fixed text. Only the parse, rule and validator refusals above echo the caller's own text.
             return refuse(`${command.id} failed`);
