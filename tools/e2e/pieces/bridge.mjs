@@ -107,8 +107,12 @@ async function run_bridge(instance, ctx) {
   state = await wait_for_state(instance, { what: "the tag on inbox-s12", until: (now) => JSON.stringify(flags_of(now, "inbox-s12").tags ?? []) !== tags_before, show: (now) => `tags ${JSON.stringify(flags_of(now, "inbox-s12").tags)}`, timeout_ms: 10000 });
   check(app, kind, "run msg.tag toggled the tag on the selected message", JSON.stringify(flags_of(state, "inbox-s12").tags ?? []) !== tags_before, `tags ${JSON.stringify(flags_of(state, "inbox-s12").tags)}, before ${tags_before}`);
 
-  // 4. msg.save_attachments -a is refused, and nothing lands in the session's HOME where a download would go.
+  // 4. msg.save_attachments needs the two attachment sharing settings, and -a is refused with them on. Nothing lands in the session's HOME where a download would go.
   state = await select("inbox-s12");
+  await tell_settings({ bridge_share_attachments: false, bridge_share_attachment_files: false });
+  answer = run("msg.save_attachments");
+  check(app, kind, "run msg.save_attachments is refused with attachment sharing off", answer.status !== 0 && answer.out.includes("attachment file sharing is off"), show(answer));
+  await tell_settings({ bridge_share_attachments: true, bridge_share_attachment_files: true });
   answer = run("msg.save_attachments", "-a");
   check(app, kind, "run msg.save_attachments -a is refused with the bridge's text", answer.status !== 0 && answer.out.includes("msg.save_attachments saves only to Downloads through the bridge"), show(answer));
   await sleep(1500);
