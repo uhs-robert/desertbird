@@ -8,7 +8,7 @@ import { is_attachment_request } from "./attachment_file.ts";
 import type { create_attachment_file } from "./attachment_file.ts";
 import { is_ref } from "./attachment_ref.ts";
 import type { AttachmentRefs } from "./attachment_ref.ts";
-import { scan_message } from "./message_links.ts";
+import { document_file_name, scan_message } from "./message_links.ts";
 import type { MessageContents, MessageLink, ParseHtml } from "./message_links.ts";
 
 export const READ_VERBS = ["folders", "messages", "message", "linked_document", "attachments", "attachment", "contacts", "compose"] as const;
@@ -298,7 +298,7 @@ export function create_bridge_reads(deps: BridgeReadsDeps) {
 
     async function link_row(header: ReadHeader, link: MessageLink): Promise<Record<string, unknown>> {
         if (link.kind === "other") return { ...link };
-        const { downloadable: _downloadable, ...row } = link;
+        const { downloadable: _downloadable, named_as: _named_as, ...row } = link;
         const ref = await download_ref(header, link);
         return { ...row, ...(ref !== undefined && { ref }) };
     }
@@ -356,7 +356,7 @@ export function create_bridge_reads(deps: BridgeReadsDeps) {
         if (contents === undefined || refs === undefined) return LINKS_UNREADABLE;
         const link = contents.links[refs.indexOf(ref)];
         if (link?.kind !== "document" || link.url === undefined) return NO_SUCH_LINK;
-        return { ok: true, url: link.url, name: safe_filename(link.text, "document") };
+        return { ok: true, url: link.url, name: document_file_name(link) };
     }
 
     async function attachments(request: Record<string, unknown>): Promise<Reply> {
