@@ -198,7 +198,12 @@ export function create_bridge_run(deps: BridgeRunDeps) {
         try {
             // The selection of the window, as at a key press. The handlers refuse an empty one.
             const message_ids = await deps.selected_message_ids(window_id);
-            if (command.id === SAVES_ATTACHMENTS && (await any_encrypted(message_ids))) return ENCRYPTED;
+            if (command.id === SAVES_ATTACHMENTS) {
+                if (await any_encrypted(message_ids)) return ENCRYPTED;
+                // The checks fetch whole messages, long enough for the owner to turn a setting off, and then nothing is saved.
+                const off = share_refusal("attachment", await deps.read_settings());
+                if (off) return off;
+            }
             await deps.route({ command: command.id, args: (parsed.invocation.args ?? {}) as Record<string, JsonValue>, count: 1, windowId: window_id, messageIds: message_ids });
         } catch {
             // A handler refusal can name a folder or a subject, so the caller gets fixed text. Only the parse, rule and validator refusals above echo the caller's own text.
