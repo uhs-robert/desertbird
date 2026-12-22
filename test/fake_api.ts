@@ -1,3 +1,4 @@
+import { JSDOM } from "jsdom";
 import { create_attachment_file } from "../src/background/bridge/attachment_file.ts";
 import type { AttachmentFileApi } from "../src/background/bridge/attachment_file.ts";
 import { create_attachment_refs } from "../src/background/bridge/attachment_ref.ts";
@@ -286,7 +287,7 @@ export function fake_reads_api(options: {
     accounts?: { id: string; name?: string }[];
     headers?: { id: number; folder: string; author?: string; subject?: string; date?: Date; recipients?: string[]; read?: boolean; flagged?: boolean; headerMessageId?: string; headersOnly?: boolean }[];
     full?: Record<number, object>;
-    attachments?: Record<number, { name?: string; partName: string; size?: number; contentType?: string; type?: string }[]>;
+    attachments?: Record<number, { name?: string; partName: string; size?: number; contentType?: string; type?: string; contentDisposition?: string; headers?: Record<string, string[]> }[]>;
     /** The content of each part of a message, body parts included, as Thunderbird gives any part it is asked for. */
     files?: Record<number, Record<string, Blob>>;
     page_size?: number;
@@ -363,6 +364,9 @@ export function fake_reads_api(options: {
 }
 
 /** The attachment parts of the bridge reader, over the same fake messages. */
+const dom_parser = new new JSDOM().window.DOMParser();
+export const parse_html = (html: string): Document => dom_parser.parseFromString(html, "text/html");
+
 export function fake_attachment_deps(api: object) {
     const refs = create_attachment_refs(undefined);
     return { refs, attachment_file: create_attachment_file({ api: api as AttachmentFileApi, refs, timers: { set: () => undefined, clear: () => {} } }) };

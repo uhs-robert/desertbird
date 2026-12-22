@@ -565,6 +565,15 @@ Measured by the e2e piece `bridge/attachments` on Thunderbird 153.7.0 ESR and Be
 - `storage.session` is empty after a restart of the application on the same profile.
 - A message had another id after a restart than before it, so an id kept across a restart names another message or none.
 
+## Links and embedded pictures for the bridge
+
+Measured by the e2e piece `bridge/links` on Thunderbird 153.7.0 ESR and Betterbird 153.9.0, through the real host and command line, in a Local Folders mbox. Both apps gave the same results.
+
+- `listAttachments` lists each embedded PNG of a `multipart/related` part: one with `Content-Disposition: inline`, one with a name and no disposition, and one with neither a name nor a disposition. Its `getAttachmentFile` bytes are exact.
+- `contentDisposition` is `attachment` for a part with no such header (read in `convertAttachment` of Betterbird's `ext-messages.js`), so it does not tell an embedded picture from an attached file. The `content-id` in `headers`, matched with the `cid:` pictures of the HTML, does.
+- `messages.getFull` with `decrypt: false` gives the HTML part beside the plain part, with its `cid:` addresses as sent.
+- `DOMParser` in the background page made no connection for HTML with remote pictures (`src` and `srcset`), style sheets, `preload` and `preconnect` links, scripts, frames, media, event handlers and a refresh, in a profile that lets mail load remote content. Showing the same message connected at least 18 times.
+
 ## New-mail notifications
 
 Taken from the API schemas and the 153.7.0 notification code. Not yet measured on a running Thunderbird or Betterbird, so each point is a hand check.

@@ -1,4 +1,4 @@
-// The `ref` of a listed attachment: a fingerprint of the message and the part a caller saw. Thunderbird numbers messages from 1 again at each start, so a kept id can name another message, and the ref tells the two apart.
+// The `ref` of a listed attachment or linked document: a fingerprint of the message and the part or link a caller saw. Thunderbird numbers messages from 1 again at each start, so a kept id can name another message, and the ref tells the two apart.
 
 import type { SessionStore } from "../handlers/tabs.ts";
 
@@ -23,6 +23,11 @@ export interface RefAttachment {
     contentType?: string;
 }
 
+export interface RefLink {
+    url: string;
+    text: string;
+}
+
 const hex_of = (bytes: Uint8Array): string => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 
 /** Session storage ends with the application, and the secret with it, so a ref from an earlier run never matches. Without session storage the secret lives as long as the background page. */
@@ -44,12 +49,22 @@ export function create_attachment_refs(session: SessionStore | undefined) {
             throw error;
         }));
 
+    /** JSON quotes each field, so no two sets of fields give the same text. */
+    async function fingerprint(fields: unknown[]): Promise<string> {
+        const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([await shared_secret(), ...fields])));
+        return hex_of(new Uint8Array(digest, 0, REF_BYTES));
+    }
+
+    const message_fields = (header: RefHeader): unknown[] => [header.id, header.headerMessageId, header.author, header.date, header.subject];
+
     return {
-        /** Takes the raw fields, before any cleaning. JSON quotes each one, so no two sets of fields give the same text. */
+        /** Takes the raw fields, before any cleaning. */
         async ref_of(header: RefHeader, attachment: RefAttachment): Promise<string> {
-            const fields = [await shared_secret(), header.id, header.headerMessageId, header.author, header.date, header.subject, attachment.partName, attachment.name, attachment.size, attachment.contentType];
-            const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(fields)));
-            return hex_of(new Uint8Array(digest, 0, REF_BYTES));
+            return fingerprint([...message_fields(header), attachment.partName, attachment.name, attachment.size, attachment.contentType]);
+        },
+        /** The tag stands where an attachment has its message id, a number, so neither ref can pass for the other. */
+        async link_ref_of(header: RefHeader, link: RefLink): Promise<string> {
+            return fingerprint(["link", ...message_fields(header), link.url, link.text]);
         },
     };
 }
