@@ -102,6 +102,16 @@ test("an encrypted message never reaches a call that decrypts", async () => {
     }
 });
 
+test("a message that looks plain until Thunderbird decrypts it gives no file", async () => {
+    for (const status of ["success", "fail", "skipped", undefined]) {
+        const { api, ref_of, save, content_reads } = bridge_under_test();
+        const ref = await ref_of();
+        api.messages.getFull = async (_id: number, options: object) => ({ contentType: "message/rfc822", decryptionStatus: (options as { decrypt: boolean }).decrypt ? status : "none", parts: [{ contentType: "text/plain", body: "the decrypted text" }] });
+        assert.deepEqual(await save(ref), ENCRYPTED, String(status));
+        assert.deepEqual(content_reads(), []);
+    }
+});
+
 test("a message with only its headers is refused before its made-up body is read", async () => {
     const { mailbox, save, calls } = bridge_under_test();
     mailbox.headers[0] = header(1, { headersOnly: true });

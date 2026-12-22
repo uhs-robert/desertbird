@@ -18,7 +18,10 @@ const CHANGED = "the message or attachment changed since it was listed";
 // Answers whether session storage holds the random value behind the refs (`REF_SECRET_KEY` of attachment_ref.ts).
 const SESSION_SCRIPT = `messenger.runtime.onMessageExternal.addListener((message) => (message?.desertbird_has_ref_secret ? messenger.storage.session.get("bridge_attachment_ref_secret").then((stored) => typeof stored.bridge_attachment_ref_secret === "string") : false));\n`;
 
-const json_of = (answer) => JSON.parse(answer.out.replace(/^<<<UNTRUSTED .*$/m, "").replace(/^<<<END .*$/m, ""));
+const json_of = (answer) => {
+  if (answer.status !== 0) throw new Error(`the CLI answered no list: ${answer.out}`);
+  return JSON.parse(answer.out.replace(/^<<<UNTRUSTED .*$/m, "").replace(/^<<<END .*$/m, ""));
+};
 
 async function run_bridge_attachments(instance, ctx) {
   const { check, note, restart, show_folder, wait_for, wait_for_state, piece_dir } = ctx;
@@ -27,7 +30,16 @@ async function run_bridge_attachments(instance, ctx) {
   const kind = "bridge";
   const missing = [DESERTFOX_HOST, BRIDGE_HOST, DESERTFOX_CLI].find((path) => !existsSync(path));
   if (missing) return note(app, kind, "attachments not run", `no ${missing}; set E2E_DESERTFOX_HOST to the DesertFox host beside the bridge host and the CLI`);
-  const { desertfox, show, refused_with } = bridge_cli(piece_dir);
+  const { desertfox: desertfox_once, show, refused_with } = bridge_cli(piece_dir);
+  // Refusals come back fast enough to pass the host's limit of 10 requests a second. The CLI call blocks, so the wait does too.
+  const desertfox = (...words) => {
+    let answer = desertfox_once(...words);
+    for (let tries = 0; tries < 5 && answer.out.includes("rate limit"); tries++) {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
+      answer = desertfox_once(...words);
+    }
+    return answer;
+  };
   // The CLI refuses an unknown verb itself, so this call needs no window.
   if (UNKNOWN_MAIL_VERB.test(desertfox("mail", "save-attachment").out)) return note(app, kind, "attachments not run", "the DesertFox CLI does not know mail save-attachment");
 
@@ -56,7 +68,7 @@ async function run_bridge_attachments(instance, ctx) {
 
   // Thunderbird reads an mbox with no summary file only when the folder shows.
   await show_folder(instance, "/Attachments");
-  const ids = await wait_for(instance, "every message of the Attachments folder", async () => listed_messages(), (found) => Object.keys(found).length === 7, { timeout_ms: 20000, step_ms: 500, show: JSON.stringify });
+  const ids = await wait_for(instance, "every message of the Attachments folder", async () => listed_messages(), (found) => Object.keys(found).length === 8, { timeout_ms: 20000, step_ms: 500, show: JSON.stringify });
   const main = attachments_of(ids["att-main"]);
   note(app, kind, "the attachments Thunderbird lists", JSON.stringify(main.map(({ ref: _ref, ...row }) => row)));
   const named = (name) => main.find((row) => row.name.includes(name)) ?? { part: "9.9", ref: "0".repeat(32), missing: name };
@@ -100,6 +112,10 @@ async function run_bridge_attachments(instance, ctx) {
   check_refused("an attached message", save(ids["att-main"], main.find((row) => row.content_type.startsWith("message/")) ?? named("inner")), "the attachment is a whole message");
   check_refused("a ref of another attachment", save(ids["att-main"], { part: named("price list").part, ref: named("inline").ref }), CHANGED);
   check_refused("an encrypted message", save(ids["att-encrypted"], { part: "1.2", ref: "0".repeat(32) }), "the message is encrypted");
+  // The check without decryption takes this message for a plain one. Thunderbird then finds the PGP message, has no key for it and fails, so neither read gives anything. With the key only the check with decryption refuses the file, which the unit tests cover.
+  answer = desertfox("mail", "attachments", String(ids["att-late-pgp"]));
+  check(app, kind, "a text file with a PGP message further down is not listed without the key", answer.status !== 0 && !answer.out.includes("notes.txt"), show(answer));
+  check_refused("a text file with a PGP message further down", save(ids["att-late-pgp"], { part: "1.2", ref: "0".repeat(32) }), "no such message");
   answer = desertfox("mail", "attachments", String(ids["att-encrypted"]));
   check(app, kind, "the attachments of an encrypted message are not listed", refused_with(answer, "the message is encrypted"), show(answer));
 
