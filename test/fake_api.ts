@@ -331,7 +331,7 @@ export function fake_reads_api(options: {
             getFull: async (id: number, opts: object) => {
                 calls.push(`messages.getFull ${id} ${JSON.stringify(opts)}`);
                 header_of(id);
-                return options.full?.[id] ?? { contentType: "message/rfc822", parts: [] };
+                return options.full?.[id] ?? { contentType: "message/rfc822", decryptionStatus: "none", parts: [] };
             },
             query: async (query: { folderId: string; unread?: true }) => {
                 calls.push(`messages.query ${JSON.stringify(query)}`);

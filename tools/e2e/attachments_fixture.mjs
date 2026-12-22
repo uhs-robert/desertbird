@@ -19,6 +19,20 @@ function noise(size, seed) {
 
 const pdf = (size, seed) => Buffer.concat([Buffer.from("%PDF-1.7\n"), noise(size - 9, seed)]);
 
+// Encrypted to a key made for this text and deleted, so no profile can open it.
+const PGP_MESSAGE = `-----BEGIN PGP MESSAGE-----
+
+hQEMA1iPFiG3TLtbAQf9Fx2EFMc3xym1PBtfSwgRO6L9BxO0TOZVdeKmWsRqKxvL
+78dqRw/wKqJ6h8bI3zoexhXwwSoUUjFNxlOaQX6ohkWvOHAwIfxiwWpXJMu/ivV8
+fq6zNHJ1ZRoN4aNjiANBnd+NnNSz8yOQ2Gk2+8m9VNUEyjxQSLhXTZGCGiQhgjKb
+Cq1KP4TdneDE9g5ECfUX7ruj826ZYGOkP8D8fEoWwhYT4ys34R9gyD/8nvyfeIgo
+5lpd22DA6SIDUphi/brvv7r5c1QoyiqDpIPquY3COEVUuNE7Ysvsy5YEF+2pdbvo
+tZNx6ez/ogWGDG/ESqeHI9QtoMisJHHGHnXASvdsrtJXAaoCjQZibNhRUIx3ZSY+
+0jiFbg1e0dLjIbPdKxpH9fGg+JvL1G6vqwFy4PAGw7yKO4fB6DcfA1EA+Ix42P+h
+GN1ZXdDs5XZrID1QeMjzYRcgLGgx5I5d
+=kwJC
+-----END PGP MESSAGE-----`;
+
 const build_files = () => ({
   big: pdf(1.5 * MIB + 1, 1),
   inline: pdf(5000, 2),
@@ -26,6 +40,8 @@ const build_files = () => ({
   text: Buffer.from("Größe;Preis\nklein;10 €\n".repeat(50)),
   hostile: noise(4097, 3),
   whole: pdf(3000, 4),
+  // Thunderbird's check without decryption reads about 300 characters of an attachment, so the PGP message starts after them.
+  late_pgp: Buffer.from(`${"An ordinary line of notes.\n".repeat(30)}\n${PGP_MESSAGE}\n`),
   at_limit: pdf(FILE_LIMIT_BYTES, 5),
   over_limit: pdf(FILE_LIMIT_BYTES + 1, 6),
 });
@@ -57,6 +73,7 @@ const messages_with = (files) => ({
   ]),
   "att-hostile": mixed([text_part("Body of att-hostile."), attached("application/octet-stream", `attachment; filename*=UTF-8''${HOSTILE_NAME}`, files.hostile)]),
   "att-encrypted": ['Content-Type: multipart/encrypted; protocol="application/pgp-encrypted"; boundary="enc"', "", "--enc", "Content-Type: application/pgp-encrypted", "", "Version: 1", "--enc", 'Content-Type: application/octet-stream; name="encrypted.asc"', 'Content-Disposition: inline; filename="encrypted.asc"', "", "-----BEGIN PGP MESSAGE-----", "", "hQEMA0000000000000000000", "-----END PGP MESSAGE-----", "--enc--"].join("\n"),
+  "att-late-pgp": mixed([text_part("Body of att-late-pgp."), attached('text/plain; charset=UTF-8; name="notes.txt"', 'attachment; filename="notes.txt"', files.late_pgp)]),
   // No multipart: the whole message is the file, as some scanners send it.
   "att-whole": attached('application/pdf; name="scan.pdf"', 'attachment; filename="scan.pdf"', files.whole),
   "att-moved": mixed([text_part("Body of att-moved."), attached('application/pdf; name="moved.pdf"', 'attachment; filename="moved.pdf"', files.inline)]),

@@ -561,8 +561,9 @@ Measured by the e2e piece `bridge/attachments` on Thunderbird 153.7.0 ESR and Be
 - `size` in `messages.listAttachments` counts characters for a text part. A UTF-8 file of 1,350 bytes was listed with 1,150.
 - A removed attachment reports the type `normal`, not `deleted` or `detached`. Thunderbird writes `X-Mozilla-Altered: AttachmentDeleted; date="..."` and the API compares the whole header with `AttachmentDeleted`. The `headers` of the listed attachment hold the real answer, and a deleted one also has the content type `text/x-moz-deleted`. `getAttachmentFile` returns the placeholder text for it.
 - `listAttachments` lists an inline PDF, a deleted attachment and an attached message (`message/rfc822`), and never the text of the message.
+- `messages.getFull` with `decrypt: false` can report `decryptionStatus: "none"` for a message that Thunderbird then decrypts. It keeps about 300 characters of an attachment for that check, so it misses a PGP message further down in a text attachment. Measured by hand on Betterbird 153.9.0 with a throwaway key: `getAttachmentFile` gave the decrypted text, and `getFull` with `decrypt: true` did not report `none`. Without the key `listAttachments` throws.
 - `storage.session` is empty after a restart of the application on the same profile.
-- A message got the id 1 before a restart and 62 after it, so an id kept across a restart names another message or none.
+- A message had another id after a restart than before it, so an id kept across a restart names another message or none.
 
 ## New-mail notifications
 

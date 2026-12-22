@@ -43,7 +43,7 @@ function missing_file({ type, contentType, headers = {} }: FileAttachment): stri
 export interface AttachmentFileApi {
     messages: {
         get(id: number): Promise<RefHeader & { headersOnly?: boolean }>;
-        getFull(id: number, options: { decrypt: false }): Promise<FullPart>;
+        getFull(id: number, options: { decrypt: boolean }): Promise<FullPart>;
         listAttachments(id: number): Promise<FileAttachment[]>;
         getAttachmentFile(id: number, part_name: string): Promise<Blob>;
     };
@@ -111,6 +111,12 @@ export function create_attachment_file(deps: AttachmentFileDeps) {
         return { attachment };
     }
 
+    /**
+     * Whether Thunderbird decrypts any part of the message on the way to a file. `is_encrypted` cannot tell for every message: with `decrypt: false` Thunderbird keeps only the start of an attachment, so a text file with a PGP message further down passes as plain, and `getAttachmentFile` then returns it decrypted.
+     * This check cannot stand alone either, because it decrypts, which an openly encrypted message must never reach. Only the status is read. The decrypted text is dropped.
+     */
+    const decrypts_to_plain_text = async (id: number): Promise<boolean> => (await api.messages.getFull(id, { decrypt: true })).decryptionStatus !== "none";
+
     async function read_file(request: AttachmentRequest): Promise<Reply> {
         const found = await find_listed(request);
         if ("refusal" in found) return found.refusal;
@@ -118,6 +124,7 @@ export function create_attachment_file(deps: AttachmentFileDeps) {
         if ((attachment.size ?? 0) > MAX_ATTACHMENT_FILE_BYTES) return refuse(ATTACHMENT_REFUSALS.too_large);
         let file: Blob;
         try {
+            if (await decrypts_to_plain_text(request.id)) return ENCRYPTED;
             file = await api.messages.getAttachmentFile(request.id, request.part);
         } catch {
             return refuse(ATTACHMENT_REFUSALS.unreadable);
