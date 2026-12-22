@@ -2,7 +2,7 @@
 
 import { body_texts } from "../handlers/clipboard.ts";
 import type { MessagePart } from "../handlers/clipboard.ts";
-import { MAX_FIELD_CHARS, clean_line } from "./reads.ts";
+import { clean_line } from "./reads.ts";
 
 export type ParseHtml = (html: string) => Document;
 
@@ -55,8 +55,7 @@ export interface MessageContents {
 }
 
 /** Without the invisible characters, each run of white space and controls as one space. A sender's template can leave a zero-width mark after a file name, which would hide its extension. */
-const visible = (text: string): string => text.replace(/\p{Cf}+/gu, "").replace(/[\s\p{Cc}]+/gu, " ");
-const one_line = (text: string | null): string => visible(text ?? "").trim();
+const one_line = (text: string): string => text.replace(/\p{Cf}+/gu, "").replace(/[\s\p{Cc}]+/gu, " ").trim();
 
 function decoded(text: string): string {
     try {
@@ -87,21 +86,14 @@ function address_names_document(url: URL): boolean {
     });
 }
 
-/** What the message calls a link. */
-interface LinkLabels {
-    /** The first label that ends in a document extension, the visible text before the others. */
-    document?: string | undefined;
-    /** The first label with any text, in the same order. */
-    any?: string | undefined;
-}
-
-/** The label that names a document is reported, since it says which document. */
-function classified(url: URL, labels: LinkLabels): MessageLink {
-    const text = clean_line(labels.document ?? labels.any);
-    if (labels.document === undefined && !address_names_document(url)) return { kind: "other", text, host: url.host };
+/** `labels` holds what the message calls the link, cleaned, the visible text first. The one that names a document is reported, since it says which document. */
+function classified(url: URL, labels: string[]): MessageLink {
+    const document_label = labels.find((label) => DOCUMENT_NAME.test(label));
+    const text = clean_line(document_label ?? labels.find((label) => label !== ""));
+    if (document_label === undefined && !address_names_document(url)) return { kind: "other", text, host: url.host };
     const is_whole = url.href.length <= MAX_ADDRESS_CHARS;
     const downloadable = is_whole && url.protocol === "https:" && url.username === "" && url.password === "";
-    return { kind: "document", text, host: url.host, ...(is_whole && { url: url.href }), matched_by: labels.document === undefined ? "address" : "text", downloadable };
+    return { kind: "document", text, host: url.host, ...(is_whole && { url: url.href }), matched_by: document_label === undefined ? "address" : "text", downloadable };
 }
 
 /** How much a link says. Of two links with one address, such as a preview picture and the file name below it, the one that says more is kept. */
@@ -111,7 +103,7 @@ const detail_of = (link: MessageLink): number => (link.kind === "other" ? 0 : li
 function create_link_list() {
     const by_address = new Map<string, MessageLink>();
     return {
-        add(url: URL, labels: LinkLabels): void {
+        add(url: URL, labels: string[]): void {
             const link = classified(url, labels);
             const known = by_address.get(url.href);
             if (known === undefined || detail_of(link) > detail_of(known)) by_address.set(url.href, link);
@@ -125,20 +117,7 @@ function create_link_list() {
     };
 }
 
-const LONGEST_EXTENSION_UNITS = 5;
-
-interface OpenLink {
-    element: Element;
-    url: URL;
-    text_from: number;
-    text_to: number;
-    alts_from: number;
-    document_alts_from: number;
-    alt?: string | undefined;
-    document_alt?: string | undefined;
-}
-
-// The parser itself takes quadratic time in two ways that no tree walk can undo: on tags that stay open, and on the attributes of one tag. The slowest input found at these limits takes under 2 s, and the host waits 10 s. A newsletter has far fewer.
+// The parser takes quadratic time on tags that stay open and on the attributes of one element. At these limits the slowest of about 40 hostile inputs took 3.2 s in headless Firefox, and the host waits 10 s. That is a measurement, not a proof.
 const MAX_TAGS = 40_000;
 const MAX_GAPS = 100_000;
 
@@ -153,67 +132,68 @@ function check_parse_cost(html_parts: string[]): void {
     }
 }
 
-// The parser copies each of these that is still open into every later paragraph, so a 40 KB mail of them held it for 12 s. `a` is one too, but closes the one before it.
-const FORMATTING_TAG = /<(\/?)(b|big|code|em|font|i|nobr|s|small|strike|strong|tt|u)(?=[\s/>])/gi;
+// The tags the parser calls formatting. While one is open it is copied, attributes and all, into every later paragraph, so the cost is their attributes times the paragraphs.
+const FORMATTING_TAG = /<(\/?)(?=(?:a|b|big|code|em|font|i|nobr|s|small|strike|strong|tt|u)[\s/>])/gi;
 
 /**
- * Parses with every formatting tag renamed to an unknown one, which the parser copies nowhere. No link or picture depends on them.
- * The new names start with a random mark. The same letters can stand in an attribute or a text, and `original` takes the mark out again there.
+ * Parses with every formatting tag, `a` included, turned into a `wbr`, which the parser never holds open. The tag name becomes an attribute behind a random mark, and the tag's own attributes follow it: `<a href=x>` is `<wbr MARK-start-a href=x>`, and `</a>` is `<wbr MARK-end-a>`.
+ * The same letters can stand in an attribute or a text, and `original` puts them back there.
  */
-function parse_unformatted(html: string, parse_html: ParseHtml): { parsed: Document; original: (text: string | null) => string | null } {
-    const mark = `x${globalThis.crypto.randomUUID()}-`;
-    return { parsed: parse_html(html.replace(FORMATTING_TAG, `<$1${mark}$2`)), original: (text) => text?.replaceAll(mark, "") ?? null };
+function parse_unformatted(html: string, parse_html: ParseHtml) {
+    const mark = `x${globalThis.crypto.randomUUID()}`;
+    const start = `${mark}-start-`;
+    const end = `${mark}-end-`;
+    return {
+        parsed: parse_html(html.replace(FORMATTING_TAG, (_tag, slash: string) => `<wbr ${slash === "" ? start : end}`)),
+        original: (text: string | null): string => (text ?? "").replaceAll(`<wbr ${start}`, "<").replaceAll(`<wbr ${end}`, "</"),
+        starts_link: (element: Element): boolean => element.hasAttribute(`${start}a`),
+        ends_link: (element: Element): boolean => element.hasAttribute(`${end}a`),
+    };
 }
 
-type ReadAttribute = (element: Element, name: string) => string | null;
+interface FoundLink {
+    url: URL;
+    text: string[];
+    alts: string[];
+    title: string;
+    download: string;
+}
 
-/**
- * Walks the document once and answers its web links with their labels, and its pictures.
- * Links can nest, inside a table cell for example, and hundreds of them can hold the same text. Reading `textContent` or the pictures of each would then cost far more than the size of the message, so each link only marks where its text and pictures begin and end.
- */
-function walk(parsed: Document, original: (text: string | null) => string | null, attribute: ReadAttribute): { links: { url: URL; labels: LinkLabels }[]; pictures: Element[] } {
-    const chunks: string[] = [];
-    let text_length = 0;
-    let ends_in_space = true;
-    const alts: string[] = [];
-    const document_alts: string[] = [];
-    const pictures: Element[] = [];
-    const links: OpenLink[] = [];
-    const open: OpenLink[] = [];
+interface FoundPicture {
+    source: string;
+    is_tiny: boolean;
+}
 
+/** Walks the document once. A link runs from its start to its end, to the next link, or to the end of the table cell it started in. */
+function find_links_and_pictures(html: string, parse_html: ParseHtml): { links: FoundLink[]; pictures: FoundPicture[] } {
+    const { parsed, original, starts_link, ends_link } = parse_unformatted(html, parse_html);
+    const attribute = (element: Element, name: string): string => original(element.getAttribute(name));
+    const links: FoundLink[] = [];
+    const pictures: FoundPicture[] = [];
+    let open: { link: FoundLink; start: Element } | undefined;
+
+    const add_link = (element: Element): FoundLink | undefined => {
+        const url = web_address(attribute(element, "href"));
+        if (url === undefined) return undefined;
+        const link = { url, text: [], alts: [], title: attribute(element, "title"), download: attribute(element, "download") };
+        links.push(link);
+        return link;
+    };
     const enter = (node: Node): void => {
-        if (node.nodeType === node.TEXT_NODE || node.nodeType === node.CDATA_SECTION_NODE) {
-            let text = visible(original(node.nodeValue) ?? "");
-            if (ends_in_space && text.startsWith(" ")) text = text.slice(1);
-            if (text === "") return;
-            chunks.push(text);
-            text_length += text.length;
-            ends_in_space = text.endsWith(" ");
-            return;
-        }
+        if (node.nodeType === node.TEXT_NODE || node.nodeType === node.CDATA_SECTION_NODE) return void open?.link.text.push(original(node.nodeValue));
         if (node.nodeType !== node.ELEMENT_NODE) return;
         const element = node as Element;
         if (element.localName === "img") {
-            pictures.push(element);
-            const alt = one_line(attribute(element, "alt"));
-            if (alt !== "") alts.push(alt);
-            if (DOCUMENT_NAME.test(alt)) document_alts.push(alt);
-        } else if (element.localName === "a" || element.localName === "area") {
-            const url = web_address(attribute(element, "href"));
-            if (url === undefined) return;
-            const link: OpenLink = { element, url, text_from: text_length, text_to: text_length, alts_from: alts.length, document_alts_from: document_alts.length };
-            links.push(link);
-            open.push(link);
-        }
+            pictures.push({ source: picture_source(element, attribute), is_tiny: is_tiny(element) });
+            open?.link.alts.push(attribute(element, "alt"));
+        } else if (element.localName === "area") add_link(element);
+        else if (element.localName === "wbr" && starts_link(element)) {
+            const link = add_link(element);
+            open = link && { link, start: element };
+        } else if (element.localName === "wbr" && ends_link(element)) open = undefined;
     };
     const leave = (node: Node): void => {
-        const link = open.at(-1);
-        if (link?.element !== node) return;
-        open.pop();
-        link.text_to = text_length;
-        // The lists only grow, so an entry past the start of the link belongs to a picture inside it.
-        link.alt = alts[link.alts_from];
-        link.document_alt = document_alts[link.document_alts_from];
+        if (open !== undefined && /^t[dh]$/i.test(node.nodeName) && node.contains(open.start)) open = undefined;
     };
 
     let node: Node | null = parsed.documentElement;
@@ -227,19 +207,7 @@ function walk(parsed: Document, original: (text: string | null) => string | null
         }
         node = next;
     }
-
-    const all_text = chunks.join("");
-    const labels_of = ({ element, text_from, text_to, alt, document_alt }: OpenLink): LinkLabels => {
-        // `clean_line` keeps `MAX_FIELD_CHARS` characters of at most two code units each. One more unit covers a leading space.
-        const text = all_text.slice(text_from, Math.min(text_to, text_from + 2 * MAX_FIELD_CHARS + 1)).trim();
-        // The runs of white space are single spaces, so one more unit covers a trailing one.
-        const text_end = all_text.slice(Math.max(text_from, text_to - LONGEST_EXTENSION_UNITS - 1), text_to).trim();
-        const title = one_line(attribute(element, "title"));
-        const download = one_line(attribute(element, "download"));
-        const document = DOCUMENT_NAME.test(text_end) ? text : [document_alt, title, download].find((label) => label !== undefined && DOCUMENT_NAME.test(label));
-        return { document, any: [text, alt, title, download].find((label) => label !== undefined && label !== "") };
-    };
-    return { links: links.map((link) => ({ url: link.url, labels: labels_of(link) })), pictures };
+    return { links, pictures };
 }
 
 const MAX_TINY_PIXELS = 2;
@@ -252,7 +220,7 @@ function is_tiny(picture: Element): boolean {
 }
 
 /** The first address of a `srcset` stands in for a missing `src`. */
-const picture_source = (picture: Element, attribute: ReadAttribute): string => (attribute(picture, "src") ?? attribute(picture, "srcset")?.trim().split(/[\s,]/)[0] ?? "").trim();
+const picture_source = (picture: Element, attribute: (element: Element, name: string) => string): string => (picture.hasAttribute("src") ? attribute(picture, "src") : (attribute(picture, "srcset").trim().split(/[\s,]/)[0] ?? "")).trim();
 
 const PLAIN_ADDRESS = /https?:\/\/[^\s<>"]+/gi;
 
@@ -283,19 +251,16 @@ export function scan_message(root: MessagePart, parse_html: ParseHtml): MessageC
     const html_parts = body_texts(root, "text/html").filter((html) => html.trim() !== "");
     check_parse_cost(html_parts);
     for (const html of html_parts) {
-        const { parsed, original } = parse_unformatted(html, parse_html);
-        const attribute: ReadAttribute = (element, name) => original(element.getAttribute(name));
-        const found = walk(parsed, original, attribute);
-        for (const { url, labels } of found.links) list.add(url, labels);
-        for (const picture of found.pictures) {
-            const source = picture_source(picture, attribute);
+        const found = find_links_and_pictures(html, parse_html);
+        for (const { url, text, alts, title, download } of found.links) list.add(url, [text.join(""), ...alts, title, download].map(one_line));
+        for (const { source, is_tiny } of found.pictures) {
             if (/^data:image\//i.test(source)) pictures.data++;
             else if (/^cid:/i.test(source)) {
                 pictures.embedded++;
                 shown_content_ids.add(decoded(source.slice("cid:".length)));
             } else if (web_address(source) !== undefined) {
                 pictures.remote++;
-                if (is_tiny(picture)) pictures.remote_tiny++;
+                if (is_tiny) pictures.remote_tiny++;
             }
         }
     }
@@ -303,7 +268,7 @@ export function scan_message(root: MessagePart, parse_html: ParseHtml): MessageC
         for (const [address] of body_texts(root, "text/plain").join("\n").matchAll(PLAIN_ADDRESS)) {
             const url = web_address(without_sentence_end(address));
             // The address is the only text there is, and an `other` link reports no address.
-            if (url !== undefined) list.add(url, {});
+            if (url !== undefined) list.add(url, []);
         }
     }
     return { ...list.within_limits(), pictures, shown_content_ids };
