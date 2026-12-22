@@ -45,7 +45,7 @@ export interface BridgePortDeps {
     draft(request: Record<string, unknown>): Promise<object>;
     /** Answers a compose_set frame. It checks its own settings, fields and revision. */
     compose_set(request: Record<string, unknown>): Promise<object>;
-    /** Answers an act frame. It checks its own settings and fields, and asks the person first. */
+    /** Answers an act frame. It checks its own settings and fields, and whether the person is asked first. */
     act(request: Record<string, unknown>): Promise<object>;
 }
 

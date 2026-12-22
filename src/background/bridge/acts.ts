@@ -1,4 +1,4 @@
-// The `act` frame of the bridge: a program outside Thunderbird asks to archive, trash or move messages, and a person answers y or n in the Thunderbird window first. Nothing moves without a yes. The moves run through the same handlers as the keys, so `msg.undo` reverses them. Every refusal is a fixed text, and the reply carries only a count.
+// The `act` frame of the bridge: a program outside Thunderbird asks to archive, trash or move messages, and a person answers y or n in the Thunderbird window first. With `bridge_confirm_actions` off, a request that undo can take back and that stays in its account runs without that answer and leaves a notice. The moves run through the same handlers as the keys, so `msg.undo` reverses them. Every refusal is a fixed text, and the reply carries only a count.
 
 import { ignore_refusal, refused_as, warn_and_go } from "../../shared/swallow.ts";
 import type { ConfirmAction } from "../../shared/protocol.ts";
@@ -7,11 +7,14 @@ import { archive } from "../handlers/message.ts";
 import type { HandlerScope, MessageHeader, TrashApi } from "../handlers/message.ts";
 import { move_to_folder } from "../handlers/message_state.ts";
 import { record_moved } from "../handlers/undo.ts";
+import { notify_refusal, notify_result } from "../notify.ts";
+import type { MovedItem } from "../undo_log.ts";
 import { MAX_FOLDER_ID_CHARS, is_message_id } from "./reads.ts";
 
 export interface ActSettings {
     bridge: boolean;
     bridge_allow_actions: boolean;
+    bridge_confirm_actions: boolean;
     bridge_share_folders: boolean;
 }
 
@@ -83,6 +86,10 @@ function check_fields(request: Record<string, unknown>): CheckedAct | undefined 
 
 const allows = (settings: ActSettings, act: CheckedAct): boolean => settings.bridge && settings.bridge_allow_actions && (act.action !== "move" || settings.bridge_share_folders);
 
+// These ask even with `bridge_confirm_actions` off: undo finds a message again by its Message-ID, and a move to another account takes the mail out of the mailbox it was in. An account that cannot be read counts as another one.
+const needs_a_person = (action: ConfirmAction, headers: ActHeader[], folder: ActFolder | undefined): boolean =>
+    headers.some((header) => !header.headerMessageId || (action === "move" && (header.folder?.accountId === undefined || header.folder.accountId !== folder?.accountId)));
+
 export function create_bridge_acts(deps: BridgeActsDeps) {
     const { api } = deps;
 
@@ -137,16 +144,44 @@ export function create_bridge_acts(deps: BridgeActsDeps) {
     }
 
     // A message counts as moved only when it is gone from where it sat. The archiver skips a message whose identity has archiving off and still resolves, and a message already in Trash stays, so a resolved call alone proves nothing.
-    async function moved_count(headers: ActHeader[]): Promise<number> {
+    async function moved_of(headers: ActHeader[]): Promise<ActHeader[]> {
         const now = await Promise.all(headers.map((header) => header_of(header.id)));
-        return now.filter((header, index) => header === undefined || header.folder?.id !== headers[index]!.folder?.id).length;
+        return headers.filter((header, index) => now[index] === undefined || now[index].folder?.id !== header.folder?.id);
     }
 
-    async function act(request: Record<string, unknown>): Promise<Reply> {
-        const checked = check_fields(request);
-        if (checked === undefined) return ACT_REFUSALS.bad_request;
-        if (!allows(await deps.read_settings(), checked)) return ACT_REFUSALS.off;
-        if (!(await deps.main_window_in_front())) return ACT_REFUSALS.not_in_front;
+    // Runs the move and answers what `u` can take back of it: the items of the undo entry, and none when the move or the write of the entry failed.
+    async function move_and_record(act: CheckedAct, headers: ActHeader[], trash_of: Map<string, string>, folder_id: string | undefined): Promise<MovedItem[]> {
+        let recorded: MovedItem[] = [];
+        const { log } = api.undo;
+        const watched: ActsApi["undo"]["log"] = {
+            ...log,
+            record: (change) =>
+                log.record((keep) =>
+                    change((entry) => {
+                        if (entry.kind === "moved") recorded = entry.items;
+                        keep(entry);
+                    }),
+                ),
+        };
+        const scope: HandlerScope<ActsApi> = { api: { ...api, undo: { ...api.undo, log: watched } }, window_id: (await ignore_refusal(deps.target_window())) ?? -1, message_ids: headers.map((header) => header.id), count: 1 };
+        await run_move(act, scope, headers, trash_of, folder_id).catch((error: unknown) => {
+            recorded = [];
+            warn_and_go("act move")(error);
+        });
+        return recorded;
+    }
+
+    // Stands in for the prompt nobody saw.
+    async function say_moved(moved: ActHeader[], recorded: MovedItem[]): Promise<void> {
+        const undoable = moved.every((header) => recorded.some((item) => item.header_message_id === header.headerMessageId && item.from_folder_id === header.folder?.id));
+        const text = `A program moved ${moved.length} message${moved.length === 1 ? "" : "s"}. ${undoable ? "u undoes it." : "u cannot undo this."}`;
+        const window_id = (await ignore_refusal(deps.target_window())) ?? -1;
+        await (undoable ? notify_result : notify_refusal)(api, text, window_id).catch(warn_and_go("act notice"));
+    }
+
+    async function run_act(checked: CheckedAct): Promise<Reply> {
+        const settings = await deps.read_settings();
+        if (!allows(settings, checked)) return ACT_REFUSALS.off;
         // Every id and the folder are found before the prompt, so a person never approves a list the add-on cannot act on.
         const headers = await Promise.all(checked.ids.map(header_of));
         if (headers.some((header) => header === undefined)) return ACT_REFUSALS.no_such_message;
@@ -156,26 +191,44 @@ export function create_bridge_acts(deps: BridgeActsDeps) {
         const trash_of = checked.action === "trash" ? await trash_folders(found) : new Map<string, string>();
         if (trash_of === undefined) return ACT_REFUSALS.no_such_folder;
 
-        const answer = await deps.request_confirm({
-            action: checked.action,
-            count: checked.ids.length,
-            items: found.map((header) => ({ subject: header.subject ?? "", from: header.author ?? "" })),
-            ...(folder !== undefined && { target_folder_name: await folder_with_account(folder) }),
-        });
-        if (answer !== "yes") return CONFIRM_REFUSALS[answer];
+        // Only a stored `false` skips the prompt, so a value that cannot be read asks.
+        const asks = settings.bridge_confirm_actions !== false || needs_a_person(checked.action, found, folder);
+        if (asks) {
+            if (!(await deps.main_window_in_front())) return ACT_REFUSALS.not_in_front;
+            const answer = await deps.request_confirm({
+                action: checked.action,
+                count: checked.ids.length,
+                items: found.map((header) => ({ subject: header.subject ?? "", from: header.author ?? "" })),
+                ...(folder !== undefined && { target_folder_name: await folder_with_account(folder) }),
+            });
+            if (answer !== "yes") return CONFIRM_REFUSALS[answer];
+        }
 
-        // The prompt took up to 30 s. A setting turned off meanwhile stops the act, and a message moved meanwhile is left out.
+        // Time has passed, up to 30 s under a prompt. A setting turned off meanwhile stops the act, and a message moved meanwhile is left out.
         if (!allows(await deps.read_settings(), checked)) return ACT_REFUSALS.off;
         if (folder !== undefined && (await target_folder(folder.id)) === undefined) return ACT_REFUSALS.no_such_folder;
-        // A message that left its folder by another hand during the prompt counts toward the total but not as moved.
+        // A message that left its folder by another hand meanwhile counts toward the total but not as moved.
         const still_there = (await Promise.all(found.map((header) => header_of(header.id)))).filter((header, index): header is ActHeader => header !== undefined && header.folder?.id === found[index]!.folder?.id);
         const total = checked.ids.length;
-        if (still_there.length > 0) {
-            const scope: HandlerScope<ActsApi> = { api, window_id: (await ignore_refusal(deps.target_window())) ?? -1, message_ids: still_there.map((header) => header.id), count: 1 };
-            await run_move(checked, scope, still_there, trash_of, folder?.id).catch(warn_and_go("act move after confirm"));
+        const recorded = still_there.length === 0 ? [] : await move_and_record(checked, still_there, trash_of, folder?.id);
+        const moved = still_there.length === 0 ? [] : await moved_of(still_there);
+        if (!asks && moved.length > 0) await say_moved(moved, recorded);
+        return moved.length === total ? { ok: true, count: total } : refuse(`moved ${moved.length} of ${total}`);
+    }
+
+    // The prompt holds one request at a time, but an act with no prompt never reaches it.
+    let acting = false;
+
+    async function act(request: Record<string, unknown>): Promise<Reply> {
+        const checked = check_fields(request);
+        if (checked === undefined) return ACT_REFUSALS.bad_request;
+        if (acting) return ACT_REFUSALS.busy;
+        acting = true;
+        try {
+            return await run_act(checked);
+        } finally {
+            acting = false;
         }
-        const moved = still_there.length === 0 ? 0 : await moved_count(still_there);
-        return moved === total ? { ok: true, count: total } : refuse(`moved ${moved} of ${total}`);
     }
 
     return { act };

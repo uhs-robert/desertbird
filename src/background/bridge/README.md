@@ -15,7 +15,7 @@ The add-on's end of the native bridge host. A program outside Thunderbird, such 
 | `reads.ts` | The seven read frames, each behind its own share setting: `folders`, `messages`, `message`, `attachments`, `attachment` (answered by `attachment_file.ts`), `contacts` and `compose` (answered by `compose_read.ts`). It cleans every string a sender controls and refuses an encrypted body |
 | `confirm.ts` | The y or n prompt a write waits on: `request_confirm` resolves `yes`, `no`, `timeout` or `busy`. One request at a time, in memory only. It mounts the command line surface in the last focused main window, and only that page's `confirm.answer` with the prompt's token counts |
 | `drafts.ts` | The `draft` frame behind `bridge_allow_drafts`: checks every field, picks the identity, saves it to Drafts through the hidden compose window of the `draftwin` Experiment, or through a visible one where that does not work, and checks the recipients it was saved with. It never sends. `in_progress` tells `run.ts` that an open compose window may be a draft's own, and `takes_focus` tells `focus_record.ts` that a visible one may hold the focus |
-| `acts.ts` | The `act` frame behind `bridge_allow_actions`: archive, trash or move after a yes on the confirm prompt, through the same handlers as the keys, so `u` reverses it. It never deletes |
+| `acts.ts` | The `act` frame behind `bridge_allow_actions`: archive, trash or move, after a yes on the confirm prompt unless `bridge_confirm_actions` lets the request run without one, through the same handlers as the keys, so `u` reverses it. It never deletes |
 | `port.ts` | The port: connect while `bridge` is on, the `ready` handshake, the backoff, the answers to `list`, `run` and `state`, and the `mode` frames |
 
 ## Setup
@@ -191,9 +191,12 @@ An `act` frame needs `bridge` and `bridge_allow_actions`, both off by default an
 | `folder` | An id from the `folders` read, at most 1024 characters. Required for `move` and refused with the others. An account root, a saved search or a unified folder is `no such folder` |
 
 - The fields are checked first, then the settings. Every id and the folder are found before the prompt. One missing id refuses the whole act with `no such message`, and nothing moves.
-- The prompt mounts in the last focused main window, so an act with a compose or message window in front answers `the mail window is not in front` at once, before any lookup and with no prompt. Commands that need no prompt keep reaching the main window behind.
-- Nothing moves without a yes on the confirm prompt (see above). `n` or Escape answers `denied`, the 30 s limit `timed out`, and a prompt already showing `busy`.
-- After the yes, the settings are read and the messages found again. A setting turned off during the prompt answers `off` and moves nothing. A message moved by hand meanwhile is left out, and the reply is `moved <n> of <m>`.
+- The prompt mounts in the last focused main window, so an act that asks, with a compose or message window in front, answers `the mail window is not in front` and shows no prompt. Commands that need no prompt keep reaching the main window behind.
+- While `bridge_confirm_actions` is on (the default), nothing moves without a yes on the confirm prompt (see above). `n` or Escape answers `denied`, the 30 s limit `timed out`, and a prompt already showing `busy`.
+- While it is off, a request runs with no prompt and no check of the window in front. It still asks, the whole request, when any message has no Message-ID (undo could not find it again) or any message of a move sits in another account than the target folder, or an account cannot be read. Only a stored `false` skips the prompt. No bridge verb or command changes the setting.
+- After an act with no prompt, a notice in the last focused main window gives the count of messages moved and says that `u` undoes it, or that it cannot when the undo entry does not hold every moved message (a move that failed part way keeps no entry).
+- One act runs at a time, with or without a prompt. A second answers `busy`.
+- Before the move, after the yes when there was a prompt, the settings are read and the messages found again. A setting turned off meanwhile answers `off` and moves nothing. A message moved by hand meanwhile is left out, and the reply is `moved <n> of <m>`.
 - A message counts as moved only when it left its folder. A move that fails part way, an archive that skips a message (its identity has archiving off) and a message already in Trash all answer `moved <n> of <m>`.
 - The prompt names the target folder with its account, as `Archive (Work)`.
 - `archive` runs the handler of the archive key. `move` runs the move handler of the move command. `trash` moves each message to the Trash of its own account and never calls `messages.delete`, which deletes a message already in Trash for good. A message already in Trash stays there.
