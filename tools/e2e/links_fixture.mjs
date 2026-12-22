@@ -15,7 +15,7 @@ const hostile_html = (port) => {
 <body background="${at}/background.png" onload="fetch('${at}/onload')">
 <p>Hello from the HTML part.</p>
 <a href="${at}/r/quote" ping="${at}/ping">Quote 12.pdf</a>
-<a href="https://127.0.0.1:${port}/r/secure"><img src="${at}/preview.png" alt=""></a> <a href="https://127.0.0.1:${port}/r/secure">Plan.docx</a>
+<a href="https://127.0.0.1:${port}/r/secure"><img src="${at}/preview.png" alt=""></a> <a href="https://127.0.0.1:${port}/r/secure"><b>Plan</b>.docx&#8203;</a>
 <a href="https://news.example/unsubscribe?id=7">Unsubscribe</a> <a href="javascript:fetch('${at}/js')">run.pdf</a> <a href="/relative.pdf">relative.pdf</a>
 <img src="${at}/logo.png" width="120" height="40"><img src="${at}/pixel.gif" width="1" height="1"><img src="${at}/missing" onerror="fetch('${at}/onerror')"><img srcset="${at}/srcset.png 2x">
 <img src="data:image/png;base64,${PNG.toString("base64")}">
@@ -40,6 +40,10 @@ const messages_with = (port) => ({
       ]),
     ]),
     ['Content-Type: application/pdf; name="attached.pdf"', 'Content-Disposition: attachment; filename="attached.pdf"', "Content-Transfer-Encoding: base64", "", Buffer.from("%PDF-1.7\n").toString("base64")].join("\n"),
+    // Links in attached files and messages are file content, so none may be reported.
+    ['Content-Type: text/html; name="page.html"', 'Content-Disposition: attachment; filename="page.html"', "", '<a href="https://attached.example/a">attached.pdf</a>'].join("\n"),
+    ["Content-Type: text/html", "Content-Disposition: attachment", "", '<a href="https://attached.example/b">attached without a name.pdf</a>'].join("\n"),
+    ["Content-Type: message/rfc822", "", "From: Inner <inner@fixture.invalid>", "Subject: Inner", "MIME-Version: 1.0", "Content-Type: text/html", "", '<a href="https://attached.example/c">inner.pdf</a>'].join("\n"),
   ]),
   "links-plain": ["Content-Type: text/plain; charset=UTF-8", "", `The offer is at https://127.0.0.1:${port}/files/offer.pdf.`, `More at http://127.0.0.1:${port}/more`].join("\n"),
 });
