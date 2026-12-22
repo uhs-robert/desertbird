@@ -286,18 +286,19 @@ Open a group for the details. [docs/keymap.md](docs/keymap.md) lists every defau
 - Choose when the mode label shows with `mode_indicator`.
 - Bridge: it is off by default and nothing connects until you turn it on. See [docs/privacy.md](docs/privacy.md) for what it can pass to programs on your own computer. The `bridge` setting lets the DesertFox bridge host connect, so a desktop bar can show the mode and a script can run any command the add-on does not close to it, such as `pane.toggle folder`, `step.unread` or `window.close`. With nobody at the keys, that includes marking mail read, starring it, tagging, setting a reminder, saving attachments and closing tabs and windows. The add-on needs the `nativeMessaging` permission for this. It is an optional permission: Thunderbird shows "Exchange messages with programs other than Thunderbird" as a prompt when you set `bridge` to true on DesertBird's Settings page. If you deny it, the setting is not saved. Nothing connects while `bridge` is off, which is the default. While it is on, the add-on sends the mode of the focused window and the ids of that window and its active tab, plus the list of commands the bridge allows. Commands that send mail, delete it, move or copy it, or open a link never run through the bridge. Archive, trash and move run only when `bridge_allow_actions` is on and you press `y` on a prompt in Thunderbird.
 
-Six more settings, each off by default and each inert while `bridge` is off, let a script read mail or look up a contact:
+Seven more settings, each off by default and each inert while `bridge` is off, let a script read mail or look up a contact:
 
 | Setting | What leaves Thunderbird |
 | --- | --- |
 | `bridge_share_folders` | Folder names, paths, account names and unread and total counts |
 | `bridge_share_headers` | Sender, subject, date and read and flagged state of the messages in one folder, at most 200 at a time. Needs `bridge_share_folders` on too |
 | `bridge_share_bodies` | The text of one message, with `bridge_share_headers` on too. HTML turns into plain text, the text is cut at 64 KiB, and an encrypted message is never sent |
-| `bridge_share_attachments` | Attachment names, sizes and types. Never the files |
+| `bridge_share_attachments` | Attachment names, sizes and types. The files need the next setting too |
+| `bridge_share_attachment_files` | The content of one attachment at a time, at most 25 MiB, with `bridge_share_attachments` on too. A program names an attachment from the list and can save a copy where it likes. Nobody is asked first. The attachments of an encrypted message are never sent, and neither is an attached message |
 | `bridge_share_tags` | A program can add or remove a tag by name on the selected messages. The ok or failed answer shows whether a tag of that name exists |
 | `bridge_share_contacts` | Name and email address of at most 20 contacts that match a search of at least 2 characters per word, in the address books on your device (LDAP books are not searched, and a synced CardDAV book is). Needs the optional `addressBooks` permission, which Thunderbird asks for when you set this setting to true on DesertBird's Settings page. No phone, address, note, photo or mailing list |
 
-With all six off, the bridge sends no mail, no folder names, no tags and no contacts, and no program can tag a message. `bridge_share_tags` also allows a write: it lets a program add or remove a tag.
+With all seven off, the bridge sends no mail, no attachments, no folder names, no tags and no contacts, and no program can tag a message. `bridge_share_tags` also allows a write: it lets a program add or remove a tag.
 
 With `bridge_share_bodies` and `bridge_allow_drafts` both on, a program can also read the open compose window: its recipients, subject, format, the text you typed, and the quoted mail, which stays marked untrusted.
 

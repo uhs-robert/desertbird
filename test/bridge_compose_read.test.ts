@@ -7,11 +7,12 @@ import { create_bridge_reads } from "../src/background/bridge/reads.ts";
 import type { ReadsApi, ShareSettings } from "../src/background/bridge/reads.ts";
 import { COMPOSE_TARGET_REFUSALS } from "../src/background/bridge/compose_target.ts";
 import { CITE_LINE, CURSOR_LINE, QUOTE, REPLY_ABOVE, REPLY_BELOW, SIGNATURE_BELOW, body_of } from "./compose_bodies.ts";
+import { fake_attachment_deps } from "./fake_api.ts";
 import { fake_compose_windows, html_details, plain_details } from "./compose_fake.ts";
 import type { FakeComposeDetails } from "./compose_fake.ts";
 
 const dom = new JSDOM("").window;
-const ALL_ON: ShareSettings = { bridge: true, bridge_share_headers: true, bridge_share_bodies: true, bridge_share_attachments: true, bridge_share_folders: true, bridge_share_contacts: true, bridge_allow_drafts: true };
+const ALL_ON: ShareSettings = { bridge: true, bridge_share_headers: true, bridge_share_bodies: true, bridge_share_attachments: true, bridge_share_attachment_files: true, bridge_share_folders: true, bridge_share_contacts: true, bridge_allow_drafts: true };
 
 type Compose = Record<string, unknown>;
 const UNTRUSTED = ["to", "cc", "subject", "quoted_text"];
@@ -26,7 +27,7 @@ function compose_under_test(details: FakeComposeDetails, options: { signature?: 
         parse_html: (html) => new dom.DOMParser().parseFromString(html, "text/html"),
     });
     const settings = { ...ALL_ON, ...options.settings };
-    const reads = create_bridge_reads({ api: {} as ReadsApi, compose: () => reader.read(), read_settings: async () => settings, address_books_granted: async () => false });
+    const reads = create_bridge_reads({ api: {} as ReadsApi, ...fake_attachment_deps({}), compose: () => reader.read(), read_settings: async () => settings, address_books_granted: async () => false });
     return { ...fake, read: () => reads.read("compose", { verb: "compose", request_id: 1 }), reader };
 }
 

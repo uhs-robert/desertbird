@@ -3,14 +3,14 @@ import { test } from "node:test";
 import { MAX_BODY_BYTES, MAX_REPLY_BYTES, create_bridge_reads, cut_to_bytes } from "../src/background/bridge/reads.ts";
 import type { ReadVerb, ReadsApi, ShareSettings } from "../src/background/bridge/reads.ts";
 import { SETTING_DEFAULTS } from "../src/background/config/settings.ts";
-import { fake_reads_api } from "./fake_api.ts";
+import { fake_attachment_deps, fake_reads_api } from "./fake_api.ts";
 
-const ALL_ON: ShareSettings = { bridge: true, bridge_share_headers: true, bridge_share_bodies: true, bridge_share_attachments: true, bridge_share_folders: true, bridge_share_contacts: true, bridge_allow_drafts: true };
+const ALL_ON: ShareSettings = { bridge: true, bridge_share_headers: true, bridge_share_bodies: true, bridge_share_attachments: true, bridge_share_attachment_files: true, bridge_share_folders: true, bridge_share_contacts: true, bridge_allow_drafts: true };
 
 function reads_under_test(options: Parameters<typeof fake_reads_api>[0] = {}, settings: Partial<ShareSettings> = {}, address_books = true) {
     const { api, calls } = fake_reads_api(options);
     const current = { ...ALL_ON, ...settings };
-    const reads = create_bridge_reads({ api: api as unknown as ReadsApi, compose: async () => ({ ok: true, compose: {} }), read_settings: async () => current, address_books_granted: async () => (calls.push("permission"), address_books) });
+    const reads = create_bridge_reads({ api: api as unknown as ReadsApi, ...fake_attachment_deps(api), compose: async () => ({ ok: true, compose: {} }), read_settings: async () => current, address_books_granted: async () => (calls.push("permission"), address_books) });
     return { read: (verb: ReadVerb, request: Record<string, unknown> = {}) => reads.read(verb, request), calls, settings: current };
 }
 
@@ -18,8 +18,8 @@ const INBOX = { id: "a1://INBOX", name: "Inbox", path: "/INBOX", accountId: "a1"
 const header = (id: number, extra: object = {}) => ({ id, folder: INBOX.id, author: "Ann <ann@x.invalid>", subject: `Subject ${id}`, date: new Date(Date.UTC(2026, 0, id)), recipients: ["me@x.invalid"], ...extra });
 const text_part = (body: string, type = "text/plain") => ({ contentType: "message/rfc822", parts: [{ contentType: type, body }] });
 
-test("the five share settings default to off", () => {
-    assert.deepEqual([SETTING_DEFAULTS.bridge, SETTING_DEFAULTS.bridge_share_headers, SETTING_DEFAULTS.bridge_share_bodies, SETTING_DEFAULTS.bridge_share_attachments, SETTING_DEFAULTS.bridge_share_folders, SETTING_DEFAULTS.bridge_share_contacts], [false, false, false, false, false, false]);
+test("the share settings default to off", () => {
+    assert.deepEqual([SETTING_DEFAULTS.bridge, SETTING_DEFAULTS.bridge_share_headers, SETTING_DEFAULTS.bridge_share_bodies, SETTING_DEFAULTS.bridge_share_attachments, SETTING_DEFAULTS.bridge_share_attachment_files, SETTING_DEFAULTS.bridge_share_folders, SETTING_DEFAULTS.bridge_share_contacts], [false, false, false, false, false, false, false]);
 });
 
 test("each read refuses while its setting is off and makes no API call", async () => {
@@ -153,7 +153,10 @@ test("an encrypted message is refused, never returned, for each kind of encrypti
 
 test("attachments give cleaned names and sizes, never bytes", async () => {
     const { read, calls } = reads_under_test({ headers: [header(1)], attachments: { 1: [{ name: "inv‮oice.exe/../x", partName: "1.2", size: 1200, contentType: "application/pdf" }] } });
-    assert.deepEqual(await read("attachments", { id: 1 }), { ok: true, attachments: [{ part: "1.2", name: "inv_oice.exe_.._x", size: 1200, content_type: "application/pdf" }], truncated: false });
+    const answer = (await read("attachments", { id: 1 })) as unknown as { attachments: { ref: string }[]; truncated: boolean };
+    const { ref, ...row } = answer.attachments[0] ?? { ref: "" };
+    assert.deepEqual([row, answer.truncated], [{ part: "1.2", name: "inv_oice.exe_.._x", size: 1200, content_type: "application/pdf" }, false]);
+    assert.match(ref, /^[0-9a-f]{32}$/);
     assert.equal(calls.some((call) => call.startsWith("messages.getAttachmentFile")), false);
 });
 
@@ -261,7 +264,7 @@ test("contacts refuses while the addressBooks permission is missing, and makes n
 test("contacts checks the permission at each request", async () => {
     const { api } = fake_reads_api({ contacts: [card()] });
     let granted = true;
-    const reads = create_bridge_reads({ api: api as unknown as ReadsApi, compose: async () => ({ ok: true, compose: {} }), read_settings: async () => ALL_ON, address_books_granted: async () => granted });
+    const reads = create_bridge_reads({ api: api as unknown as ReadsApi, ...fake_attachment_deps(api), compose: async () => ({ ok: true, compose: {} }), read_settings: async () => ALL_ON, address_books_granted: async () => granted });
     assert.equal((await reads.read("contacts", { query: "ann" })).ok, true);
     granted = false;
     assert.equal((await reads.read("contacts", { query: "ann" })).ok, false);
@@ -272,6 +275,6 @@ test("contacts answers a fixed refusal when the search throws", async () => {
     api.contacts.quickSearch = async () => {
         throw new Error("secret detail ann");
     };
-    const reads = create_bridge_reads({ api: api as unknown as ReadsApi, compose: async () => ({ ok: true, compose: {} }), read_settings: async () => ALL_ON, address_books_granted: async () => true });
+    const reads = create_bridge_reads({ api: api as unknown as ReadsApi, ...fake_attachment_deps(api), compose: async () => ({ ok: true, compose: {} }), read_settings: async () => ALL_ON, address_books_granted: async () => true });
     assert.deepEqual(await reads.read("contacts", { query: "ann" }), { ok: false, message: "the address book could not be searched" });
 });

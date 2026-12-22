@@ -1,11 +1,14 @@
-// The six read frames of the bridge: `folders`, `messages`, `message`, `attachments`, `contacts` and `compose` (answered by `compose_read.ts`). Each is off until its share setting and `bridge` are on, checked in storage at request time. Every string a sender controls is cleaned here, and a body leaves only as marked, untrusted text.
+// The seven read frames of the bridge: `folders`, `messages`, `message`, `attachments`, `attachment` (answered by `attachment_file.ts`), `contacts` and `compose` (answered by `compose_read.ts`). Each is off until its share setting and `bridge` are on, checked in storage at request time. Every string a sender controls is cleaned here, and a body leaves only as marked, untrusted text.
 
 import { refused_as } from "../../shared/swallow.ts";
 import { plain_body } from "../handlers/clipboard.ts";
 import type { MessagePart } from "../handlers/clipboard.ts";
 import { safe_filename } from "../safe_filename.ts";
+import { is_attachment_request } from "./attachment_file.ts";
+import type { create_attachment_file } from "./attachment_file.ts";
+import type { AttachmentRefs } from "./attachment_ref.ts";
 
-export const READ_VERBS = ["folders", "messages", "message", "attachments", "contacts", "compose"] as const;
+export const READ_VERBS = ["folders", "messages", "message", "attachments", "attachment", "contacts", "compose"] as const;
 export type ReadVerb = (typeof READ_VERBS)[number];
 
 export interface ShareSettings {
@@ -13,6 +16,7 @@ export interface ShareSettings {
     bridge_share_headers: boolean;
     bridge_share_bodies: boolean;
     bridge_share_attachments: boolean;
+    bridge_share_attachment_files: boolean;
     bridge_share_folders: boolean;
     bridge_share_contacts: boolean;
     /** Read with the share settings because the `compose` frame needs it too. */
@@ -31,6 +35,7 @@ interface ReadFolder {
 
 interface ReadHeader {
     id: number;
+    headerMessageId?: string;
     author?: string;
     subject?: string;
     date?: Date | string;
@@ -47,7 +52,7 @@ interface ReadContact {
 }
 
 /** A part of `messages.getFull` with the fields the encryption check reads. */
-type FullPart = MessagePart & { decryptionStatus?: string; parts?: FullPart[] };
+export type FullPart = MessagePart & { decryptionStatus?: string; parts?: FullPart[] };
 
 export interface ReadsApi {
     accounts: { list(): Promise<{ id: string; name?: string }[]> };
@@ -73,19 +78,22 @@ export interface BridgeReadsDeps {
     read_settings(): Promise<ShareSettings>;
     /** Whether the optional `addressBooks` permission is granted. Checked before each contacts search. */
     address_books_granted(): Promise<boolean>;
+    refs: AttachmentRefs;
+    /** The `attachment` frame, which `attachment_file.ts` builds. */
+    attachment_file: ReturnType<typeof create_attachment_file>;
     /** The `compose` frame, which `compose_read.ts` builds. */
     compose(): Promise<Reply>;
 }
 
 export type Reply = { ok: true; [field: string]: unknown } | { ok: false; message: string };
 
-const refuse = (message: string): Reply => ({ ok: false, message });
+export const refuse = (message: string): Reply => ({ ok: false, message });
 
 // Fixed refusals: none echoes what the caller sent.
 const BAD_REQUEST = refuse("the request has a missing or bad field");
 const NO_SUCH_FOLDER = refuse("no such folder");
-const NO_SUCH_MESSAGE = refuse("no such message");
-const ENCRYPTED = refuse("the message is encrypted, so its body never leaves Thunderbird");
+export const NO_SUCH_MESSAGE = refuse("no such message");
+export const ENCRYPTED = refuse("the message is encrypted, so its body never leaves Thunderbird");
 
 const NO_CONTACTS_PERMISSION = refuse("the addressBooks permission is not granted, run :permissions.grant addressBooks and press Grant");
 const QUERY_TOO_SHORT = refuse("the query is too short, every word needs at least 2 characters");
@@ -97,6 +105,7 @@ const GATES: Record<ReadVerb, { settings: (keyof ShareSettings)[]; refusal: stri
     messages: { settings: ["bridge_share_headers", "bridge_share_folders"], refusal: "header or folder sharing is off, set bridge_share_headers and bridge_share_folders to true" },
     message: { settings: ["bridge_share_headers", "bridge_share_bodies"], refusal: "body sharing is off, set bridge_share_headers and bridge_share_bodies to true" },
     attachments: { settings: ["bridge_share_attachments"], refusal: "attachment sharing is off, set bridge_share_attachments to true" },
+    attachment: { settings: ["bridge_share_attachments", "bridge_share_attachment_files"], refusal: "attachment file sharing is off, set bridge_share_attachments and bridge_share_attachment_files to true" },
     contacts: { settings: ["bridge_share_contacts"], refusal: "contact sharing is off, set bridge_share_contacts to true" },
     // The draft being written holds quoted mail, and a program that reads it is the draft workflow.
     compose: { settings: ["bridge_share_bodies", "bridge_allow_drafts"], refusal: "compose sharing is off, set bridge_share_bodies and bridge_allow_drafts to true" },
@@ -149,6 +158,9 @@ export function cut_to_bytes(text: string, max_bytes: number): { text: string; c
 
 /** One line of sender-controlled text: controls and format characters removed, cut to `MAX_FIELD_CHARS`. */
 export const clean_line = (text: string | undefined): string => cut_to_chars((text ?? "").replace(CONTROL_OR_FORMAT, "").trim(), MAX_FIELD_CHARS).text;
+
+/** The name of an attachment, as every frame shows it. */
+export const clean_name = (name: string | undefined): string => safe_filename(name ?? "", "attachment");
 
 export const clean_body = (text: string): string => text.replace(/\r\n?/g, "\n").replace(/[\u2028\u2029]/g, "\n").replace(BODY_CONTROL_OR_FORMAT, "");
 
@@ -268,16 +280,20 @@ export function create_bridge_reads(deps: BridgeReadsDeps) {
     async function attachments(request: Record<string, unknown>): Promise<Reply> {
         const { id } = request;
         if (!is_message_id(id)) return BAD_REQUEST;
+        let header: ReadHeader;
         let listed: Awaited<ReturnType<ReadsApi["messages"]["listAttachments"]>>;
         try {
+            header = await api.messages.get(id);
             // `listAttachments` decrypts an encrypted message, which can ask for a passphrase and lists encrypted names. So the check comes first.
             if (is_encrypted(await api.messages.getFull(id, { decrypt: false }))) return ENCRYPTED;
             listed = await api.messages.listAttachments(id);
         } catch {
             return NO_SUCH_MESSAGE;
         }
-        // Names and sizes only. The bytes never leave.
-        const rows = listed.slice(0, MAX_ATTACHMENTS).map((attachment) => ({ part: clean_line(attachment.partName), name: safe_filename(attachment.name ?? "", "attachment"), size: attachment.size ?? 0, content_type: clean_line(attachment.contentType) }));
+        // The content leaves only through the `attachment` frame, which has its own setting and asks for the `ref`.
+        const rows = await Promise.all(
+            listed.slice(0, MAX_ATTACHMENTS).map(async (attachment) => ({ part: clean_line(attachment.partName), name: clean_name(attachment.name), size: attachment.size ?? 0, content_type: clean_line(attachment.contentType), ref: await deps.refs.ref_of(header, attachment) })),
+        );
         return fit_rows(rows, (kept, truncated) => ({ ok: true, attachments: kept, truncated }), listed.length > MAX_ATTACHMENTS);
     }
 
@@ -304,15 +320,26 @@ export function create_bridge_reads(deps: BridgeReadsDeps) {
         return fit_rows(rows.slice(0, limit as number), (kept, truncated) => ({ ok: true, contacts: kept, untrusted: true, truncated }), rows.length > (limit as number));
     }
 
-    const READERS: Record<ReadVerb, (request: Record<string, unknown>) => Promise<Reply>> = { folders, messages, message, attachments, contacts, compose: () => deps.compose() };
+    const attachment = async (request: Record<string, unknown>): Promise<Reply> => (is_attachment_request(request) ? deps.attachment_file.read(request) : BAD_REQUEST);
 
-    /** Answers one read frame. The settings are read from storage now, so a setting turned off a moment ago already refuses. */
-    async function read(verb: ReadVerb, request: Record<string, unknown>): Promise<Reply> {
+    const READERS: Record<ReadVerb, (request: Record<string, unknown>) => Promise<Reply>> = { folders, messages, message, attachments, attachment, contacts, compose: () => deps.compose() };
+
+    /** Why the settings refuse the verb now, or undefined. Read from storage each time, so a setting turned off a moment ago already refuses. */
+    async function settings_refusal(verb: ReadVerb): Promise<Reply | undefined> {
         const settings = await deps.read_settings();
         if (!settings.bridge) return refuse("the bridge is off, set bridge to true");
         const gate = GATES[verb];
-        if (!gate.settings.every((name) => settings[name])) return refuse(gate.refusal);
-        return READERS[verb](request);
+        return gate.settings.every((name) => settings[name]) ? undefined : refuse(gate.refusal);
+    }
+
+    /** Answers one read frame. */
+    async function read(verb: ReadVerb, request: Record<string, unknown>): Promise<Reply> {
+        if (verb === "attachment" && !is_attachment_request(request)) return BAD_REQUEST;
+        const refusal = await settings_refusal(verb);
+        if (refusal) return refusal;
+        const reply = await READERS[verb](request);
+        // A file takes seconds to read, long enough for the owner to turn the setting off, and then nothing leaves.
+        return (verb === "attachment" ? await settings_refusal(verb) : undefined) ?? reply;
     }
 
     return { read };
