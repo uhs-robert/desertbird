@@ -402,3 +402,28 @@ test("a second act while one is still moving is busy, and the next one after it 
     assert.deepEqual(await first, { ok: true, count: 1 });
     assert.deepEqual(await mail.act({ action: "move", ids: [2], folder: "work" }), { ok: true, count: 1 });
 });
+
+test("with the prompt off, a message whose Message-ID Thunderbird made up still prompts", async () => {
+    const mail = acts_under_test([inbox("a@x", 1), inbox("md5:abc==", 2)], { ...UNPROMPTED, answer: "no" });
+    assert.deepEqual(await mail.act({ action: "archive", ids: [1, 2] }), ACT_REFUSALS.denied);
+    assert.equal(mail.prompts.length, 1);
+    assert.deepEqual(mail.moves(), []);
+});
+
+test("the prompt turned back on during the lookups asks before anything moves", async () => {
+    for (const [options, reply, prompts] of [
+        [{ answer: "no" }, ACT_REFUSALS.denied, 1],
+        [{ main_in_front: false }, ACT_REFUSALS.not_in_front, 0],
+    ] as const) {
+        const mail = acts_under_test([inbox("a@x", 1)], { ...UNPROMPTED, ...options });
+        mail.on_get(() => (mail.settings.bridge_confirm_actions = true));
+        assert.deepEqual(await mail.act({ action: "archive", ids: [1] }), reply);
+        assert.equal(mail.prompts.length, prompts);
+        assert.deepEqual(mail.moves(), []);
+    }
+    const approved = acts_under_test([inbox("a@x", 1)], UNPROMPTED);
+    approved.on_get(() => (approved.settings.bridge_confirm_actions = true));
+    assert.deepEqual(await approved.act({ action: "archive", ids: [1] }), { ok: true, count: 1 });
+    assert.equal(approved.prompts.length, 1);
+    assert.deepEqual(approved.notices, []);
+});

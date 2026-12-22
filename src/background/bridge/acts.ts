@@ -1,4 +1,4 @@
-// The `act` frame of the bridge: a program outside Thunderbird asks to archive, trash or move messages, and a person answers y or n in the Thunderbird window first. With `bridge_confirm_actions` off, a request that undo can take back and that stays in its account runs without that answer and leaves a notice. The moves run through the same handlers as the keys, so `msg.undo` reverses them. Every refusal is a fixed text, and the reply carries only a count.
+// The `act` frame of the bridge: a program outside Thunderbird asks to archive, trash or move messages, and a person answers y or n in the Thunderbird window first. With `bridge_confirm_actions` off, a request runs without that answer and leaves a notice, unless a message has no Message-ID or a move targets a folder of another account. The moves run through the same handlers as the keys, so `msg.undo` reverses them. Every refusal is a fixed text, and the reply carries only a count.
 
 import { ignore_refusal, refused_as, warn_and_go } from "../../shared/swallow.ts";
 import type { ConfirmAction } from "../../shared/protocol.ts";
@@ -86,9 +86,12 @@ function check_fields(request: Record<string, unknown>): CheckedAct | undefined 
 
 const allows = (settings: ActSettings, act: CheckedAct): boolean => settings.bridge && settings.bridge_allow_actions && (act.action !== "move" || settings.bridge_share_folders);
 
-// These ask even with `bridge_confirm_actions` off: undo finds a message again by its Message-ID, and a move to another account takes the mail out of the mailbox it was in. An account that cannot be read counts as another one.
+// Thunderbird gives a message with no Message-ID header an `md5:` id hashed from the headers it parsed. An IMAP copy can hash differently, and then undo cannot find it.
+const lacks_message_id = (header: ActHeader): boolean => !header.headerMessageId || header.headerMessageId.startsWith("md5:");
+
+// These ask even with `bridge_confirm_actions` off: undo finds a message again by its Message-ID, and a move to another account takes the mail out of the mailbox it was in. An account that cannot be read counts as another one. An archive is not checked: Thunderbird picks its folder from the identity, and that can be in another account.
 const needs_a_person = (action: ConfirmAction, headers: ActHeader[], folder: ActFolder | undefined): boolean =>
-    headers.some((header) => !header.headerMessageId || (action === "move" && (header.folder?.accountId === undefined || header.folder.accountId !== folder?.accountId)));
+    headers.some((header) => lacks_message_id(header) || (action === "move" && (header.folder?.accountId === undefined || header.folder.accountId !== folder?.accountId)));
 
 export function create_bridge_acts(deps: BridgeActsDeps) {
     const { api } = deps;
@@ -191,9 +194,7 @@ export function create_bridge_acts(deps: BridgeActsDeps) {
         const trash_of = checked.action === "trash" ? await trash_folders(found) : new Map<string, string>();
         if (trash_of === undefined) return ACT_REFUSALS.no_such_folder;
 
-        // Only a stored `false` skips the prompt, so a value that cannot be read asks.
-        const asks = settings.bridge_confirm_actions !== false || needs_a_person(checked.action, found, folder);
-        if (asks) {
+        const ask = async (): Promise<Reply | undefined> => {
             if (!(await deps.main_window_in_front())) return ACT_REFUSALS.not_in_front;
             const answer = await deps.request_confirm({
                 action: checked.action,
@@ -201,14 +202,27 @@ export function create_bridge_acts(deps: BridgeActsDeps) {
                 items: found.map((header) => ({ subject: header.subject ?? "", from: header.author ?? "" })),
                 ...(folder !== undefined && { target_folder_name: await folder_with_account(folder) }),
             });
-            if (answer !== "yes") return CONFIRM_REFUSALS[answer];
-        }
+            return answer === "yes" ? undefined : CONFIRM_REFUSALS[answer];
+        };
 
-        // Time has passed, up to 30 s under a prompt. A setting turned off meanwhile stops the act, and a message moved meanwhile is left out.
-        if (!allows(await deps.read_settings(), checked)) return ACT_REFUSALS.off;
-        if (folder !== undefined && (await target_folder(folder.id)) === undefined) return ACT_REFUSALS.no_such_folder;
-        // A message that left its folder by another hand meanwhile counts toward the total but not as moved.
-        const still_there = (await Promise.all(found.map((header) => header_of(header.id)))).filter((header, index): header is ActHeader => header !== undefined && header.folder?.id === found[index]!.folder?.id);
+        // Only a stored `false` skips the prompt, so a value that cannot be read asks.
+        let asks = settings.bridge_confirm_actions !== false || needs_a_person(checked.action, found, folder);
+        let still_there: ActHeader[];
+        for (;;) {
+            if (asks) {
+                const refusal = await ask();
+                if (refusal !== undefined) return refusal;
+            }
+            // Time has passed, up to 30 s under a prompt. A setting turned off meanwhile stops the act, and a message moved meanwhile is left out.
+            if (folder !== undefined && (await target_folder(folder.id)) === undefined) return ACT_REFUSALS.no_such_folder;
+            // A message that left its folder by another hand meanwhile counts toward the total but not as moved.
+            still_there = (await Promise.all(found.map((header) => header_of(header.id)))).filter((header, index): header is ActHeader => header !== undefined && header.folder?.id === found[index]!.folder?.id);
+            // Read after the lookups, so the prompt turned on during them still asks.
+            const latest = await deps.read_settings();
+            if (!allows(latest, checked)) return ACT_REFUSALS.off;
+            if (asks || latest.bridge_confirm_actions === false) break;
+            asks = true;
+        }
         const total = checked.ids.length;
         const recorded = still_there.length === 0 ? [] : await move_and_record(checked, still_there, trash_of, folder?.id);
         const moved = still_there.length === 0 ? [] : await moved_of(still_there);
