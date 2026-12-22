@@ -9,7 +9,7 @@ import type { FullPart, Reply } from "./reads.ts";
 const MIB = 1024 * 1024;
 /** The largest file that leaves, in decoded bytes. */
 export const MAX_ATTACHMENT_FILE_BYTES = 25 * MIB;
-// Shorter than the host's wait of 40 s, so the caller hears why and a read that hangs frees its slot.
+// Shorter than the host's wait of 40 s, so the caller hears why.
 export const READ_DEADLINE_MS = 35_000;
 const MAX_PART_CHARS = 512;
 
@@ -72,10 +72,11 @@ const ENCODE_SLICE_BYTES = 768 * 1024;
 const BYTES_PER_CALL = 8 * 1024;
 
 /** Encodes slice by slice and waits between slices, so the background page keeps answering keys during a large file. */
-export async function base64_of(file: Blob): Promise<string> {
+export async function base64_of(file: Blob, signal?: AbortSignal): Promise<string> {
     const encoded: string[] = [];
     for (let start = 0; start < file.size; start += ENCODE_SLICE_BYTES) {
         const bytes = new Uint8Array(await file.slice(start, start + ENCODE_SLICE_BYTES).arrayBuffer());
+        signal?.throwIfAborted();
         let binary = "";
         for (let at = 0; at < bytes.length; at += BYTES_PER_CALL) binary += String.fromCharCode(...bytes.subarray(at, at + BYTES_PER_CALL));
         encoded.push(btoa(binary));
@@ -88,15 +89,17 @@ export function create_attachment_file(deps: AttachmentFileDeps) {
     let reading = false;
 
     /** The attachment the request names, or why its content must not leave. */
-    async function find_listed({ id, part, ref }: AttachmentRequest): Promise<{ attachment: FileAttachment } | { refusal: Reply }> {
+    async function find_listed({ id, part, ref }: AttachmentRequest, signal: AbortSignal): Promise<{ attachment: FileAttachment } | { refusal: Reply }> {
         let header: Awaited<ReturnType<AttachmentFileApi["messages"]["get"]>>;
         let listed: FileAttachment[];
         try {
             header = await api.messages.get(id);
+            signal.throwIfAborted();
             // Thunderbird gives such a message a placeholder body, and no attachment in it can be read.
             if (header.headersOnly) return { refusal: refuse(ATTACHMENT_REFUSALS.headers_only) };
             // Before `listAttachments` and `getAttachmentFile`, which both decrypt.
             if (is_encrypted(await api.messages.getFull(id, { decrypt: false }))) return { refusal: ENCRYPTED };
+            signal.throwIfAborted();
             listed = await api.messages.listAttachments(id);
         } catch {
             return { refusal: NO_SUCH_MESSAGE };
@@ -117,35 +120,47 @@ export function create_attachment_file(deps: AttachmentFileDeps) {
      */
     const decrypts_to_plain_text = async (id: number): Promise<boolean> => (await api.messages.getFull(id, { decrypt: true })).decryptionStatus !== "none";
 
-    async function read_file(request: AttachmentRequest): Promise<Reply> {
-        const found = await find_listed(request);
+    /** After the deadline aborts the signal, the next step ends the read, and nobody sees how. */
+    async function read_file(request: AttachmentRequest, signal: AbortSignal): Promise<Reply> {
+        const found = await find_listed(request, signal);
+        signal.throwIfAborted();
         if ("refusal" in found) return found.refusal;
         const { attachment } = found;
         if ((attachment.size ?? 0) > MAX_ATTACHMENT_FILE_BYTES) return refuse(ATTACHMENT_REFUSALS.too_large);
         let file: Blob;
         try {
             if (await decrypts_to_plain_text(request.id)) return ENCRYPTED;
+            signal.throwIfAborted();
             file = await api.messages.getAttachmentFile(request.id, request.part);
         } catch {
             return refuse(ATTACHMENT_REFUSALS.unreadable);
         }
+        signal.throwIfAborted();
         // The id can come to name another message during the read, so the content counts only when the same attachment is still there.
-        if ("refusal" in (await find_listed(request))) return refuse(ATTACHMENT_REFUSALS.changed);
+        if ("refusal" in (await find_listed(request, signal))) return refuse(ATTACHMENT_REFUSALS.changed);
+        signal.throwIfAborted();
         // The listed size of a text attachment counts characters, not bytes.
         if (file.size > MAX_ATTACHMENT_FILE_BYTES) return refuse(ATTACHMENT_REFUSALS.too_large);
-        return { ok: true, name: clean_name(attachment.name), size: file.size, content_type: clean_line(attachment.contentType), data: await base64_of(file) };
+        return { ok: true, name: clean_name(attachment.name), size: file.size, content_type: clean_line(attachment.contentType), data: await base64_of(file, signal) };
     }
 
-    /** One read at a time, since each holds the whole message and file in memory. A second caller is refused at once and does not wait. */
+    /**
+     * One read at a time, since each holds the whole message and file in memory. A second caller is refused at once and does not wait.
+     * The deadline is the exception. It frees the slot so a stalled server cannot block every later read, but no call stops a fetch that Thunderbird has begun, so a new read can run beside that one fetch. The old read ends when the fetch does.
+     */
     async function read(request: AttachmentRequest): Promise<Reply> {
         if (reading) return refuse(ATTACHMENT_REFUSALS.busy);
         reading = true;
         let timer: unknown;
+        const abandoned = new AbortController();
         const deadline = new Promise<Reply>((resolve) => {
-            timer = timers.set(() => resolve(refuse(ATTACHMENT_REFUSALS.timed_out)), READ_DEADLINE_MS);
+            timer = timers.set(() => {
+                resolve(refuse(ATTACHMENT_REFUSALS.timed_out));
+                abandoned.abort();
+            }, READ_DEADLINE_MS);
         });
         try {
-            return await Promise.race([read_file(request), deadline]);
+            return await Promise.race([read_file(request, abandoned.signal), deadline]);
         } finally {
             timers.clear(timer);
             reading = false;
