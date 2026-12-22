@@ -385,7 +385,7 @@ test("msg.tag is gated through a quoted first word too, and save_attachments tak
 });
 
 // The route runs the real handler, so "nothing saved" means no download started.
-function save_under_test(options: { full?: Record<number, { closed?: FullPart; opened?: FullPart }>; settings?: Partial<BridgeRunSettings>; unreadable?: number } = {}) {
+function save_under_test(options: { full?: Record<number, { closed?: FullPart; opened?: FullPart }>; settings?: Partial<BridgeRunSettings>; unreadable?: number; during_check?: () => void } = {}) {
     const selection = [1, 2, 3];
     const attachments = Object.fromEntries(selection.map((id) => [id, [{ name: `file${id}.pdf`, partName: "1.2" }]]));
     const { api, calls } = fake_api({ attachments, messages: selection.map((id) => ({ id, subject: `Subject ${id}` })) });
@@ -393,6 +393,7 @@ function save_under_test(options: { full?: Record<number, { closed?: FullPart; o
     const checks: string[] = [];
     const get_full = async (id: number, { decrypt }: { decrypt: boolean }): Promise<FullPart> => {
         checks.push(`${id} ${decrypt}`);
+        options.during_check?.();
         if (id === options.unreadable) throw new Error("gone");
         return options.full?.[id]?.[decrypt ? "opened" : "closed"] ?? { decryptionStatus: "none" };
     };
@@ -410,6 +411,15 @@ test("save_attachments is refused unless both attachment sharing settings are on
             assert.deepEqual(await run(text), { ok: false, message: "attachment file sharing is off, set bridge_share_attachments and bridge_share_attachment_files to true" }, name);
         }
         assert.deepEqual([calls, checks], [[], []]);
+    }
+});
+
+test("a sharing setting turned off during the encryption checks saves nothing", async () => {
+    for (const name of ["bridge_share_attachments", "bridge_share_attachment_files"] as const) {
+        const settings = { ...SHARE_FILES };
+        const { run, calls } = save_under_test({ settings, during_check: () => void (settings[name] = false) });
+        assert.deepEqual(await run("msg.save_attachments"), { ok: false, message: "attachment file sharing is off, set bridge_share_attachments and bridge_share_attachment_files to true" }, name);
+        assert.deepEqual(calls, []);
     }
 });
 
