@@ -306,7 +306,7 @@ One setting lets a script download a document that a message links to. It is off
 
 | Setting | What it allows |
 | --- | --- |
-| `bridge_allow_link_downloads` | The `desertfox` command line downloads one linked document at a time from the server the sender chose, and saves it. DesertBird only hands over the address and contacts nobody. The request can tell the sender that you opened the message, when, and from which IP address. Nobody is asked first. Only an https link to a document that the message still holds can be named, never an address of the script's own |
+| `bridge_allow_link_downloads` | The `desertfox` command line downloads one linked document at a time from the server the sender chose, and saves it. DesertBird only hands over the address and contacts nobody. The request can tell the sender that you opened the message, when, and from which IP address. Nobody is asked first. Only an https link to a document that the message still holds can be named, never an address of the script's own. It needs a DesertFox host and command line that have `mail download`. Version 1.0.2 does not have it, so install a newer one that does |
 
 Two settings let a script write, each off by default and inert while `bridge` is off:
 
