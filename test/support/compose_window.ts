@@ -120,8 +120,8 @@ export function compose_window(id: number, body_html?: string) {
         // Leaving the body fires `blur` and no `focusout`.
         if (left === fields.body && body) body.window.dispatchEvent(new body.window.Event("blur"));
         else fire("blur");
-        // Thunderbird updates its commands inside the focus call, and timers that are due go off in it.
-        run_timers();
+        // Thunderbird updates its commands inside the focus call, and timers that are due can go off in it. They can also come after a whole run.
+        if (window.runs_timers_in_focus) run_timers();
     };
     const fonts: unknown[] = [];
     const bar_children: { id: string; textContent: string; style: { cssText: string }; remove(): void }[] = [];
@@ -150,6 +150,7 @@ export function compose_window(id: number, body_html?: string) {
         removeEventListener: (type: string, listener: (event: { type: string }) => void) => void events.get(type)?.delete(listener),
         id,
         stops_at_splitter: false,
+        runs_timers_in_focus: true,
         FontFace: class {},
         matchMedia: () => ({ matches: scheme.dark }),
         windowRoot: { addEventListener: (_type: string, listener: Listener) => void listeners.add(listener), removeEventListener: (_type: string, listener: Listener) => void listeners.delete(listener) },

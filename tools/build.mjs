@@ -68,7 +68,7 @@ const FIELDVIM_BLOCK_MAX_BYTES = 11776;
 const FIELDVIM_BLOCK_CEILING_BYTES = 17408;
 
 // `experiment/fieldvim_macro.sys.mjs`, the macros of that module, which loads it on the first `q` or `@`. See docs/design.md, "Field vim macro bundle".
-const FIELDVIM_MACRO_MAX_BYTES = 20480;
+const FIELDVIM_MACRO_MAX_BYTES = 20992;
 const FIELDVIM_MACRO_CEILING_BYTES = 22528;
 
 // `experiment/menukeys.js`, the keys that move an open native menu, hooked into every window at startup. See docs/design.md, "Menu keys bundle".
