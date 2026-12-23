@@ -32,8 +32,8 @@ interface BodyShell {
     allowImages: boolean;
 }
 
-/** The box of a body. `editor_` is the HTML editor, or undefined in a plain-text compose window, whose editor would take pasted elements although the message cannot hold them. `shell_` is the docShell of the body. `range_` is the one range of the box, moved to each place that is looked at: the editor updates every live range for every node it removes, so a range for each of thousands of rows makes their delete take seconds. `element_` is the editor element of the compose window. */
-export type BodyBox = RichBox & { exec: Exec; readonly editor_: BodyEditor | undefined; readonly shell_: BodyShell; readonly range_: Range; readonly element_: Element };
+/** The box of a body. `editor_` is the HTML editor, or undefined in a plain-text compose window, whose editor would take pasted elements although the message cannot hold them. `shell_` is the docShell of the body. `range_` is the one range of the box, moved to each place that is looked at: the editor updates every live range for every node it removes, so a range for each of thousands of rows makes their delete take seconds. `element_` is the editor element of the compose window. `rich_` keeps a macro's undo from putting text back into the box, which would lose the formats around it; `writable_` cannot say so, because the header inputs have it too. */
+export type BodyBox = RichBox & { exec: Exec; readonly rich_: true; readonly editor_: BodyEditor | undefined; readonly shell_: BodyShell; readonly range_: Range; readonly element_: Element };
 
 /** The box over the body `host` of the editor window `win`, which sits in `element_` of the compose window. `focus_editor` gives the editor the focus: the editing commands run on the focused editor only. The text is read again after any mutation, so a text read right after an edit is the editor's own result. */
 export function create_body_box(win: RichWindow, host: HTMLElement, element_: Element, focus_editor: () => void): BodyBox {
@@ -64,6 +64,7 @@ export function create_body_box(win: RichWindow, host: HTMLElement, element_: El
         shell_,
         range_: range,
         element_,
+        rich_: true as const,
         setSelectionRange: (start: number, end: number, direction?: string) => {
             focus_editor();
             rich.setSelectionRange(start, end, direction);

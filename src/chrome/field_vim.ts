@@ -162,9 +162,9 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
         if (!target || entry.watched.has(target)) return;
         const listener = (event: Event) => {
             if (!entry.active) return;
-            if (event.type === "mouseup") entry.session.mouse_up();
-            else if (event.type === "input") entry.session.count_input(event);
-            else entry.session.focus_left();
+            if (event.type === "mouseup") entry.session.mouse_up_();
+            else if (event.type === "input") entry.session.count_input_(event);
+            else entry.session.focus_left_();
         };
         entry.watched.set(target, listener);
         for (const type of EVENTS) target.addEventListener(type, listener, true);
@@ -174,26 +174,26 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
         const field = () => window.document.activeElement;
         const entry: Entry = { session: undefined as never, phase: "normal", part: undefined, reading: null, held: [], quote: null, active: true, field: null, seen: undefined, block: undefined, watched: new Map() };
         entry.session = create_session<Element>({
-            focused: field,
-            as_box: (element) => adapt(window, element)?.box,
-            is_secret: () => false,
-            show_toast: (message) => show_toast(window, message),
+            focused_: field,
+            as_box_: (element) => adapt(window, element)?.box,
+            is_secret_: () => false,
+            show_toast_: (message) => show_toast(window, message),
             // The editor lands some edits its own way (a reply quote splits, two blocks join): its text stands, and the register, the dot and the undo group go on from it.
-            accept_changed: true,
-            payloads,
+            accept_changed_: true,
+            payloads_: payloads,
             // `insert` is the typing of the field itself. `normal` is the session ending vim, as when the focus has left every box it covers.
-            set_mode: (mode) => {
+            set_mode_: (mode) => {
                 if (!entry.active) return;
                 if (mode === "normal") return (end(entry), host.set_label(window, "normal"));
                 entry.phase = "insert";
                 host.set_label(window, label_of(entry));
             },
-            set_part: (part) => {
+            set_part_: (part) => {
                 entry.part = part;
                 if (entry.active) host.set_label(window, label_of(entry));
             },
             block: () => entry.block,
-            load_block: () => {
+            load_block_: () => {
                 try {
                     entry.block ??= ChromeUtils.importESModule(new URL("fieldvim_block.sys.mjs", import.meta.url).href).create_field_block(() => adapt(window, field()), () => { const { state, ends } = entry.session.save(); return state.mode === "normal" ? undefined : ends.caret; });
                     return undefined;
@@ -203,10 +203,10 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
                 }
             },
             indent: () => ({ width: 2, expand: true }),
-            hold_keys: (until) => hold(window, entry, until),
-            drop_held: () => {},
+            hold_keys_: (until) => hold(window, entry, until),
+            drop_held_: () => {},
             // The clipboard is read in the callback, after the session holds the keys. Only a put asks for it, see `normal_key`.
-            read_register: (name) => Promise.resolve().then(() => {
+            read_register_: (name) => Promise.resolve().then(() => {
                 if (name !== CLIPBOARD_REGISTER) return registers.get(name);
                 const found = adapt(window, field());
                 const say = (message: string) => void (entry.active && show_toast(window, message));
@@ -214,7 +214,7 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
                 if (!register) say("No text on the clipboard");
                 return register;
             }),
-            write_registers: (wrote: readonly RegisterWrite[]) => {
+            write_registers_: (wrote: readonly RegisterWrite[]) => {
                 for (const { name, register } of wrote) {
                     if (STORED_REGISTER.test(name)) registers.set(name, register);
                     if (name !== CLIPBOARD_REGISTER) continue;
@@ -299,7 +299,7 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             const place = found?.box ?? field;
             // The field is recorded only by a key that gets past the returns below: a Shift, End or Ctrl keydown must not use up the move that the next letter has to see.
             const moved = entry.field !== place;
-            if (entry.phase === "insert" && token !== "<Escape>") return (entry.session.caret_key(event as never), "pass");
+            if (entry.phase === "insert" && token !== "<Escape>") return (entry.session.caret_key_(event as never), "pass");
             if (token === null) return "pass";
             // While a put waits, the keys of vim and of the compose keys wait with it, in order. A key of the field or of Thunderbird would overtake them, and it cannot be run later, so it does nothing. The field that the focus moved to keeps its keys.
             const waits = entry.reading && !moved;

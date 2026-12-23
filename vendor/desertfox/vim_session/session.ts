@@ -9,34 +9,43 @@ import { caret_of, land_edit, place_caret, read_box, real_exec, step_left, walk_
 import type { Exec, Landing, TextBox } from "./direct_adapter.ts";
 import type { PayloadPort, PayloadRun } from "./payload.ts";
 
+// `tools/build.mjs` defines it: true for the background, false for the page scripts, whose sessions live in memory.
+declare const __VIM_SESSION_SAVES__: boolean | undefined;
+
 // `Field` is what the host calls its field: an element in a page, the box itself in a host that has only one.
 export type SessionDeps<Field = Element> = {
   // The focused field, looked at again for every key because the page can move the focus or remove the box between two keys.
-  focused: () => Field | null;
+  focused_: () => Field | null;
   // The box the mode can work on, still in the page: a textarea or an input of a type with a caret API, or the box with a virtual caret of an input with none. The same box for each call on one field.
-  as_box: (field: Field | null) => TextBox | undefined;
-  is_secret: (box: TextBox) => boolean;
-  show_toast: (message: string) => void;
-  set_mode: (mode: "insert" | "normal") => void;
+  as_box_: (field: Field | null) => TextBox | undefined;
+  is_secret_: (box: TextBox) => boolean;
+  show_toast_: (message: string) => void;
+  set_mode_: (mode: "insert" | "normal") => void;
   // The visual or replace part of the session, for the badge and the status bar.
-  set_part: (part: "vim_visual" | "vim_visual_line" | "vim_visual_block" | "vim_replace" | undefined) => void;
+  set_part_: (part: "vim_visual" | "vim_visual_line" | "vim_visual_block" | "vim_replace" | undefined) => void;
   // The block operations for the focused box, once the `vim_block` bundle is in. None until the bundle is loaded. The session calls `clear_` on almost every key (each state change outside block mode), so it must be cheap, safe to repeat and must not throw.
   block: () => BlockOps | undefined;
   // The columns and the blank kind of `<` and `>`, from the settings now in force.
   indent: () => Indent;
   // Loads the `vim_block` bundle, which the first block key needs. Undefined once it is in.
-  load_block: () => Promise<Outcome> | undefined;
+  load_block_: () => Promise<Outcome> | undefined;
   // Keys typed while a register is read wait for the answer, so they cannot overtake the command.
-  hold_keys: (until: Promise<unknown>) => void;
+  hold_keys_: (until: Promise<unknown>) => void;
   // Drops the keys held so far, for a load that failed: they were meant for a mode that did not start.
-  drop_held: () => void;
-  read_register: (name: string) => Promise<Register | undefined>;
-  write_registers: (wrote: readonly RegisterWrite[]) => void;
+  drop_held_: () => void;
+  read_register_: (name: string) => Promise<Register | undefined>;
+  write_registers_: (wrote: readonly RegisterWrite[]) => void;
   exec?: Exec;
   // For a host whose editor can land an edit in its own way, such as a mail editor that splits a quote. Where its result differs in blanks and line breaks only, it stands: the session reads the text and the caret from the box and the command goes on as if the edit had landed as asked. Any other difference is undone and refused. Without the option each changed edit is a refusal and stays. An edit that changed nothing is a refusal either way.
-  accept_changed?: boolean;
+  accept_changed_?: boolean;
   // For a host that keeps more than text in a register: `payload_port` of `payload.ts` over its two hooks. Without it a register holds text only.
-  payloads?: PayloadPort;
+  payloads_?: PayloadPort;
+  // For a host that records macros (`vim_macro.ts`): each key the engine read, before its edit lands, with the state before and after it.
+  key_read_?: (key: string, before: VimState, result: VimResult, secret: boolean) => void;
+  // For the same host: a visual mode is about to work on a mouse selection. `mode` is the one the session was in.
+  mouse_took_?: (mode: VimState["mode"]) => void;
+  // For the same host: the groups that a replay left for the focused box, while it shows `text` (`vim_replay_undo.ts`). Asked when the session has none that fit.
+  kept_groups_?: (text: string | undefined) => KeptGroups | undefined;
 };
 
 const DONE: Outcome = { ok: true };
@@ -50,21 +59,25 @@ const PAGE_KEYS = /^<(?:S-)?(?:Tab|F\d+)>$/;
 const ENGINE_CHORDS = /^<C-[rv[]>$/;
 
 // The insert a command began: where it started and how long the text was, so the text typed in it is what grew between them. `before` is the text at the command's key, the start of its undo group, and a password keeps none.
-// `moved` is set by a caret key, a selection shortcut or a click during the insert, which split its typing into several steps of the page's undo, as in Vim. `inputs` counts the page's input events in it: ProseMirror starts an undo entry after each pause of over 500 ms, so each can be one.
-type Insert = { box: TextBox; start: number; length: number; count: number; line: boolean; secret: boolean; fill: BlockFill | undefined; before: string | undefined; moved?: boolean; inputs: number };
+// `moved` is set by a caret key, a selection shortcut or a click during the insert, which split its typing into several steps of the page's undo, as in Vim. `inputs` counts the page's input events in it: ProseMirror starts an undo entry after each pause of over 500 ms, so each can be one. `goal_` belongs to the replay of a macro (`vim_insert_replay.ts`).
+type Insert = { box: TextBox; start: number; length: number; count: number; line: boolean; secret: boolean; fill: BlockFill | undefined; before: string | undefined; moved?: boolean; inputs: number; goal_?: number | undefined };
 // How many of the cuts an edit landed may have made no undo step of their own, which the bound of the steps a walk skips leaves out.
 const SURE_MARGIN = 9;
 // One undo group: a count of the page's undo steps (a Replace run, or any edit in a password), or the text before and after the group's edits, which `u` and `<C-r>` walk to however many steps the page took for them.
 // `cap` bounds the steps of a walk: it is sized from the edits the group landed, not from the box, so a long text costs no long walk.
 // `sure` is the steps of the walk after the first that surely belong to the group, so a walk reads no text for them.
 // `idle` marks the put of a payload, where a step in the middle can leave the text as it is, so the walk goes on over such a step. One that put the same text back, such as a link over its plain word, is a count of one step.
-type Group = number | { before: string; after: string; cap: number; sure?: number; idle?: boolean };
+type StepGroup = number | { before: string; after: string; cap: number; sure?: number; idle?: boolean; walk_?: undefined };
+// The group of a macro replay walks by itself, with the answer of `walk_group`. `from` is the list it is the last of. Only a page has one, so no stored session holds it.
+export type WalkGroup = { walk_: (target: TextBox, kind: "undo" | "redo", exec: Exec, land: (target: TextBox, edit: Edit) => Landing, from: Group[]) => Group | string | undefined };
+export type Group = StepGroup | WalkGroup;
+export type KeptGroups = { undo_: Group[]; redo_: Group[] };
 // The text typed in the last insert of the session, which `.` types again. It belongs to a password only while the session lasts.
 type Typed = { text: string; secret: boolean };
 type Failed = Extract<Landing, { ok: false }>;
 
 // What `save` gives a host that keeps nothing in memory between keys, for the next `create_session`. It leaves out the box, which the insert and the counted text refer to by identity, and the registers, which the store holds. Every part is plain data.
-export type SavedSession = { state: VimState; ends: typeof ENDS; insert: (Omit<Insert, "box"> & { box?: undefined }) | undefined; typed: Typed | undefined; groups: Group[]; redo_groups: Group[]; run_open: boolean; counted: string | undefined; mouse_selected: boolean; drawn: string | undefined };
+export type SavedSession = { state: VimState; ends: typeof ENDS; insert: (Omit<Insert, "box"> & { box?: undefined }) | undefined; typed: Typed | undefined; groups: StepGroup[]; redo_groups: StepGroup[]; run_open: boolean; counted: string | undefined; mouse_selected: boolean; drawn: string | undefined };
 
 const ENDS = { anchor: 0, caret: 0 };
 
@@ -75,8 +88,11 @@ const repeated = (text: string, line: boolean, times: number): string => ((line 
 let last_failure = "";
 
 export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?: SavedSession) {
+  // False leaves `save` and `saved` out of the script. With no define (the unit tests, another host's build) both are there.
+  // It stays the first statement, because esbuild folds a constant into its uses only there.
+  const can_save = typeof __VIM_SESSION_SAVES__ === "undefined" || __VIM_SESSION_SAVES__;
   const page_exec = deps.exec ?? real_exec;
-  const focused_box = (): TextBox | undefined => deps.as_box(deps.focused());
+  const focused_box = (): TextBox | undefined => deps.as_box_(deps.focused_());
   // The page's undo entries the edits of the current command can make, counted high: a rich box lands a text one command per row, or a line, a line break and a guard for each line.
   let landed = 0;
   // The undo steps of the last edit that the page surely took, so far as its cuts show: a walk skips them without reading the text. The margin covers an editor that merges the first step into typing before it (ProseMirror does within 500 ms) and a cut that took no step.
@@ -99,11 +115,11 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
   };
   const land = (target: TextBox, edit: Edit): Landing => {
     const before = target.value;
-    const landing = land_edit(target, edit, exec, deps.accept_changed);
+    const landing = land_edit(target, edit, exec, deps.accept_changed_);
     if (target.value !== before) refused_at.delete(target);
     // A refused edit leaves nothing behind where the editor can change what was asked or land it in steps. A rich box has `writable_`.
     const after = target.value;
-    if (!landing.ok && (deps.accept_changed || target.writable_)) {
+    if (!landing.ok && (deps.accept_changed_ || target.writable_)) {
       // An edit that moved the focus must not send the walk into the field it moved to.
       walking = target;
       const steps = walk_history(target, "undo", before, exec, landed + 9, false, true);
@@ -117,7 +133,7 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
   // `text` as the box can take it. The user hears when a part of it stays out.
   const writable = (target: TextBox) => (text: string, in_block?: boolean): string => {
     const kept = target.writable_?.(text, in_block) ?? text;
-    if (kept !== text) deps.show_toast("An embedded item was left out");
+    if (kept !== text) deps.show_toast_("An embedded item was left out");
     return kept;
   };
   let state: VimState = initial_state();
@@ -125,6 +141,7 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
   // The selection of visual mode: the engine keeps the ends, the box only draws them.
   let ends = ENDS;
   let insert: Insert | undefined;
+  let insert_field: Field | null;
   let typed: Typed | undefined;
   // The mouse just made a selection in the box. Only such a selection starts visual mode: a page undo, a refused edit, a focus by Tab or a page's `select()` leave one too, and none of those is the user's choice.
   let mouse_selected = false;
@@ -140,7 +157,7 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
   // The box and its text after the last edit or undo the session counted. A text that differs was changed by something else (a paste, the page's own undo, a script), and the groups no longer fit it. A password box keeps no text here, so it keeps no groups.
   let counted_box: TextBox | undefined;
   let counted_value: string | undefined;
-  if (saved) {
+  if (can_save && saved) {
     let rest: Omit<Insert, "box"> | undefined;
     ({ state, ends, insert: rest, typed, groups, redo_groups, run_open, counted: counted_value, mouse_selected, drawn } = saved);
     // The saved state is the host's one box, so the next key finds it again and keeps what it holds.
@@ -155,7 +172,7 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
     state = next;
     // A key that ends block mode clears the drawing here, before its edit lands. A put of a payload register lands earlier, but no block key starts one. An edit made without a vim key (a native undo, a paste, a script) or a focus move clears nothing: the host handles those.
     if (next.mode !== "visual_block") deps.block()?.clear_();
-    deps.set_part(next.mode === "normal" ? undefined : `vim_${next.mode}`);
+    deps.set_part_(next.mode === "normal" ? undefined : `vim_${next.mode}`);
   };
 
   // The groups only describe the edits this session made. Text typed or changed some other way leaves them out of step.
@@ -173,7 +190,14 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
 
   // Drops the groups when `text`, the box's text before the step at hand, is not the one the session left there.
   const check_history = (target: TextBox, text: string | undefined): void => {
-    if (target !== counted_box || text !== counted_value) lose_history();
+    if (target === counted_box && text === counted_value) return;
+    lose_history();
+    const kept = deps.kept_groups_?.(text);
+    if (!kept) return;
+    ({ undo_: groups, redo_: redo_groups } = kept);
+    // They are handed out once, and the undo of a macro asks here again before its first step.
+    counted_box = target;
+    counted_value = text;
   };
 
   // Nothing typed in a password outlives the session, and no insert is left half-counted.
@@ -190,7 +214,7 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
   const leave = (mode: "insert" | "normal"): void => {
     forget();
     put(fresh());
-    deps.set_mode(mode);
+    deps.set_mode_(mode);
   };
 
   // The box of this key. A key that finds none ends the mode. Another box than the last key's starts over, so a half-typed command of one box never acts on the next.
@@ -232,8 +256,9 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
   // The page's undo or redo up to the group's text at the other end. An editor can merge the group's first edit into the typing before it (ProseMirror does within 500 ms), and then no step lands on that text. The walk then goes back as many steps as it took and takes one step of the page's history instead, so it never leaves older text undone past that step.
   // That step can take an older group's edit with it, so the groups no longer fit the page's history and are dropped.
   // Answers the group the walk took, the text it could not get back to, 0 for a step that changed no text, or undefined when the page took no step.
-  function walk_group(target: TextBox, kind: "undo" | "redo", group: Group): Group | string | undefined {
+  function walk_group(target: TextBox, kind: "undo" | "redo", group: Group, from: Group[]): Group | string | undefined {
     if (typeof group === "number") return walk_history(target, kind, group, exec) || undefined;
+    if (group.walk_) return group.walk_(target, kind, exec, land, from);
     const [goal, start] = kind === "undo" ? [group.before, group.after] : [group.after, group.before];
     // A missing or bad count from a stored record is 0. The box takes the count back when the page's own history takes a step.
     target.sure_steps_ = Number.isSafeInteger(group.sure) ? Math.max(0, Math.min(group.sure!, group.cap)) : 0;
@@ -267,7 +292,7 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
       const wanted = from.at(-1) ?? 1;
       const was = target.value;
       walking = target;
-      took = walk_group(target, kind, wanted);
+      took = walk_group(target, kind, wanted, from);
       walking = undefined;
       if (strayed || typeof took === "string") {
         lose_history();
@@ -391,7 +416,7 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
     }
     if (result.chain_end) run_open = false;
     payload?.keep_(result);
-    deps.write_registers(result.wrote);
+    deps.write_registers_(result.wrote);
     try {
       // A single-line box drops the line breaks of an edit, so the caret the engine computed moves left by the breaks before it.
       if (edit && !changed && target.localName === "input") caret -= edit.insert.slice(0, Math.max(0, caret - edit.start)).match(/[\r\n]/g)?.length ?? 0;
@@ -413,7 +438,9 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
       // The group stays open until the insert ends, so the typed text and the block copy join it.
       typed = undefined;
       insert = { box: target, start: caret_of(target), length: target.value.length, count: result.insert.count, line: opens_line(), secret, fill: result.insert.fill, before: secret ? undefined : before, inputs: 0 };
-      deps.set_mode("insert");
+      // Compared by the field, because asking for a box ends the undo entry of the typing in one with a virtual caret.
+      insert_field = deps.focused_();
+      deps.set_mode_("insert");
     } else if (!in_run) record(target, before, secret, !!payload?.landing_);
     return refused ? refuse(refused, target, result, before_key, replay) : DONE;
   }
@@ -441,6 +468,7 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
     const mouse_took = mouse_selected && (from_normal || state.mode.startsWith("visual")) && has_selection(target);
     const backward = target.selectionDirection === "backward";
     if (mouse_took) {
+      deps.mouse_took_?.(state.mode);
       const [first, last] = [target.selectionStart!, target.selectionEnd! - 1];
       ends = backward ? { anchor: last, caret: first } : { anchor: first, caret: last };
       // The motion goal belongs to the text the mouse just left.
@@ -453,17 +481,18 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
       return DONE;
     }
     // Read once: a page that moves the focus mid-edit must not let the checks of one key disagree.
-    const secret = deps.is_secret(target);
+    const secret = deps.is_secret_(target);
     const view = { ...read_box(target, secret), block: deps.block(), indent: deps.indent(), writable_: writable(target), ...(state.mode === "normal" || state.mode === "replace" ? {} : ends) };
     const replay = token === "." && state.mode === "normal" && !state.parse.wait && !state.parse.operator;
     // The engine starts a new run when the box is not as it left it, and the new run is a group of its own.
     if (state.replace && (view.caret !== state.replace.at || view.text !== state.replace.text)) run_open = false;
     const before_key = state;
-    const payload = deps.payloads?.(deps, target, state, token, view);
+    const payload = deps.payloads_?.(deps, target, state, token, view);
     if (payload?.steps_ && !payload.landing_?.ok) bar_redo(target);
     const result = payload?.result_ ?? vim_key(state, token, view);
     put(result.state);
     ends = { anchor: result.anchor, caret: result.caret };
+    deps.key_read_?.(token, before_key, result, secret);
     return result.request ? walk(target, result, secret) : apply(target, result, view, replay, before_key, secret, payload);
   }
 
@@ -486,7 +515,7 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
     const target = focused_box();
     return loading.then((outcome) => {
       const stopped = !outcome.ok ? outcome : moved(asked, target) && NO_BOX;
-      if (stopped) deps.drop_held();
+      if (stopped) deps.drop_held_();
       return stopped || go_on();
     });
   }
@@ -494,30 +523,40 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
   // Feeds the keys, after the register they read is fetched from the store. A block register needs the `vim_block` bundle to go in as a block, so it loads first, with the keys held as for `<C-v>`.
   function read_then(tokens: readonly string[], reads: string | undefined, puts: boolean): Outcome | Promise<Outcome> {
     const target = focused_box();
-    if (!target || reads === undefined || reads === "_" || deps.is_secret(target)) return feed_all(tokens);
+    if (!target || reads === undefined || reads === "_" || deps.is_secret_(target)) return feed_all(tokens);
     const asked = epoch;
-    const answered = deps.read_register(reads).then((stored) => {
+    const answered = deps.read_register_(reads).then((stored) => {
       if (moved(asked, target)) return NO_BOX;
       set_register(reads, stored);
-      const loading = stored?.block === undefined || !puts ? undefined : deps.load_block();
+      const loading = stored?.block === undefined || !puts ? undefined : deps.load_block_();
       return loading ? after_load(loading, () => feed_all(tokens)) : feed_all(tokens);
     });
-    deps.hold_keys(answered);
+    deps.hold_keys_(answered);
     return answered;
   }
 
   // The first block key loads its bundle, and the keys after it wait for it. `<` and `>` in a visual mode need it too, for the rows they shift. A failed load leaves the mode as it was.
   function load_then(tokens: readonly string[], reads: string | undefined, puts: boolean): Outcome | Promise<Outcome> {
     const shifts = state.mode.startsWith("visual") && !state.parse.wait && tokens.some((token) => token === "<" || token === ">");
-    const loading = tokens.includes("<C-v>") || shifts ? deps.load_block() : undefined;
+    const loading = tokens.includes("<C-v>") || shifts ? deps.load_block_() : undefined;
     if (!loading) return read_then(tokens, reads, puts);
     const loaded = after_load(loading, () => read_then(tokens, reads, puts));
-    deps.hold_keys(loaded);
+    deps.hold_keys_(loaded);
     return loaded;
   }
 
-  return {
-    save: (): SavedSession => ({ state: { ...state, registers: {} }, ends, insert: insert && { ...insert, box: undefined }, typed, groups, redo_groups, run_open, counted: counted_value, mouse_selected, drawn }),
+  const session = {
+    // For a macro replay: the state between two keys, and one key fed with the register it reads.
+    peek_: () => state,
+    feed_key_: (key: string, reads: string | undefined, puts: boolean) => load_then([key], reads, puts),
+    // For the undo of a macro replay: the groups that fit the text the box shows, and the end of the replay. The groups the replay made are dropped, and an insert it left open goes on as the user's own.
+    groups_at_: (target: TextBox, text: string | undefined): Group[] => (check_history(target, text), groups),
+    end_replay_: (): void => {
+      lose_history();
+      if (insert) Object.assign(insert, { before: insert.secret ? undefined : insert.box.value, moved: false, inputs: 0 });
+    },
+    // The insert of the session, while its box holds the focus.
+    open_insert_: () => (insert_field === deps.focused_() ? insert : undefined),
     // The mode began or the box changed. The engine starts clean. `back` is the return from an insert: the caret steps left of where the insert ended, but not past the start of its row.
     start: (back?: boolean): void =>
       guard_key(undefined, () => {
@@ -536,7 +575,7 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
           const grown = text && began.count > 1 ? land(box, { start: end, end, insert: repeated(text, began.line, began.count - 1) }) : undefined;
           const copied = grown && !grown.ok ? grown : copy_to_rows(box, began.fill, text.repeat(began.count));
           close_insert(began);
-          if (typeof copied === "object") deps.show_toast(copied.message);
+          if (typeof copied === "object") deps.show_toast_(copied.message);
           else if (copied) return;
         }
         step_left(box);
@@ -549,22 +588,22 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
       if (to !== "insert") drop_typed();
     },
     // The focus left the box. An insert of the session ends there as Escape ends it, so its command stays one group. The text typed in a password goes with it, even from an insert that never came back to the mode.
-    focus_left: (): void => {
+    focus_left_: (): void => {
       if (insert) close_insert(insert);
       drop_typed();
     },
     // A caret key or a selection shortcut (Ctrl+A, Cmd+A) in an insert of the session.
-    caret_key: (event: KeyboardEvent): void => {
+    caret_key_: (event: KeyboardEvent): void => {
       if (insert && (/^(?:Arrow|Home|End|Page)/.test(event.key) || ((event.ctrlKey || event.metaKey) && event.key === "a"))) insert.moved = true;
     },
     // An input event in the page, during an insert of the session: typing, Enter, a paste.
-    count_input: (event?: Event): void => {
+    count_input_: (event?: Event): void => {
       if (!insert) return;
       insert.inputs++;
       if (!(event as InputEvent | undefined)?.inputType?.startsWith("history")) refused_at.delete(insert.box);
     },
     // A mouse button went up. A selection in the box is the user's, and the next key reads it as visual. In an insert, the click moved the caret.
-    mouse_up: (): void =>
+    mouse_up_: (): void =>
       guard_key(undefined, () => {
         if (insert) insert.moved = true;
         const target = focused_box();
@@ -590,14 +629,16 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
       const chord = is_chord(token);
       if (state.blocked && !chord) {
         if (token === "<Escape>") put(fresh());
-        else deps.show_toast("Press Escape first");
+        else deps.show_toast_("Press Escape first");
         return "handled";
       }
       if ((state.parse.typed.length === 0 && state.mode === "normal") || (chord && !ENGINE_CHORDS.test(token) && !(token === "<C-h>" && state.mode === "replace"))) return "pass";
       // Visual mode reads every key itself. A put there reads its register first.
       const reads = state.mode.startsWith("visual") && !state.parse.wait && /^[pP]$/.test(token) ? storage_name(state.parse.register ?? '"') : undefined;
-      void Promise.resolve(load_then([token], reads, reads !== undefined)).then((outcome) => outcome.ok || deps.show_toast(outcome.message));
+      void Promise.resolve(load_then([token], reads, reads !== undefined)).then((outcome) => outcome.ok || deps.show_toast_(outcome.message));
       return "handled";
     },
   };
+  // Typed as always there, because only a build whose hosts never call it leaves it out.
+  return (can_save ? { ...session, save: (): SavedSession => ({ state: { ...state, registers: {} }, ends, insert: insert && { ...insert, box: undefined }, typed, groups: groups as StepGroup[], redo_groups: redo_groups as StepGroup[], run_open, counted: counted_value, mouse_selected, drawn }) } : session) as typeof session & { save: () => SavedSession };
 }

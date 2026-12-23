@@ -30,14 +30,14 @@ const refused = (message: string): Landing => ({ ok: false, why: "refused", mess
 export const payload_port =
   (hooks: PayloadHooks): PayloadPort =>
   (deps, box, state, token, view) => {
-    const has_focus = (): boolean => deps.as_box(deps.focused()) === box;
+    const has_focus = (): boolean => deps.as_box_(deps.focused_()) === box;
     // A hook that throws costs the payload, never the command.
     const ask = <Result>(hook: () => Result): Result | undefined => {
       try {
         return hook();
       } catch (error) {
         console.warn("desertfox: vim payload", error);
-        deps.show_toast(TEXT_ONLY);
+        deps.show_toast_(TEXT_ONLY);
         return undefined;
       }
     };
@@ -74,7 +74,7 @@ export const payload_port =
       const did_put = as_own_edit(() => ask(() => hooks.put!(box, put_!, step)));
       const after = box.value;
       if (did_put && after === expected) return { ok: true };
-      if (did_put && deps.accept_changed && after !== before && with_one_blank(after) === with_one_blank(expected)) return { ok: true, changed_: true };
+      if (did_put && deps.accept_changed_ && after !== before && with_one_blank(after) === with_one_blank(expected)) return { ok: true, changed_: true };
       const exec = deps.exec ?? real_exec;
       const exec_here: Exec = (kind) => has_focus() && exec(kind);
       const steps = walk_history(box, "undo", before, exec_here, steps_ + 9, false);
@@ -86,7 +86,7 @@ export const payload_port =
       }
       if (box.value === before && has_focus()) {
         // The hook knows why it answered no. A put that the box changed on the way is news to the host too.
-        if (did_put) deps.show_toast(TEXT_ONLY);
+        if (did_put) deps.show_toast_(TEXT_ONLY);
         return undefined;
       }
       if (box.value === before) return refused("The focus left the field");
@@ -104,7 +104,7 @@ export const payload_port =
       steps_,
       keep_: ({ took_ }) => {
         if (took_ && captured?.payload !== undefined) took_.register.payload = captured.payload;
-        if (captured?.notice) deps.show_toast(captured.notice);
+        if (captured?.notice) deps.show_toast_(captured.notice);
       },
     };
   };

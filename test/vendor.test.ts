@@ -14,9 +14,17 @@ import { compile_keymap } from "../vendor/desertfox/keys/compiler.ts";
 import { clock_angles } from "../vendor/desertfox/newtab/clock.ts";
 import { digital_parts } from "../vendor/desertfox/newtab/digital_clock.ts";
 import { draw_tile } from "../vendor/desertfox/newtab/tile.ts";
+import { create_insert_press } from "../vendor/desertfox/vim_session/vim_insert_replay.ts";
+import { create_replay_undo } from "../vendor/desertfox/vim_session/vim_replay_undo.ts";
+import type { TextBox } from "../vendor/desertfox/vim_session/direct_adapter.ts";
+import { adapt } from "../src/chrome/field_boxes.ts";
+import { fake_body } from "./support/fake_body.ts";
+import { fake_input } from "./support/compose_window.ts";
 // Nothing else imports the vim code yet, so these put it under tsc.
 import "../vendor/desertfox/vim_session/session.ts";
 import "../vendor/desertfox/vim_session/payload.ts";
+import "../vendor/desertfox/vim_session/vim_macro.ts";
+import "../vendor/desertfox/vim_session/vim_insert_record.ts";
 import "../vendor/desertfox/vim_rich/box.ts";
 import "../vendor/desertfox/vim_rich/text.ts";
 import "../vendor/desertfox/vim_edit/index.ts";
@@ -114,4 +122,43 @@ test("the start page widgets read the time and the card resolves its row type", 
     assert.deepEqual(digital_parts(afternoon, 12), { digits: "01:05", meridiem: "PM" });
     assert.equal(clock_angles(afternoon).minute, 30);
     assert.equal(typeof draw_tile, "function");
+});
+
+test("a macro's insert Enter with Ctrl that the host refuses edits nothing and dispatches no key event", () => {
+    for (const token of ["<C-Enter>", "<CS-Enter>"]) {
+        const input = fake_input("msgSubject", "draft");
+        const dispatched: unknown[] = [];
+        const box = Object.assign(input, { dispatchEvent: (event: unknown) => dispatched.push(event) }) as unknown as TextBox;
+        const edits: string[] = [];
+        const press = create_insert_press({ exec_: (command) => edits.push(command), enter_: (_shift, ctrl) => !ctrl, is_editor_: () => false });
+        assert.equal(press({ box, inputs: 0 }, token), false, token);
+        assert.deepEqual([edits, input.ran, input.value, dispatched], [[], [], "draft", []], token);
+    }
+});
+
+test("only the body box is rich to the undo of a macro, though the header inputs have writable_ too", () => {
+    const body = fake_body("<div>abc</div>");
+    const window = { document: { activeElement: null, execCommand: () => false } };
+    const of = (field: unknown) => adapt(window, field as Element)!.box as TextBox & { rich_?: boolean };
+    const input = of(fake_input("msgSubject"));
+    assert.deepEqual([!!input.writable_, input.rich_], [true, undefined]);
+    assert.equal(of(body.editor).rich_, true);
+});
+
+// The history below takes no step, as where typing into a header cleared it.
+test("the undo of a macro puts the text back into a box with no history, unless the box is rich", () => {
+    for (const rich_ of [undefined, true]) {
+        const field = {};
+        const box = { value: "before", writable_: (text: string) => text, rich_, setSelectionRange: () => {} };
+        const undo = create_replay_undo({ focused_: () => field, as_box_: () => box as unknown as TextBox, is_secret_: () => false, session_: () => ({ groups_at_: () => [], end_replay_: () => {} }) });
+        undo.begin_();
+        undo.before_edit_();
+        box.value = "before and after";
+        undo.end_();
+        const group = undo.take_(box.value)!.undo_[0]!;
+        assert.ok(typeof group === "object" && group.walk_);
+        const landed: string[] = [];
+        group.walk_(box as unknown as TextBox, "undo", () => false, (_target, edit) => (landed.push(edit.insert), { ok: true }), [group]);
+        assert.equal(landed.length, rich_ ? 0 : 1, `rich_ ${rich_}`);
+    }
 });

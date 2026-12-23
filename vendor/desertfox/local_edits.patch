@@ -238,3 +238,15 @@ index 9df16c3..dd288d7 100644
  :where(.desertfox-whichkey) .arrow { visibility: hidden; }
  :where(.desertfox-whichkey) .label { color: var(--fg); }
  :where(.desertfox-whichkey) .footer { border-top: 1px dashed var(--muted); color: var(--muted); }
+diff --git a/vendor/desertfox/vim_session/vim_replay_undo.ts b/vendor/desertfox/vim_session/vim_replay_undo.ts
+--- a/vendor/desertfox/vim_session/vim_replay_undo.ts
++++ b/vendor/desertfox/vim_session/vim_replay_undo.ts
+@@ -63,7 +63,7 @@
+         if (is_off()) {
+           if (target.value !== start) return start!;
+           // Text put into a rich box would lose the formats around it.
+-          if (target.writable_) {
++          if ((target as TextBox & { rich_?: boolean }).rich_) {
+             from.length = 0;
+             return walk_history(target, kind, 1, exec) || undefined;
+           }

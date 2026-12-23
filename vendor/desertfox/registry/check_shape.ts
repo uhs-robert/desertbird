@@ -58,8 +58,8 @@ export function check_args_shape(
   for (const param of params) {
     const given = raw[param.name];
     if (given === undefined) continue;
-    // An empty or whitespace-only text, such as the `offset=` a prompt leaves, counts as left out for a param with no default that applies. A key is exempt: a space is a key.
-    if (typeof given === "string" && given.trim() === "" && (param.type !== "key" || given === "") && default_of(param) === undefined && !param.when) {
+    // An empty or whitespace-only text, such as the `offset=` a prompt leaves, counts as left out for a param with no default that applies. A key is exempt: a space is a key. So is a `blank` param.
+    if (typeof given === "string" && given.trim() === "" && ((param.type !== "key" && !param.blank) || given === "") && default_of(param) === undefined && !param.when) {
       return { ok: false, error: `missing <${param.name}>`, missing_param: param.name };
     }
     const coerced = coerce(param, given, sources);

@@ -81,6 +81,8 @@ export type ParamDef = {
   default?: ParamDefault;
   // A `string` or `enum` param that may be left out or empty: it then reads as "". Stands for `default: ""`.
   optional?: boolean;
+  // A `string` param whose text may be only tabs and line breaks. Without it such a text reads as left out.
+  blank?: true;
   // Smallest value of an `int` param.
   min?: number;
   // Largest value of an `int` param.
