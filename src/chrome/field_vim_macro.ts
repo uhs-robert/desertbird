@@ -5,8 +5,10 @@
 import { appended } from "../../vendor/desertfox/vim_edit/registers.ts";
 import type { Register } from "../../vendor/desertfox/vim_edit/index.ts";
 import { storage_name } from "../../vendor/desertfox/register_names.ts";
-import type { TextBox } from "../../vendor/desertfox/vim_session/direct_adapter.ts";
+import type { Exec, TextBox } from "../../vendor/desertfox/vim_session/direct_adapter.ts";
 import type { create_session } from "../../vendor/desertfox/vim_session/session.ts";
+import { CLICK_KEY, create_insert_record } from "../../vendor/desertfox/vim_session/vim_insert_record.ts";
+import { create_insert_press } from "../../vendor/desertfox/vim_session/vim_insert_replay.ts";
 import { create_vim_macro } from "../../vendor/desertfox/vim_session/vim_macro.ts";
 import { warn_and_go } from "../shared/swallow.ts";
 import type { FieldBox } from "./field_boxes.ts";
@@ -22,7 +24,11 @@ export interface MacroHost {
     registers: Map<string, Register>;
     /** A register by its stored name, the clipboard and the session's own ones included. */
     read_register(name: string): Register | undefined;
+    /** The editing command of the focused field, within the limits of `allow_edit`. */
+    exec: Exec;
     is_typing(): boolean;
+    /** Ends the typing as Escape does. */
+    end_typing(): void;
     say(message: string): void;
     /** A recording began or ended, so the label changes. */
     label_changed(): void;
@@ -40,6 +46,13 @@ export interface Macros extends Pick<ReturnType<typeof create_vim_macro>, "key_r
     take_key(token: string, repeats?: boolean): boolean;
     /** Records a caret key that the field handles itself, which the session never reads. */
     note_native_key(token: string): void;
+    /** Records a key of the typing before the field gets it, and the Escape that ends the typing. */
+    note_typed_key(event: Event, token: string | null): void;
+    note_escape(): void;
+    /** Hears the other events of the field: the text of a paste or an input method comes with them, and a click ends a run. */
+    on_event(event: Event): void;
+    /** Does what a typed key does to the field, with an edit or a caret move of its own and no event. False when it had no effect. */
+    press_key(token: string): boolean;
     /** Ends what goes on in another place than `place`. */
     check_place(place: unknown): void;
     /** Whether the run may put in what a put or `.` would, and the edit command may insert `text`. */
@@ -70,6 +83,10 @@ const ARROWS: Record<string, string> = { "<ArrowLeft>": "h", "<ArrowRight>": "l"
 export const letter_of_arrow = (token: string, { mode, parse }: { mode: string; parse: { wait?: unknown } }): string => (parse.wait || mode === "replace" ? token : (ARROWS[token] ?? token));
 // The caret keys that the field handles itself in the normal and visual modes.
 const NATIVE_CARET_KEY = /^<(?:C?S?-)?(?:Home|End|Page\w+)>$|^<CS?-Arrow/;
+export const is_native_caret_key = (token: string): boolean => NATIVE_CARET_KEY.test(token);
+// The named keys that have an effect while typing. Any other one must not go in as the letters of its name.
+const TYPING_KEY = /^<(?:C?S?-)?(?:Arrow\w+|Home|End|Page\w+|Backspace|Delete|Enter)>$|^<(?:S-)?Space>$|^<C-a>$/;
+const CLICKED = "A mouse click is not recorded";
 export const VIM_G_KEYS = /^[geE]$/;
 
 interface Recording {
@@ -113,6 +130,9 @@ export function create_macros(host: MacroHost): Macros {
     let run: Run | undefined;
     // `q` or `@` was typed and waits for the name of a register.
     let asking: { key: string; count: number; place: unknown } | undefined;
+    let typed_text = create_typed_text();
+    // Set by a key that was recorded as itself: what it did to the text is no key.
+    let ignores_edits = false;
     // The Escape that drops a count is no key of the user.
     let is_dropping = false;
 
@@ -124,13 +144,45 @@ export function create_macros(host: MacroHost): Macros {
         } else recording.text += text;
     }
 
+    // The recorder of the typing, which reads from the box what each key came to.
+    function create_typed_text(): ReturnType<typeof create_insert_record> {
+        const insert_ = () => (host.is_typing() ? host.field() : undefined);
+        return create_insert_record(() => ({ insert_, is_playing_: () => false }), record, () => null, () => false);
+    }
+
+    // `tokens` is one key of vim, or what came of a key of the typing: named keys and runs of text.
+    function record(tokens: string): void {
+        if (is_dropping) return;
+        for (const token of tokens.split(" ")) {
+            if (token === CLICK_KEY) host.say(CLICKED);
+            else write(token[0] === "<" ? text_of_key(token) : [...token].map(text_of_key).join(""));
+        }
+    }
+
+    const press = create_insert_press({
+        exec_: host.exec,
+        // Enter with Ctrl sends the mail in Thunderbird, so here it does nothing.
+        enter_: (shift, ctrl) => !ctrl && !!host.field()?.break_line?.(shift),
+        is_editor_: () => false,
+    });
+
+    function press_key(key: string): boolean {
+        const found = host.field();
+        if (!found) return false;
+        // A field of one line takes the page keys as its ends, and no Tab.
+        const token = found.body ? key.replace("<Tab>", "\t") : key.replace("PageUp", "Home").replace("PageDown", "End");
+        if ([...token].length > 1 && !TYPING_KEY.test(token)) return false;
+        const insert: Parameters<typeof press>[0] = host.session().open_insert_() ?? { box: found.box, inputs: 0 };
+        if (!found.move_by_layout?.(token)) return press(insert, token);
+        insert.moved = true;
+        return true;
+    }
+
     const vim = create_vim_macro({
         session_: host.session,
         press_insert_key_: () => false,
         vim_field_: host.place,
-        record_: (tokens) => {
-            if (!is_dropping) for (const token of tokens.split(" ")) write(text_of_key(token));
-        },
+        record_: record,
         hand_back_: () => {},
     });
 
@@ -145,6 +197,7 @@ export function create_macros(host: MacroHost): Macros {
     function start_recording(name: string): void {
         if (!/^[a-zA-Z]$/.test(name)) return;
         recording = { name, text: "", place: host.place() };
+        typed_text = create_typed_text();
         host.label_changed();
     }
 
@@ -225,9 +278,19 @@ export function create_macros(host: MacroHost): Macros {
         if (count * operator_count > limit) stop(COUNT_TOO_LARGE);
     }
 
+    function type_key(key: string): void {
+        if (key !== "<Escape>") {
+            if (!press_key(key)) stop(`Macro stopped at ${text_of_key(key)}`);
+            return;
+        }
+        const insert = host.session().open_insert_();
+        if (insert && insert.count > 1 && (insert.box.value.length - insert.length) * insert.count > MAX_GROWTH) stop(TOO_MUCH);
+        host.end_typing();
+    }
+
     async function run_key(key: string): Promise<void> {
         if (key === MODIFIED_ENTER) stop("Macro stopped: a macro never sends");
-        if (host.is_typing()) stop("Macro stopped: it cannot type");
+        if (host.is_typing()) return type_key(key);
         check_count(key);
         if (take_key(key)) return;
         const { mode, parse, last_change } = host.session().peek_();
@@ -235,7 +298,8 @@ export function create_macros(host: MacroHost): Macros {
         if (key === "<Escape>" && mode === "normal" && !parse.typed.length) return;
         // The other keys after `g` are the compose keys', which a run cannot reach.
         const is_compose_key = parse.wait === "g" && mode === "normal" && !parse.operator && !VIM_G_KEYS.test(key);
-        if (is_compose_key || /Tab>$/.test(key) || NATIVE_CARET_KEY.test(key)) stop(`Macro stopped at ${text_of_key(key)}`);
+        if (NATIVE_CARET_KEY.test(key) && press_key(key)) return;
+        if (is_compose_key || /Tab>$/.test(key)) stop(`Macro stopped at ${text_of_key(key)}`);
         if (key === "." && !parse.wait) {
             const typed = Math.max(host.session().save().typed?.text.length ?? 0, last_change?.typed?.length ?? 0);
             if (typed * (parse.count ?? last_change?.count ?? 1) > MAX_GROWTH) stop(TOO_MUCH);
@@ -314,6 +378,29 @@ export function create_macros(host: MacroHost): Macros {
         is_running: () => !!run,
         take_key,
         note_native_key: (token) => void (NATIVE_CARET_KEY.test(token) && write(text_of_key(token))),
+        note_typed_key(event, token) {
+            if (!recording) return;
+            // What Enter, Tab and a comma in an address field do is Thunderbird's, and can take the text away. So the key itself is kept.
+            ignores_edits = /^<(?:S-)?(?:Enter|Tab)>$/.test(token!) || (token === "," && !!host.field()?.address);
+            if (!ignores_edits) return typed_text.on_event_(event);
+            typed_text.settle_();
+            typed_text = create_typed_text();
+            write(text_of_key(token!));
+        },
+        note_escape() {
+            if (!recording) return;
+            typed_text.settle_();
+            write("<Esc>");
+        },
+        on_event(event) {
+            const { type } = event;
+            if (run && event.isTrusted && /^(?:mousedown|compositionstart)$/.test(type)) fail("Macro stopped");
+            if (run || !recording) return;
+            if (type === "mouseup" && !host.is_typing()) host.say(CLICKED);
+            if (!/^(?:beforeinput|input|keyup)$/.test(type)) ignores_edits = false;
+            if (!ignores_edits) typed_text.on_event_(event);
+        },
+        press_key,
         check_place,
         allow_put(register) {
             if (!run || !register) return register;
@@ -333,7 +420,8 @@ export function create_macros(host: MacroHost): Macros {
         },
         interrupt() {
             fail("Macro stopped");
-            host.session().start();
+            if (host.is_typing()) host.end_typing();
+            else host.session().start();
         },
         end(silent) {
             run = asking = undefined;

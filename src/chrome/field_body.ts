@@ -20,20 +20,24 @@ interface CopyEncoder {
     encodeToStringWithContext(context: { value?: string }, info: { value?: string }): string;
 }
 
-interface BodyEditor {
+export interface BodyEditor {
     readonly flags: number;
     getModificationCount(): number;
     pasteTransferable(held: Transferable): void;
+    readonly selectionController: Record<"lineMove" | "intraLineMove" | "pageMove", (forward: boolean, extend: boolean) => void>;
 }
 
-interface BodyShell {
+export interface BodyShell {
     readonly editor: BodyEditor;
     /** False refuses every image load of the document, background pictures included, whatever the mail's own rules say. */
     allowImages: boolean;
 }
 
 /** The box of a body. `editor_` is the HTML editor, or undefined in a plain-text compose window, whose editor would take pasted elements although the message cannot hold them. `shell_` is the docShell of the body. `range_` is the one range of the box, moved to each place that is looked at: the editor updates every live range for every node it removes, so a range for each of thousands of rows makes their delete take seconds. `element_` is the editor element of the compose window. `rich_` keeps a macro's undo from putting text back into the box, which would lose the formats around it; `writable_` cannot say so, because the header inputs have it too. */
-export type BodyBox = RichBox & { exec: Exec; readonly rich_: true; readonly editor_: BodyEditor | undefined; readonly shell_: BodyShell; readonly range_: Range; readonly element_: Element };
+export type BodyBox = RichBox & { exec: Exec; readonly break_line_: (within_paragraph: boolean) => boolean; readonly move_by_layout_: (token: string) => boolean; readonly rich_: true; readonly editor_: BodyEditor | undefined; readonly shell_: BodyShell; readonly range_: Range; readonly element_: Element };
+
+// The caret keys whose way depends on where the text wraps, which the flat text of the box does not know.
+const LAYOUT_MOVES: Record<string, ["lineMove" | "intraLineMove" | "pageMove", forward: boolean]> = { ArrowUp: ["lineMove", false], ArrowDown: ["lineMove", true], Home: ["intraLineMove", false], End: ["intraLineMove", true], PageUp: ["pageMove", false], PageDown: ["pageMove", true] };
 
 /** The box over the body `host` of the editor window `win`, which sits in `element_` of the compose window. `focus_editor` gives the editor the focus: the editing commands run on the focused editor only. The text is read again after any mutation, so a text read right after an edit is the editor's own result. */
 export function create_body_box(win: RichWindow, host: HTMLElement, element_: Element, focus_editor: () => void): BodyBox {
@@ -76,6 +80,19 @@ export function create_body_box(win: RichWindow, host: HTMLElement, element_: El
             focus_editor();
             return /do$/.test(command) ? win.document.execCommand(command) : run_command(win, host, box, command, text);
         }) as Exec,
+        // What a typed Enter and Shift+Enter do in the body, each as one undo step (measured, `docs/thunderbird-behavior.md`, "Enter in the body").
+        break_line_: (within_paragraph: boolean) => {
+            focus_editor();
+            return win.document.execCommand(within_paragraph ? "insertLineBreak" : "insertParagraph");
+        },
+        move_by_layout_: (token: string) => {
+            const [, shift, key] = /^<(S-)?(\w+)>$/.exec(token) ?? [];
+            const move = key && LAYOUT_MOVES[key];
+            if (!move) return false;
+            focus_editor();
+            editor.selectionController[move[0]](move[1], !!shift);
+            return true;
+        },
     });
     return box;
 }

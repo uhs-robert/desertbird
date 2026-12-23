@@ -196,6 +196,14 @@ test("a put that would grow the field past the cap is stopped before it, and so 
     done();
 });
 
+test("typing in a run is under the same cap, with the count of its insert", async () => {
+    const { run, status, subject, done } = await hostile_window();
+    await run(`i${"y".repeat(150)}<Esc>1000i${"z".repeat(150)}<Esc>`, "ab");
+    assert.match(status(), /too much text/);
+    assert.equal(subject.value.length, 302);
+    done();
+});
+
 test("a repeat that would grow the field past the cap is stopped before it", async () => {
     const { run, status, subject, done } = await hostile_window();
     stub.clipboard.flavors = new Map([["text/plain", "y".repeat(500)]]);

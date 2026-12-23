@@ -4,6 +4,7 @@ import { create_field_vim } from "../../src/chrome/field_vim.ts";
 import type { FieldVim, VimKeyEvent, VimLabel, VimVerdict } from "../../src/chrome/field_vim.ts";
 import { keys_of } from "../../src/chrome/macro_keys.ts";
 import { compose_window } from "./compose_window.ts";
+import type { BodyShell } from "../../src/chrome/field_body.ts";
 import type { FakeInput } from "./compose_window.ts";
 
 export const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -56,17 +57,41 @@ export function macro_window(text = "", { html, id = 1, vim }: { html?: string; 
         };
     }
 
+    // Backspace and the caret keys of the body. True when the key was one of them.
+    function type_in_body({ key, shiftKey }: VimKeyEvent): boolean {
+        const selection = body!.window.getSelection()!;
+        const at = selection.focusOffset;
+        const { selectionController } = (body!.window as unknown as { docShell: { editor: BodyShell["editor"] } }).docShell.editor;
+        const moves: Record<string, () => void> = {
+            Backspace: () => (selection.isCollapsed && selection.setBaseAndExtent(selection.focusNode!, at - 1, selection.focusNode!, at), void body!.document.execCommand("delete")),
+            ArrowLeft: () => selection.collapse(selection.focusNode, at - 1),
+            ArrowRight: () => selection.collapse(selection.focusNode, at + 1),
+            ArrowUp: () => selectionController.lineMove(false, shiftKey),
+            ArrowDown: () => selectionController.lineMove(true, shiftKey),
+            Home: () => selectionController.intraLineMove(false, shiftKey),
+            End: () => selectionController.intraLineMove(true, shiftKey),
+            PageUp: () => selectionController.pageMove(false, shiftKey),
+            PageDown: () => selectionController.pageMove(true, shiftKey),
+            Tab: () => void body!.document.execCommand("insertText", false, "\t"),
+        };
+        moves[key]?.();
+        if (moves[key]) body!.window.dispatchEvent(new body!.window.Event("keyup"));
+        return key in moves;
+    }
+
     // What the browser does with a key that nobody took.
     function type_natively(event: VimKeyEvent): void {
         const run = (command: string, value?: string) => (in_body() ? body!.document.execCommand(command, false, value) : input().exec(command, value));
         const field = in_body() ? undefined : input();
         const move = (to: number) => field!.setSelectionRange(Math.max(0, Math.min(to, field!.value.length)), Math.max(0, Math.min(to, field!.value.length)));
+        const edit = (command: string, value?: string) => (compose.fire("beforeinput", { isTrusted: true, inputType: command }), run(command, value));
         if (event.ctrlKey || event.altKey) return;
-        if ([...event.key].length === 1) run("insertText", event.key);
+        if (in_body() && type_in_body(event)) return;
+        if ([...event.key].length === 1) edit("insertText", event.key);
         else if (event.key === "Enter" && in_body()) run(event.shiftKey ? "insertLineBreak" : "insertParagraph");
         else if (event.key === "Backspace" && field) {
             if (field.selectionStart === field.selectionEnd) field.setSelectionRange(Math.max(0, field.selectionStart! - 1), field.selectionStart!);
-            run("delete");
+            edit("delete");
         } else if (event.key === "ArrowLeft" && field) move(field.selectionStart! - 1);
         else if (event.key === "ArrowRight" && field) move(field.selectionStart! + 1);
         else if (event.key === "Home" && field) move(0);

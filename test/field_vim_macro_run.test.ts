@@ -149,14 +149,81 @@ for (const [what, act] of [
     });
 }
 
-test("a second @ typed in a run does not start another one inside it", async () => {
+test("keys typed in a run come after it, in order, a second run included", async () => {
     await hold("xxxx");
-    const window = macro_window("abcdefghijkl");
+    const window = macro_window("abcdefghijklmnop");
     await window.type("@a");
-    window.press("@");
-    window.press("a");
-    await step(window, 3);
-    assert.equal(window.subject.value, "efghijkl");
+    for (const key of ["@", "a", "l", "x", "<End>", "P"]) window.press(key);
+    assert.equal(window.subject.value, "bcdefghijklmnop");
+    await step(window, 12);
+    // The second run took e to h, `lx` the j, and the End and the put came last.
+    assert.equal(window.subject.value, "iklmnojp");
+    assert.deepEqual(window.replayed, ["@", "a", "l", "x", "P"]);
+});
+
+test("keys typed in a run that ends in typing are typed, Backspace, arrows and Enter included and each once", async () => {
+    await hold("ddihello");
+    const window = macro_window("", { html: "<div>abc</div><div>end</div>" });
+    await window.type("@a");
+    for (const key of ["x", "<BS>", "<", "<Left>", "y", "<CR>", "z"]) window.press(key);
+    await step(window, 12);
+    assert.deepEqual(window.rows(), ["helloy", "z<end"]);
+    assert.equal(window.label(), "VIM [I]");
+});
+
+test("keys typed in a run that fails are dropped, and the ones after it are not", async () => {
+    await hold("xfzxx");
+    const window = macro_window("abcdefgh");
+    await window.type("@a");
+    for (const key of ["d", "$", "x"]) window.press(key);
+    await step(window, 6);
+    assert.equal(window.subject.value, "bcdefgh");
+    await window.type("x");
+    assert.equal(window.subject.value, "cdefgh");
+    assert.deepEqual(window.replayed, []);
+});
+
+test("Escape in the typing of a run stops it, and the typing with it", async () => {
+    await hold("iabcdef");
+    const window = macro_window("-");
+    await window.type("@a");
+    await step(window, 2);
+    window.press("x");
+    window.press("<Esc>");
+    await step(window, 6);
+    assert.equal(window.subject.value, "ab-");
+    assert.equal(window.label(), "VIM [N]");
+});
+
+test("a click or an input method in a run stops it", async () => {
+    for (const type of ["mousedown", "compositionstart"]) {
+        await hold("xxxxxx");
+        const window = macro_window("abcdefgh");
+        await window.type("@a");
+        window.compose.fire(type, { isTrusted: true });
+        await step(window, 6);
+        assert.equal(window.subject.value, "bcdefgh", type);
+    }
+});
+
+test("another window that takes the focus in the typing of a run does not stop it", async () => {
+    await hold("iabcd<Esc>x");
+    const window = macro_window("-");
+    await window.type("@a");
+    await step(window, 1);
+    window.compose.fire("blur");
+    await step(window, 8);
+    assert.equal(window.subject.value, "abc-");
+});
+
+test("a run in a window that closes while it types edits nothing more", async () => {
+    await hold("iabcdef");
+    const window = macro_window("", { html: "<div>-</div>" });
+    await window.type("@a");
+    await step(window, 2);
+    window.vim.exit(window.window, true);
+    await step(window, 6);
+    assert.deepEqual(window.rows(), ["ab-"]);
 });
 
 test("while a run goes on, a close or a switch of the window goes through, and Ctrl+Enter and Ctrl+S do nothing", async () => {

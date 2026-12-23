@@ -284,3 +284,15 @@ diff --git a/vendor/desertfox/vim_session/session.ts b/vendor/desertfox/vim_sess
          lose_history();
          return { ok: false, message: strayed ? `The focus left the field during the ${kind}` : `The ${kind} went past the change and could not return` };
        }
+diff --git a/vendor/desertfox/vim_session/vim_insert_replay.ts b/vendor/desertfox/vim_session/vim_insert_replay.ts
+--- a/vendor/desertfox/vim_session/vim_insert_replay.ts
++++ b/vendor/desertfox/vim_session/vim_insert_replay.ts
+@@ -39,7 +39,7 @@ export function create_insert_press(deps: InsertPressDeps) {
+       start < end && !shift ? (back ? start : end)
+       : !ctrl ? (back ? base_start(text, Math.max(0, caret - 1)) : after_char(text, caret))
+       : back ? word("word", "back", caret)
+-      : caret < text.length ? word("word_end", "forward", caret - 1) + 1 : caret;
++      : caret < text.length ? after_char(text, word("word_end", "forward", caret - 1)) : caret;
+     if (/^(Ba|De)/.test(key)) {
+       if (start === end) {
+         if (step === caret) return true;

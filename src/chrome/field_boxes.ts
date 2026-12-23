@@ -24,6 +24,12 @@ export interface FieldBox {
     events: Pick<EventTarget, "addEventListener" | "removeEventListener"> | undefined;
     /** True for the message body, which holds Tab back in the compose normal mode as vim does. */
     body?: true;
+    /** True for an address input, where Thunderbird makes a recipient of the text on a comma, Enter or Tab. */
+    address?: true;
+    /** Enter in the field, or Shift+Enter for `within_paragraph`. A field without it has one line. */
+    break_line?(within_paragraph: boolean): boolean;
+    /** Moves the caret as the key of `token` does where the text wraps. False for any other key. */
+    move_by_layout?(token: string): boolean;
 }
 
 export interface FieldAdapter<Window extends FieldWindow> {
@@ -53,7 +59,7 @@ function input_box_of(input: HTMLInputElement): TextBox {
 export const input_adapter: FieldAdapter<FieldWindow> = {
     box_of: (window, field) =>
         field?.localName === "input" && (field as HTMLInputElement).type !== "password" && typeof (field as HTMLInputElement).selectionStart === "number"
-            ? { box: input_box_of(field as HTMLInputElement), exec: (command, text) => window.document.execCommand(command, false, text), events: window as FieldBox["events"] }
+            ? { box: input_box_of(field as HTMLInputElement), exec: (command, text) => window.document.execCommand(command, false, text), events: window as FieldBox["events"], ...(field.id !== "msgSubject" && { address: true }) }
             : undefined,
 };
 
@@ -77,7 +83,7 @@ export const body_adapter: FieldAdapter<FieldWindow> = {
             let found = bodies.get(body);
             if (!found) {
                 const box = create_body_box(win, body, field, () => (browser.focus(), body.focus()));
-                bodies.set(body, (found = { box, exec: box.exec, events: win, body: true }));
+                bodies.set(body, (found = { box, exec: box.exec, break_line: box.break_line_, move_by_layout: box.move_by_layout_, events: win, body: true }));
             }
             return found;
         } catch {
