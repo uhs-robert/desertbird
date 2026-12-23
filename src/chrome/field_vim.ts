@@ -296,6 +296,7 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             },
             indent: () => ({ width: 2, expand: true }),
             // A run waits for its own puts.
+            kept_groups_: (text) => entry.macros?.kept_groups(text),
             hold_keys_: (until) => void (entry.macros?.is_running() || hold(window, entry, until)),
             drop_held_: () => {},
             // The clipboard is read in the callback, after the session holds the keys. Only a put asks for it, see `normal_key`.
