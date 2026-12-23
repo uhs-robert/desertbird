@@ -498,3 +498,31 @@ test("a native undo inside an insert keeps the redo mark of a refused edit, so t
     assert.equal(text(), redone, "the second Ctrl+R lands nothing");
     assert.ok(!text().includes("ZZ"), text());
 });
+
+test("an undo that finds neither the old text nor a way back puts the text in again, in the body and in a field", async () => {
+    // An editor whose undo leaves another text and that has nothing to redo then. The two emoji start with the same half.
+    for (const [text, lost] of [["hello world", ""], ["\u{1f600} hello", "\u{1f602}"]] as const) {
+        const { compose, vim, window, body, type, text: body_text } = start_in_body(`<div>${text}</div>`, 0, text);
+        const { execCommand } = body.document;
+        type("$x");
+        await settle();
+        const left = body_text();
+        assert.notEqual(left, text);
+        body.document.execCommand = (command, ui, value) => (/do$/.test(command) ? command === "undo" && ((body.document.body.firstElementChild!.innerHTML = lost || "<br>"), true) : execCommand.call(body.document, command, ui, value));
+        type("u");
+        assert.equal(body_text(), left);
+        assert.match(compose.window.document.status.textContent, /could not return/);
+
+        const { subject } = compose.fields;
+        const { exec } = subject;
+        compose.focus("subject");
+        vim.enter(window, false);
+        type("$x");
+        await settle();
+        const kept = subject.value;
+        assert.notEqual(kept, text);
+        subject.exec = (command, value) => (/do$/.test(command) ? command === "undo" && ((subject.value = lost), true) : exec(command, value));
+        type("u");
+        assert.equal(subject.value, kept);
+    }
+});

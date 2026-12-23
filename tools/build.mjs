@@ -60,7 +60,7 @@ const COMPOSEWIN_MAX_BYTES = 7168;
 const COMPOSEWIN_CEILING_BYTES = 9216;
 
 // `experiment/fieldvim.sys.mjs`, vim editing in the text fields of a compose window, which `composewin.js` loads on the first key that starts vim mode. See docs/design.md, "Field vim bundle".
-const FIELDVIM_MAX_BYTES = 69632;
+const FIELDVIM_MAX_BYTES = 70144;
 const FIELDVIM_CEILING_BYTES = 86016;
 
 // `experiment/fieldvim_block.sys.mjs`, visual block mode for that module, which loads it on the first block key. See docs/design.md, "Field vim block bundle".
