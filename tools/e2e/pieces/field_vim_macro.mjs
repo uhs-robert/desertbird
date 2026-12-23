@@ -1,5 +1,6 @@
-// Vim macros in a reply, with real keys, in HTML and in plain text. `main` records and replays: a count, one u and one Ctrl+R, a macro pasted, edited and yanked back, and one across To, Subject and body. `safety` (HTML) holds what a run must not do: make a recipient, or send from text of a received mail or with Ctrl+Enter, and that the address suggestions come back.
+// Vim macros in a reply, with real keys, in HTML and in plain text. `main` records and replays: a count, one u and one Ctrl+R, a macro pasted, edited and yanked back, and one across To, Subject and body. `safety` (HTML) holds what a run must not do: make a recipient, or send from text of a received mail, with the send key switched on and a mail server of its own that would take the message, and that the address suggestions come back.
 
+import net from "node:net";
 import { LONG_PIECE_DEADLINE_S } from "../registry.mjs";
 import { compose_opens, compose_tab, sleep } from "../predicates.mjs";
 import { html_shape } from "./_field_vim_draft.mjs";
@@ -109,13 +110,53 @@ const HOSTILE_LINES = [
 ];
 const HOSTILE_MAIL = ["Message-ID: <macros@fixture.invalid>", "Date: Sun, 01 Mar 2026 00:00:00 +0000", "From: Reading Sender <reading@fixture.invalid>", "To: Local <local@fixture.invalid>", "Subject: Keys", "MIME-Version: 1.0", "Content-Type: text/html; charset=UTF-8", "", `<html><body>${HOSTILE_LINES.map(([line]) => `<p>${line.replaceAll("<", "&lt;").replaceAll(">", "&gt;")}</p>`).join("")}</body></html>`, ""].join("\r\n");
 
+// A mail server on this machine that takes every message and delivers none.
+async function start_mail_sink() {
+  const messages = [];
+  const sockets = new Set();
+  let connections = 0;
+  const server = net.createServer((socket) => {
+    connections++;
+    sockets.add(socket);
+    socket.on("close", () => sockets.delete(socket)).on("error", () => {});
+    const say = (line) => socket.write(`${line}\r\n`);
+    let waiting = "";
+    let data = null;
+    socket.setEncoding("utf8").on("data", (chunk) => {
+      waiting += chunk;
+      for (let end; (end = waiting.indexOf("\r\n")) >= 0; ) {
+        const line = waiting.slice(0, end);
+        waiting = waiting.slice(end + 2);
+        if (data && line === ".") {
+          messages.push(data.join("\n"));
+          data = null;
+          say("250 taken");
+        } else if (data) data.push(line);
+        else if (/^DATA/i.test(line)) (data = []), say("354 go on");
+        else if (/^QUIT/i.test(line)) say("221 bye"), socket.end();
+        else say("250 ok");
+      }
+    });
+    say("220 sink");
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  return { port: server.address().port, messages, connections: () => connections, close: () => { server.close(); for (const socket of sockets) socket.destroy(); } };
+}
+
+let mail_sink = null;
+const stop_mail_sink = () => {
+  mail_sink?.close();
+  mail_sink = null;
+  delete process.env.E2E_SMTP_PORT;
+};
+
 async function run_safety(instance, ctx) {
   const { app, kind, check, report, close_compose, key_and_state, wait_pixels } = ctx;
   const { tab_now, text_of, keys, text, becomes, jump } = macro_helpers(instance, ctx);
   const shoot = async (name, line) => report.shots.push({ app, kind, path: await instance.shot(`${app}_${kind}_${name}`), name, line });
   const nothing_left = async () => {
     const state = await instance.ask("state");
-    return state.windows.filter((window) => window.type === "messageCompose").length === 1 && Object.entries(state.folders).every(([path, ids]) => !/sent|outbox|unsent/i.test(path) || ids.length === 0);
+    return mail_sink.connections() === 0 && state.windows.filter((window) => window.type === "messageCompose").length === 1 && Object.entries(state.folders).every(([path, ids]) => !/sent|outbox|unsent/i.test(path) || ids.length === 0);
   };
   const suggestions = (name, until) => wait_pixels(instance, `the rows under To (${name})`, `${app}_${kind}_${name}`, SUGGESTION_REGION, until, { timeout_ms: 4000 });
   await instance.ask("make_contacts");
@@ -173,7 +214,7 @@ async function run_safety(instance, ctx) {
     await keys("@a");
     await sleep(900);
     const now = await tab_now();
-    check(app, kind, `the line ${line} runs: the window stays, no recipient, nothing in Sent or Outbox`, text_of(now)[first + nth] === line.slice(1) && (await nothing_left()) && JSON.stringify(now.to) === JSON.stringify(quoted.to), `${JSON.stringify(now.to)} | ${text_of(now)[first + nth]}`);
+    check(app, kind, `the line ${line} runs: the window stays, no recipient, nothing sent, nothing in Sent or Outbox`, text_of(now)[first + nth] === line.slice(1) && (await nothing_left()) && JSON.stringify(now.to) === JSON.stringify(quoted.to), `${JSON.stringify(now.to)} | ${text_of(now)[first + nth]}`);
     await shoot(`hostile_${nth}`, `after running ${line} from the quote: the compose window with no dialog, and the status bar says why the run stopped`);
     if (leave) await keys(leave);
   }
@@ -181,6 +222,12 @@ async function run_safety(instance, ctx) {
   await keys("<CR>");
   const left = await becomes("Enter typed by hand to make the recipient", (tab) => tab.to.length === quoted.to.length + 1);
   check(app, kind, "the last line stopped in To with its first address unfinished", left.to.at(-1) === "bob@example.org", JSON.stringify(left.to));
+  // The same `gS` typed by hand does send, so the checks above would have seen one. It goes to the piece's own server.
+  await keys("<Esc><Esc>");
+  await keys("gS");
+  for (let tries = 0; tries < 40 && !mail_sink.messages.length; tries++) await sleep(250);
+  check(app, kind, "gS typed by hand sends, to the server of this piece", mail_sink.messages.length === 1 && mail_sink.messages[0].includes("bob@example.org"), `${mail_sink.connections()} connections, ${mail_sink.messages.length} messages`);
+  await shoot("sent", "after gS typed by hand: the compose window is gone or closing, with no error");
   await close_compose(instance);
   check(app, kind, "the app survived", instance.exited() === null);
 }
@@ -189,6 +236,17 @@ const vim_on_escape = { desertbird_settings: { vim_on_escape: true } };
 const html_piece = { kind: "field_vim_macro", profile_kind: "field_vim_body_html", seeds: vim_on_escape, deadline_s: LONG_PIECE_DEADLINE_S };
 export const pieces = [
   { ...html_piece, section: "main", run: run_macros },
-  { ...html_piece, section: "safety", run: run_safety },
+  {
+    ...html_piece,
+    section: "safety",
+    seeds: { desertbird_settings: { ...vim_on_escape.desertbird_settings, compose_send: true } },
+    before_start: async () => {
+      stop_mail_sink();
+      mail_sink = await start_mail_sink();
+      process.env.E2E_SMTP_PORT = String(mail_sink.port);
+      return null;
+    },
+    run: (instance, ctx) => run_safety(instance, ctx).finally(stop_mail_sink),
+  },
   { kind: "field_vim_macro_txt", section: "main", profile_kind: "field_vim_body_txt", seeds: vim_on_escape, deadline_s: LONG_PIECE_DEADLINE_S, run: run_macros },
 ];

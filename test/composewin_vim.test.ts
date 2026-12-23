@@ -628,6 +628,43 @@ test("compose keys typed while a put waits run after it, sequences included", as
     }
 });
 
+test("keys that waited for a put alone do what they did before macros: Enter in a line field does nothing, and a jump leaves an address as a live one does", async () => {
+    for (const [field, text] of [["subject", ""], ["to", ""], ["to", "bob@example.org"]] as const) {
+        for (const shiftKey of [false, true]) {
+            const a = window_with(1);
+            const { done } = await setup([a]);
+            try {
+                a.focus(field);
+                const input = a.fields[field];
+                input.value = text;
+                input.setSelectionRange(0, 0);
+                a.press("n", alt_n);
+                await put_while(a, () => {
+                    type(a, "i");
+                    a.press("Enter", { shiftKey });
+                    type(a, "x");
+                });
+                assert.deepEqual([a.window.document.activeElement === input, input.value.includes("x"), a.recipients], [true, true, []], `${field} ${text}`);
+            } finally {
+                done();
+            }
+        }
+    }
+    const a = window_with(1);
+    const { done } = await setup([a]);
+    try {
+        a.focus("to");
+        a.fields.to.value = "bob@example.org";
+        a.press("n", alt_n);
+        // The rule for the keys of a run is in the macro module, so that is loaded.
+        type(a, "qaq");
+        await put_while(a, () => void type(a, "gs"));
+        assert.equal(a.window.document.activeElement, a.fields.subject);
+    } finally {
+        done();
+    }
+});
+
 test("native keys and shortcuts do nothing while a put waits, and work again however it ends", async () => {
     const NATIVE: [string, object?][] = [["ArrowLeft"], ["ArrowRight", { shiftKey: true }], ["Home"], ["End"], ["PageDown"], ["Tab"], ["F6"], ["z", { ctrlKey: true }], ["s", { ctrlKey: true }], ["ArrowLeft", { ctrlKey: true }], ["Enter", { ctrlKey: true }]];
     const a = window_with(1);
