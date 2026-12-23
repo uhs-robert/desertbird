@@ -296,7 +296,7 @@ test("the field vim module is an ES module that exports create_field_vim, holds 
     for (const input of bytes_by_input("fieldvim")) assert.ok(FIELDVIM_ALLOWED_INPUTS.some((allowed) => allowed.test(input)), `${input} is not allowed in ${file}`);
     assert.deepEqual(bytes_by_input("fieldvim").filter((input) => /registry|^src\/background\//.test(input)), []);
     for (const [banned, pattern] of BANNED_IN_PARENT) assert.ok(!pattern.test(source), `${file} contains ${banned}`);
-    assert.equal(number_of("FIELDVIM_MAX_BYTES"), 69120);
+    assert.equal(number_of("FIELDVIM_MAX_BYTES"), 69632);
     assert.equal(number_of("FIELDVIM_CEILING_BYTES"), 86016);
     assert.ok(minified_size(file) <= number_of("FIELDVIM_MAX_BYTES"), `${file} is ${minified_size(file)} minified bytes, over ${number_of("FIELDVIM_MAX_BYTES")}`);
     assert.ok(execFileSync("unzip", ["-Z1", join(out_dir, "desertbird.xpi")], { encoding: "utf8" }).split("\n").includes(file));

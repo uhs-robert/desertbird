@@ -8,7 +8,7 @@
 # Stand-ins (files with a STUB header) are written by hand and never touched here.
 set -euo pipefail
 
-PIN_SHA=69bcdae0f145d2ea0e0d4ea9a113458dee35533a
+PIN_SHA=fbb8ca8593e831bb6be5546f40edf5ba1cbfdc0a
 UPSTREAM_DIR=src/shared
 # The three style files keep their upstream basenames out of the flat folder: `whichkey_style.ts` and `whichkey_layout.ts` come from `src/shared/whichkey/`, `cmdline_style.ts` from `src/cmdline/style.ts`.
 # `ui_styles/<name>/{cmdline,panels,pages}.css` are the look sheets of the command line, the which-key panel and the pages, from `src/ui_styles/`. `pages.css` and `page_base.css` (from `src/shared/`) are vendored for the Settings and help pages. The Reticle and Modern looks also carry a `fonts/` folder (the font files and their licenses), copied as bytes.
@@ -32,7 +32,7 @@ COPIED_FILES=(
   page/lock_on.ts
   text_motion.ts text_object.ts
   vim_edit/block.ts vim_edit/block_draw.ts vim_edit/edits.ts vim_edit/grammar.ts vim_edit/index.ts vim_edit/lines.ts vim_edit/motion.ts vim_edit/operator.ts vim_edit/pair_object.ts vim_edit/put.ts vim_edit/registers.ts vim_edit/replace.ts vim_edit/separator_object.ts vim_edit/types.ts vim_edit/visual.ts vim_edit/word_object.ts
-  vim_session/session.ts vim_session/direct_adapter.ts vim_session/own_edit.ts vim_session/payload.ts
+  vim_session/session.ts vim_session/direct_adapter.ts vim_session/own_edit.ts vim_session/payload.ts vim_session/vim_macro.ts vim_session/vim_insert_record.ts vim_session/vim_insert_replay.ts vim_session/vim_replay_undo.ts
   vim_rich/box.ts vim_rich/text.ts
   newtab/clock.ts newtab/digital_clock.ts newtab/tile.ts newtab/fonts/DSEG7Classic-Regular.ttf newtab/fonts/OFL-DSEG.txt
 )
