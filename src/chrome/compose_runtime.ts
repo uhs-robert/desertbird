@@ -123,7 +123,8 @@ export function create_compose_runtime<Window>(deps: ComposeDeps<Window>): Compo
             // The key list panel is the hud's, so the runtime asks for it with a root report. `told` then differs from every real sequence, so the next key reports an end.
             if (id === "help.whichkey") (report(window, [], true), (told = "root"));
             else if (runs_in === "background") deps.emit({ command: id, args, count: invocation.count ?? 1, windowId: deps.window_id_of(window), messageIds: [] });
-            else run_chrome_leaf(window, id, args["field"]);
+            // A macro that records takes the jump along, and vim mode with it.
+            else if (id !== "compose.focus" || !is_vim(modes.get(window)) || !vim!.jump(window, args["field"])) run_chrome_leaf(window, id, args["field"]);
         }
     }
 
@@ -140,7 +141,7 @@ export function create_compose_runtime<Window>(deps: ComposeDeps<Window>): Compo
     // `back` is the entry from typing.
     function enter_vim(window: Window, back: boolean): void {
         if (is_vim(modes.get(window))) return;
-        vim ??= deps.load_vim({ set_label: set_mode, replay: on_keydown });
+        vim ??= deps.load_vim({ set_label: set_mode, replay: on_keydown, focus_field: deps.focus_field });
         vim.enter(window, back);
     }
 

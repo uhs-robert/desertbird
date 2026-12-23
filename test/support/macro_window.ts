@@ -4,10 +4,18 @@ import { create_field_vim } from "../../src/chrome/field_vim.ts";
 import type { FieldVim, VimKeyEvent, VimLabel, VimVerdict } from "../../src/chrome/field_vim.ts";
 import { keys_of } from "../../src/chrome/macro_keys.ts";
 import { compose_window } from "./compose_window.ts";
+import type { ComposeField } from "../../src/chrome/compose_runtime.ts";
 import type { BodyShell } from "../../src/chrome/field_body.ts";
 import type { FakeInput } from "./compose_window.ts";
 
 export const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+/** Stops the clock, so a run never gives the window its events in the middle, however slow the machine is. Answers the way back. */
+export function stop_clock(): () => void {
+    const { now } = Date;
+    Date.now = () => 0;
+    return () => void (Date.now = now);
+}
 
 export function key_event(token: string): VimKeyEvent {
     const [, mods = "", name] = /^<([ACMS]*-)?(\w+|\[)>$/.exec(token) ?? [];
@@ -26,7 +34,13 @@ export function macro_window(text = "", { html, id = 1, vim }: { html?: string; 
         create_field_vim<never>({
             set_label: (_window, label) => labels.push(label === "normal" ? "normal" : (label as VimLabel).name),
             replay: (_window, event) => (replayed.push(event.key), void press_event(event)),
+            focus_field: (_window, field) => jump_to(field),
         });
+    const jump_to = (field: ComposeField) => {
+        if (field === "body") compose.window.focusMsgBody();
+        else if (field === "subject") (compose.window.document.getElementById("msgSubject") as unknown as { focus(): void }).focus();
+        else compose.window.showAndFocusAddressRow(`addressRow${field[0]!.toUpperCase()}${field.slice(1)}`);
+    };
     const input = () => compose.window.document.activeElement as unknown as FakeInput;
     const body = compose.body;
     const in_body = () => input().id === "messageEditor";
@@ -79,6 +93,28 @@ export function macro_window(text = "", { html, id = 1, vim }: { html?: string; 
         return key in moves;
     }
 
+    // What Thunderbird does with a key that can finish a recipient or move the focus. True when the key was one of them.
+    function move_natively({ key, shiftKey }: VimKeyEvent): boolean {
+        const field = input();
+        const { to, cc, bcc } = compose.fields;
+        const is_address = [to, cc, bcc].includes(field);
+        const has_text = is_address && !!field.value.trim();
+        const finish = () => (compose.recipients.push(field.value.trim()), (field.value = ""), field.setSelectionRange(0, 0));
+        if (is_address && /^[, ]$/.test(key) && !has_text) return true;
+        if (is_address && key === "," && field.value.includes("@")) return finish(), true;
+        if (!/^(?:Tab|Enter)$/.test(key) || (in_body() && !(key === "Tab" && shiftKey))) return false;
+        if (has_text) finish();
+        if (has_text && !(key === "Tab" && shiftKey)) return true;
+        const shown = [to, ...[cc, bcc].filter((row) => !row.in_hidden_row), subject, compose.fields.body];
+        const next = shown[shown.indexOf(field) + (key === "Tab" && shiftKey ? -1 : 1)];
+        if (!next) return true;
+        // On its way between the Subject and the body, Tab stops at a splitter.
+        if (key === "Tab" && next !== subject && field === subject && compose.window.stops_at_splitter) compose.move_focus({ id: "headersSplitter", localName: "hr" });
+        else compose.move_focus(next);
+        if (key === "Tab" && "exec" in next) (next as FakeInput).setSelectionRange(0, (next as FakeInput).value.length);
+        return true;
+    }
+
     // What the browser does with a key that nobody took.
     function type_natively(event: VimKeyEvent): void {
         const run = (command: string, value?: string) => (in_body() ? body!.document.execCommand(command, false, value) : input().exec(command, value));
@@ -86,6 +122,7 @@ export function macro_window(text = "", { html, id = 1, vim }: { html?: string; 
         const move = (to: number) => field!.setSelectionRange(Math.max(0, Math.min(to, field!.value.length)), Math.max(0, Math.min(to, field!.value.length)));
         const edit = (command: string, value?: string) => (compose.fire("beforeinput", { isTrusted: true, inputType: command }), run(command, value));
         if (event.ctrlKey || event.altKey) return;
+        if (move_natively(event)) return;
         if (in_body() && type_in_body(event)) return;
         if ([...event.key].length === 1) edit("insertText", event.key);
         else if (event.key === "Enter" && in_body()) run(event.shiftKey ? "insertLineBreak" : "insertParagraph");
@@ -118,11 +155,16 @@ export function macro_window(text = "", { html, id = 1, vim }: { html?: string; 
             compose.timers.splice(0).forEach((timer) => timer());
         }
     };
+    // The timers of the window clear a message, so the last one is kept here.
+    let message = "";
+    let shown = "";
+    Object.defineProperty(compose.window.document.status, "textContent", { get: () => shown, set: (text: string) => ((shown = text), (message = text || message)) });
     the_vim.enter(window, false);
     return {
         compose, vim: the_vim, window, subject, body, labels, replayed, press, press_event, type, finish,
         label: () => labels.at(-1),
         status: () => compose.window.document.status.textContent,
+        last_message: () => message,
         /** The text of the body, a row for each block. */
         rows: () => [...body!.document.body.children].map((child) => child.textContent),
         put_caret: (at: number) => subject.setSelectionRange(at, at),

@@ -5,14 +5,17 @@ import { afterEach, beforeEach, test } from "node:test";
 import { compose_window, setup } from "./support/compose_window.ts";
 import type { FakeInput } from "./support/compose_window.ts";
 import { stub_copy_encoder } from "./support/fake_body.ts";
-import { key_event, settle } from "./support/macro_window.ts";
+import { key_event, settle, stop_clock } from "./support/macro_window.ts";
 import { keys_of } from "../src/chrome/macro_keys.ts";
 
 let stub: ReturnType<typeof stub_copy_encoder>;
-beforeEach(() => (stub = stub_copy_encoder()));
-afterEach(() => stub.restore());
+let start_clock: () => void;
+beforeEach(() => ((stub = stub_copy_encoder()), (start_clock = stop_clock())));
+afterEach(() => (stub.restore(), start_clock()));
 
 const BODY = "<div>first line of the draft</div><div>second line</div>";
+
+const MOVES = /g[tcbsm]|<(?:S-)?Tab>|<CR>/;
 
 // One compose window in vim mode, with spies on everything a run must not reach.
 async function hostile_window(field: "subject" | "body" | "to" = "subject") {
@@ -70,10 +73,14 @@ async function hostile_window(field: "subject" | "body" | "to" = "subject") {
         if (field === "body") body.select(body.document.body.firstChild!.firstChild!, 0);
         else (compose.fields[field] as FakeInput).value ||= value;
         started.emitted.length = started.reports.length = compose.commands.length = compose.revealed.length = said.length = dispatched.length = body.ran.length = 0;
-        const focused = compose.window.document.activeElement;
+        const { to, cc, bcc, body: body_field } = compose.fields;
+        const began_in = compose.window.document.activeElement;
         await type("@a");
         await pump();
-        assert.equal(compose.window.document.activeElement, focused, `${JSON.stringify(text)} moved the focus`);
+        // A run can go to the other fields, by the keys that say so, and to nothing else.
+        const ended_in = compose.window.document.activeElement as object;
+        assert.ok(ended_in === began_in || (MOVES.test(text) && [to, cc, bcc, subject, body_field].includes(ended_in as never)), `${JSON.stringify(text)} moved the focus`);
+        assert.deepEqual(compose.recipients, [], `${JSON.stringify(text)} made a recipient`);
     }
     return { ...started, compose, body, dispatched, subject, type, run, hold, pump, press, status: () => said.at(-1) ?? "" };
 }
@@ -111,7 +118,8 @@ test("no text runs a command of DesertBird, opens its key panel or starts a sequ
         const { compose, run, emitted, reports, done } = await hostile_window(field);
         for (const text of COMMANDS) {
             await run(text);
-            assert.deepEqual([emitted, reports, compose.commands, compose.revealed], [[], [], [], []], `${field} ${text}`);
+            assert.deepEqual([emitted, reports, compose.commands], [[], [], []], `${field} ${text}`);
+            assert.ok(!compose.revealed.length || /^g[tcb]$/.test(text), `${field} ${text}`);
         }
         done();
     }

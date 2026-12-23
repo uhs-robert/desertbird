@@ -3,11 +3,12 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { stub_copy_encoder } from "./support/fake_body.ts";
-import { macro_window, settle } from "./support/macro_window.ts";
+import { macro_window, settle, stop_clock } from "./support/macro_window.ts";
 
 let stub: ReturnType<typeof stub_copy_encoder>;
-beforeEach(() => (stub = stub_copy_encoder()));
-afterEach(() => stub.restore());
+let start_clock: () => void;
+beforeEach(() => ((stub = stub_copy_encoder()), (start_clock = stop_clock())));
+afterEach(() => (stub.restore(), start_clock()));
 const clipboard_text = (text: string) => void (stub.clipboard.flavors = new Map([["text/plain", text]]));
 
 test("qa records, @a, a count and @@ run it, and the label shows the recording", async () => {

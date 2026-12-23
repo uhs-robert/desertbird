@@ -16,7 +16,7 @@ beforeEach(() => (encoder = stub_copy_encoder()));
 afterEach(() => encoder.restore());
 
 const vim_of = () => {
-    const vim: FieldVim<never> = create_field_vim<never>({ set_label: () => {}, replay: (window, event) => void vim.press(window, event, false, []) });
+    const vim: FieldVim<never> = create_field_vim<never>({ set_label: () => {}, replay: (window, event) => void vim.press(window, event, false, []), focus_field() {} });
     return vim;
 };
 

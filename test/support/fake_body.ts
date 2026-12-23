@@ -298,6 +298,7 @@ export function fake_body(html: string): FakeBody {
     const editor = {
         id: "messageEditor",
         localName: "editor",
+        closest: () => null,
         get contentDocument() {
             return dom.window.document;
         },

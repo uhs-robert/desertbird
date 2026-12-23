@@ -6,12 +6,14 @@ import * as field_vim_macro from "../src/chrome/field_vim_macro.ts";
 import { keys_of } from "../src/chrome/macro_keys.ts";
 import { compose_window, setup } from "./support/compose_window.ts";
 import { stub_copy_encoder } from "./support/fake_body.ts";
-import { key_event, settle } from "./support/macro_window.ts";
+import { key_event, settle, stop_clock } from "./support/macro_window.ts";
 
 let stub: ReturnType<typeof stub_copy_encoder>;
 let end_runtime = () => {};
-beforeEach(() => (stub = stub_copy_encoder()));
+let start_clock: () => void;
+beforeEach(() => ((stub = stub_copy_encoder()), (start_clock = stop_clock())));
 afterEach(() => {
+    start_clock();
     end_runtime();
     end_runtime = () => {};
     stub.restore();

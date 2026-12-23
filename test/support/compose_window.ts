@@ -26,6 +26,8 @@ export interface FakeElement {
     popupOpen?: boolean;
     popup?: { state: string };
     in_pill?: boolean;
+    /** The input sits in a row that the window does not show. */
+    in_hidden_row?: boolean;
     closest?(selector: string): unknown;
 }
 
@@ -42,6 +44,12 @@ export interface FakeInput extends FakeElement {
     exec(command: string, text?: string): boolean;
     /** Every command `exec` ran, for a test that asserts no edit landed. */
     ran: string[];
+    /** The switches of Thunderbird's address inputs, and what the search for the typed text found. */
+    completeDefaultIndex?: boolean;
+    minResultsForPopup?: number;
+    closePopup?(): void;
+    nsIAutocompleteInput?: object;
+    controller?: { input: { wrappedJSObject: unknown } | null; searchString: string; matchCount: number };
 }
 
 export function fake_input(id: string, value = ""): FakeInput {
@@ -59,7 +67,7 @@ export function fake_input(id: string, value = ""): FakeInput {
         readOnly: false,
         ran: [],
         closest(selector: string) {
-            return selector === "mail-address-pill" && this.in_pill ? {} : null;
+            return (selector === "mail-address-pill" && this.in_pill) || (selector === ".address-row.hidden" && this.in_hidden_row) ? {} : null;
         },
         setSelectionRange(start, end) {
             input.selectionStart = start;
@@ -95,6 +103,26 @@ export function compose_window(id: number, body_html?: string) {
     // With `body_html` the body is an editor with a document of that markup, as the body adapter reads it.
     const body = body_html === undefined ? undefined : fake_body(body_html);
     const fields = { to: fake_input("toAddrInput"), cc: fake_input("ccAddrInput"), bcc: fake_input("bccAddrInput"), subject: fake_input("msgSubject"), body: (body?.editor ?? element("messageEditor", "editor")) as FakeElement, from: element("msgIdentity", "menulist") };
+    for (const field of [fields.to, fields.cc, fields.bcc]) Object.assign(field, { completeDefaultIndex: true, minResultsForPopup: 2, closePopup() {}, nsIAutocompleteInput: {}, controller: { input: null, searchString: "", matchCount: 0 } });
+    fields.cc.in_hidden_row = fields.bcc.in_hidden_row = true;
+    // The recipients that Thunderbird made. It takes any text that an address input holds as the focus leaves it, before its search has answered. The focus is elsewhere before the call returns.
+    const recipients: string[] = [];
+    const move_focus = (next: FakeElement) => {
+        const left = document.activeElement;
+        if (left === next) return;
+        document.activeElement = next;
+        if (left && "exec" in left && left !== fields.subject) {
+            const input = left as FakeInput;
+            if (input.value.trim()) recipients.push(input.value.trim());
+            input.value = "";
+            input.setSelectionRange(0, 0);
+        }
+        // Leaving the body fires `blur` and no `focusout`.
+        if (left === fields.body && body) body.window.dispatchEvent(new body.window.Event("blur"));
+        else fire("blur");
+        // Thunderbird updates its commands inside the focus call, and timers that are due go off in it.
+        run_timers();
+    };
     const fonts: unknown[] = [];
     const bar_children: { id: string; textContent: string; style: { cssText: string }; remove(): void }[] = [];
     const status_bar = { append: (node: (typeof bar_children)[number]) => void bar_children.push(node) };
@@ -105,7 +133,7 @@ export function compose_window(id: number, body_html?: string) {
         execCommand: (command: string, _show_ui: boolean, text?: string) => ("exec" in (document.activeElement ?? {}) ? (document.activeElement as FakeInput).exec(command, text) : false),
         documentElement: { getAttribute: () => "msgcompose" },
         fonts: { add: (face: unknown) => void fonts.push(face) },
-        getElementById: (wanted: string) => (wanted === "status-bar" ? status_bar : wanted === "messageEditor" ? fields.body : wanted === "statusText" ? document.status : wanted === "msgSubject" ? { focus: () => void (document.activeElement = fields.subject) } : (bar_children.find((child) => child.id === wanted) ?? null)),
+        getElementById: (wanted: string) => (wanted === "status-bar" ? status_bar : wanted === "messageEditor" ? fields.body : wanted === "statusText" ? document.status : wanted === "msgSubject" ? Object.assign(fields.subject, { focus: () => move_focus(fields.subject) }) : (Object.values(fields).find((field) => field.id === wanted) ?? bar_children.find((child) => child.id === wanted) ?? null)),
         createElementNS: () => {
             const node = { id: "", textContent: "", style: { cssText: "" }, remove: () => void bar_children.splice(bar_children.indexOf(node), 1) };
             return node;
@@ -121,14 +149,17 @@ export function compose_window(id: number, body_html?: string) {
         addEventListener: (type: string, listener: (event: { type: string }) => void) => void (events.get(type) ?? events.set(type, new Set()).get(type)!).add(listener),
         removeEventListener: (type: string, listener: (event: { type: string }) => void) => void events.get(type)?.delete(listener),
         id,
+        stops_at_splitter: false,
         FontFace: class {},
         matchMedia: () => ({ matches: scheme.dark }),
         windowRoot: { addEventListener: (_type: string, listener: Listener) => void listeners.add(listener), removeEventListener: (_type: string, listener: Listener) => void listeners.delete(listener) },
         document,
-        focusMsgBody: () => void (document.activeElement = fields.body),
+        focusMsgBody: () => move_focus(fields.body),
         showAndFocusAddressRow(row_id: string) {
             revealed.push(row_id);
-            document.activeElement = { addressRowTo: fields.to, addressRowCc: fields.cc, addressRowBcc: fields.bcc }[row_id]!;
+            const input = { addressRowTo: fields.to, addressRowCc: fields.cc, addressRowBcc: fields.bcc }[row_id]!;
+            input.in_hidden_row = false;
+            move_focus(input);
         },
         goDoCommand: (command: string) => void commands.push(command),
         setTimeout: (callback: () => void) => void timers.push(callback),
@@ -143,7 +174,7 @@ export function compose_window(id: number, body_html?: string) {
     const label_css = () => bar_children.find((child) => child.id === "desertbird-compose-mode")?.style.cssText ?? null;
     const fire = (type: string, more: object = {}) => events.get(type)?.forEach((listener) => listener({ type, ...more }));
     const focus = (name: keyof typeof fields) => void (document.activeElement = fields[name]);
-    return { window, body, fire, listening: () => [...events.values()].reduce((sum, set) => sum + set.size, 0), scheme, fonts, label_css, fields, press, run_timers, label, focus, commands, timers, revealed, listener_count: () => listeners.size, label_count: () => bar_children.length };
+    return { recipients, move_focus, window, body, fire, listening: () => [...events.values()].reduce((sum, set) => sum + set.size, 0), scheme, fonts, label_css, fields, press, run_timers, label, focus, commands, timers, revealed, listener_count: () => listeners.size, label_count: () => bar_children.length };
 }
 
 export type FakeCompose = ReturnType<typeof compose_window>;

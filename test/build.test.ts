@@ -322,7 +322,7 @@ test("the block mode of the vim module is an ES module of its own, within its gu
 });
 
 // The notation, the recorder and the runner, with the helpers of the engine that the typing of a run needs. The session and the boxes stay in the vim module.
-const FIELDVIM_MACRO_ALLOWED_INPUTS = [/^src\/chrome\/(field_vim_macro|macro_keys)\.ts$/, /^src\/shared\/swallow\.ts$/, /^vendor\/desertfox\/vim_session\/(vim_macro|vim_insert_record|vim_insert_replay|vim_replay_undo|direct_adapter|own_edit)\.ts$/, /^vendor\/desertfox\/vim_edit\/[a-z_]+\.ts$/, /^vendor\/desertfox\/(register_names|text_motion|text_object)\.ts$/];
+const FIELDVIM_MACRO_ALLOWED_INPUTS = [/^src\/chrome\/(field_vim_macro|macro_keys|field_moves)\.ts$/, /^src\/shared\/swallow\.ts$/, /^vendor\/desertfox\/vim_session\/(vim_macro|vim_insert_record|vim_insert_replay|vim_replay_undo|direct_adapter|own_edit)\.ts$/, /^vendor\/desertfox\/vim_edit\/[a-z_]+\.ts$/, /^vendor\/desertfox\/(register_names|text_motion|text_object)\.ts$/];
 
 test("the macros of the vim module are an ES module of their own, within their guard, which the vim module loads by URL and holds no copy of", () => {
     const file = "experiment/fieldvim_macro.sys.mjs";
@@ -332,7 +332,7 @@ test("the macros of the vim module are an ES module of their own, within their g
     for (const [banned, pattern] of BANNED_IN_PARENT) assert.ok(!pattern.test(source), `${file} contains ${banned}`);
     assert.ok(minified_size(file) <= number_of("FIELDVIM_MACRO_MAX_BYTES"), `${file} is ${minified_size(file)} minified bytes, over ${number_of("FIELDVIM_MACRO_MAX_BYTES")}`);
     assert.ok(execFileSync("unzip", ["-Z1", join(out_dir, "desertbird.xpi")], { encoding: "utf8" }).split("\n").includes(file));
-    assert.deepEqual(bytes_by_input("fieldvim").filter((input) => /field_vim_macro|macro_keys|vim_(macro|insert_|replay_)/.test(input)), []);
+    assert.deepEqual(bytes_by_input("fieldvim").filter((input) => /field_vim_macro|macro_keys|field_moves|vim_(macro|insert_|replay_)/.test(input)), []);
     assert.match(readFileSync(join(out_dir, "experiment/fieldvim.sys.mjs"), "utf8"), /importESModule\(new URL\("fieldvim_macro\.sys\.mjs", import\.meta\.url\)\.href\)/);
 });
 

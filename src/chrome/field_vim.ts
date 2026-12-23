@@ -12,6 +12,7 @@ import type { Exec, FieldBox, FieldWindow } from "./field_boxes.ts";
 import { TEXT_ONLY, body_payloads, takes_markup } from "./field_body.ts";
 import { read_clipboard, write_clipboard } from "./field_clipboard.ts";
 import { CLIPBOARD_REGISTER, storage_name } from "../../vendor/desertfox/register_names.ts";
+import type { ComposeField } from "./compose_runtime.ts";
 import type { MacroHost, Macros } from "./field_vim_macro.ts";
 import type * as FieldVimMacro from "./field_vim_macro.ts";
 import type * as FieldVimBlock from "./field_vim_block.ts";
@@ -47,6 +48,8 @@ export interface VimHost<Window> {
     set_label(window: Window, label: VimLabel | "normal"): void;
     /** Runs a key that waited for a put, as if it was typed now. It goes back to the runtime, because the keys before it can have started a sequence of the compose keys. */
     replay(window: Window, event: VimKeyEvent): void;
+    /** Moves the focus as a field jump does, and leaves the mode alone. */
+    focus_field(window: Window, field: ComposeField): void;
 }
 
 export interface FieldVim<Window> {
@@ -54,6 +57,8 @@ export interface FieldVim<Window> {
     enter(window: Window, back: boolean): void;
     /** `bound` is whether the compose keys bind this key now, and `prefix` the keys of the sequence they wait on (`["g"]`), empty when none. */
     press(window: Window, event: VimKeyEvent, bound: boolean, prefix: readonly string[]): VimVerdict;
+    /** Runs a field jump of the compose keys inside vim mode, for the macro that records. False when none does, and then the jump is the runtime's. */
+    jump(window: Window, field: unknown): boolean;
     /** Takes the window out of vim mode. The session stays, with its dot, last find and registers, until the window `closed`. */
     exit(window: Window, closed?: boolean): void;
 }
@@ -111,7 +116,7 @@ interface Entry {
     part: Part;
     /** Set while a command waits for a register and until it ends: the keys after it wait in `held`, so none overtakes it. A read of the clipboard and a paste both let new key events in. */
     reading: Promise<void> | null;
-    /** The keys that wait for a put or a run, in the order typed. `place` is the box a key was typed in, and undefined for a run, whose keys go to the field it ends in. */
+    /** The keys that wait for a put or a run, in the order typed. `place` is the box a key was typed in, or for a key typed in a run the one that run ends in, and undefined until then. A key whose box has lost the focus is dropped. */
     held: { event: VimKeyEvent; place: unknown }[];
     /** The field a `"` was typed in while it waits for the letter of a register name: the session is told both together, so it can read the register first. A focus in another field drops it. */
     quote: Element | null;
@@ -229,6 +234,13 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             return !!found && (entry.macros?.allow_edit(found.box, text) ?? true) && (entry.block?.land_put(found, text) ?? found.exec(command, text));
         };
         entry.macro_host = {
+            document: window.document,
+            // The keys that wait go along with the macro.
+            focus_field: (name) => {
+                const from = place_of(window);
+                host.focus_field(window, name);
+                for (const key of entry.held) if (key.place === from) key.place = place_of(window);
+            },
             session: () => entry.session,
             field: () => adapt(window, field()),
             place: () => place_of(window),
@@ -245,8 +257,9 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             run_ended: (finished) => {
                 note_shown_text(window, entry);
                 show_label(window, entry);
-                if (finished) release_held(window, entry);
-                else entry.held = [];
+                if (!finished) return void (entry.held = []);
+                for (const key of entry.held) key.place ??= place_of(window);
+                release_held(window, entry);
             },
         };
         entry.session = create_session<Element>({
@@ -484,6 +497,10 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             const verdict = normal_key(window, entry, token, bound, prefix, !!event.repeat);
             note_shown_text(window, entry);
             return verdict;
+        },
+        jump(window, field) {
+            const entry = entries.get(window);
+            return !!entry?.active && !!entry.macros?.jump(field);
         },
         exit(window, closed) {
             const entry = entries.get(window);

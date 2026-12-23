@@ -1,6 +1,6 @@
 // Macros of the vim mode of a compose window, shipped as `experiment/fieldvim_macro.sys.mjs`, which `field_vim.ts` loads on the first `q` or `@`. `q` records keys into a register and `@` runs the text of any register as keys. A recorded macro is text in the notation of `macro_keys.ts`, in the same registers as yanked text.
 //
-// The text of a run can come from a received mail, so a run has a short list of things it can do: give a key to the vim session, edit the focused field, run another register, or stop. It sends no key event, and nothing here can reach the compose keys, a command of the window or the background page.
+// The text of a run can come from a received mail, so a run has a short list of things it can do: give a key to the vim session, edit the focused field, move between the five fields of the window, run another register, or stop. It sends no key event, and nothing here can reach the compose keys, a command of the window or the background page.
 
 import { appended } from "../../vendor/desertfox/vim_edit/registers.ts";
 import type { Register, VimState } from "../../vendor/desertfox/vim_edit/index.ts";
@@ -11,15 +11,20 @@ import { CLICK_KEY, create_insert_record } from "../../vendor/desertfox/vim_sess
 import { create_insert_press } from "../../vendor/desertfox/vim_session/vim_insert_replay.ts";
 import { create_vim_macro } from "../../vendor/desertfox/vim_session/vim_macro.ts";
 import { warn_and_go } from "../shared/swallow.ts";
+import type { ComposeField } from "./compose_runtime.ts";
 import type { FieldBox } from "./field_boxes.ts";
+import { create_field_moves } from "./field_moves.ts";
 import { MODIFIED_ENTER, keys_of, text_of_key } from "./macro_keys.ts";
 
 /** What the macros need of the vim mode of one window. */
 export interface MacroHost {
+    document: Parameters<typeof create_field_moves>[0];
     session(): ReturnType<typeof create_session<Element>>;
     field(): FieldBox | undefined;
-    /** The focused box, or the focused element where it has none. A recording and a run belong to the one they began in. */
+    /** The focused box, or the focused element where it has none. A recording and a run belong to the one they began in or moved to. */
     place(): unknown;
+    /** Moves the focus as the field jumps of the compose keys do, before it returns. */
+    focus_field(field: ComposeField): void;
     /** The registers that every window shares. */
     registers: Map<string, Register>;
     /** A register by its stored name, the clipboard and the session's own ones included. */
@@ -57,6 +62,8 @@ export interface Macros extends Pick<ReturnType<typeof create_vim_macro>, "key_r
     note_escape(): void;
     /** Hears the other events of the field: the text of a paste or an input method comes with them, and a click ends a run. */
     on_event(event: Event): void;
+    /** A field jump of the compose keys while a macro records: it stays in vim mode, ready to type. False while none records, and then the jump is not done. */
+    jump(field: unknown): boolean;
     /** Does what a typed key does to the field, with an edit or a caret move of its own and no event. False when it had no effect. */
     press_key(token: string): boolean;
     /** Ends what goes on in another place than `place`. */
@@ -89,12 +96,20 @@ const NATIVE_CARET_KEY = /^<(?:C?S?-)?(?:Home|End|Page\w+)>$|^<CS?-Arrow/;
 // The named keys that have an effect while typing. Any other one must not go in as the letters of its name.
 const TYPING_KEY = /^<(?:C?S?-)?(?:Arrow\w+|Home|End|Page\w+|Backspace|Delete|Enter)>$|^<(?:S-)?Space>$|^<C-a>$/;
 const CLICKED = "A mouse click is not recorded";
+// Thunderbird makes a recipient of the text in an address field on these keys, and as the focus leaves it.
+const NO_RECIPIENT = "Macro stopped: it cannot add a recipient. The text left in the field can still become one";
+const REPLAY_STOPS_HERE = "Still recording, but a replay stops here: a macro cannot add a recipient";
+// The keys that can take the focus to another field. In the body only some of them do.
+const MOVE_KEY = /^<(?:C?S?-)?Tab>$|^<(?:S-)?(?:F6|Enter)>$/;
+const TYPES_IN_BODY = /^<(?:Tab|(?:S-)?Enter)>$/;
 
 interface Recording {
     name: string;
     text: string;
     place: unknown;
     is_full?: true;
+    /** A key that can move the focus was typed, and is written once it shows where the focus went. A live Tab can stop at a button or a splitter on its way. */
+    leaving?: { key: string; expected: ComposeField | undefined; typing: boolean } | undefined;
 }
 
 // The text of a register that runs. `times` counts the turn it is in.
@@ -137,8 +152,16 @@ export function create_macros(host: MacroHost): Macros {
     let typed_text = create_typed_text();
     // Set by a key that was recorded as itself: what it did to the text is no key.
     let ignores_edits = false;
-    // The Escape that drops a count is no key of the user.
+    // The Escape that drops a count and the `i` that opens an insert are no keys of the user.
     let is_dropping = false;
+    // Timers that are due go off inside the focus call, and what they see of the focus is the macro's own move.
+    let is_moving = false;
+    const moves = create_field_moves(host.document, host.exec);
+
+    const address_text = (): string => {
+        const found = host.field();
+        return found?.address ? found.box.value.trim() : "";
+    };
 
     function write(text: string): void {
         if (!recording || recording.is_full) return;
@@ -200,12 +223,16 @@ export function create_macros(host: MacroHost): Macros {
 
     function start_recording(name: string): void {
         if (!/^[a-zA-Z]$/.test(name)) return;
+        moves.set_suggestions(false);
         recording = { name, text: "", place: host.place() };
         typed_text = create_typed_text();
         host.label_changed();
     }
 
     function stop_recording(message?: string): void {
+        if (!recording) return;
+        write_leaving_key();
+        // A text that got too long with that key has ended it.
         if (!recording) return;
         const { name, text } = recording;
         recording = undefined;
@@ -215,6 +242,72 @@ export function create_macros(host: MacroHost): Macros {
         else if (text) host.registers.set(stored, appended(host.registers.get(stored), made));
         if (message) host.say(message);
         host.label_changed();
+    }
+
+    // The key at hand can move the focus, which shows only after it.
+    function note_leaving_key(key: string): void {
+        recording!.leaving = { key, expected: moves.field_after(key), typing: host.is_typing() };
+        void host.pause().then(() => check_place(host.place()));
+    }
+
+    function write_leaving_key(landed?: ComposeField): void {
+        const { leaving } = recording!;
+        if (!leaving) return;
+        recording!.leaving = undefined;
+        const { key, expected, typing } = leaving;
+        const letter = landed && landed !== expected && moves.letter_of_field(landed);
+        // A jump leaves the typing or starts it, and the key did neither.
+        if (letter) write(typing ? `<Esc>g${letter}` : `g${letter}<Esc>`);
+        // Ctrl+Tab and F6 have no text of their own.
+        else if (!/C|F6/.test(key)) write(text_of_key(key));
+    }
+
+    // Moves the focus for the macro, and what goes on belongs to the new field from then on.
+    function move_focus(target: ComposeField): void {
+        is_moving = true;
+        try {
+            host.focus_field(target);
+        } finally {
+            is_moving = false;
+        }
+        for (const each of [recording, run]) if (each) each.place = host.place();
+    }
+
+    // The mode in the field that the focus came to. A visual range or a half-typed command belongs to the old one, and Replace mode is typing.
+    function settle_mode(jumped: boolean): void {
+        if (host.is_typing()) return;
+        const { mode } = host.session().peek_();
+        if (jumped || mode !== "normal") host.session().start();
+        if (jumped || mode === "replace") open_insert();
+    }
+
+    // An insert that the session knows, so what is typed in it is one change for `u` and `.`.
+    function open_insert(): void {
+        const box = host.field()?.box;
+        if (!box) return;
+        const { selectionStart, selectionEnd } = box;
+        is_dropping = true;
+        void host.session().run(["i"], undefined, undefined);
+        is_dropping = false;
+        if (selectionStart !== selectionEnd) box.setSelectionRange(selectionStart!, selectionEnd!);
+    }
+
+    // Moves the focus of the run. Text in an address field stops it before Thunderbird can make a recipient of it.
+    function move_run(target: ComposeField | undefined, key: string, jumped: boolean): void {
+        const from = moves.current();
+        if (address_text() && !(jumped && target === from)) stop(NO_RECIPIENT);
+        if (!target || !from) return stop(`Macro stopped at ${text_of_key(key)}`);
+        if (target !== from) {
+            const mine = run;
+            move_focus(target);
+            // An Escape or the end of vim mode can come in the move.
+            if (run !== mine) return;
+            if (moves.current() !== target) stop(`Macro stopped: ${FOCUS_LEFT}`);
+            const box = host.field()?.box;
+            // As Tab does in a field of one line.
+            if (/Tab/.test(key) && target !== "body") box?.setSelectionRange(0, box.value.length);
+        }
+        settle_mode(jumped);
     }
 
     function keys_of_register(name: string): string[] {
@@ -284,6 +377,11 @@ export function create_macros(host: MacroHost): Macros {
 
     function type_key(key: string): void {
         if (key !== "<Escape>") {
+            const found = host.field();
+            // Thunderbird takes neither in an address field with no text.
+            if (found?.address && !address_text() && /^(?:,|<Space>)$/.test(key)) return;
+            if (found?.address && key === ",") stop(NO_RECIPIENT);
+            if (/^<(?:S-)?(?:Tab|Enter)>$/.test(key) && !(found?.body && TYPES_IN_BODY.test(key))) return move_run(moves.field_after(key), key, false);
             if (!press_key(key)) stop(`Macro stopped at ${text_of_key(key)}`);
             return;
         }
@@ -302,14 +400,22 @@ export function create_macros(host: MacroHost): Macros {
         if (key === "<Escape>" && mode === "normal" && !parse.typed.length) return;
         const is_compose_key = parse.wait === "g" && mode === "normal" && !parse.operator && !host.vim_g_keys.test(key);
         if (NATIVE_CARET_KEY.test(key) && press_key(key)) return;
-        if (is_compose_key || /Tab>$/.test(key)) stop(`Macro stopped at ${text_of_key(key)}`);
+        if (is_compose_key) {
+            drop_typed_keys();
+            return move_run(moves.field_of_letter(key), key, true);
+        }
+        if (/Tab>$/.test(key)) return move_run(host.field()?.body ? undefined : moves.field_after(key), key, false);
         if (key === "." && !parse.wait) {
             const typed = Math.max(host.session().save().typed?.text.length ?? 0, last_change?.typed?.length ?? 0);
             if (typed * (parse.count ?? last_change?.count ?? 1) > MAX_GROWTH) stop(TOO_MUCH);
         }
         const outcome = await vim.replay_(host.letter_of_arrow(key, { mode, parse }));
         if (!outcome.ok) stop(outcome.message);
-        if (outcome.cancelled) stop("");
+        if (outcome.cancelled) {
+            // The focus can have moved while a register was read.
+            check_place(host.place());
+            stop("");
+        }
     }
 
     async function pause(mine: Run): Promise<void> {
@@ -326,8 +432,10 @@ export function create_macros(host: MacroHost): Macros {
         // Before the look at the register, because a macro that runs itself is recorded while its register is empty.
         if (name === "@" || RUNNABLE.test(name)) write(`${count > 1 ? count : ""}@${text_of_key(name)}`);
         try {
-            // The read of the clipboard lets events in, so the run is on by now and can be gone after it.
+            moves.set_suggestions(false);
+            // The read of the clipboard lets events in, so the run is on by now, and it can be gone or without its field after it.
             run_register(mine, name, count);
+            if (run === mine) check_place(host.place());
             if (run !== mine) return;
             let slice_began = Date.now();
             for (let key; (key = next_key(mine)); ) {
@@ -355,6 +463,10 @@ export function create_macros(host: MacroHost): Macros {
     function note_native_key(token: string): boolean {
         const is_native = NATIVE_CARET_KEY.test(token);
         if (is_native) write(text_of_key(token));
+        else if (recording && MOVE_KEY.test(token) && !/Enter/.test(token) && !(host.field()?.body && /^<(?:S-)?Tab>$/.test(token))) {
+            if (address_text()) host.say(REPLAY_STOPS_HERE);
+            note_leaving_key(token);
+        }
         return is_native;
     }
 
@@ -367,6 +479,16 @@ export function create_macros(host: MacroHost): Macros {
     }
 
     function check_place(place: unknown): void {
+        if (is_moving) return;
+        // With nothing going on, this is the user's next key. The suggestions stay off until then, because the answer to what a run typed can still be on its way and would change the text after it.
+        if (!recording && !run) moves.set_suggestions(true);
+        const landed = moves.current();
+        if (recording?.leaving && (landed || !host.field())) {
+            const has_moved = recording.place !== place;
+            recording.place = place;
+            if (landed) write_leaving_key(has_moved ? landed : undefined);
+            if (landed && has_moved) settle_mode(false);
+        }
         if (recording && recording.place !== place) stop_recording(`Recording ended: ${FOCUS_LEFT}`);
         if (run && run.place !== place) fail(`Macro stopped: ${FOCUS_LEFT}`);
     }
@@ -392,11 +514,14 @@ export function create_macros(host: MacroHost): Macros {
         note_typed_key(event, token) {
             if (!recording) return;
             // What Enter, Tab and a comma in an address field do is Thunderbird's, and can take the text away. So the key itself is kept.
-            ignores_edits = /^<(?:S-)?(?:Enter|Tab)>$/.test(token!) || (token === "," && !!host.field()?.address);
+            const is_move = MOVE_KEY.test(token!);
+            ignores_edits = is_move || (token === "," && !!host.field()?.address);
             if (!ignores_edits) return typed_text.on_event_(event);
             typed_text.settle_();
             typed_text = create_typed_text();
-            write(text_of_key(token!));
+            if (address_text()) host.say(REPLAY_STOPS_HERE);
+            if (is_move && !(host.field()?.body && TYPES_IN_BODY.test(token!))) note_leaving_key(token!);
+            else write(text_of_key(token!));
         },
         note_escape() {
             if (!recording) return;
@@ -405,7 +530,16 @@ export function create_macros(host: MacroHost): Macros {
         },
         on_event(event) {
             const { type } = event;
-            if (run && event.isTrusted && /^(?:mousedown|compositionstart)$/.test(type)) fail("Macro stopped");
+            if (type === "mousedown") {
+                // The focus that a click moves is not the key's.
+                if (recording) write_leaving_key();
+                else if (!run) moves.set_suggestions(true);
+            }
+            if (run && event.isTrusted && /^(?:mousedown|compositionstart)$/.test(type)) {
+                fail("Macro stopped");
+                // A put that still reads its register finds another session, and puts nothing.
+                if (!host.is_typing()) host.session().start();
+            }
             if (run || !recording) return;
             if (type === "mouseup" && !host.is_typing()) host.say(CLICKED);
             if (!/^(?:beforeinput|input|keyup)$/.test(type)) ignores_edits = false;
@@ -413,6 +547,15 @@ export function create_macros(host: MacroHost): Macros {
         },
         press_key,
         check_place,
+        jump(field) {
+            const letter = moves.letter_of_field(field);
+            if (!recording || !letter) return false;
+            if (address_text() && field !== moves.current()) host.say(REPLAY_STOPS_HERE);
+            write(`${host.session().peek_().mode === "normal" ? "" : "<Esc>"}g${letter}`);
+            move_focus(field as ComposeField);
+            settle_mode(true);
+            return true;
+        },
         allow_put(register) {
             if (!run || !register) return register;
             const { parse, last_change } = host.session().peek_();
@@ -437,6 +580,7 @@ export function create_macros(host: MacroHost): Macros {
         end(silent) {
             run = asking = undefined;
             stop_recording(silent ? undefined : "Recording ended: vim mode ended");
+            moves.set_suggestions(true);
         },
     };
 }
