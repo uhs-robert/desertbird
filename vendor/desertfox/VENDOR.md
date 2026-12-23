@@ -190,7 +190,7 @@ DesertBird never imports `COMPILED_KEYMAP_STORAGE_KEY`. It stores its compiled k
 | `vim_session/direct_adapter.ts` | copy | `a4de84467bc72430e2f3809c3469f2a2fca55454b6d2c0f50e02250a41b3a618` | `a4de84467bc72430e2f3809c3469f2a2fca55454b6d2c0f50e02250a41b3a618` |
 | `vim_session/own_edit.ts` | copy | `6788ce641cb90637eec9d991b200b6ff177f27d036625eb4dbf950a289204cc2` | `6788ce641cb90637eec9d991b200b6ff177f27d036625eb4dbf950a289204cc2` |
 | `vim_session/payload.ts` | copy | `e0dc20b4b0f787cb4cae73b7f4ed872bc120bcf67a517d4da7325ad075adaf03` | `e0dc20b4b0f787cb4cae73b7f4ed872bc120bcf67a517d4da7325ad075adaf03` |
-| `vim_session/session.ts` | edited | `33d1ad867a4489aa1b73e43061e74e689821b92a31f29b4f07faa824298e1399` | `5ae79851f07769d9acb4c6ca1b303142b2e4ddaeb9ba8dcaa6cec86f974c2f13` |
+| `vim_session/session.ts` | edited | `33d1ad867a4489aa1b73e43061e74e689821b92a31f29b4f07faa824298e1399` | `a1d314f90bedf0b3279f67e69b13123efcb22d1bec9de043cc226e8cc337eab8` |
 | `vim_session/vim_insert_record.ts` | copy | `3e035d39354d37e3a5f5c3b2878b1575ca1b9fa7c7039086ad4711f6a91195e7` | `3e035d39354d37e3a5f5c3b2878b1575ca1b9fa7c7039086ad4711f6a91195e7` |
 | `vim_session/vim_insert_replay.ts` | copy | `61d730fb1cdf1b44545ccbb6d2679429ee498474760a57d4e5a66ff3ee5eddef` | `61d730fb1cdf1b44545ccbb6d2679429ee498474760a57d4e5a66ff3ee5eddef` |
 | `vim_session/vim_macro.ts` | copy | `fdaacbc4dfb82ede818530e1d09dceabd5f847c455542ebab1478bc4fc96b777` | `fdaacbc4dfb82ede818530e1d09dceabd5f847c455542ebab1478bc4fc96b777` |

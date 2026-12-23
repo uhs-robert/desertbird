@@ -237,11 +237,18 @@ async function run_new_message_undo(instance, ctx) {
   await press_all([ALT_N, "A", "space", "x", "y", ESCAPE].map((key) => (key === "space" ? ["-k", "space"] : key)));
   const changed = `${BODY_TEXT} xy`;
   check(app, kind, "A in vim adds to the typed line", (await becomes(changed)) === changed);
+  // Each undo is seen before its redo, so keys that do nothing fail here.
+  const is_undone = async (what) => {
+    const left = await becomes("");
+    check(app, kind, `${what} takes the text out of the new message`, left === "", `body ${JSON.stringify(left)}`);
+  };
   await press_all(["u"]);
+  await is_undone("u after A");
   await press_all([CTRL_KEY("r")]);
   const redone = await becomes(changed);
   check(app, kind, "u after A in a new message, then Ctrl+R: the text is back", redone === changed, `body ${JSON.stringify(redone)}`);
   await press_all(["u", "u", "u", "u"]);
+  await is_undone("four u");
   await press_all([CTRL_KEY("r")]);
   const after_many = await becomes(changed);
   check(app, kind, "four u down to the empty message, then Ctrl+R: the text is back", after_many === changed, `body ${JSON.stringify(after_many)}`);
@@ -249,6 +256,7 @@ async function run_new_message_undo(instance, ctx) {
 
   await open_with_text();
   await press_all([CTRL_KEY("z"), CTRL_KEY("z"), CTRL_KEY("z")]);
+  await is_undone("three Ctrl+Z without vim");
   await press_all([CTRL_KEY("y")]);
   const native = await becomes(BODY_TEXT);
   check(app, kind, "three Ctrl+Z without vim, then Ctrl+Y: the text is back", native === BODY_TEXT, `body ${JSON.stringify(native)}`);
