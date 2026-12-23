@@ -52,7 +52,7 @@ export function macro_window(text = "", { html, id = 1, vim }: { html?: string; 
         const first = body.document.createTreeWalker(body.document.body, 4).nextNode();
         body.select(first ?? body.document.body.firstChild!, 0);
     }
-    const events_of_edits = (inputType: string) => (in_body() ? body!.window.dispatchEvent(new body!.window.InputEvent("input", { inputType })) : compose.fire("input", { inputType, isTrusted: true }));
+    const events_of_edits = (inputType: string) => (in_body() ? (body!.window.dispatchEvent(new body!.window.InputEvent("input", { inputType })), compose.fire("input", { inputType, isTrusted: true })) : compose.fire("input", { inputType, isTrusted: true }));
     for (const field of Object.values(compose.fields)) {
         if (!("exec" in field)) continue;
         const exec = field.exec as FakeInput["exec"];

@@ -218,6 +218,8 @@ export function fake_body(html: string): FakeBody {
                 if (command === "undo" || command === "redo") {
                     const [from, to] = command === "undo" ? [past, future] : [future, past];
                     const was = from.pop();
+                    // The history of a new plain text message starts with a step of Thunderbird's setup. Its undo changes nothing, comes back at once and drops every redo step.
+                    if (was === undefined && command === "undo" && plain_text && !doc.body.textContent) return (future.length = 0), true;
                     if (was === undefined) return false;
                     to.push(doc.body.innerHTML);
                     doc.body.innerHTML = was;

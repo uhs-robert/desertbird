@@ -217,6 +217,8 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
         if (!target || entry.watched.has(target)) return;
         const listener = (event: Event) => {
             if (!entry.active) return;
+            // The input events of the body reach the window too. Counted twice, they would send the undo of a run past its start.
+            if (event.type === "input" && target !== adapt(window, window.document.activeElement)?.events) return;
             if (event.type === "mouseup") entry.session.mouse_up_();
             else if (event.type === "input") entry.session.count_input_(event);
             if (event.type !== "blur") entry.macros?.on_event(event);

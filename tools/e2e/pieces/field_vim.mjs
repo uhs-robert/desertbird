@@ -208,12 +208,12 @@ async function run_field_vim(instance, ctx, { escape }) {
   check(app, kind, "the app survived", instance.exited() === null);
 }
 
-const BODY_TEXT = "Order";
+export const BODY_TEXT = "Order";
 const CTRL_KEY = (key) => ["-M", "ctrl", key, "-m", "ctrl"];
 
-// A new plain text message with no signature, whose undo history starts with a step of Thunderbird's own setup. Each case opens a window of its own, because an undo that lost the text leaves nothing for the next.
-async function run_new_message_undo(instance, ctx) {
-  const { app, kind, check, wait_for_state, key_and_state, close_compose } = ctx;
+// What the checks in a new plain text message share. The profile has no signature, so the undo history of the message starts with a step of Thunderbird's own setup.
+export function new_message_helpers(instance, ctx) {
+  const { app, kind, check, wait_for_state, key_and_state } = ctx;
   // A new message has no subject, which `compose_tab` asks for.
   const new_tab = (state) => state.windows.find((window) => window.type === "messageCompose")?.tabs[0];
   const text_of = (state) => (new_tab(state)?.body ?? "").trim();
@@ -232,7 +232,13 @@ async function run_new_message_undo(instance, ctx) {
     await press_all([...BODY_TEXT]);
     check(app, kind, "the typed text is in the body of the new message", (await becomes(BODY_TEXT)) === BODY_TEXT);
   };
+  return { becomes, press_all, open_with_text };
+}
 
+// Each case opens a window of its own, because an undo that lost the text leaves nothing for the next.
+async function run_new_message_undo(instance, ctx) {
+  const { app, kind, check, close_compose } = ctx;
+  const { becomes, press_all, open_with_text } = new_message_helpers(instance, ctx);
   await open_with_text();
   await press_all([ALT_N, "A", "space", "x", "y", ESCAPE].map((key) => (key === "space" ? ["-k", "space"] : key)));
   const changed = `${BODY_TEXT} xy`;

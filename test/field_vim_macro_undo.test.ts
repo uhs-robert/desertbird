@@ -214,3 +214,29 @@ test("the end of vim mode in a run leaves one u for what it did", async () => {
         Date.now = now;
     }
 });
+
+test("one u in a new plain text message takes back a run of several characters and keeps the typing before it", async () => {
+    const window = window_with("", "<div><br></div>", "body");
+    window.body!.plain_text = true;
+    await window.type("iOrder<Esc>");
+    await run(window, "A-checked<Esc>");
+    assert.equal(window.body!.document.body.textContent, "Order-checked");
+    await window.type("u");
+    assert.equal(window.body!.document.body.textContent, "Order");
+    await window.type("<C-r>");
+    assert.equal(window.body!.document.body.textContent, "Order-checked");
+});
+
+test("an undo of a run that finds no way back puts the text in again", async () => {
+    const window = window_with("one two three");
+    await run(window, "xx");
+    // An editor whose undo empties the field and that has nothing to redo.
+    const { exec } = window.subject;
+    window.subject.exec = (command, text) => {
+        if (command === "undo") window.subject.value = "";
+        return /do$/.test(command) ? command === "undo" : exec(command, text);
+    };
+    await window.type("u");
+    assert.equal(window.subject.value, "e two three");
+    assert.match(window.last_message(), /could not return/);
+});

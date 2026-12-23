@@ -1,9 +1,10 @@
-// Vim macros in a reply, with real keys, in HTML and in plain text. `main` records and replays: a count, one u and one Ctrl+R, a macro pasted, edited and yanked back, and one across To, Subject and body. `safety` (HTML) holds what a run must not do: make a recipient, or send from text of a received mail, with the send key switched on and a mail server of its own that would take the message, and that the address suggestions come back.
+// Vim macros in a reply, with real keys, in HTML and in plain text. `main` records and replays: a count, one u and one Ctrl+R, a macro pasted, edited and yanked back, and one across To, Subject and body. `safety` (HTML) holds what a run must not do: make a recipient, or send from text of a received mail, with the send key switched on and a mail server of its own that would take the message, and that the address suggestions come back. `new_message` (plain text) takes a run back in a new message.
 
 import net from "node:net";
 import { LONG_PIECE_DEADLINE_S } from "../registry.mjs";
 import { compose_opens, compose_tab, sleep } from "../predicates.mjs";
 import { html_shape } from "./_field_vim_draft.mjs";
+import { BODY_TEXT, new_message_helpers } from "./field_vim.mjs";
 import { open_reply, start_of } from "./field_vim_body.mjs";
 
 export const areas = ["compose"];
@@ -232,6 +233,30 @@ async function run_safety(instance, ctx) {
   check(app, kind, "the app survived", instance.exited() === null);
 }
 
+// One `u` for a run of several characters in a new plain text message: it takes back the run and nothing that was typed before it.
+async function run_new_message(instance, ctx) {
+  const { app, kind, check, close_compose } = ctx;
+  const { keys } = macro_helpers(instance, ctx);
+  const { becomes, open_with_text } = new_message_helpers(instance, ctx);
+  const body_is = async (what, text) => {
+    const body = await becomes(text);
+    check(app, kind, what, body === text, `body ${JSON.stringify(body)}`);
+  };
+  await open_with_text();
+  await instance.press(["-M", "alt", "n", "-m", "alt"]);
+  await keys("qaA - checked<Esc>q");
+  const recorded = `${BODY_TEXT} - checked`;
+  await body_is("the recording types at the end of the line", recorded);
+  await keys("@a");
+  await body_is("@a in a new message types it again", `${recorded} - checked`);
+  await keys("u");
+  await body_is("one u takes back the run and keeps what was typed before", recorded);
+  await keys("<C-r>");
+  await body_is("one Ctrl+R brings the run back", `${recorded} - checked`);
+  await close_compose(instance);
+  check(app, kind, "the app survived", instance.exited() === null);
+}
+
 const vim_on_escape = { desertbird_settings: { vim_on_escape: true } };
 const html_piece = { kind: "field_vim_macro", profile_kind: "field_vim_body_html", seeds: vim_on_escape, deadline_s: LONG_PIECE_DEADLINE_S };
 export const pieces = [
@@ -249,4 +274,6 @@ export const pieces = [
     run: (instance, ctx) => run_safety(instance, ctx).finally(stop_mail_sink),
   },
   { kind: "field_vim_macro_txt", section: "main", profile_kind: "field_vim_body_txt", seeds: vim_on_escape, deadline_s: LONG_PIECE_DEADLINE_S, run: run_macros },
+  // The profile of `field_vim`: plain text and no signature.
+  { kind: "field_vim_macro_txt", section: "new_message", profile_kind: "field_vim", run: run_new_message },
 ];
