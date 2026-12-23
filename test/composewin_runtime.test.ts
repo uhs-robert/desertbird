@@ -689,3 +689,32 @@ test("act in one window ends a half-typed sequence of another window, so that wi
         done();
     }
 });
+
+test("the setup step of a new plain text message leaves its undo history once the editor is ready, and what the user typed or saved stays", async () => {
+    const window_with = (id: number, changes: number, text = "") => {
+        const compose = compose_window(id);
+        const editor = { canUndo: true, getModificationCount: () => changes, clears: 0, clearUndoRedo: () => void editor.clears++, document: { body: { textContent: text } } };
+        Object.assign(compose.window, { GetCurrentEditor: () => editor });
+        return { compose, editor, run_timers: () => compose.timers.splice(0).forEach((timer) => timer()) };
+    };
+    const { done, listener } = await setup([]);
+    try {
+        for (const [changes, text, clears] of [[0, "", 1], [3, "typed", 0], [3, "", 0], [0, "put in during the event", 0]] as const) {
+            const { compose, editor, run_timers } = window_with(5, changes, text);
+            listener()!.onLoadWindow(compose.window);
+            run_timers();
+            compose.fire("compose-editor-ready");
+            assert.equal(editor.clears, 0, "not before Thunderbird has made the step");
+            run_timers();
+            assert.equal(editor.clears, clears);
+        }
+        // Open before the add-on, with a draft saved.
+        const saved = window_with(6, 0);
+        Object.assign(saved.compose.window, { composeEditorReady: true });
+        listener()!.onLoadWindow(saved.compose.window);
+        saved.run_timers();
+        assert.equal(saved.editor.clears, 0);
+    } finally {
+        done();
+    }
+});

@@ -20,7 +20,7 @@ The vim code is also copied: `text_motion.ts`, `text_object.ts`, `vim_edit/`, `v
 
 ## Local edits
 
-All edits live in `local_edits.patch`. They widen the Firefox-only values of `command.ts` and `registry/define.ts` for the chrome, message and compose sides of Thunderbird, cut `find_match.ts` to its pure part, mark the rich box for the undo of a macro in `vim_session/vim_replay_undo.ts` and point one import of `newtab/tile.ts` at DesertBird.
+All edits live in `local_edits.patch`. They widen the Firefox-only values of `command.ts` and `registry/define.ts` for the chrome, message and compose sides of Thunderbird, cut `find_match.ts` to its pure part, put the text back after a lost undo in `vim_session/session.ts`, mark the rich box for the undo of a macro in `vim_session/vim_replay_undo.ts` and point one import of `newtab/tile.ts` at DesertBird.
 
 ### `command.ts`
 
@@ -44,6 +44,10 @@ All edits live in `local_edits.patch`. They widen the Firefox-only values of `co
 ### `dom.ts`
 
 - The three imports that reach into `src/shared/` (`../shared/copy/copy_text.ts`, `../shared/key_caps.ts`, `../shared/page/help_route.ts`) point at the flat folder (`./copy/copy_text.ts`, `./key_caps.ts`, `./page/help_route.ts`). `copy/copy_text.ts` and `page/help_route.ts` are stand-ins: the first keeps only `copy_text`, the second re-exports `PAGES` and `PageId` from `src/help/help_route.ts`, since DesertBird has four pages.
+
+### `vim_session/session.ts`
+
+- An undo or redo that misses its text and finds no way back types that text in again. In DesertFox the box stays as the walk left it. The plain text editor of a compose window can drop its redo steps during the walk, and what the user typed was lost with them.
 
 ### `vim_session/vim_replay_undo.ts`
 
@@ -186,7 +190,7 @@ DesertBird never imports `COMPILED_KEYMAP_STORAGE_KEY`. It stores its compiled k
 | `vim_session/direct_adapter.ts` | copy | `a4de84467bc72430e2f3809c3469f2a2fca55454b6d2c0f50e02250a41b3a618` | `a4de84467bc72430e2f3809c3469f2a2fca55454b6d2c0f50e02250a41b3a618` |
 | `vim_session/own_edit.ts` | copy | `6788ce641cb90637eec9d991b200b6ff177f27d036625eb4dbf950a289204cc2` | `6788ce641cb90637eec9d991b200b6ff177f27d036625eb4dbf950a289204cc2` |
 | `vim_session/payload.ts` | copy | `e0dc20b4b0f787cb4cae73b7f4ed872bc120bcf67a517d4da7325ad075adaf03` | `e0dc20b4b0f787cb4cae73b7f4ed872bc120bcf67a517d4da7325ad075adaf03` |
-| `vim_session/session.ts` | copy | `33d1ad867a4489aa1b73e43061e74e689821b92a31f29b4f07faa824298e1399` | `33d1ad867a4489aa1b73e43061e74e689821b92a31f29b4f07faa824298e1399` |
+| `vim_session/session.ts` | edited | `33d1ad867a4489aa1b73e43061e74e689821b92a31f29b4f07faa824298e1399` | `5ae79851f07769d9acb4c6ca1b303142b2e4ddaeb9ba8dcaa6cec86f974c2f13` |
 | `vim_session/vim_insert_record.ts` | copy | `3e035d39354d37e3a5f5c3b2878b1575ca1b9fa7c7039086ad4711f6a91195e7` | `3e035d39354d37e3a5f5c3b2878b1575ca1b9fa7c7039086ad4711f6a91195e7` |
 | `vim_session/vim_insert_replay.ts` | copy | `61d730fb1cdf1b44545ccbb6d2679429ee498474760a57d4e5a66ff3ee5eddef` | `61d730fb1cdf1b44545ccbb6d2679429ee498474760a57d4e5a66ff3ee5eddef` |
 | `vim_session/vim_macro.ts` | copy | `fdaacbc4dfb82ede818530e1d09dceabd5f847c455542ebab1478bc4fc96b777` | `fdaacbc4dfb82ede818530e1d09dceabd5f847c455542ebab1478bc4fc96b777` |

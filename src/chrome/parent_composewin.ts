@@ -48,12 +48,23 @@ interface ComposeWindow extends MainWindow {
     showAndFocusAddressRow(row_id: string): void;
     goDoCommand(command: string): void;
     setTimeout(callback: () => void, ms: number): unknown;
+    GetCurrentEditor(): { readonly canUndo: boolean; getModificationCount(): number; clearUndoRedo(): void; readonly document: Document } | null;
 }
 
 const invocation_listeners = new Set<(invocation: KeysEvent) => void>();
 let runtime: ComposeRuntime | null = null;
 // The label look of the last install, drawn in the colors of the scheme Thunderbird shows.
 let label_args: (ComposewinInstallArgs & { font(window: ComposeWindow): void }) | null = null;
+
+// The undo history of a new plain text message starts with a step of Thunderbird's own setup. An undo of it changes no text but throws away every redo step, and with them what the user typed. A window whose editor is ready already is left alone: a saved draft counts no changes either, and its history is the user's.
+function drop_setup_step(window: ComposeWindow): void {
+    const drop = () => {
+        const editor = window.GetCurrentEditor();
+        if (editor?.canUndo && !editor.getModificationCount() && !editor.document.body.textContent) editor.clearUndoRedo();
+    };
+    // Thunderbird makes the step right after it sends the event. It sets the count of changes back there too, so text that another add-on put in during the event shows only in the body.
+    (window as unknown as EventTarget).addEventListener("compose-editor-ready", () => void window.setTimeout(drop, 0), { once: true });
+}
 
 function target_of(window: ComposeWindow): ComposeTarget {
     const focused = window.document.activeElement;
@@ -84,7 +95,7 @@ function ensure_runtime(context: ExtensionContext): ComposeRuntime {
         register_window_listener(listener) {
             load_platform().ExtensionSupport.registerWindowListener(WINDOW_LISTENER_ID, {
                 chromeURLs: [COMPOSE_WINDOW_URL],
-                onLoadWindow: listener.on_load_window,
+                onLoadWindow: (window: ComposeWindow) => (drop_setup_step(window), listener.on_load_window(window)),
                 onUnloadWindow: listener.on_unload_window,
             });
         },

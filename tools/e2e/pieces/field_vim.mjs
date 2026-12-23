@@ -1,4 +1,4 @@
-// Vim editing in the Subject and To fields of a compose window. `field_vim` leaves `vim_on_escape` off: Escape enters the compose normal mode and Alt+N starts vim. `field_vim_escape` turns it on: Escape from typing starts vim. The subject and the pills of the To field are read back through `getComposeDetails`.
+// Vim editing in the Subject and To fields of a compose window. `field_vim` leaves `vim_on_escape` off: Escape enters the compose normal mode and Alt+N starts vim. `field_vim_escape` turns it on: Escape from typing starts vim. `field_vim` also undoes and redoes in the body of new plain text messages. The subject and the pills of the To field are read back through `getComposeDetails`.
 
 import { sleep, compose_opens, compose_tab, mail_window_ready, selects_inbox_s2 } from "../predicates.mjs";
 
@@ -204,7 +204,55 @@ async function run_field_vim(instance, ctx, { escape }) {
   check(app, kind, "after Tab from VIM [I] the body types: q, g S, e, s and ? are text, not commands", (compose_tab(body_state)?.body ?? "").includes("see q gS e s ?"), `body ${JSON.stringify((compose_tab(body_state)?.body ?? "").slice(0, 80))} subject ${JSON.stringify(compose_tab(body_state)?.subject)}`);
   report.shots.push({ app, kind, path: await instance.shot(`${app}_${kind}_body_typing`), name: "body_typing", line: "compose window after Tab from VIM [I] in the subject and typing in the body" });
   await close_compose(instance);
+  if (!escape) await run_new_message_undo(instance, ctx);
   check(app, kind, "the app survived", instance.exited() === null);
+}
+
+const BODY_TEXT = "Order";
+const CTRL_KEY = (key) => ["-M", "ctrl", key, "-m", "ctrl"];
+
+// A new plain text message with no signature, whose undo history starts with a step of Thunderbird's own setup. Each case opens a window of its own, because an undo that lost the text leaves nothing for the next.
+async function run_new_message_undo(instance, ctx) {
+  const { app, kind, check, wait_for_state, key_and_state, close_compose } = ctx;
+  // A new message has no subject, which `compose_tab` asks for.
+  const new_tab = (state) => state.windows.find((window) => window.type === "messageCompose")?.tabs[0];
+  const text_of = (state) => (new_tab(state)?.body ?? "").trim();
+  const becomes = async (text) => text_of(await wait_for_state(instance, { what: `the new message to hold ${JSON.stringify(text)}`, until: (state) => text_of(state) === text, timeout_ms: 5000, soft: true }));
+  const press_all = async (keys) => {
+    for (const key of keys) await instance.press(Array.isArray(key) ? key : [key]);
+    await sleep(500);
+  };
+  const open_with_text = async () => {
+    await wait_for_state(instance, mail_window_ready);
+    const opened = await key_and_state(instance, ["c"], compose_opens((tab) => tab.is_plain === true && !tab.subject));
+    check(app, kind, "c opens an empty plain text message", new_tab(opened)?.is_plain === true && text_of(opened) === "", JSON.stringify(new_tab(opened)?.body));
+    await sleep(1000);
+    // The focus starts in To. Escape and g m lead to the body and to typing.
+    await press_all([ESCAPE, "g", "m"]);
+    await press_all([...BODY_TEXT]);
+    check(app, kind, "the typed text is in the body of the new message", (await becomes(BODY_TEXT)) === BODY_TEXT);
+  };
+
+  await open_with_text();
+  await press_all([ALT_N, "A", "space", "x", "y", ESCAPE].map((key) => (key === "space" ? ["-k", "space"] : key)));
+  const changed = `${BODY_TEXT} xy`;
+  check(app, kind, "A in vim adds to the typed line", (await becomes(changed)) === changed);
+  await press_all(["u"]);
+  await press_all([CTRL_KEY("r")]);
+  const redone = await becomes(changed);
+  check(app, kind, "u after A in a new message, then Ctrl+R: the text is back", redone === changed, `body ${JSON.stringify(redone)}`);
+  await press_all(["u", "u", "u", "u"]);
+  await press_all([CTRL_KEY("r")]);
+  const after_many = await becomes(changed);
+  check(app, kind, "four u down to the empty message, then Ctrl+R: the text is back", after_many === changed, `body ${JSON.stringify(after_many)}`);
+  await close_compose(instance);
+
+  await open_with_text();
+  await press_all([CTRL_KEY("z"), CTRL_KEY("z"), CTRL_KEY("z")]);
+  await press_all([CTRL_KEY("y")]);
+  const native = await becomes(BODY_TEXT);
+  check(app, kind, "three Ctrl+Z without vim, then Ctrl+Y: the text is back", native === BODY_TEXT, `body ${JSON.stringify(native)}`);
+  await close_compose(instance);
 }
 
 export const pieces = [

@@ -925,6 +925,17 @@ Measured on Betterbird (build 20261208) and Thunderbird 153.7.0 ESR, in plain-te
 | Subject and address inputs | `document.execCommand` `insertText`, `delete`, `undo` and `redo` work on the XUL document for `#msgSubject` and `#toAddrInput`. A subject edit sets `gContentChanged`. |
 | `getCaretVisible()` | Does not exist on the selection controller. `caretVisible` is true. |
 
+### The bottom of the undo history in a new plain text message
+
+Measured on Betterbird and Thunderbird 153.7.0 ESR, with the same result. A plain text message that opens with an empty body starts with one undo step of Thunderbird's own setup: `canUndo` is true before anything is typed, while `getModificationCount()` is 0. That covers a new message, a `mailto:` link without a body, a forward as attachment, and an empty draft or template.
+
+- An undo of that step changes no text and answers true. The step is there again at once, and `canRedo` turns false, so every redo step is lost. "Order" typed, then Ctrl+Z twice, leaves an empty body that Ctrl+Y does not fill.
+- Before the undo, that bottom looks like an empty text in the middle of a history: `canUndo` and `canRedo` are true in both.
+- The step appears right after the `compose-editor-ready` event, in the same turn: `canUndo` is false in the event and true at the next `setTimeout(0)`. The count of changes goes back to 0 after the event too, also when text was put in during it.
+- `editor.clearUndoRedo()` at that timer removes the step and leaves the text, the count and the changed flags as they were. An undo at the bottom then answers false and keeps the redo steps, as in HTML compose.
+- An HTML message, a reply, an inline forward, a message opened with a body or a signature, and a draft or template with text start with no step.
+- Saving a draft sets the count of changes to 0 and keeps the undo history, so a count of 0 alone does not tell an untouched window.
+
 ### What the e2e pieces measured on the real window
 
 - A reply in plain text reads `On <date>, <name> wrote:`, then `> ` lines, two blank lines, `-- `, and the signature. With vim started in the body (Alt+N from the compose normal mode, or Escape with `vim_on_escape` on), `gg dw` deletes the first word and `u` restores the text exactly (in HTML compose the markup too), Ctrl+R redoes it, and `x` on the first quoted line takes the `>` in plain text and the first letter in HTML.

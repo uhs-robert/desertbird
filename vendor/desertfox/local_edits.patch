@@ -250,3 +250,34 @@ diff --git a/vendor/desertfox/vim_session/vim_replay_undo.ts b/vendor/desertfox/
              from.length = 0;
              return walk_history(target, kind, 1, exec) || undefined;
            }
+diff --git a/vendor/desertfox/vim_session/session.ts b/vendor/desertfox/vim_session/session.ts
+--- a/vendor/desertfox/vim_session/session.ts
++++ b/vendor/desertfox/vim_session/session.ts
+@@ -280,6 +280,18 @@
+     return walk_history(target, kind, 1, exec) || undefined;
+   }
+ 
++  // Only the part that differs is typed, so the formats around it stay.
++  function put_back(target: TextBox, text: string): void {
++    const now = target.value;
++    let start = 0;
++    let [end, last] = [now.length, text.length];
++    while (start < end && now[start] === text[start]) start++;
++    while (Math.min(end, last) > start && now[end - 1] === text[last - 1]) (end--, last--);
++    // Never between the halves of an emoji.
++    if (/^[\udc00-\udfff]|[\ud800-\udbff]$/.test(text.slice(start, last))) [start, end, last] = [0, now.length, text.length];
++    land(target, { start, end, insert: text.slice(start, last) });
++  }
++
+   function walk(target: TextBox, result: VimResult, secret: boolean): Outcome {
+     const { kind, count } = result.request!;
+     check_history(target, target.value);
+@@ -295,6 +307,8 @@
+       took = walk_group(target, kind, wanted, from);
+       walking = undefined;
+       if (strayed || typeof took === "string") {
++        // The page kept no way back to this text, so it goes in again as an edit of its own.
++        if (!strayed && typeof took === "string") put_back(target, took);
+         lose_history();
+         return { ok: false, message: strayed ? `The focus left the field during the ${kind}` : `The ${kind} went past the change and could not return` };
+       }
