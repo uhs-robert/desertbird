@@ -732,7 +732,7 @@ A message in a window of its own (message mode), in the body and in the header. 
 
 ### Compose window
 
-A message being written, in normal mode: the body and the To, Cc, Bcc and Subject fields share one mode (Escape enters it, `i` returns to typing). Ctrl+E edits in either mode. A key left out is not a key there. `q` closes through Thunderbird, which asks to save a changed draft. `g S` sends only while the `compose_send` setting is on. A binding on `i` or on Escape has no effect.
+A message being written, in normal mode: the body and the To, Cc, Bcc and Subject fields share one mode (Escape enters it, `i` returns to typing). Ctrl+E edits in either mode. A key left out is not a key there. `q` closes through Thunderbird, which asks to save a changed draft; in vim editing `q` records a macro instead. `g S` sends only while the `compose_send` setting is on. A binding on `i` or on Escape has no effect.
 
 #### Single keys
 

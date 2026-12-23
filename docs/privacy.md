@@ -20,6 +20,7 @@ DesertBird keeps its settings, keymap, marks, quick replies, undo log, snoozes a
 - Yank commands write to your clipboard. In vim editing of a compose window only a yank or delete into `"+` or `"*` does. From the body of an HTML message it writes the formatting and link addresses too. Text with a blocked image or with a background picture goes out as plain text, so the address of the picture stays in the message.
 - `"+p` and `"*p` in vim editing read your clipboard when you press them. DesertBird never loads a remote image or background picture that the clipboard refers to, also when you allowed remote content for the mail you reply to. It puts the text in instead.
 - DesertBird keeps the last text you copied with `"+` or `"*`, like the other vim registers, in memory until Thunderbird closes or the add-on stops.
+- A vim macro in a compose window records the keys you type, the text you type in a message and its fields included, into a vim register. It is kept in memory like the other registers and is never stored or sent. Running a register that names `"+` or `"*` reads or writes your clipboard, as typing those keys does.
 - Notifications for reminders, snoozes and new mail show on your desktop. A subject and a sender can show on the lock screen and in the notification history of your desktop.
 
 ## The optional native host (Linux)
