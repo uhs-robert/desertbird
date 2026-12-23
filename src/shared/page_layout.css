@@ -104,6 +104,9 @@ body { margin: 0; }
 .desertfox-help-params.bindings .desertfox-settings-input { width: 100%; }
 .desertfox-settings-row textarea { width: 32em; }
 .desertfox-settings-row > .desertfox-settings-head { font-weight: bold; }
+.desertbird-preset-choices { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+/* The long selector keeps the pressed button filled under the hover rules of the look sheets, which load later. */
+.desertfox-help-page .desertfox-settings-row .desertbird-preset-choices button[aria-pressed="true"] { border-color: var(--desertfox-primary); background: var(--desertfox-primary); color: var(--desertfox-bg-core); font-weight: bold; }
 /* The look sheets have no rule for the fold, so it gets the pointer and an indented body. */
 .desertfox-settings-more > summary { cursor: pointer; }
 .desertfox-settings-more > p { margin: .25rem 0 0 1rem; }

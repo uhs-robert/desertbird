@@ -78,7 +78,7 @@ test(":bridge says only the result when nothing is missing", async () => {
     await set_bridge_preset(granted.scope, { preset: "read" });
     const off = handler_api([]);
     await set_bridge_preset(off.scope, { preset: "off" });
-    assert.deepEqual([...granted.toasts, ...off.toasts], ["Bridge preset is Read only", "Bridge preset is Off"]);
+    assert.deepEqual([...granted.toasts, ...off.toasts], ["Bridge preset is Read mail", "Bridge preset is Off"]);
 });
 
 test(":bridge takes off, read or all", () => {

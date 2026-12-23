@@ -740,16 +740,22 @@ test("two keymaps saved in a row elsewhere end on the second, whose read the fir
     await page.close();
 });
 
-const preset_select = (page: Awaited<ReturnType<typeof open_options>>) => page.document.getElementById("bridge_preset") as HTMLSelectElement;
+type Page = Awaited<ReturnType<typeof open_options>>;
+const preset_button = (page: Page, preset: "off" | "read" | "all") => page.document.getElementById(`bridge_preset_${preset}`) as HTMLButtonElement;
+/** What the preset control shows: the pressed button, or `custom` for its text. */
+function shown_preset(page: Page): string {
+    const pressed = [...page.document.querySelectorAll('#bridge_preset button[aria-pressed="true"]')].map((button) => button.id.replace("bridge_preset_", ""));
+    if (!page.document.getElementById("bridge_preset_custom")!.hidden) pressed.push("custom");
+    return pressed.join(" ");
+}
 const BOTH_PERMISSIONS = ["nativeMessaging", "addressBooks"];
 
 test("a preset asks for both permissions in one request inside the change event, writes once and moves the rows", async () => {
     const storage = await shared_storage({ [SETTINGS_KEY]: { bridge_confirm_actions: false, toast_ms: 1000 } });
     const page = await open_options(storage.api(true));
-    const select = preset_select(page);
-    assert.equal(select.value, "off");
+    assert.equal(shown_preset(page), "off");
     storage.writes.length = 0;
-    page.change(select, "all");
+    preset_button(page, "all").click();
     assert.deepEqual(storage.permission_requests, [BOTH_PERMISSIONS], "asked before the event returned, so before any other await");
     await settle();
     assert.deepEqual(storage.writes.filter((key) => key === SETTINGS_KEY), [SETTINGS_KEY]);
@@ -757,7 +763,7 @@ test("a preset asks for both permissions in one request inside the change event,
     assert.equal(stored.bridge_allow_link_downloads, true);
     assert.equal(stored.bridge_confirm_actions, false);
     assert.equal(stored.toast_ms, 1000);
-    assert.equal(select.value, "all");
+    assert.equal(shown_preset(page), "all");
     assert.equal(page.field("bridge_allow_actions").value, "true");
     assert.match(page.status()!, /Saved\. Bridge preset is Everything/);
     await page.close();
@@ -766,41 +772,39 @@ test("a preset asks for both permissions in one request inside the change event,
 test("a denied preset writes nothing, says why and shows the actual state again", async () => {
     const storage = await shared_storage();
     const page = await open_options(storage.api(false));
-    const select = preset_select(page);
-    page.change(select, "read");
+    preset_button(page, "read").click();
     await settle();
-    assert.equal(select.value, "off");
+    assert.equal(shown_preset(page), "off");
     assert.equal(storage.backing[SETTINGS_KEY], undefined);
-    assert.match(page.document.getElementById("bridge_preset_message")!.textContent!, /Read only needs the nativeMessaging and addressBooks permissions/);
+    assert.match(page.document.getElementById("bridge_preset_message")!.textContent!, /Read mail needs the nativeMessaging and addressBooks permissions/);
     await page.close();
 });
 
 test("Off asks for no permission and keeps the other choices", async () => {
     const storage = await shared_storage({ [SETTINGS_KEY]: { bridge: true, bridge_share_tags: true } });
     const page = await open_options(storage.api(false));
-    assert.equal(preset_select(page).value, "custom");
-    page.change(preset_select(page), "off");
+    assert.equal(shown_preset(page), "custom");
+    preset_button(page, "off").click();
     await settle();
     assert.deepEqual(storage.permission_requests, []);
     assert.deepEqual(storage.backing[SETTINGS_KEY], { bridge_share_tags: true });
-    assert.equal(preset_select(page).value, "off");
+    assert.equal(shown_preset(page), "off");
     await page.close();
 });
 
-test("the preset follows a row change and a :bridge made elsewhere, and Custom cannot be picked", async () => {
+test("the preset follows a row change and a :bridge made elsewhere, and Custom is text", async () => {
     const storage = await shared_storage();
     const page = await open_options(storage.api(true));
-    const select = preset_select(page);
-    assert.equal(select.querySelector<HTMLOptionElement>("option[value=custom]")!.disabled, true);
+    assert.equal(page.document.getElementById("bridge_preset_custom")!.tagName, "SPAN");
     await storage.edit((overrides) => plan_bridge_preset(overrides, "read"));
     await settle();
-    assert.equal(select.value, "read");
+    assert.equal(shown_preset(page), "read");
     assert.equal(page.field("bridge_share_bodies").value, "true");
     await page.commit("bridge_share_bodies", "false");
-    assert.equal(select.value, "custom");
+    assert.equal(shown_preset(page), "custom");
     await storage.edit((overrides) => plan_toggle(overrides, "bridge_share_bodies"));
     await settle();
-    assert.equal(select.value, "read");
+    assert.equal(shown_preset(page), "read");
     await page.close();
 });
 
@@ -808,14 +812,14 @@ test("a preset waiting on its prompt gives way to a later row change", async () 
     const storage = await shared_storage();
     let answer_prompt = (_granted: boolean) => {};
     const page = await open_options(storage.api(() => new Promise((resolve) => void (answer_prompt = resolve))));
-    page.change(preset_select(page), "all");
-    assert.equal(preset_select(page).value, "all", "the pick shows while the prompt does");
+    preset_button(page, "all").click();
+    assert.equal(shown_preset(page), "all", "the pick shows while the prompt does");
     page.change(page.field("bridge"), "false");
     await settle();
     answer_prompt(true);
     await settle();
     assert.equal((storage.backing[SETTINGS_KEY] as Record<string, unknown> | undefined)?.bridge_allow_actions, undefined);
-    assert.equal(preset_select(page).value, "off");
+    assert.equal(shown_preset(page), "off");
     await page.close();
 });
 
@@ -824,10 +828,44 @@ test("a denied preset leaves no row showing a choice that was never stored", asy
     const answers: ((granted: boolean) => void)[] = [];
     const page = await open_options(storage.api(() => new Promise((resolve) => void answers.push(resolve))));
     page.change(page.field("bridge"), "true");
-    page.change(preset_select(page), "read");
+    preset_button(page, "read").click();
     for (const answer of answers) answer(false);
     await settle();
     assert.equal(page.field("bridge").value, "false");
-    assert.equal(preset_select(page).value, "off");
+    assert.equal(shown_preset(page), "off");
+    await page.close();
+});
+
+test("the preset control holds buttons only, so no arrow key can pick a preset", async () => {
+    const page = await open_options((await shared_storage()).api());
+    const controls = [...page.document.querySelectorAll("#bridge_preset :is(select, input, button)")].map((control) => control.getAttribute("type"));
+    assert.deepEqual(controls, ["button", "button", "button"]);
+    await page.close();
+});
+
+test("pressing the current preset again asks for its permissions", async () => {
+    const storage = await shared_storage();
+    await storage.edit((overrides) => plan_bridge_preset(overrides, "all"));
+    const page = await open_options(storage.api(true));
+    assert.equal(shown_preset(page), "all");
+    preset_button(page, "all").click();
+    assert.deepEqual(storage.permission_requests, [BOTH_PERMISSIONS]);
+    await settle();
+    assert.equal(shown_preset(page), "all");
+    await page.close();
+});
+
+test("a change of the confirm row leaves a waiting preset to be stored", async () => {
+    const storage = await shared_storage();
+    let answer_prompt = (_granted: boolean) => {};
+    const page = await open_options(storage.api(() => new Promise((resolve) => void (answer_prompt = resolve))));
+    preset_button(page, "read").click();
+    await page.commit("bridge_confirm_actions", "false");
+    assert.equal(shown_preset(page), "read");
+    answer_prompt(true);
+    await settle();
+    const stored = storage.backing[SETTINGS_KEY] as Record<string, unknown>;
+    assert.equal(stored.bridge_share_bodies, true);
+    assert.equal(stored.bridge_confirm_actions, false);
     await page.close();
 });

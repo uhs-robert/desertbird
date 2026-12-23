@@ -88,7 +88,9 @@ export function create_settings_view(deps: SettingsViewDeps) {
         }
     }
 
-    let preset_input: HTMLSelectElement | undefined;
+    let preset_buttons: [BridgePreset, HTMLButtonElement][] = [];
+    let preset_custom: HTMLElement | undefined;
+    let preset_group: HTMLElement | undefined;
     let preset_message: HTMLElement | undefined;
     /** The preset picked and not stored yet, which the control shows in place of what the settings match. */
     let picked_preset: BridgePreset | undefined;
@@ -96,15 +98,16 @@ export function create_settings_view(deps: SettingsViewDeps) {
     let preset_attempt = 0;
 
     function draw_preset(): void {
-        if (!session || !preset_input) return;
+        if (!session || !preset_custom) return;
         const shown = picked_preset ?? session.bridge_preset();
-        if (preset_input.value !== shown) preset_input.value = shown;
+        for (const [preset, button] of preset_buttons) button.setAttribute("aria-pressed", String(preset === shown));
+        preset_custom.hidden = shown !== "custom";
     }
 
     /** Ends a pick: the control goes back to what the settings match, with the reason when nothing was written. */
     function end_preset(refusal?: string): void {
         picked_preset = undefined;
-        if (preset_input && preset_message) show_problem(preset_input, preset_message, refusal);
+        if (preset_group && preset_message) show_problem(preset_group, preset_message, refusal);
         draw_preset();
         if (refusal !== undefined) say(refusal, true);
     }
@@ -114,7 +117,8 @@ export function create_settings_view(deps: SettingsViewDeps) {
         const attempt = ++preset_attempt;
         // The last refusal goes, and the control keeps this pick until it is stored or refused.
         picked_preset = preset;
-        if (preset_input && preset_message) show_problem(preset_input, preset_message, undefined);
+        if (preset_group && preset_message) show_problem(preset_group, preset_message, undefined);
+        draw_preset();
         const values = bridge_preset_values(preset);
         const label = BRIDGE_PRESET_LABELS[preset];
         const wanted = permissions_needed({ external_editor: false, bridge: values.bridge ?? false, bridge_share_contacts: values.bridge_share_contacts ?? false });
@@ -139,7 +143,8 @@ export function create_settings_view(deps: SettingsViewDeps) {
 
     async function commit_setting(name: SettingName, text: string): Promise<void> {
         if (!session) return;
-        if (is_bridge_setting(name)) {
+        // A waiting pick gives way only to a row it would write over.
+        if (is_bridge_setting(name) && (picked_preset === undefined || Object.hasOwn(bridge_preset_values(picked_preset), name))) {
             preset_attempt++;
             end_preset();
         }
@@ -190,17 +195,20 @@ export function create_settings_view(deps: SettingsViewDeps) {
         return make("div", { className: "desertfox-settings-row" }, head, make("small", { className: "desertfox-help-muted" }, make("code", { textContent: name })), make("p", { className: "desertfox-help-muted desertfox-settings-doc", textContent: summary }), more, input, message);
     }
 
+    // Buttons, not a select: a closed select changes on each arrow key, which would store every preset passed on the way.
     function preset_row(): HTMLElement {
-        const choice = (value: BridgePreset | "custom", textContent: string) => make("option", { value, textContent, disabled: value === "custom" });
-        // Custom only reports that the switches match no preset, so it cannot be picked.
-        const input: HTMLSelectElement = make("select", { className: INPUT_CLASS, id: "bridge_preset", disabled: locked, onchange: () => void commit_preset(input.value as BridgePreset) }, ...BRIDGE_PRESETS.map((preset) => choice(preset, BRIDGE_PRESET_LABELS[preset])), choice("custom", "Custom"));
-        const message = make("p", { id: "bridge_preset_message", className: "desertfox-settings-error" });
-        input.setAttribute("aria-describedby", message.id);
-        preset_input = input;
-        preset_message = message;
-        const head = make("label", { className: "desertfox-settings-head", htmlFor: input.id, textContent: "Preset" });
-        const summary = "Off turns the bridge off and keeps the choices below. Read only lets programs read folders, messages and attachments and search your address book. Everything also lets them tag, save drafts, move mail and download linked documents, which can tell the sender you opened the message. No preset changes the confirm prompt. Custom means the switches match none of these.";
-        return make("div", { className: "desertfox-settings-row" }, head, make("small", { className: "desertfox-help-muted" }, make("code", { textContent: ":bridge off|read|all" })), make("p", { className: "desertfox-help-muted desertfox-settings-doc", textContent: summary }), input, message);
+        preset_buttons = BRIDGE_PRESETS.map((preset) => [preset, make("button", { id: `bridge_preset_${preset}`, type: "button", textContent: BRIDGE_PRESET_LABELS[preset], disabled: locked, onclick: () => void commit_preset(preset) })]);
+        // Plain text, since no one can pick it.
+        preset_custom = make("span", { id: "bridge_preset_custom", className: "desertfox-help-muted", textContent: "Custom" });
+        preset_message = make("p", { id: "bridge_preset_message", className: "desertfox-settings-error" });
+        const head = make("span", { id: "bridge_preset_head", className: "desertfox-settings-head", textContent: "Preset" });
+        preset_group = make("div", { id: "bridge_preset", className: "desertbird-preset-choices" }, ...preset_buttons.map(([, button]) => button), preset_custom);
+        preset_group.setAttribute("role", "group");
+        preset_group.setAttribute("aria-labelledby", head.id);
+        preset_group.setAttribute("aria-describedby", preset_message.id);
+        const { off, read, all } = BRIDGE_PRESET_LABELS;
+        const summary = `${off} turns the bridge off and keeps the choices below. ${read} lets programs read folders, messages and attachments and search your address book. Under ${read}, programs can still mark mail read, star it, set reminders, create folders, save attachments to Downloads and close tabs or windows. ${all} also lets them tag, save drafts, move mail and download linked documents, which can tell the sender you opened the message. No preset changes the confirm prompt. Custom means the switches match none of these.`;
+        return make("div", { className: "desertfox-settings-row" }, head, make("small", { className: "desertfox-help-muted" }, make("code", { textContent: ":bridge off|read|all" })), make("p", { className: "desertfox-help-muted desertfox-settings-doc", textContent: summary }), preset_group, preset_message);
     }
 
     /** One section per topic group, each with its intro and the rows of its settings. */
