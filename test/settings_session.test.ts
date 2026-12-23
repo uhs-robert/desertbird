@@ -14,7 +14,7 @@ function held_writes() {
 function session_with(overrides: Partial<Settings> = {}, deps: Partial<SettingsSessionDeps> = {}) {
     const changes: (SettingName | undefined)[] = [];
     const held = held_writes();
-    const session = create_settings_session(overrides, { write: held.write, on_change: (name) => void changes.push(name), ...deps });
+    const session = create_settings_session(overrides, { write: held.write, write_preset: async () => {}, on_change: (name) => void changes.push(name), ...deps });
     return { session, changes, ...held };
 }
 
@@ -106,4 +106,24 @@ test("two quick commits end on the second value, whatever order the writes answe
     writes[0]!.release();
     await Promise.all([first, second]);
     assert.deepEqual(session.field("layout_fallback"), { name: "layout_fallback", stored_text: "false" });
+});
+
+test("a preset drops the edits of what it writes, and an older answer of one of them does not move it back", async () => {
+    const { session, writes } = session_with();
+    const row = session.commit("bridge", "true");
+    session.draft("bridge_share_tags", "true");
+    await session.commit_preset("read");
+    assert.equal(session.bridge_preset(), "read");
+    assert.equal(session.field("bridge_share_tags").draft, undefined);
+    writes[0]!.release();
+    await row;
+    assert.equal(session.field("bridge").stored_text, "true");
+    assert.equal(session.bridge_preset(), "read");
+});
+
+test("a preset that fails to write moves no stored value", async () => {
+    const { session } = session_with({}, { write_preset: () => Promise.reject(new Error("read only")) });
+    await assert.rejects(session.commit_preset("all"), /read only/);
+    assert.equal(session.bridge_preset(), "off");
+    assert.equal(session.field("bridge_allow_actions").stored_text, "false");
 });

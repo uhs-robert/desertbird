@@ -34,7 +34,7 @@ const GROUP_TABLE: Record<string, { runs_in: "chrome" | "background" | "message"
     zoom: { runs_in: "background", ids: ["zoom.by", "zoom.set"] },
     window: { runs_in: "background", ids: ["window.new", "window.close", "window.close_others"] },
     context: { runs_in: "background", ids: ["context.menu"] },
-    settings: { runs_in: "background", ids: ["settings.set", "settings.toggle", "settings.unset"] },
+    settings: { runs_in: "background", ids: ["settings.set", "settings.toggle", "settings.unset", "settings.bridge"] },
     menu: { runs_in: "chrome", ids: ["menu.down", "menu.up", "menu.left", "menu.right"] },
 };
 

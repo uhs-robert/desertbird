@@ -28,7 +28,7 @@ import { write_to_clipboard } from "./handlers/clipboard.ts";
 import { compile_effective_keymap, effective_keymap, mark_steps } from "./config/keymap.ts";
 import { as_event_keys, hint_key_sequences } from "../shared/hint_hold.ts";
 import { SETTINGS_KEY, USER_KEYMAP_KEY, create_config_store, edit_overrides } from "./config/store.ts";
-import { plan_set } from "./config/settings_plan.ts";
+import { plan_bridge_preset, plan_set } from "./config/settings_plan.ts";
 import type { Config } from "./config/store.ts";
 import type { CompileResult } from "../../vendor/desertfox/keys/compiler.ts";
 import { start_jump_history } from "./handlers/jump_history.ts";
@@ -484,6 +484,7 @@ const popup_requests = create_popup_requests({ popup_url: () => messenger.runtim
 const options_requests = create_options_requests({
     from_settings_page: (sender) => from_own_page(sender, SETTINGS_PAGE),
     set_setting: (name, text) => edit_overrides(messenger, (overrides) => plan_set(overrides, name, text)),
+    set_bridge_preset: (preset) => edit_overrides(messenger, (overrides) => plan_bridge_preset(overrides, preset)),
     set_keymap: (user_keymap) => config_store.write_user_keymap(user_keymap),
     set_quick_reply: (slot, text) => quick_replies.write_slot(slot, text),
 });

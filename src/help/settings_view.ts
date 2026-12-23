@@ -10,6 +10,8 @@ import type { QuickReplyStore } from "../background/quick_reply_store.ts";
 import type { OptionsWriteAnswer, OptionsWriteRequest } from "../shared/protocol.ts";
 import { permissions_needed, request_permissions } from "../background/native_permission.ts";
 import type { PermissionsApi } from "../background/native_permission.ts";
+import { BRIDGE_PRESETS, BRIDGE_PRESET_LABELS, bridge_preset_values, is_bridge_setting } from "../background/config/bridge_presets.ts";
+import type { BridgePreset } from "../background/config/bridge_presets.ts";
 import { el } from "../../vendor/desertfox/dom.ts";
 import { KEYS_SECTIONS, create_keys_view } from "./keys_view.ts";
 import { INPUT_CLASS, commit_on_enter, make, message_of, show_problem } from "./page_form.ts";
@@ -75,26 +77,80 @@ export function create_settings_view(deps: SettingsViewDeps) {
     /** The number of the last change of each setting, so a change that waited on the permission prompt gives way to a later one. */
     const setting_attempts = new Map<SettingName, number>();
 
-    /** Asks for the permission a gated setting needs. Resolves undefined when it is granted, else the reason it is not. */
-    async function permission_refusal(name: (typeof PERMISSION_GATED_SETTINGS)[number]): Promise<string | undefined> {
-        const wanted = permissions_needed({ external_editor: false, bridge: false, bridge_share_contacts: false, [name]: true });
+    /** Asks for the permissions in one prompt. Resolves undefined when they are granted, else the reason `subject` was not saved. */
+    async function permission_refusal(subject: string, wanted: string[], retry: string): Promise<string | undefined> {
         try {
             if (await request_permissions(deps.messenger, wanted)) return undefined;
-            return `Not saved. ${name} needs the ${wanted.join(" and ")} permission, and it was not granted. Set it to true again and allow the prompt.`;
+            const noun = wanted.length === 1 ? "permission, and it was not granted" : "permissions, and they were not granted";
+            return `Not saved. ${subject} needs the ${wanted.join(" and ")} ${noun}. ${retry}`;
         } catch (error) {
             return `Not saved. Thunderbird did not ask for the ${wanted.join(" and ")} permission: ${message_of(error)}`;
         }
     }
 
+    let preset_input: HTMLSelectElement | undefined;
+    let preset_message: HTMLElement | undefined;
+    /** The preset picked and not stored yet, which the control shows in place of what the settings match. */
+    let picked_preset: BridgePreset | undefined;
+    /** As `setting_attempts`, for the preset control. A later change of one bridge setting counts too. */
+    let preset_attempt = 0;
+
+    function draw_preset(): void {
+        if (!session || !preset_input) return;
+        const shown = picked_preset ?? session.bridge_preset();
+        if (preset_input.value !== shown) preset_input.value = shown;
+    }
+
+    /** Ends a pick: the control goes back to what the settings match, with the reason when nothing was written. */
+    function end_preset(refusal?: string): void {
+        picked_preset = undefined;
+        if (preset_input && preset_message) show_problem(preset_input, preset_message, refusal);
+        draw_preset();
+        if (refusal !== undefined) say(refusal, true);
+    }
+
+    async function commit_preset(preset: BridgePreset): Promise<void> {
+        if (!session) return;
+        const attempt = ++preset_attempt;
+        // The last refusal goes, and the control keeps this pick until it is stored or refused.
+        picked_preset = preset;
+        if (preset_input && preset_message) show_problem(preset_input, preset_message, undefined);
+        const values = bridge_preset_values(preset);
+        const label = BRIDGE_PRESET_LABELS[preset];
+        const wanted = permissions_needed({ external_editor: false, bridge: values.bridge ?? false, bridge_share_contacts: values.bridge_share_contacts ?? false });
+        if (wanted.length > 0) {
+            // As for one setting: the request is the first await, and one request shows one prompt.
+            const refusal = await permission_refusal(label, wanted, `Pick ${label} again and allow the prompt.`);
+            if (preset_attempt !== attempt) return;
+            if (refusal !== undefined) return end_preset(refusal);
+        }
+        // A row still waiting on its own prompt gives way from here on. Not earlier: after a denied preset that row still has to end its own prompt.
+        for (const name of Object.keys(values) as SettingName[]) setting_attempts.set(name, (setting_attempts.get(name) ?? 0) + 1);
+        try {
+            await session.commit_preset(preset);
+        } catch (error) {
+            if (preset_attempt === attempt) end_preset(`Not saved. ${message_of(error)}`);
+            return;
+        }
+        if (preset_attempt !== attempt) return;
+        end_preset();
+        say(`Saved. Bridge preset is ${label}.`);
+    }
+
     async function commit_setting(name: SettingName, text: string): Promise<void> {
         if (!session) return;
+        if (is_bridge_setting(name)) {
+            preset_attempt++;
+            end_preset();
+        }
         const attempt = (setting_attempts.get(name) ?? 0) + 1;
         setting_attempts.set(name, attempt);
         if (is_gated(name) && text === "true") {
             // The field keeps the choice while the prompt shows, so a refresh does not flip it back.
             session.draft(name, text);
             // The request is the first await: it needs the user gesture of the change, and a stored write first can lose it.
-            const refusal = await permission_refusal(name);
+            const wanted = permissions_needed({ external_editor: false, bridge: false, bridge_share_contacts: false, [name]: true });
+            const refusal = await permission_refusal(name, wanted, "Set it to true again and allow the prompt.");
             if (setting_attempts.get(name) !== attempt) return;
             if (refusal !== undefined) {
                 session.revert(name, refusal);
@@ -134,6 +190,19 @@ export function create_settings_view(deps: SettingsViewDeps) {
         return make("div", { className: "desertfox-settings-row" }, head, make("small", { className: "desertfox-help-muted" }, make("code", { textContent: name })), make("p", { className: "desertfox-help-muted desertfox-settings-doc", textContent: summary }), more, input, message);
     }
 
+    function preset_row(): HTMLElement {
+        const choice = (value: BridgePreset | "custom", textContent: string) => make("option", { value, textContent, disabled: value === "custom" });
+        // Custom only reports that the switches match no preset, so it cannot be picked.
+        const input: HTMLSelectElement = make("select", { className: INPUT_CLASS, id: "bridge_preset", disabled: locked, onchange: () => void commit_preset(input.value as BridgePreset) }, ...BRIDGE_PRESETS.map((preset) => choice(preset, BRIDGE_PRESET_LABELS[preset])), choice("custom", "Custom"));
+        const message = make("p", { id: "bridge_preset_message", className: "desertfox-settings-error" });
+        input.setAttribute("aria-describedby", message.id);
+        preset_input = input;
+        preset_message = message;
+        const head = make("label", { className: "desertfox-settings-head", htmlFor: input.id, textContent: "Preset" });
+        const summary = "Off turns the bridge off and keeps the choices below. Read only lets programs read folders, messages and attachments and search your address book. Everything also lets them tag, save drafts, move mail and download linked documents, which can tell the sender you opened the message. No preset changes the confirm prompt. Custom means the switches match none of these.";
+        return make("div", { className: "desertfox-settings-row" }, head, make("small", { className: "desertfox-help-muted" }, make("code", { textContent: ":bridge off|read|all" })), make("p", { className: "desertfox-help-muted desertfox-settings-doc", textContent: summary }), input, message);
+    }
+
     /** One section per topic group, each with its intro and the rows of its settings. */
     function group_sections(): HTMLElement[] {
         setting_inputs.clear();
@@ -141,7 +210,7 @@ export function create_settings_view(deps: SettingsViewDeps) {
         const rows = field_rows();
         const titles = settings_sections();
         return GROUPS.map((group, index) =>
-            el("section", undefined, section_heading("settings", titles[index]!), el("p", undefined, group.intro), ...rows.filter((row) => group_of(row.name) === group).map(setting_row)),
+            el("section", undefined, section_heading("settings", titles[index]!), el("p", undefined, group.intro), ...(group.title === "Bridge" ? [preset_row()] : []), ...rows.filter((row) => group_of(row.name) === group).map(setting_row)),
         );
     }
 
@@ -160,6 +229,7 @@ export function create_settings_view(deps: SettingsViewDeps) {
         const form = make("form", { id: "settings_form", onsubmit: (event) => event.preventDefault() }, ...group_sections());
         const body = [form, ...keys_view.sections(), status_node];
         for (const name of setting_inputs.keys()) draw_field(name);
+        draw_preset();
         if (stale.settings || stale.keymap || stale.quick_replies) void refresh_stale().catch(report("refresh"));
         return body;
     }
@@ -168,7 +238,12 @@ export function create_settings_view(deps: SettingsViewDeps) {
     async function load(config: Config): Promise<void> {
         session = create_settings_session(config.setting_overrides, {
             write: (name, text) => ask_background_to_write({ type: "options.set_setting", name, text }),
-            on_change: (name) => (name === undefined ? setting_inputs.forEach((_input, each) => draw_field(each)) : draw_field(name)),
+            write_preset: (preset) => ask_background_to_write({ type: "options.set_bridge_preset", preset }),
+            on_change: (name) => {
+                if (name === undefined) setting_inputs.forEach((_input, each) => draw_field(each));
+                else draw_field(name);
+                draw_preset();
+            },
         });
         // A write would put newer data in the old shape under the newer stamp, so the page only shows it.
         locked = config.stored_version > CONFIG_VERSION;

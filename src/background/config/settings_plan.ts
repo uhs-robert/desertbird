@@ -1,7 +1,9 @@
-// What `:set`, `:toggle` and `:unset` do to the stored overrides, as pure functions: overrides in, new overrides and the toast text out. A setting equal to its default is no override, as on the Settings page.
+// What `:set`, `:toggle`, `:unset` and `:bridge` do to the stored overrides, as pure functions: overrides in, new overrides and the toast text out. A setting equal to its default is no override, as on the Settings page.
 
 import { SETTING_DEFAULTS, SETTING_KINDS, SETTING_NAMES, parse_setting_text, setting_to_text } from "./settings.ts";
 import type { SettingName, Settings } from "./settings.ts";
+import { BRIDGE_PRESET_LABELS, bridge_preset_values } from "./bridge_presets.ts";
+import type { BridgePreset } from "./bridge_presets.ts";
 
 /** `overrides` is absent when nothing changes: a value toast or a refusal. */
 export interface SettingPlan {
@@ -53,4 +55,10 @@ export function plan_unset(overrides: Partial<Settings>, name: SettingName | "al
     if (!Object.hasOwn(overrides, name)) return { toast: `${name} is already the default, ${text_of(name, SETTING_DEFAULTS[name])}` };
     const { [name]: _dropped, ...rest } = overrides;
     return { toast: `${name} is back to the default, ${text_of(name, SETTING_DEFAULTS[name])}`, overrides: rest };
+}
+
+/** One edit of every setting the preset writes, so no reader sees half a preset. */
+export function plan_bridge_preset(overrides: Partial<Settings>, preset: BridgePreset): SettingPlan {
+    const values = Object.entries(bridge_preset_values(preset)) as [SettingName, boolean][];
+    return { toast: `Bridge preset is ${BRIDGE_PRESET_LABELS[preset]}`, overrides: values.reduce((edited, [name, value]) => with_value(edited, name, value), overrides) };
 }

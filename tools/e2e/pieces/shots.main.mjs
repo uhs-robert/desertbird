@@ -1,13 +1,14 @@
 // The screenshots of the README and the store listing, on the realistic mail of the `shots` profile kind. Opt-in: it checks nothing and writes a still for each feature. Run it with E2E_SHARDS=1 E2E_KINDS=shots E2E_ONLY=main E2E_KEEP=1 E2E_DIR=<empty dir> just e2e thunderbird, then copy the shots from the run dir to docs/images/.
 
 import { sleep, drawn_since, holds_twice } from "../predicates.mjs";
-import { OPEN_OWN_PAGES_SCRIPT } from "../seed.mjs";
 import { NEWSLETTER_ID } from "../shots_fixture.mjs";
 
 export const areas = ["hud", "hints", "cmdline", "message_body", "own_pages"];
 
 const id_of = (name) => `${name}@example.com`;
 const SETTLE_MS = 1500;
+// OPEN_OWN_PAGES_SCRIPT plus the Bridge section of the Settings page, which sits below the first screen.
+const OPEN_SHOT_PAGES_SCRIPT = `messenger.runtime.onMessageExternal.addListener((page) => { const open = (path) => messenger.tabs.create({ url: messenger.runtime.getURL(path) }); return (page === "help" ? open("help/home.html#/commands") : page === "bridge" ? open("help/home.html#section=settings/bridge") : messenger.runtime.openOptionsPage()).then(() => true); });\n`;
 
 async function run_shots(instance, ctx) {
   const { report, show_folder, wait_for_state, wait_pixels, key_and_state, open_command_line, close_command_line, close_compose } = ctx;
@@ -113,10 +114,10 @@ async function run_shots(instance, ctx) {
   await focus_list();
 
   // The generated help page and the Settings page, opened by the add-on's own page script.
-  for (const [page, name] of [["help", "help-page"], ["options", "options-page"]]) {
+  for (const [page, name] of [["help", "help-page"], ["options", "options-page"], ["bridge", "bridge-presets"]]) {
     await instance.ask("open_own_page", 20000, { page });
     await sleep(4000);
-    await shot(name, `the ${page} page`);
+    await shot(name, page === "bridge" ? "the Bridge section of the Settings page with its preset control" : `the ${page} page`);
     await instance.press(["q"]);
     await sleep(SETTLE_MS);
   }
@@ -127,7 +128,7 @@ export const piece = {
   section: "main",
   opt_in: true,
   seeds: {},
-  extra_script: OPEN_OWN_PAGES_SCRIPT,
+  extra_script: OPEN_SHOT_PAGES_SCRIPT,
   deadline_s: 400,
   run: (instance, ctx) => run_shots(instance, ctx),
 };
