@@ -8,11 +8,11 @@ import { create_session } from "../../vendor/desertfox/vim_session/session.ts";
 import { payload_port } from "../../vendor/desertfox/vim_session/payload.ts";
 import { keep_chain } from "../shared/swallow.ts";
 import { adapt } from "./field_boxes.ts";
-import type { FieldBox, FieldWindow } from "./field_boxes.ts";
+import type { Exec, FieldBox, FieldWindow } from "./field_boxes.ts";
 import { TEXT_ONLY, body_payloads, takes_markup } from "./field_body.ts";
 import { read_clipboard, write_clipboard } from "./field_clipboard.ts";
 import { CLIPBOARD_REGISTER } from "../../vendor/desertfox/register_names.ts";
-import { VIM_G_KEYS, create_macros, letter_of_arrow } from "./field_vim_macro.ts";
+import { VIM_G_KEYS, create_macros, is_native_caret_key, letter_of_arrow } from "./field_vim_macro.ts";
 import type { Macros } from "./field_vim_macro.ts";
 import type * as FieldVimBlock from "./field_vim_block.ts";
 
@@ -71,7 +71,7 @@ const TAB_KEYS = /^<(?:S-)?Tab>$/;
 const ARROW_KEYS = /^<(?:S-)?Arrow/;
 // What a put that waits must never block: close, quit and the window switch.
 const WINDOW_KEYS = /^<(?:[CM]S?-w|[CM]-q|A-F4|[AM]-Tab)>$/;
-const EVENTS = ["mouseup", "input", "blur"] as const;
+const EVENTS = ["mouseup", "input", "blur", "mousedown", "keyup", "beforeinput", "paste", "compositionstart"] as const;
 // Keys that vim claims although the compose keys bind them. `e` and `s` have Ctrl+E and Ctrl+S for the same jobs, and `,` is the reverse find, so the compose `,` prefix works in the compose normal mode only. The other prefixes, `g` apart, stay the compose keys'. In VIM [I] Ctrl+V pastes whatever the compose keys bind it to, and in Replace mode such a binding runs.
 const VIM_OVER_COMPOSE = /^(?:[es,]|<C-v>)$/;
 const PUT_KEYS = /^[pP.]$/;
@@ -89,7 +89,7 @@ interface Entry {
     part: Part;
     /** Set while a command waits for a register and until it ends: the keys after it wait in `held`, so none overtakes it. A read of the clipboard and a paste both let new key events in. */
     reading: Promise<void> | null;
-    /** The keys that wait, in the order typed, each with the box it was typed in. */
+    /** The keys that wait for a put or a run, in the order typed. `place` is the box a key was typed in, and undefined for a run, whose keys go to the field it ends in. */
     held: { event: VimKeyEvent; place: unknown }[];
     /** The field a `"` was typed in while it waits for the letter of a register name: the session is told both together, so it can read the register first. A focus in another field drops it. */
     quote: Element | null;
@@ -136,25 +136,30 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
         void held.then(() => {
             if (entry.reading !== held) return;
             entry.reading = null;
-            // A held key can be a put itself, and then the rest waits for that one.
-            while (!entry.reading && entry.held.length) {
-                const { event, place } = entry.held.shift()!;
-                // A key typed before the focus moved is none of the new field's.
-                if (place !== place_of(window)) continue;
-                // A key that throws must not keep the rest waiting.
-                try {
-                    if (entry.phase !== "insert") host.replay(window, event);
-                    // `i` was held too, so the field never saw this key as typing.
-                    else if (vim.press(window, event, false, []) === "pass") {
-                        const text = event.key === "Enter" ? "\n" : event.key;
-                        // A chord typed as text would leave its letter in the mail, and the editor no longer takes it as a key.
-                        if ([...text].length === 1 && !is_chord(event_to_token(event)!)) adapt(window, window.document.activeElement)?.exec("insertText", text);
-                    }
-                } catch (error) {
-                    console.warn("desertbird: vim key", error);
-                }
-            }
+            release_held(window, entry);
         });
+    }
+
+    function release_held(window: Window, entry: Entry): void {
+        // A held key can be a put or a run itself, and then the rest waits for that one.
+        while (!entry.reading && !entry.macros.is_running() && entry.held.length) {
+            const { event, place } = entry.held.shift()!;
+            // A key typed before the focus moved is none of the new field's.
+            if (place !== undefined && place !== place_of(window)) continue;
+            // A key that throws must not keep the rest waiting.
+            try {
+                const token = event_to_token(event)!;
+                // The field never saw the key, and its event has no effect any more. So what the field would do with it is done here.
+                if (entry.phase === "insert") {
+                    if (vim.press(window, event, false, []) === "pass") entry.macros.press_key(token);
+                } else if (is_native_caret_key(token)) {
+                    entry.macros.note_native_key(token);
+                    entry.macros.press_key(token);
+                } else host.replay(window, event);
+            } catch (error) {
+                console.warn("desertbird: vim key", error);
+            }
+        }
     }
 
     // The session outlives vim mode, so the dot, the last find and the registers of the window survive a return. `exit` with `closed` drops it.
@@ -168,13 +173,14 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
         entry.session.exit();
     }
 
-    // The mouse, the typing and the blur of the field reach the session, which the keys alone do not tell: a click moves the caret or selects, an input event is an undo entry of an insert, and a blur ends the insert. The body has a document of its own, so the targets are looked at again at each key.
+    // The mouse, the typing and the blur of the field reach the session and the macros, which the keys alone do not tell: a click moves the caret or selects, an input event is an undo entry of an insert, and a blur ends the insert. The body has a document of its own, so the targets are looked at again at each key.
     function watch(window: Window, entry: Entry, target: FieldBox["events"]): void {
         if (!target || entry.watched.has(target)) return;
         const listener = (event: Event) => {
             if (!entry.active) return;
             if (event.type === "mouseup") entry.session.mouse_up_();
             else if (event.type === "input") entry.session.count_input_(event);
+            if (event.type !== "blur") entry.macros.on_event(event);
             else {
                 entry.session.focus_left_();
                 // A blur comes before the focus is anywhere else, and leaving the body sends no other event. Another window that takes the focus leaves it where it is here.
@@ -197,17 +203,28 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             if (!register) say("No text on the clipboard");
             return register;
         };
+        const exec: Exec = (command, text) => {
+            const found = adapt(window, field());
+            return !!found && entry.macros.allow_edit(found.box, text) && (entry.block?.land_put(found, text) ?? found.exec(command, text));
+        };
         entry.macros = create_macros({
             session: () => entry.session,
             field: () => adapt(window, field()),
             place: () => place_of(window),
             registers,
             read_register,
+            exec,
             is_typing: () => entry.phase === "insert",
+            end_typing: () => end_typing(window, entry),
             say: (message) => show_toast(window, message),
             label_changed: () => show_label(window, entry),
             pause: () => new Promise((resolve) => void window.setTimeout(resolve, 0)),
-            run_ended: () => (note_shown_text(window, entry), show_label(window, entry)),
+            run_ended: (finished) => {
+                note_shown_text(window, entry);
+                show_label(window, entry);
+                if (finished) release_held(window, entry);
+                else entry.held = [];
+            },
         });
         entry.session = create_session<Element>({
             key_read_: entry.macros.key_read_,
@@ -263,10 +280,7 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
                     }
                 }
             },
-            exec: (command, text) => {
-                const found = adapt(window, field());
-                return !!found && entry.macros.allow_edit(found.box, text) && (entry.block?.land_put(found, text) ?? found.exec(command, text));
-            },
+            exec,
         });
         return entry;
     }
@@ -316,6 +330,12 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
         return "take";
     }
 
+    function end_typing(window: Window, entry: Entry): void {
+        entry.phase = "normal";
+        entry.session.start(true);
+        show_label(window, entry);
+    }
+
     // The text a visual mode shows, so the next key sees a change from outside.
     function note_shown_text(window: Window, entry: Entry): void {
         const shown = entry.active && entry.part?.startsWith("vim_visual");
@@ -349,10 +369,16 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             if (token !== null) entry.macros.check_place(place);
             if (entry.macros.is_running()) {
                 if (token === null) return "pass";
+                if (WINDOW_KEYS.test(token) && !bound) return "tree";
                 if (token === "<Escape>") entry.macros.interrupt();
-                return WINDOW_KEYS.test(token) && !bound ? "tree" : "take";
+                else entry.held.push({ event, place: undefined });
+                return "take";
             }
-            if (entry.phase === "insert" && token !== "<Escape>") return (entry.session.caret_key_(event as never), "pass");
+            if (entry.phase === "insert" && token !== "<Escape>") {
+                entry.macros.note_typed_key(event as never, token);
+                entry.session.caret_key_(event as never);
+                return "pass";
+            }
             if (token === null) return "pass";
             // While a put waits, the keys of vim and of the compose keys wait with it, in order. A key of the field or of Thunderbird would overtake them, and it cannot be run later, so it does nothing. The field that the focus moved to keeps its keys.
             const waits = entry.reading && !moved;
@@ -365,9 +391,8 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             if (NATIVE_KEYS.test(token)) return found?.body && TAB_KEYS.test(token) ? "tree" : "pass";
             if (entry.phase === "insert") {
                 entry.field = place;
-                entry.phase = "normal";
-                entry.session.start(true);
-                show_label(window, entry);
+                entry.macros.note_escape();
+                end_typing(window, entry);
                 return "take";
             }
             if (is_own_chord && !waits) return "tree";

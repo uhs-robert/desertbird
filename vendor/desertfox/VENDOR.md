@@ -53,6 +53,10 @@ All edits live in `local_edits.patch`. They widen the Firefox-only values of `co
 
 - The undo of a macro tests `rich_`, not `writable_`, before it puts the old text back into a box. In DesertFox only a rich box has `writable_`, but DesertBird's subject and address inputs have it too and must get their text back. Only the body box sets `rich_` (`src/chrome/field_body.ts`).
 
+### `vim_session/vim_insert_replay.ts`
+
+- Ctrl+Right, Ctrl+Delete and Ctrl+Shift+Right in a replayed insert stop after the whole last character of the word. Upstream adds one to the start of that character, which lands inside an emoji or before the mark of an accent (DesertFox issue 1651). Drop this edit when the pin has the fix.
+
 ### `ui_styles/terminal/panels.css`
 
 - The change that sizes the terminal key boxes to their keys and draws a `>` on the selected which-key row is held back: `--key-min-width`, `--key-slot-width`, the `.row::before` gutter, the `.key` padding and the `.current` rule are as at the previous pin, and so is the first comment line. The which-key panel here draws no `.key-slot` wrapper, so the new rules would shrink the key boxes out of line and add an empty gutter. The vim mode badge colors come through. Drop this edit when `src/overlay/hud.ts` draws the slot and the current-row marker.
@@ -192,7 +196,7 @@ DesertBird never imports `COMPILED_KEYMAP_STORAGE_KEY`. It stores its compiled k
 | `vim_session/payload.ts` | copy | `e0dc20b4b0f787cb4cae73b7f4ed872bc120bcf67a517d4da7325ad075adaf03` | `e0dc20b4b0f787cb4cae73b7f4ed872bc120bcf67a517d4da7325ad075adaf03` |
 | `vim_session/session.ts` | edited | `33d1ad867a4489aa1b73e43061e74e689821b92a31f29b4f07faa824298e1399` | `a1d314f90bedf0b3279f67e69b13123efcb22d1bec9de043cc226e8cc337eab8` |
 | `vim_session/vim_insert_record.ts` | copy | `3e035d39354d37e3a5f5c3b2878b1575ca1b9fa7c7039086ad4711f6a91195e7` | `3e035d39354d37e3a5f5c3b2878b1575ca1b9fa7c7039086ad4711f6a91195e7` |
-| `vim_session/vim_insert_replay.ts` | copy | `61d730fb1cdf1b44545ccbb6d2679429ee498474760a57d4e5a66ff3ee5eddef` | `61d730fb1cdf1b44545ccbb6d2679429ee498474760a57d4e5a66ff3ee5eddef` |
+| `vim_session/vim_insert_replay.ts` | edited | `61d730fb1cdf1b44545ccbb6d2679429ee498474760a57d4e5a66ff3ee5eddef` | `0cdd9d346dd8e3b380ebed53c9f5040b0c0f3a4399390564b9a0dea051d569c3` |
 | `vim_session/vim_macro.ts` | copy | `fdaacbc4dfb82ede818530e1d09dceabd5f847c455542ebab1478bc4fc96b777` | `fdaacbc4dfb82ede818530e1d09dceabd5f847c455542ebab1478bc4fc96b777` |
 | `vim_session/vim_replay_undo.ts` | edited | `141d051734a3a9d4856ae204b7ede7fb4686224051139807c9233b758cb3c459` | `42af8a74ddd364e03e40b05005bf5e68330bb2bc52cc11f787355d96c404772e` |
 | `whichkey_layout.ts` | copy | `e5e187e5fdacedda2cd1f281af2b88e2dbd44d249fb3aa9c6bbf07afd7b8b3fe` | `e5e187e5fdacedda2cd1f281af2b88e2dbd44d249fb3aa9c6bbf07afd7b8b3fe` |

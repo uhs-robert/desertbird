@@ -141,6 +141,23 @@ export function fake_body(html: string): FakeBody {
         win.scrollBy = (_x, y) => void layout.scrolls.push(y);
         Object.defineProperty(dom.window, "innerHeight", { get: () => layout.view, configurable: true });
         const selection = () => dom.window.getSelection()!;
+        // The caret moves of the layout, where each block is one row: a page is the whole text.
+        const move_to = (row: number, at: (text: Text | Element, row_length: number) => number, extend: boolean) => {
+            const block = doc.body.children[Math.max(0, Math.min(row, doc.body.children.length - 1))]!;
+            const text = (doc.createTreeWalker(block, 4).nextNode() ?? block) as Text | Element;
+            const offset = at(text, text.nodeType === 3 ? (text as Text).length : 0);
+            if (extend) selection().extend(text, offset);
+            else selection().collapse(text, offset);
+        };
+        const row_of_caret = () => [...doc.body.children].findIndex((block) => block.contains(selection().focusNode));
+        const selectionController = {
+            lineMove: (forward: boolean, extend: boolean) => {
+                const column = selection().focusOffset;
+                move_to(row_of_caret() + (forward ? 1 : -1), (_text, length) => Math.min(column, length), extend);
+            },
+            intraLineMove: (forward: boolean, extend: boolean) => move_to(row_of_caret(), (_text, length) => (forward ? length : 0), extend),
+            pageMove: (forward: boolean, extend: boolean) => move_to(forward ? Infinity : 0, (_text, length) => (forward ? length : 0), extend),
+        };
         // The paste of the editor answers nothing, and is one undo step over the selection.
         const pasteTransferable = (held: { data: Map<string, { data: string }> }): void => {
             const paste_copy = () => {
@@ -160,7 +177,7 @@ export function fake_body(html: string): FakeBody {
             if (paste) paste(paste_copy);
             else paste_copy();
         };
-        Object.defineProperty(dom.window, "docShell", { value: Object.assign(shell, { editor: { get flags() { return plain_text ? 1 : 0; }, getModificationCount: () => past.length, pasteTransferable } }), configurable: true });
+        Object.defineProperty(dom.window, "docShell", { value: Object.assign(shell, { editor: { get flags() { return plain_text ? 1 : 0; }, getModificationCount: () => past.length, pasteTransferable, selectionController } }), configurable: true });
         const snapshot = () => (past.push(doc.body.innerHTML), (future.length = 0));
         const block_of = (node: Node): Element | undefined => {
             for (let up: Node | null = node; up && up !== doc.body; up = up.parentNode) if (up.nodeType === 1 && BLOCKS.has((up as Element).tagName)) return up as Element;
