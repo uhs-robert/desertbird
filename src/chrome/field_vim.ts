@@ -12,11 +12,11 @@ import type { Exec, FieldBox, FieldWindow } from "./field_boxes.ts";
 import { TEXT_ONLY, body_payloads, takes_markup } from "./field_body.ts";
 import { read_clipboard, write_clipboard } from "./field_clipboard.ts";
 import { CLIPBOARD_REGISTER } from "../../vendor/desertfox/register_names.ts";
-import { VIM_G_KEYS, create_macros, is_native_caret_key, letter_of_arrow } from "./field_vim_macro.ts";
-import type { Macros } from "./field_vim_macro.ts";
+import type { MacroHost, Macros } from "./field_vim_macro.ts";
+import type * as FieldVimMacro from "./field_vim_macro.ts";
 import type * as FieldVimBlock from "./field_vim_block.ts";
 
-declare const ChromeUtils: { importESModule(url: string): typeof FieldVimBlock };
+declare const ChromeUtils: { importESModule(url: string): unknown };
 
 /** What the status bar label of a window in vim mode reads, and the color of the mode it takes. Replace mode shows as INSERT until it has a label of its own. The runtime keeps a label as the mode of the window, and the label drawing reads `name` and `color` from it. */
 export interface VimLabel {
@@ -72,6 +72,10 @@ const ARROW_KEYS = /^<(?:S-)?Arrow/;
 // What a put that waits must never block: close, quit and the window switch.
 const WINDOW_KEYS = /^<(?:[CM]S?-w|[CM]-q|A-F4|[AM]-Tab)>$/;
 const EVENTS = ["mouseup", "input", "blur", "mousedown", "keyup", "beforeinput", "paste", "compositionstart"] as const;
+const VIM_G_KEYS = /^[geE]$/;
+const ARROWS: Record<string, string> = { "<ArrowLeft>": "h", "<ArrowRight>": "l", "<ArrowUp>": "k", "<ArrowDown>": "j" };
+// An arrow is the letter of its motion, except for a command that waits for a character and in Replace mode, where it must not type a letter.
+const letter_of_arrow: MacroHost["letter_of_arrow"] = (token, { mode, parse }) => (parse.wait || mode === "replace" ? token : (ARROWS[token] ?? token));
 // Keys that vim claims although the compose keys bind them. `e` and `s` have Ctrl+E and Ctrl+S for the same jobs, and `,` is the reverse find, so the compose `,` prefix works in the compose normal mode only. The other prefixes, `g` apart, stay the compose keys'. In VIM [I] Ctrl+V pastes whatever the compose keys bind it to, and in Replace mode such a binding runs.
 const VIM_OVER_COMPOSE = /^(?:[es,]|<C-v>)$/;
 const PUT_KEYS = /^[pP.]$/;
@@ -82,9 +86,27 @@ type Phase = "normal" | "insert";
 type Part = "vim_visual" | "vim_visual_line" | "vim_visual_block" | "vim_replace" | undefined;
 const PART_LABELS: Record<NonNullable<Part>, VimLabel> = { vim_visual: VISUAL, vim_visual_line: VISUAL_LINE, vim_visual_block: VISUAL_BLOCK, vim_replace: INSERT };
 
+// A module beside this one, read by the first key that needs it. The load is synchronous. Undefined where it failed, and the next such key tries again.
+function load_part<Part>(name: string, load: () => Part): Part | undefined {
+    try {
+        return load();
+    } catch (error) {
+        console.warn(`desertbird: vim ${name}`, error);
+        return undefined;
+    }
+}
+
 interface Entry {
     session: ReturnType<typeof create_session<Element>>;
-    macros: Macros;
+    /** The macros, once the first `q` or `@` has loaded them. */
+    macros: Macros | undefined;
+    macro_host: MacroHost;
+    /** Set while the macros load and until the keys that arrived meanwhile are on their way. They wait in `held`, so none overtakes the `q` or `@`. Each load has an object of its own, and one that finds another here was left behind by its window. */
+    loading: object | null;
+    /** The place of a `q` or `@` whose macros did not load. The key after it names a register and must not run as a command. */
+    unread_name: { place: unknown } | null;
+    /** A visual mode over a mouse selection goes on, which the macros have to know when they load in it. */
+    by_mouse: boolean;
     phase: Phase;
     part: Part;
     /** Set while a command waits for a register and until it ends: the keys after it wait in `held`, so none overtakes it. A read of the clipboard and a paste both let new key events in. */
@@ -110,9 +132,9 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
 
     function show_label(window: Window, entry: Entry): void {
         // The label of each key of a run would cost more than the key.
-        if (!entry.active || entry.macros.is_running()) return;
+        if (!entry.active || entry.macros?.is_running()) return;
         const label = entry.phase === "insert" ? INSERT : entry.part ? PART_LABELS[entry.part] : NORMAL;
-        const register = entry.macros.recording();
+        const register = entry.macros?.recording();
         host.set_label(window, register ? { ...label, name: `${label.name} recording @${register}` } : label);
     }
 
@@ -142,7 +164,7 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
 
     function release_held(window: Window, entry: Entry): void {
         // A held key can be a put or a run itself, and then the rest waits for that one.
-        while (!entry.reading && !entry.macros.is_running() && entry.held.length) {
+        while (!entry.reading && !entry.loading && !entry.macros?.is_running() && entry.held.length) {
             const { event, place } = entry.held.shift()!;
             // A key typed before the focus moved is none of the new field's.
             if (place !== undefined && place !== place_of(window)) continue;
@@ -151,11 +173,10 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
                 const token = event_to_token(event)!;
                 // The field never saw the key, and its event has no effect any more. So what the field would do with it is done here.
                 if (entry.phase === "insert") {
-                    if (vim.press(window, event, false, []) === "pass") entry.macros.press_key(token);
-                } else if (is_native_caret_key(token)) {
-                    entry.macros.note_native_key(token);
-                    entry.macros.press_key(token);
-                } else host.replay(window, event);
+                    if (vim.press(window, event, false, []) !== "pass") continue;
+                    if ([...event.key].length === 1 && !is_chord(token)) entry.macro_host.exec("insertText", event.key);
+                    else (entry.macros ?? (load_macros(window, entry) || undefined))?.press_key(token);
+                } else if (!entry.macros?.press_native_key(token)) host.replay(window, event);
             } catch (error) {
                 console.warn("desertbird: vim key", error);
             }
@@ -166,8 +187,8 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
     function end(entry: Entry, closed = false): void {
         // First, because the end of a recording draws the label of a window that is still in vim mode.
         entry.active = false;
-        entry.macros.end(closed);
-        Object.assign(entry, { phase: "normal", part: undefined, quote: null, seen: undefined, held: [], reading: null });
+        entry.macros?.end(closed);
+        Object.assign(entry, { phase: "normal", part: undefined, quote: null, unread_name: null, loading: null, by_mouse: false, seen: undefined, held: [], reading: null });
         for (const [target, listener] of entry.watched) for (const type of EVENTS) target?.removeEventListener(type, listener, true);
         entry.watched.clear();
         entry.session.exit();
@@ -180,11 +201,11 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             if (!entry.active) return;
             if (event.type === "mouseup") entry.session.mouse_up_();
             else if (event.type === "input") entry.session.count_input_(event);
-            if (event.type !== "blur") entry.macros.on_event(event);
+            if (event.type !== "blur") entry.macros?.on_event(event);
             else {
                 entry.session.focus_left_();
                 // A blur comes before the focus is anywhere else, and leaving the body sends no other event. Another window that takes the focus leaves it where it is here.
-                if (entry.macros.is_running() || entry.macros.recording()) window.setTimeout(() => void (entry.active && entry.macros.check_place(place_of(window))), 0);
+                if (entry.macros?.is_running() || entry.macros?.recording()) window.setTimeout(() => void (entry.active && entry.macros?.check_place(place_of(window))), 0);
             }
         };
         entry.watched.set(target, listener);
@@ -193,7 +214,7 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
 
     function create_entry(window: Window): Entry {
         const field = () => window.document.activeElement;
-        const entry: Entry = { session: undefined as never, macros: undefined as never, phase: "normal", part: undefined, reading: null, held: [], quote: null, active: true, field: null, seen: undefined, block: undefined, watched: new Map() };
+        const entry: Entry = { session: undefined as never, macros: undefined, macro_host: undefined as never, loading: null, unread_name: null, by_mouse: false, phase: "normal", part: undefined, reading: null, held: [], quote: null, active: true, field: null, seen: undefined, block: undefined, watched: new Map() };
         const read_register = (name: string): Register | undefined => {
             if (OWN_REGISTER.test(name)) return entry.session.peek_().registers[name];
             if (name !== CLIPBOARD_REGISTER) return registers.get(name);
@@ -205,14 +226,16 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
         };
         const exec: Exec = (command, text) => {
             const found = adapt(window, field());
-            return !!found && entry.macros.allow_edit(found.box, text) && (entry.block?.land_put(found, text) ?? found.exec(command, text));
+            return !!found && (entry.macros?.allow_edit(found.box, text) ?? true) && (entry.block?.land_put(found, text) ?? found.exec(command, text));
         };
-        entry.macros = create_macros({
+        entry.macro_host = {
             session: () => entry.session,
             field: () => adapt(window, field()),
             place: () => place_of(window),
             registers,
             read_register,
+            letter_of_arrow,
+            vim_g_keys: VIM_G_KEYS,
             exec,
             is_typing: () => entry.phase === "insert",
             end_typing: () => end_typing(window, entry),
@@ -225,10 +248,16 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
                 if (finished) release_held(window, entry);
                 else entry.held = [];
             },
-        });
+        };
         entry.session = create_session<Element>({
-            key_read_: entry.macros.key_read_,
-            mouse_took_: entry.macros.mouse_took_,
+            key_read_: (key, before, result, secret) => {
+                if (before.mode === "normal") entry.by_mouse = false;
+                entry.macros?.key_read_(key, before, result, secret);
+            },
+            mouse_took_: (mode) => {
+                entry.by_mouse = true;
+                entry.macros?.mouse_took_(mode);
+            },
             focused_: field,
             as_box_: (element) => adapt(window, element)?.box,
             is_secret_: () => false,
@@ -249,24 +278,20 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             },
             block: () => entry.block,
             load_block_: () => {
-                try {
-                    entry.block ??= ChromeUtils.importESModule(new URL("fieldvim_block.sys.mjs", import.meta.url).href).create_field_block(() => adapt(window, field()), () => { const { state, ends } = entry.session.save(); return state.mode === "normal" ? undefined : ends.caret; });
-                    return undefined;
-                } catch (error) {
-                    console.warn("desertbird: vim block", error);
-                    return Promise.resolve({ ok: false, message: "Visual block mode did not load" });
-                }
+                entry.block ??= load_part("block", () => (ChromeUtils.importESModule(new URL("fieldvim_block.sys.mjs", import.meta.url).href) as typeof FieldVimBlock).create_field_block(() => adapt(window, field()), () => { const { state, ends } = entry.session.save(); return state.mode === "normal" ? undefined : ends.caret; }));
+                return entry.block ? undefined : Promise.resolve({ ok: false, message: "Visual block mode did not load" });
             },
             indent: () => ({ width: 2, expand: true }),
             // A run waits for its own puts.
-            hold_keys_: (until) => void (entry.macros.is_running() || hold(window, entry, until)),
+            hold_keys_: (until) => void (entry.macros?.is_running() || hold(window, entry, until)),
             drop_held_: () => {},
             // The clipboard is read in the callback, after the session holds the keys. Only a put asks for it, see `normal_key`.
             read_register_: (name) => Promise.resolve().then(() => {
-                const running = entry.macros.is_running();
+                const running = entry.macros?.is_running();
                 // A run reads the register at its name too, and there the clipboard would be read for a yank.
                 if (running && name === CLIPBOARD_REGISTER && entry.session.peek_().parse.wait) return undefined;
-                return entry.macros.allow_put(read_register(name));
+                const register = read_register(name);
+                return entry.macros ? entry.macros.allow_put(register) : register;
             }),
             write_registers_: (wrote: readonly RegisterWrite[]) => {
                 for (const { name, register } of wrote) {
@@ -291,6 +316,54 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
         else show(outcome);
     };
 
+    // The macros of the window. Undefined when they did not load, and false when the window left vim mode meanwhile, so the key that asked is none any more.
+    function load_macros(window: Window, entry: Entry): Macros | undefined | false {
+        const loading = (entry.loading = {});
+        const macros = load_part("macros", () => (ChromeUtils.importESModule(new URL("fieldvim_macro.sys.mjs", import.meta.url).href) as typeof FieldVimMacro).create_macros(entry.macro_host));
+        if (entry.loading !== loading) return false;
+        entry.loading = null;
+        if (!macros) show_toast(window, "Macros did not load");
+        else if (entry.by_mouse) macros.mouse_took_("normal");
+        return (entry.macros = macros);
+    }
+
+    // Lets the keys that arrived during a load go on, after the key at hand and what it does to the sequence of the compose keys.
+    function release_after_load(window: Window, entry: Entry): void {
+        if (!entry.held.length) return;
+        const loading = (entry.loading = {});
+        void Promise.resolve().then(() => {
+            if (entry.loading !== loading) return;
+            entry.loading = null;
+            release_held(window, entry);
+        });
+    }
+
+    // Reads a key as a part of `q`, `@` or the name after them, and loads the macros for the first one.
+    function take_macro_key(window: Window, entry: Entry, token: string, repeats: boolean): boolean {
+        const { unread_name } = entry;
+        if (unread_name && repeats) return true;
+        entry.unread_name = null;
+        if (unread_name?.place === place_of(window)) return true;
+        if (entry.macros) return entry.macros.take_key(token, repeats);
+        const { mode, parse } = entry.session.peek_();
+        if (!/^[q@]$/.test(token) || mode === "replace" || /\D/.test(parse.typed.join(""))) return false;
+        if (repeats) return true;
+        const place = place_of(window);
+        const macros = load_macros(window, entry);
+        if (macros === false) return true;
+        // A focus that moved drops the key, as it does between the key and the name.
+        if (place === place_of(window)) {
+            if (macros) macros.take_key(token);
+            else {
+                entry.unread_name = { place };
+                // The count of the command goes with it.
+                if (parse.typed.length) entry.session.on_token("<Escape>");
+            }
+        }
+        release_after_load(window, entry);
+        return true;
+    }
+
     // The key of a vim mode that is not in insert. The session reads a key while a command is half typed, or in visual and Replace mode. With nothing half typed the key is a command of the compose keys (a bound key that vim does not claim) or of the engine.
     function normal_key(window: Window, entry: Entry, token: string, bound: boolean, prefix: readonly string[], repeats: boolean): VimVerdict {
         // After a refused change the session drops every plain key until Escape and says so. No key may take another route (a put, a register name, the compose keys) meanwhile.
@@ -306,7 +379,7 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             if (same_field && /^[a-zA-Z]$/.test(token)) return (report(window, entry.session.run([], token, undefined)), "take");
             if (same_field) report(window, entry.session.run(['"'], undefined, undefined));
         }
-        if (!prefix.length && entry.macros.take_key(token, repeats)) return "take";
+        if (!prefix.length && take_macro_key(window, entry, token, repeats)) return "take";
         // A put and the `.` of one read their register first, so they always go through `run`: with a count in front (`3p`) the session's sink would put from the window's own copy, which another window or program may have left behind. `run` reads only a register it is given, so the name goes in again. A visual mode reads the typed name in `on_token`.
         // The clipboard is read for a put alone. A read at its name would let a slow program hold up a yank too.
         const { mode, parse } = entry.session.save().state;
@@ -320,7 +393,7 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
         if (!prefix.length) token = letter_of_arrow(token, { mode, parse });
         if (entry.session.on_token(token) === "handled") return "take";
         // While a macro records, only `q` ends the recording, so Escape does not leave vim mode under it.
-        if (token === "<Escape>") return prefix.length || entry.macros.recording() ? "take" : (end(entry), host.set_label(window, "normal"), "take");
+        if (token === "<Escape>") return prefix.length || entry.macros?.recording() ? "take" : (end(entry), host.set_label(window, "normal"), "take");
         if (token === '"' && !prefix.length) return ((entry.quote = window.document.activeElement), "take");
         // The compose keys wait on a prefix. After a `g`, `ge`, `gE` and `gg` are vim's and every other key is theirs. After any other prefix the key is theirs too.
         const after_g = prefix.length === 1 && prefix[0] === "g" && VIM_G_KEYS.test(token);
@@ -366,16 +439,17 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             const place = found?.box ?? field;
             // The field is recorded only by a key that gets past the returns below: a Shift, End or Ctrl keydown must not use up the move that the next letter has to see.
             const moved = entry.field !== place;
-            if (token !== null) entry.macros.check_place(place);
-            if (entry.macros.is_running()) {
+            if (token !== null) entry.macros?.check_place(place);
+            const is_running = entry.macros?.is_running();
+            if (is_running || entry.loading) {
                 if (token === null) return "pass";
                 if (WINDOW_KEYS.test(token) && !bound) return "tree";
-                if (token === "<Escape>") entry.macros.interrupt();
-                else entry.held.push({ event, place: undefined });
+                if (is_running && token === "<Escape>") entry.macros!.interrupt();
+                else entry.held.push({ event, place: is_running ? undefined : place });
                 return "take";
             }
             if (entry.phase === "insert" && token !== "<Escape>") {
-                entry.macros.note_typed_key(event as never, token);
+                entry.macros?.note_typed_key(event as never, token);
                 entry.session.caret_key_(event as never);
                 return "pass";
             }
@@ -387,11 +461,11 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             const is_own_chord = is_chord(token) && !is_vim_chord;
             if (waits && !bound && (is_own_chord || NATIVE_KEYS.test(token) || ARROW_KEYS.test(token))) return WINDOW_KEYS.test(token) ? "tree" : "take";
             // Tab in the body is held back as in the compose normal mode: it would type a tab into the draft.
-            if (!waits) entry.macros.note_native_key(token);
+            if (!waits) entry.macros?.note_native_key(token);
             if (NATIVE_KEYS.test(token)) return found?.body && TAB_KEYS.test(token) ? "tree" : "pass";
             if (entry.phase === "insert") {
                 entry.field = place;
-                entry.macros.note_escape();
+                entry.macros?.note_escape();
                 end_typing(window, entry);
                 return "take";
             }

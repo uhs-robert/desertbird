@@ -60,12 +60,16 @@ const COMPOSEWIN_MAX_BYTES = 7168;
 const COMPOSEWIN_CEILING_BYTES = 9216;
 
 // `experiment/fieldvim.sys.mjs`, vim editing in the text fields of a compose window, which `composewin.js` loads on the first key that starts vim mode. See docs/design.md, "Field vim bundle".
-const FIELDVIM_MAX_BYTES = 83456;
+const FIELDVIM_MAX_BYTES = 73216;
 const FIELDVIM_CEILING_BYTES = 86016;
 
 // `experiment/fieldvim_block.sys.mjs`, visual block mode for that module, which loads it on the first block key. See docs/design.md, "Field vim block bundle".
 const FIELDVIM_BLOCK_MAX_BYTES = 11776;
 const FIELDVIM_BLOCK_CEILING_BYTES = 17408;
+
+// `experiment/fieldvim_macro.sys.mjs`, the macros of that module, which loads it on the first `q` or `@`. See docs/design.md, "Field vim macro bundle".
+const FIELDVIM_MACRO_MAX_BYTES = 14848;
+const FIELDVIM_MACRO_CEILING_BYTES = 22528;
 
 // `experiment/menukeys.js`, the keys that move an open native menu, hooked into every window at startup. See docs/design.md, "Menu keys bundle".
 const MENUKEYS_MAX_BYTES = 3072;
@@ -175,6 +179,7 @@ const ACTORS = [
     { name: "context_actor_child", entry: "src/chrome/context_actor_child.ts", max_bytes: CONTEXT_ACTOR_MAX_BYTES },
     { name: "fieldvim", entry: "src/chrome/field_vim.ts", max_bytes: FIELDVIM_MAX_BYTES },
     { name: "fieldvim_block", entry: "src/chrome/field_vim_block.ts", max_bytes: FIELDVIM_BLOCK_MAX_BYTES },
+    { name: "fieldvim_macro", entry: "src/chrome/field_vim_macro.ts", max_bytes: FIELDVIM_MACRO_MAX_BYTES },
     { name: "key_matcher", entry: "src/shared/key_matcher.ts", max_bytes: KEY_MATCHER_MAX_BYTES },
 ];
 

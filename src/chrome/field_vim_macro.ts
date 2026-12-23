@@ -1,9 +1,9 @@
-// Macros of the vim mode of a compose window: `q` records keys into a register and `@` runs the text of any register as keys. A recorded macro is text in the notation of `macro_keys.ts`, in the same registers as yanked text.
+// Macros of the vim mode of a compose window, shipped as `experiment/fieldvim_macro.sys.mjs`, which `field_vim.ts` loads on the first `q` or `@`. `q` records keys into a register and `@` runs the text of any register as keys. A recorded macro is text in the notation of `macro_keys.ts`, in the same registers as yanked text.
 //
 // The text of a run can come from a received mail, so a run has a short list of things it can do: give a key to the vim session, edit the focused field, run another register, or stop. It sends no key event, and nothing here can reach the compose keys, a command of the window or the background page.
 
 import { appended } from "../../vendor/desertfox/vim_edit/registers.ts";
-import type { Register } from "../../vendor/desertfox/vim_edit/index.ts";
+import type { Register, VimState } from "../../vendor/desertfox/vim_edit/index.ts";
 import { storage_name } from "../../vendor/desertfox/register_names.ts";
 import type { Exec, TextBox } from "../../vendor/desertfox/vim_session/direct_adapter.ts";
 import type { create_session } from "../../vendor/desertfox/vim_session/session.ts";
@@ -32,6 +32,10 @@ export interface MacroHost {
     say(message: string): void;
     /** A recording began or ended, so the label changes. */
     label_changed(): void;
+    /** An arrow as the letter of its motion, where the session is to read it so. */
+    letter_of_arrow(token: string, state: Pick<VimState, "mode" | "parse">): string;
+    /** The keys after `g` that are vim's. The others are the compose keys', which a run cannot reach. */
+    vim_g_keys: RegExp;
     /** Lets the window take its events, so an Escape is read. */
     pause(): Promise<void>;
     /** A run ended, and `finished` is false for one that stopped before its last key. */
@@ -46,6 +50,8 @@ export interface Macros extends Pick<ReturnType<typeof create_vim_macro>, "key_r
     take_key(token: string, repeats?: boolean): boolean;
     /** Records a caret key that the field handles itself, which the session never reads. */
     note_native_key(token: string): void;
+    /** Records such a key and does what the field would, for one that waited. False for any other key. */
+    press_native_key(token: string): boolean;
     /** Records a key of the typing before the field gets it, and the Escape that ends the typing. */
     note_typed_key(event: Event, token: string | null): void;
     note_escape(): void;
@@ -78,16 +84,11 @@ const FOCUS_LEFT = "the focus left the field";
 // Short enough that an Escape feels immediate.
 const SLICE_MS = 50;
 
-const ARROWS: Record<string, string> = { "<ArrowLeft>": "h", "<ArrowRight>": "l", "<ArrowUp>": "k", "<ArrowDown>": "j" };
-/** An arrow is the letter of its motion, except for a command that waits for a character and in Replace mode, where it must not type a letter. */
-export const letter_of_arrow = (token: string, { mode, parse }: { mode: string; parse: { wait?: unknown } }): string => (parse.wait || mode === "replace" ? token : (ARROWS[token] ?? token));
 // The caret keys that the field handles itself in the normal and visual modes.
 const NATIVE_CARET_KEY = /^<(?:C?S?-)?(?:Home|End|Page\w+)>$|^<CS?-Arrow/;
-export const is_native_caret_key = (token: string): boolean => NATIVE_CARET_KEY.test(token);
 // The named keys that have an effect while typing. Any other one must not go in as the letters of its name.
 const TYPING_KEY = /^<(?:C?S?-)?(?:Arrow\w+|Home|End|Page\w+|Backspace|Delete|Enter)>$|^<(?:S-)?Space>$|^<C-a>$/;
 const CLICKED = "A mouse click is not recorded";
-export const VIM_G_KEYS = /^[geE]$/;
 
 interface Recording {
     name: string;
@@ -296,15 +297,14 @@ export function create_macros(host: MacroHost): Macros {
         const { mode, parse, last_change } = host.session().peek_();
         // Typed, it would leave vim mode.
         if (key === "<Escape>" && mode === "normal" && !parse.typed.length) return;
-        // The other keys after `g` are the compose keys', which a run cannot reach.
-        const is_compose_key = parse.wait === "g" && mode === "normal" && !parse.operator && !VIM_G_KEYS.test(key);
+        const is_compose_key = parse.wait === "g" && mode === "normal" && !parse.operator && !host.vim_g_keys.test(key);
         if (NATIVE_CARET_KEY.test(key) && press_key(key)) return;
         if (is_compose_key || /Tab>$/.test(key)) stop(`Macro stopped at ${text_of_key(key)}`);
         if (key === "." && !parse.wait) {
             const typed = Math.max(host.session().save().typed?.text.length ?? 0, last_change?.typed?.length ?? 0);
             if (typed * (parse.count ?? last_change?.count ?? 1) > MAX_GROWTH) stop(TOO_MUCH);
         }
-        const outcome = await vim.replay_(letter_of_arrow(key, { mode, parse }));
+        const outcome = await vim.replay_(host.letter_of_arrow(key, { mode, parse }));
         if (!outcome.ok) stop(outcome.message);
         if (outcome.cancelled) stop("");
     }
@@ -348,6 +348,12 @@ export function create_macros(host: MacroHost): Macros {
         }
     }
 
+    function note_native_key(token: string): boolean {
+        const is_native = NATIVE_CARET_KEY.test(token);
+        if (is_native) write(text_of_key(token));
+        return is_native;
+    }
+
     // Stops the run and leaves no half-typed command for the user's next key.
     function fail(message: string): void {
         run = asking = undefined;
@@ -377,7 +383,8 @@ export function create_macros(host: MacroHost): Macros {
         recording: () => recording?.name,
         is_running: () => !!run,
         take_key,
-        note_native_key: (token) => void (NATIVE_CARET_KEY.test(token) && write(text_of_key(token))),
+        note_native_key,
+        press_native_key: (token) => note_native_key(token) && (press_key(token), true),
         note_typed_key(event, token) {
             if (!recording) return;
             // What Enter, Tab and a comma in an address field do is Thunderbird's, and can take the text away. So the key itself is kept.
