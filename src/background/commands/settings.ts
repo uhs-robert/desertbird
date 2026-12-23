@@ -45,7 +45,7 @@ export const setting_commands: CommandGroup = {
             runs_in: "background",
             name: "bridge",
             label: "Set a bridge preset",
-            intent: "Set what the bridge allows: off, read only or everything.",
+            intent: "Set what the bridge allows: off, read mail or everything.",
             repeatable: false,
             params: [{ name: "preset", type: "string", strict: true, values: BRIDGE_PRESETS, description: "Name off, read or all." }],
             run: scoped<SettingsApi & PermissionsApi>((scope, args) => set_bridge_preset(scope, args as { preset: string })),

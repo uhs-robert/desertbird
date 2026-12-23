@@ -38,7 +38,7 @@ The page reads `storage.local` and never writes it. It sends each change to the 
 
 ### Bridge preset
 
-The Bridge group starts with a select of Off, Read only, Everything and Custom. It shows what the stored bridge settings match, so it follows a row, a `:set` or a `:bridge`, and Custom is disabled because it cannot be picked. A pick sends one `options.set_bridge_preset` message, which the background writes in one edit. A pick that turns a permission-gated setting on asks for both permissions in one request before any other await, and a denial writes nothing. A later change of a bridge row makes a pick that still waits on its prompt give way, and the other way round.
+The Bridge group starts with three buttons, Off, Read mail and Everything. The one the stored bridge settings match is pressed, so it follows a row, a `:set` or a `:bridge`, and Custom shows as plain text when none matches. They are not a select, because a closed select changes on each arrow key. The pressed button can be pressed again, which asks for a permission that is still missing. A pick sends one `options.set_bridge_preset` message, which the background writes in one edit. A pick that turns a permission-gated setting on asks for both permissions in one request before any other await, and a denial writes nothing. A later change of a row the pick writes makes a pick that still waits on its prompt give way, and the other way round.
 
 ### Native host settings
 

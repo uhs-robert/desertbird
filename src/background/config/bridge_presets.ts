@@ -1,11 +1,11 @@
-// The bridge presets: what Off, Read only and Everything set. The Settings page and `:bridge` share this table, so they cannot disagree.
+// The bridge presets: what Off, Read mail and Everything set. The Settings page and `:bridge` share this table, so they cannot disagree.
 
 import type { SettingName, Settings } from "./settings.ts";
 
 export const BRIDGE_PRESETS = ["off", "read", "all"] as const;
 export type BridgePreset = (typeof BRIDGE_PRESETS)[number];
 
-export const BRIDGE_PRESET_LABELS: Record<BridgePreset, string> = { off: "Off", read: "Read only", all: "Everything" };
+export const BRIDGE_PRESET_LABELS: Record<BridgePreset, string> = { off: "Off", read: "Read mail", all: "Everything" };
 
 type BridgeSettingName = Extract<SettingName, `bridge${string}`>;
 

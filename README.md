@@ -291,10 +291,12 @@ The Preset control at the top of the Bridge section of DesertBird's Settings pag
 | Preset | Command | What it sets |
 | --- | --- | --- |
 | Off | `:bridge off` | Turns `bridge` off and keeps every other choice |
-| Read only | `:bridge read` | Turns `bridge` and all reading on: folders, headers, bodies, attachment names and files, contacts. Tags, drafts, actions and link downloads go off |
+| Read mail | `:bridge read` | Turns `bridge` and all reading on: folders, headers, bodies, attachment names and files, contacts. Tags, drafts, actions and link downloads go off |
 | Everything | `:bridge all` | Turns `bridge` and every sharing and allow setting below on, link downloads included, so a download a program asks for can tell the sender that you opened the message |
 
-No preset changes `bridge_confirm_actions`. The control shows Custom when your settings match no preset. Read only and Everything need both the `nativeMessaging` and `addressBooks` permissions. The Settings page asks for them in one prompt, and if you deny it, nothing is saved. The command cannot ask, so it saves and names the `:permissions.grant` command for each missing permission. Programs on the bridge cannot run `:bridge`.
+Under Read mail, programs can still mark mail read (a whole folder too), star it, set and cancel reminders, create folders, save attachments to Downloads, sort and filter the list, and open or close tabs and windows.
+
+No preset changes `bridge_confirm_actions`. The control shows Custom when your settings match no preset. Read mail and Everything need both the `nativeMessaging` and `addressBooks` permissions. The Settings page asks for them in one prompt, and if you deny it, nothing is saved. The command cannot ask, so it saves and names the `:permissions.grant` command for each missing permission. Programs on the bridge cannot run `:bridge`.
 
 Seven more settings, each off by default and each inert while `bridge` is off, let a script read mail or look up a contact:
 
@@ -334,7 +336,7 @@ Saving a draft needs the `compose.save` permission, which Thunderbird shows on i
 - Thunderbird 153 does not support action buttons on notifications, so DesertBird notifications have none.
 - Some keys stay Thunderbird's, such as `Ctrl+Enter` and `Ctrl+S` in the compose window. A single key that is missing from a table reaches Thunderbird. See [docs/thunderbird-behavior.md](docs/thunderbird-behavior.md).
 - The privileged part is an Experiment, and it can break when Thunderbird internals change between ESR releases. A fixed table of calls keeps the breakage in one small file. See [Risks](docs/design.md#risks).
-- The `nativeMessaging` permission is optional. DesertBird's Settings page asks for it when you set `external_editor` or `bridge` to true. The `addressBooks` permission is optional too and is asked for when you set `bridge_share_contacts` to true. The Read only and Everything bridge presets ask for both. `:permissions.grant nativeMessaging` (or `addressBooks`) opens a page with a Grant button for the same prompt, and the bridge connects after it with no restart. A key or a bridge start with no grant refuses with a message that says how to grant it. The native host itself is optional too.
+- The `nativeMessaging` permission is optional. DesertBird's Settings page asks for it when you set `external_editor` or `bridge` to true. The `addressBooks` permission is optional too and is asked for when you set `bridge_share_contacts` to true. The Read mail and Everything bridge presets ask for both. `:permissions.grant nativeMessaging` (or `addressBooks`) opens a page with a Grant button for the same prompt, and the bridge connects after it with no restart. A key or a bridge start with no grant refuses with a message that says how to grant it. The native host itself is optional too.
 - A first install opens the help page once. An update does not.
 
 ## 🔒 Privacy
