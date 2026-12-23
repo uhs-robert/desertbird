@@ -286,7 +286,7 @@ test("the hint module of the actor's child is an ES module that exports start, h
 });
 
 // The vim module of the compose window: the vendored engine and session, the box adapters and the host. Nothing of the registry or the background.
-const FIELDVIM_ALLOWED_INPUTS = [/^src\/chrome\/(field_vim|field_boxes|field_body|field_clipboard)\.ts$/, /^vendor\/desertfox\/vim_rich\/(box|text)\.ts$/, /^src\/shared\/swallow\.ts$/, /^vendor\/desertfox\/(text_motion|text_object|register_names)\.ts$/, /^vendor\/desertfox\/keys\/token\.ts$/, /^vendor\/desertfox\/vim_(edit|session)\/[a-z_]+\.ts$/];
+const FIELDVIM_ALLOWED_INPUTS = [/^src\/chrome\/(field_vim|field_vim_macro|macro_keys|field_boxes|field_body|field_clipboard)\.ts$/, /^vendor\/desertfox\/vim_rich\/(box|text)\.ts$/, /^src\/shared\/swallow\.ts$/, /^vendor\/desertfox\/(text_motion|text_object|register_names)\.ts$/, /^vendor\/desertfox\/keys\/token\.ts$/, /^vendor\/desertfox\/vim_(edit|session)\/[a-z_]+\.ts$/];
 
 test("the field vim module is an ES module that exports create_field_vim, holds only allowlisted code, uses no banned API, stays within its guard and ceiling, and composewin.js loads it by URL and holds none of it", () => {
     const file = "experiment/fieldvim.sys.mjs";
@@ -296,7 +296,7 @@ test("the field vim module is an ES module that exports create_field_vim, holds 
     for (const input of bytes_by_input("fieldvim")) assert.ok(FIELDVIM_ALLOWED_INPUTS.some((allowed) => allowed.test(input)), `${input} is not allowed in ${file}`);
     assert.deepEqual(bytes_by_input("fieldvim").filter((input) => /registry|^src\/background\//.test(input)), []);
     for (const [banned, pattern] of BANNED_IN_PARENT) assert.ok(!pattern.test(source), `${file} contains ${banned}`);
-    assert.equal(number_of("FIELDVIM_MAX_BYTES"), 70144);
+    assert.equal(number_of("FIELDVIM_MAX_BYTES"), 78336);
     assert.equal(number_of("FIELDVIM_CEILING_BYTES"), 86016);
     assert.ok(minified_size(file) <= number_of("FIELDVIM_MAX_BYTES"), `${file} is ${minified_size(file)} minified bytes, over ${number_of("FIELDVIM_MAX_BYTES")}`);
     assert.ok(execFileSync("unzip", ["-Z1", join(out_dir, "desertbird.xpi")], { encoding: "utf8" }).split("\n").includes(file));

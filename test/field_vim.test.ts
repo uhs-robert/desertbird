@@ -62,7 +62,6 @@ test("e and s are vim's while vim mode is on, even though the compose keys bind 
 
 test("a bound key that vim does not claim goes to the compose keys, and an unbound key goes to vim", () => {
     const { press, subject } = start_vim("hello world", 0);
-    assert.equal(press("q", {}, true), "tree");
     assert.equal(press("?", {}, true), "tree");
     assert.equal(press("l", {}, false), "take");
     assert.equal(subject.selectionStart, 1);

@@ -12,13 +12,16 @@ import type { FieldBox, FieldWindow } from "./field_boxes.ts";
 import { TEXT_ONLY, body_payloads, takes_markup } from "./field_body.ts";
 import { read_clipboard, write_clipboard } from "./field_clipboard.ts";
 import { CLIPBOARD_REGISTER } from "../../vendor/desertfox/register_names.ts";
+import { VIM_G_KEYS, create_macros, letter_of_arrow } from "./field_vim_macro.ts";
+import type { Macros } from "./field_vim_macro.ts";
 import type * as FieldVimBlock from "./field_vim_block.ts";
 
 declare const ChromeUtils: { importESModule(url: string): typeof FieldVimBlock };
 
 /** What the status bar label of a window in vim mode reads, and the color of the mode it takes. Replace mode shows as INSERT until it has a label of its own. The runtime keeps a label as the mode of the window, and the label drawing reads `name` and `color` from it. */
 export interface VimLabel {
-    readonly name: "VIM [N]" | "VIM [I]" | "VIM [V]" | "VIM [VL]" | "VIM [VB]";
+    /** `VIM [N]`, `VIM [I]`, `VIM [V]`, `VIM [VL]` or `VIM [VB]`, with ` recording @a` after it while a macro records. */
+    readonly name: string;
     readonly color: "normal" | "insert" | "visual";
 }
 const NORMAL: VimLabel = { name: "VIM [N]", color: "normal" };
@@ -69,10 +72,8 @@ const ARROW_KEYS = /^<(?:S-)?Arrow/;
 // What a put that waits must never block: close, quit and the window switch.
 const WINDOW_KEYS = /^<(?:[CM]S?-w|[CM]-q|A-F4|[AM]-Tab)>$/;
 const EVENTS = ["mouseup", "input", "blur"] as const;
-const G_KEYS = /^[geE]$/;
 // Keys that vim claims although the compose keys bind them. `e` and `s` have Ctrl+E and Ctrl+S for the same jobs, and `,` is the reverse find, so the compose `,` prefix works in the compose normal mode only. The other prefixes, `g` apart, stay the compose keys'. In VIM [I] Ctrl+V pastes whatever the compose keys bind it to, and in Replace mode such a binding runs.
 const VIM_OVER_COMPOSE = /^(?:[es,]|<C-v>)$/;
-const ARROWS: Record<string, string> = { "<ArrowLeft>": "h", "<ArrowRight>": "l", "<ArrowUp>": "k", "<ArrowDown>": "j" };
 const PUT_KEYS = /^[pP.]$/;
 // The registers that only the session holds, so nothing has to be read for them.
 const OWN_REGISTER = /[\d-]/;
@@ -83,6 +84,7 @@ const PART_LABELS: Record<NonNullable<Part>, VimLabel> = { vim_visual: VISUAL, v
 
 interface Entry {
     session: ReturnType<typeof create_session<Element>>;
+    macros: Macros;
     phase: Phase;
     part: Part;
     /** Set while a command waits for a register and until it ends: the keys after it wait in `held`, so none overtakes it. A read of the clipboard and a paste both let new key events in. */
@@ -106,7 +108,13 @@ interface Entry {
 export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>): FieldVim<Window> {
     const entries = new Map<Window, Entry>();
 
-    const label_of = (entry: Entry): VimLabel => (entry.phase === "insert" ? INSERT : entry.part ? PART_LABELS[entry.part] : NORMAL);
+    function show_label(window: Window, entry: Entry): void {
+        // The label of each key of a run would cost more than the key.
+        if (!entry.active || entry.macros.is_running()) return;
+        const label = entry.phase === "insert" ? INSERT : entry.part ? PART_LABELS[entry.part] : NORMAL;
+        const register = entry.macros.recording();
+        host.set_label(window, register ? { ...label, name: `${label.name} recording @${register}` } : label);
+    }
 
     // The number of the latest status text per window: a timer clears only its own show, so an equal repeat is not cut short by the first one's timer.
     const toast_numbers = new WeakMap<Window, number>();
@@ -150,21 +158,28 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
     }
 
     // The session outlives vim mode, so the dot, the last find and the registers of the window survive a return. `exit` with `closed` drops it.
-    function end(entry: Entry): void {
-        Object.assign(entry, { active: false, phase: "normal", part: undefined, quote: null, seen: undefined, held: [], reading: null });
+    function end(entry: Entry, closed = false): void {
+        // First, because the end of a recording draws the label of a window that is still in vim mode.
+        entry.active = false;
+        entry.macros.end(closed);
+        Object.assign(entry, { phase: "normal", part: undefined, quote: null, seen: undefined, held: [], reading: null });
         for (const [target, listener] of entry.watched) for (const type of EVENTS) target?.removeEventListener(type, listener, true);
         entry.watched.clear();
         entry.session.exit();
     }
 
     // The mouse, the typing and the blur of the field reach the session, which the keys alone do not tell: a click moves the caret or selects, an input event is an undo entry of an insert, and a blur ends the insert. The body has a document of its own, so the targets are looked at again at each key.
-    function watch(entry: Entry, target: FieldBox["events"]): void {
+    function watch(window: Window, entry: Entry, target: FieldBox["events"]): void {
         if (!target || entry.watched.has(target)) return;
         const listener = (event: Event) => {
             if (!entry.active) return;
             if (event.type === "mouseup") entry.session.mouse_up_();
             else if (event.type === "input") entry.session.count_input_(event);
-            else entry.session.focus_left_();
+            else {
+                entry.session.focus_left_();
+                // A blur comes before the focus is anywhere else, and leaving the body sends no other event. Another window that takes the focus leaves it where it is here.
+                if (entry.macros.is_running() || entry.macros.recording()) window.setTimeout(() => void (entry.active && entry.macros.check_place(place_of(window))), 0);
+            }
         };
         entry.watched.set(target, listener);
         for (const type of EVENTS) target.addEventListener(type, listener, true);
@@ -172,8 +187,31 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
 
     function create_entry(window: Window): Entry {
         const field = () => window.document.activeElement;
-        const entry: Entry = { session: undefined as never, phase: "normal", part: undefined, reading: null, held: [], quote: null, active: true, field: null, seen: undefined, block: undefined, watched: new Map() };
+        const entry: Entry = { session: undefined as never, macros: undefined as never, phase: "normal", part: undefined, reading: null, held: [], quote: null, active: true, field: null, seen: undefined, block: undefined, watched: new Map() };
+        const read_register = (name: string): Register | undefined => {
+            if (OWN_REGISTER.test(name)) return entry.session.peek_().registers[name];
+            if (name !== CLIPBOARD_REGISTER) return registers.get(name);
+            const found = adapt(window, field());
+            const say = (message: string) => void (entry.active && show_toast(window, message));
+            const register = read_clipboard(!!found?.body, takes_markup(found?.box), () => say(TEXT_ONLY.notice));
+            if (!register) say("No text on the clipboard");
+            return register;
+        };
+        entry.macros = create_macros({
+            session: () => entry.session,
+            field: () => adapt(window, field()),
+            place: () => place_of(window),
+            registers,
+            read_register,
+            is_typing: () => entry.phase === "insert",
+            say: (message) => show_toast(window, message),
+            label_changed: () => show_label(window, entry),
+            pause: () => new Promise((resolve) => void window.setTimeout(resolve, 0)),
+            run_ended: () => (note_shown_text(window, entry), show_label(window, entry)),
+        });
         entry.session = create_session<Element>({
+            key_read_: entry.macros.key_read_,
+            mouse_took_: entry.macros.mouse_took_,
             focused_: field,
             as_box_: (element) => adapt(window, element)?.box,
             is_secret_: () => false,
@@ -186,11 +224,11 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
                 if (!entry.active) return;
                 if (mode === "normal") return (end(entry), host.set_label(window, "normal"));
                 entry.phase = "insert";
-                host.set_label(window, label_of(entry));
+                show_label(window, entry);
             },
             set_part_: (part) => {
                 entry.part = part;
-                if (entry.active) host.set_label(window, label_of(entry));
+                show_label(window, entry);
             },
             block: () => entry.block,
             load_block_: () => {
@@ -203,16 +241,15 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
                 }
             },
             indent: () => ({ width: 2, expand: true }),
-            hold_keys_: (until) => hold(window, entry, until),
+            // A run waits for its own puts.
+            hold_keys_: (until) => void (entry.macros.is_running() || hold(window, entry, until)),
             drop_held_: () => {},
             // The clipboard is read in the callback, after the session holds the keys. Only a put asks for it, see `normal_key`.
             read_register_: (name) => Promise.resolve().then(() => {
-                if (name !== CLIPBOARD_REGISTER) return registers.get(name);
-                const found = adapt(window, field());
-                const say = (message: string) => void (entry.active && show_toast(window, message));
-                const register = read_clipboard(!!found?.body, takes_markup(found?.box), () => say(TEXT_ONLY.notice));
-                if (!register) say("No text on the clipboard");
-                return register;
+                const running = entry.macros.is_running();
+                // A run reads the register at its name too, and there the clipboard would be read for a yank.
+                if (running && name === CLIPBOARD_REGISTER && entry.session.peek_().parse.wait) return undefined;
+                return entry.macros.allow_put(read_register(name));
             }),
             write_registers_: (wrote: readonly RegisterWrite[]) => {
                 for (const { name, register } of wrote) {
@@ -228,7 +265,7 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             },
             exec: (command, text) => {
                 const found = adapt(window, field());
-                return !!found && (entry.block?.land_put(found, text) ?? found.exec(command, text));
+                return !!found && entry.macros.allow_edit(found.box, text) && (entry.block?.land_put(found, text) ?? found.exec(command, text));
             },
         });
         return entry;
@@ -241,7 +278,7 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
     };
 
     // The key of a vim mode that is not in insert. The session reads a key while a command is half typed, or in visual and Replace mode. With nothing half typed the key is a command of the compose keys (a bound key that vim does not claim) or of the engine.
-    function normal_key(window: Window, entry: Entry, token: string, bound: boolean, prefix: readonly string[]): VimVerdict {
+    function normal_key(window: Window, entry: Entry, token: string, bound: boolean, prefix: readonly string[], repeats: boolean): VimVerdict {
         // After a refused change the session drops every plain key until Escape and says so. No key may take another route (a put, a register name, the compose keys) meanwhile.
         if ((token === "<C-v>" || !is_chord(token)) && entry.session.save().state.blocked) {
             entry.quote = null;
@@ -255,24 +292,34 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             if (same_field && /^[a-zA-Z]$/.test(token)) return (report(window, entry.session.run([], token, undefined)), "take");
             if (same_field) report(window, entry.session.run(['"'], undefined, undefined));
         }
+        if (!prefix.length && entry.macros.take_key(token, repeats)) return "take";
         // A put and the `.` of one read their register first, so they always go through `run`: with a count in front (`3p`) the session's sink would put from the window's own copy, which another window or program may have left behind. `run` reads only a register it is given, so the name goes in again. A visual mode reads the typed name in `on_token`.
         // The clipboard is read for a put alone. A read at its name would let a slow program hold up a yank too.
         const { mode, parse } = entry.session.save().state;
+        // An append reads its register first too. In a visual mode, or with a count in front, the name comes here.
+        if (parse.wait === "register" && /^[A-Z]$/.test(token)) return (report(window, entry.session.feed_key_(token, token.toLowerCase(), false)), "take");
         if (PUT_KEYS.test(token) && !prefix.length && mode === "normal" && !parse.wait && !parse.operator) {
             const name = token === "." || OWN_REGISTER.test(parse.register ?? "") ? undefined : parse.register;
             return (report(window, entry.session.run([token], name, undefined)), "take");
         }
-        // An arrow is the letter of its motion, so a count or an operator before it works as before `h`, `l`, `k` and `j`. After `f`, `r` or `"` it stays an arrow, which is no character for them, and in Replace mode it must not type a letter.
-        if (token in ARROWS && !prefix.length && !parse.wait && mode !== "replace") token = ARROWS[token]!;
+        // A count or an operator before an arrow works as before `h`, `l`, `k` and `j`.
+        if (!prefix.length) token = letter_of_arrow(token, { mode, parse });
         if (entry.session.on_token(token) === "handled") return "take";
-        if (token === "<Escape>") return prefix.length ? "take" : (end(entry), host.set_label(window, "normal"), "take");
+        // While a macro records, only `q` ends the recording, so Escape does not leave vim mode under it.
+        if (token === "<Escape>") return prefix.length || entry.macros.recording() ? "take" : (end(entry), host.set_label(window, "normal"), "take");
         if (token === '"' && !prefix.length) return ((entry.quote = window.document.activeElement), "take");
         // The compose keys wait on a prefix. After a `g`, `ge`, `gE` and `gg` are vim's and every other key is theirs. After any other prefix the key is theirs too.
-        const after_g = prefix.length === 1 && prefix[0] === "g" && G_KEYS.test(token);
+        const after_g = prefix.length === 1 && prefix[0] === "g" && VIM_G_KEYS.test(token);
         if (prefix.length && !after_g) return bound ? "tree" : "take";
         if (bound && !VIM_OVER_COMPOSE.test(token)) return "tree";
         report(window, entry.session.run(after_g ? ["g", token] : [token], undefined, undefined));
         return "take";
+    }
+
+    // The text a visual mode shows, so the next key sees a change from outside.
+    function note_shown_text(window: Window, entry: Entry): void {
+        const shown = entry.active && entry.part?.startsWith("vim_visual");
+        entry.seen = shown ? adapt(window, window.document.activeElement)?.box.value : undefined;
     }
 
     const vim: FieldVim<Window> = {
@@ -282,8 +329,8 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             entry.active = true;
             entry.field = place_of(window);
             // The window sees the mouse in the fields, and the body's document the mouse in the body, so both listen from the start: a click that moves the focus comes before the next key.
-            watch(entry, window as FieldBox["events"]);
-            watch(entry, adapt(window, window.document.getElementById("messageEditor") as Element | null)?.events);
+            watch(window, entry, window as FieldBox["events"]);
+            watch(window, entry, adapt(window, window.document.getElementById("messageEditor") as Element | null)?.events);
             entry.session.start(back);
             host.set_label(window, NORMAL);
         },
@@ -295,10 +342,16 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             const token = typed === "<C-[>" ? "<Escape>" : typed;
             const field = window.document.activeElement;
             const found = adapt(window, field);
-            watch(entry, found?.events);
+            watch(window, entry, found?.events);
             const place = found?.box ?? field;
             // The field is recorded only by a key that gets past the returns below: a Shift, End or Ctrl keydown must not use up the move that the next letter has to see.
             const moved = entry.field !== place;
+            if (token !== null) entry.macros.check_place(place);
+            if (entry.macros.is_running()) {
+                if (token === null) return "pass";
+                if (token === "<Escape>") entry.macros.interrupt();
+                return WINDOW_KEYS.test(token) && !bound ? "tree" : "take";
+            }
             if (entry.phase === "insert" && token !== "<Escape>") return (entry.session.caret_key_(event as never), "pass");
             if (token === null) return "pass";
             // While a put waits, the keys of vim and of the compose keys wait with it, in order. A key of the field or of Thunderbird would overtake them, and it cannot be run later, so it does nothing. The field that the focus moved to keeps its keys.
@@ -308,12 +361,13 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             const is_own_chord = is_chord(token) && !is_vim_chord;
             if (waits && !bound && (is_own_chord || NATIVE_KEYS.test(token) || ARROW_KEYS.test(token))) return WINDOW_KEYS.test(token) ? "tree" : "take";
             // Tab in the body is held back as in the compose normal mode: it would type a tab into the draft.
+            if (!waits) entry.macros.note_native_key(token);
             if (NATIVE_KEYS.test(token)) return found?.body && TAB_KEYS.test(token) ? "tree" : "pass";
             if (entry.phase === "insert") {
                 entry.field = place;
                 entry.phase = "normal";
                 entry.session.start(true);
-                host.set_label(window, label_of(entry));
+                show_label(window, entry);
                 return "take";
             }
             if (is_own_chord && !waits) return "tree";
@@ -328,13 +382,13 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
                 return mode === "replace" ? "pass" : "take";
             }
             if (visual && !moved && entry.seen !== undefined && found && found.box.value !== entry.seen) return (entry.session.start(), "take");
-            const verdict = normal_key(window, entry, token, bound, prefix);
-            entry.seen = entry.active && entry.part?.startsWith("vim_visual") && found ? found.box.value : undefined;
+            const verdict = normal_key(window, entry, token, bound, prefix, !!event.repeat);
+            note_shown_text(window, entry);
             return verdict;
         },
         exit(window, closed) {
             const entry = entries.get(window);
-            if (entry?.active) end(entry);
+            if (entry?.active) end(entry, closed);
             if (closed) entries.delete(window);
         },
     };

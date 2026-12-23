@@ -141,7 +141,7 @@ export function compose_window(id: number, body_html?: string) {
     const run_timers = () => timers.splice(0).forEach((callback) => callback());
     const label = () => bar_children.find((child) => child.id === "desertbird-compose-mode")?.textContent ?? null;
     const label_css = () => bar_children.find((child) => child.id === "desertbird-compose-mode")?.style.cssText ?? null;
-    const fire = (type: string) => events.get(type)?.forEach((listener) => listener({ type }));
+    const fire = (type: string, more: object = {}) => events.get(type)?.forEach((listener) => listener({ type, ...more }));
     const focus = (name: keyof typeof fields) => void (document.activeElement = fields[name]);
     return { window, body, fire, listening: () => [...events.values()].reduce((sum, set) => sum + set.size, 0), scheme, fonts, label_css, fields, press, run_timers, label, focus, commands, timers, revealed, listener_count: () => listeners.size, label_count: () => bar_children.length };
 }

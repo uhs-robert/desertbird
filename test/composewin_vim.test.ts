@@ -153,9 +153,8 @@ test("without vim the e and s keys are the compose keys', and in vim mode the ot
         a.press("?");
         a.press("q");
         assert.deepEqual(emitted.map((event) => event.command), ["compose.edit_external", "compose.save", "help.open"]);
-        assert.deepEqual(a.commands, []);
         a.run_timers();
-        assert.deepEqual(a.commands, ["cmd_close"]);
+        assert.deepEqual(a.commands, [], "q begins a macro in vim mode and does not close the window");
     } finally {
         done();
     }
@@ -622,10 +621,8 @@ test("compose keys typed while a put waits run after it, sequences included", as
         a.focus("body");
         a.press("Escape");
         a.press("n", alt_n);
-        await put_while(a, () => void type(a, "?q"));
-        a.run_timers();
-        assert.deepEqual(a.commands, ["cmd_close"]);
-        assert.deepEqual(emitted.map(({ command }) => command), ["help.open"]);
+        await put_while(a, () => void type(a, "??"));
+        assert.deepEqual(emitted.map(({ command }) => command), ["help.open", "help.open"]);
     } finally {
         done();
     }
