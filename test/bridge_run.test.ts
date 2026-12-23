@@ -553,3 +553,9 @@ test("no run changes the settings that let a program act or download", async () 
     for (const command of [...changes, "unset all"]) assert.equal((await run(command)).ok, false, command);
     assert.deepEqual(routed, []);
 });
+
+test("settings.bridge never runs through the bridge, so a program cannot widen its own access", async () => {
+    const { run, routed } = run_under_test();
+    for (const text of ["bridge all", "bridge read", "bridge off"]) assert.deepEqual(await run(text), { ok: false, message: "settings.bridge never runs through the bridge" }, text);
+    assert.deepEqual(routed, []);
+});

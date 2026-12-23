@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { create_options_requests } from "../src/background/options_requests.ts";
-import { plan_set } from "../src/background/config/settings_plan.ts";
+import { plan_bridge_preset, plan_set } from "../src/background/config/settings_plan.ts";
 import { SETTING_DEFAULTS } from "../src/background/config/settings.ts";
 import type { Settings } from "../src/background/config/settings.ts";
 import type { UserKeymap } from "../src/background/config/keymap.ts";
@@ -16,6 +16,11 @@ function setup() {
         from_settings_page: (sender) => sender.url?.split(/[?#]/)[0] === OPTIONS_URL,
         set_setting: async (name, text) => {
             const planned = plan_set(overrides, name, text);
+            if (planned.overrides) overrides = planned.overrides;
+            return planned;
+        },
+        set_bridge_preset: async (preset) => {
+            const planned = plan_bridge_preset(overrides, preset);
             if (planned.overrides) overrides = planned.overrides;
             return planned;
         },
@@ -63,8 +68,22 @@ test("a failed write answers with its message", async () => {
         set_setting: async () => {
             throw new Error("read only");
         },
+        set_bridge_preset: async () => {
+            throw new Error("read only");
+        },
         set_keymap: async () => {},
         set_quick_reply: async () => {},
     });
     assert.deepEqual(await handle({ type: "options.set_setting", name: "toast_ms", text: "700" }, { url: OPTIONS_URL }), { ok: false, message: "read only" });
+});
+
+test("a bridge preset is taken from the settings page only, and only a preset name", async () => {
+    const { handle, overrides } = setup();
+    for (const sender of [{ url: "moz-extension://abc/overlay/cmdline.html" }, { url: "imap://user@host/INBOX;UID=1" }, {}]) {
+        assert.equal((await handle({ type: "options.set_bridge_preset", preset: "all" }, sender))?.ok, false);
+    }
+    assert.equal((await handle({ type: "options.set_bridge_preset", preset: "custom" }, { url: OPTIONS_URL }))?.ok, false);
+    assert.deepEqual(overrides(), {});
+    assert.deepEqual(await handle({ type: "options.set_bridge_preset", preset: "read" }, { url: OPTIONS_URL }), { ok: true });
+    assert.equal(overrides().bridge, true);
 });

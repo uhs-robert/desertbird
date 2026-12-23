@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
 import { JSDOM } from "jsdom";
-import { plan_set, plan_toggle } from "../src/background/config/settings_plan.ts";
+import { plan_bridge_preset, plan_set, plan_toggle } from "../src/background/config/settings_plan.ts";
 import { SETTING_DEFAULTS } from "../src/background/config/settings.ts";
 import type { Settings } from "../src/background/config/settings.ts";
 import { SETTINGS_KEY, USER_KEYMAP_KEY } from "../src/background/config/store.ts";
@@ -41,6 +41,7 @@ async function shared_storage(initial: Record<string, unknown> = {}) {
     const backing: Record<string, unknown> = structuredClone(initial);
     const listeners: Listener[] = [];
     const permission_requests: string[][] = [];
+    const writes: string[] = [];
     /** `grant` is the answer of every permission request, or a function that gives each answer. */
     const api = (grant: boolean | (() => Promise<boolean>) = true) => ({
         storage: {
@@ -51,6 +52,7 @@ async function shared_storage(initial: Record<string, unknown> = {}) {
                 },
                 set: async (items: Record<string, unknown>) => {
                     const changes = Object.fromEntries(Object.entries(items).map(([key, value]) => [key, { newValue: structuredClone(value) }]));
+                    writes.push(...Object.keys(items));
                     Object.assign(backing, structuredClone(items));
                     setTimeout(() => {
                         for (const listener of listeners) listener(changes, "local");
@@ -76,12 +78,13 @@ async function shared_storage(initial: Record<string, unknown> = {}) {
     const handle = create_options_requests({
         from_settings_page: (sender) => sender.url?.split(/[?#]/)[0] === OPTIONS_URL,
         set_setting: (name, text) => edit_overrides(background_api, (overrides) => plan_set(overrides, name, text)),
+        set_bridge_preset: (preset) => edit_overrides(background_api, (overrides) => plan_bridge_preset(overrides, preset)),
         set_keymap: (user_keymap) => config_store.write_user_keymap(user_keymap),
         set_quick_reply: (slot, text) => quick_replies.write_slot(slot, text),
     });
     /** The background's `:set`, `:toggle` and `:unset` path. */
     const edit = <T extends { overrides?: Partial<Settings> }>(plan: (overrides: Partial<Settings>) => T) => edit_overrides(background_api, plan);
-    return { backing, api, permission_requests, edit };
+    return { backing, api, permission_requests, writes, edit };
 }
 
 /** Runs the real help site script against its real html on the Settings route, with the given storage api. */
@@ -734,5 +737,97 @@ test("two keymaps saved in a row elsewhere end on the second, whose read the fir
     const shown = [...page.document.querySelectorAll("#bindings_table input")].map((input) => (input as HTMLInputElement).value);
     assert.ok(shown.includes("Y2"), "the later keymap shows");
     assert.ok(!shown.includes("Y1"), "the earlier keymap is gone");
+    await page.close();
+});
+
+const preset_select = (page: Awaited<ReturnType<typeof open_options>>) => page.document.getElementById("bridge_preset") as HTMLSelectElement;
+const BOTH_PERMISSIONS = ["nativeMessaging", "addressBooks"];
+
+test("a preset asks for both permissions in one request inside the change event, writes once and moves the rows", async () => {
+    const storage = await shared_storage({ [SETTINGS_KEY]: { bridge_confirm_actions: false, toast_ms: 1000 } });
+    const page = await open_options(storage.api(true));
+    const select = preset_select(page);
+    assert.equal(select.value, "off");
+    storage.writes.length = 0;
+    page.change(select, "all");
+    assert.deepEqual(storage.permission_requests, [BOTH_PERMISSIONS], "asked before the event returned, so before any other await");
+    await settle();
+    assert.deepEqual(storage.writes.filter((key) => key === SETTINGS_KEY), [SETTINGS_KEY]);
+    const stored = storage.backing[SETTINGS_KEY] as Record<string, unknown>;
+    assert.equal(stored.bridge_allow_link_downloads, true);
+    assert.equal(stored.bridge_confirm_actions, false);
+    assert.equal(stored.toast_ms, 1000);
+    assert.equal(select.value, "all");
+    assert.equal(page.field("bridge_allow_actions").value, "true");
+    assert.match(page.status()!, /Saved\. Bridge preset is Everything/);
+    await page.close();
+});
+
+test("a denied preset writes nothing, says why and shows the actual state again", async () => {
+    const storage = await shared_storage();
+    const page = await open_options(storage.api(false));
+    const select = preset_select(page);
+    page.change(select, "read");
+    await settle();
+    assert.equal(select.value, "off");
+    assert.equal(storage.backing[SETTINGS_KEY], undefined);
+    assert.match(page.document.getElementById("bridge_preset_message")!.textContent!, /Read only needs the nativeMessaging and addressBooks permissions/);
+    await page.close();
+});
+
+test("Off asks for no permission and keeps the other choices", async () => {
+    const storage = await shared_storage({ [SETTINGS_KEY]: { bridge: true, bridge_share_tags: true } });
+    const page = await open_options(storage.api(false));
+    assert.equal(preset_select(page).value, "custom");
+    page.change(preset_select(page), "off");
+    await settle();
+    assert.deepEqual(storage.permission_requests, []);
+    assert.deepEqual(storage.backing[SETTINGS_KEY], { bridge_share_tags: true });
+    assert.equal(preset_select(page).value, "off");
+    await page.close();
+});
+
+test("the preset follows a row change and a :bridge made elsewhere, and Custom cannot be picked", async () => {
+    const storage = await shared_storage();
+    const page = await open_options(storage.api(true));
+    const select = preset_select(page);
+    assert.equal(select.querySelector<HTMLOptionElement>("option[value=custom]")!.disabled, true);
+    await storage.edit((overrides) => plan_bridge_preset(overrides, "read"));
+    await settle();
+    assert.equal(select.value, "read");
+    assert.equal(page.field("bridge_share_bodies").value, "true");
+    await page.commit("bridge_share_bodies", "false");
+    assert.equal(select.value, "custom");
+    await storage.edit((overrides) => plan_toggle(overrides, "bridge_share_bodies"));
+    await settle();
+    assert.equal(select.value, "read");
+    await page.close();
+});
+
+test("a preset waiting on its prompt gives way to a later row change", async () => {
+    const storage = await shared_storage();
+    let answer_prompt = (_granted: boolean) => {};
+    const page = await open_options(storage.api(() => new Promise((resolve) => void (answer_prompt = resolve))));
+    page.change(preset_select(page), "all");
+    assert.equal(preset_select(page).value, "all", "the pick shows while the prompt does");
+    page.change(page.field("bridge"), "false");
+    await settle();
+    answer_prompt(true);
+    await settle();
+    assert.equal((storage.backing[SETTINGS_KEY] as Record<string, unknown> | undefined)?.bridge_allow_actions, undefined);
+    assert.equal(preset_select(page).value, "off");
+    await page.close();
+});
+
+test("a denied preset leaves no row showing a choice that was never stored", async () => {
+    const storage = await shared_storage();
+    const answers: ((granted: boolean) => void)[] = [];
+    const page = await open_options(storage.api(() => new Promise((resolve) => void answers.push(resolve))));
+    page.change(page.field("bridge"), "true");
+    page.change(preset_select(page), "read");
+    for (const answer of answers) answer(false);
+    await settle();
+    assert.equal(page.field("bridge").value, "false");
+    assert.equal(preset_select(page).value, "off");
     await page.close();
 });

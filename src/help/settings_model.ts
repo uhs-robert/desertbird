@@ -9,6 +9,8 @@ import type { UserKeymap } from "../background/config/keymap.ts";
 import { SETTING_DEFAULTS, SETTING_KINDS, SETTING_NAMES, parse_setting_text, setting_to_text } from "../background/config/settings.ts";
 import { keep_chain } from "../shared/swallow.ts";
 import type { SettingName, SettingParse, Settings } from "../background/config/settings.ts";
+import { bridge_preset_values, current_bridge_preset } from "../background/config/bridge_presets.ts";
+import type { BridgePreset } from "../background/config/bridge_presets.ts";
 import { SETTING_HELP } from "../background/config/setting_help.ts";
 import { SETTING_DOCS } from "../background/config/setting_docs.ts";
 
@@ -185,6 +187,8 @@ export interface SettingField {
 export interface SettingsSessionDeps {
     /** Has one setting stored from its form text. It rejects with a message the page can show. */
     write: (name: SettingName, text: string) => Promise<void>;
+    /** Has a bridge preset stored in one write. It rejects with a message the page can show. */
+    write_preset: (preset: BridgePreset) => Promise<void>;
     /** Called with the field that changed, or undefined when any may have. */
     on_change: (name: SettingName | undefined) => void;
 }
@@ -264,6 +268,35 @@ export function create_settings_session(overrides: Partial<Settings>, deps: Sett
         deps.on_change(name);
     }
 
+    /** Stores a bridge preset. It replaces the unsaved edits of the settings it writes, and counts as a commit of each, so an older answer or read never moves them back. It rejects when nothing was written. */
+    async function commit_preset(preset: BridgePreset): Promise<void> {
+        const written = Object.entries(bridge_preset_values(preset)) as [SettingName, boolean][];
+        const sequences = written.map(([name]) => {
+            delete field(name).draft;
+            delete field(name).error;
+            count(in_flight, name, 1);
+            return count(started, name, 1);
+        });
+        deps.on_change(undefined);
+        try {
+            await deps.write_preset(preset);
+        } finally {
+            for (const [name] of written) count(in_flight, name, -1);
+        }
+        written.forEach(([name, value], index) => {
+            if (sequences[index]! <= (landed.get(name) ?? 0)) return;
+            landed.set(name, sequences[index]!);
+            field(name).stored_text = String(value);
+        });
+        deps.on_change(undefined);
+    }
+
+    /** The preset the stored values match, whatever is being edited. */
+    function bridge_preset() {
+        const stored = SETTING_NAMES.map((name) => [name, field(name).stored_text === "true"]);
+        return current_bridge_preset(Object.fromEntries(stored) as Parameters<typeof current_bridge_preset>[0]);
+    }
+
     async function refresh_once(read: () => Promise<Partial<Settings>>): Promise<void> {
         const landed_before_read = new Map(landed);
         const stored = await read();
@@ -292,7 +325,7 @@ export function create_settings_session(overrides: Partial<Settings>, deps: Sett
         }
     }
 
-    return { field, fields: () => [...fields.values()], draft, commit, revert, refresh };
+    return { field, fields: () => [...fields.values()], draft, commit, commit_preset, bridge_preset, revert, refresh };
 }
 
 export type SettingsSession = ReturnType<typeof create_settings_session>;
