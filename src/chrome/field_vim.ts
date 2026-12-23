@@ -11,7 +11,7 @@ import { adapt } from "./field_boxes.ts";
 import type { Exec, FieldBox, FieldWindow } from "./field_boxes.ts";
 import { TEXT_ONLY, body_payloads, takes_markup } from "./field_body.ts";
 import { read_clipboard, write_clipboard } from "./field_clipboard.ts";
-import { CLIPBOARD_REGISTER } from "../../vendor/desertfox/register_names.ts";
+import { CLIPBOARD_REGISTER, storage_name } from "../../vendor/desertfox/register_names.ts";
 import type { MacroHost, Macros } from "./field_vim_macro.ts";
 import type * as FieldVimMacro from "./field_vim_macro.ts";
 import type * as FieldVimBlock from "./field_vim_block.ts";
@@ -380,14 +380,14 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             if (same_field) report(window, entry.session.run(['"'], undefined, undefined));
         }
         if (!prefix.length && take_macro_key(window, entry, token, repeats)) return "take";
-        // A put and the `.` of one read their register first, so they always go through `run`: with a count in front (`3p`) the session's sink would put from the window's own copy, which another window or program may have left behind. `run` reads only a register it is given, so the name goes in again. A visual mode reads the typed name in `on_token`.
+        // A put and the `.` of one read their register first, so they always go through `run`: with a count in front (`3p`) the session's sink would put from the window's own copy, which another window or program may have left behind. A put reads the register that the session already has the name of. A visual mode reads the typed name in `on_token`.
         // The clipboard is read for a put alone. A read at its name would let a slow program hold up a yank too.
         const { mode, parse } = entry.session.save().state;
         // An append reads its register first too. In a visual mode, or with a count in front, the name comes here.
         if (parse.wait === "register" && /^[A-Z]$/.test(token)) return (report(window, entry.session.feed_key_(token, token.toLowerCase(), false)), "take");
         if (PUT_KEYS.test(token) && !prefix.length && mode === "normal" && !parse.wait && !parse.operator) {
             const name = token === "." || OWN_REGISTER.test(parse.register ?? "") ? undefined : parse.register;
-            return (report(window, entry.session.run([token], name, undefined)), "take");
+            return (report(window, name ? entry.session.feed_key_(token, storage_name(name), true) : entry.session.run([token], undefined, undefined)), "take");
         }
         // A count or an operator before an arrow works as before `h`, `l`, `k` and `j`.
         if (!prefix.length) token = letter_of_arrow(token, { mode, parse });
