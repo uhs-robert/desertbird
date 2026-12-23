@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
-import { compose_window, setup } from "./support/compose_window.ts";
+import { compose_tree, compose_window, setup } from "./support/compose_window.ts";
 import type { FakeInput } from "./support/compose_window.ts";
 import { stub_copy_encoder } from "./support/fake_body.ts";
 import { key_event, settle, stop_clock } from "./support/macro_window.ts";
@@ -18,12 +18,12 @@ const BODY = "<div>first line of the draft</div><div>second line</div>";
 const MOVES = /g[tcbsm]|<(?:S-)?Tab>|<CR>/;
 
 // One compose window in vim mode, with spies on everything a run must not reach.
-async function hostile_window(field: "subject" | "body" | "to" = "subject") {
+async function hostile_window(field: "subject" | "body" | "to" = "subject", keys: Parameters<typeof compose_tree>[0] = {}) {
     const compose = compose_window(1, BODY);
     // The runtime's stand-ins for Thunderbird have no clipboard, so the one of this file goes back in.
     const globals = globalThis as unknown as Record<"Cc" | "Ci" | "Cu" | "Services", object>;
     const { Cc, Ci, Cu, Services } = globals;
-    const started = await setup([compose], { allow_send: true });
+    const started = await setup([compose], { allow_send: true, tree: compose_tree(keys) });
     Object.assign(globals.Services, Services);
     Object.assign(globals, { Cc: { ...globals.Cc, ...Cc }, Ci: { ...globals.Ci, ...Ci }, Cu: { ...globals.Cu, ...Cu } });
     const dispatched: string[] = [];
@@ -236,6 +236,26 @@ test("a compose key typed in a run makes no recipient of the text the run left, 
         assert.deepEqual([compose.recipients, emitted], [[], []], keys);
         if (text) assert.deepEqual([to.value, compose.window.document.activeElement === to, compose.commands], [text, true, []], keys);
         else if (keys === "gsx") assert.equal(compose.window.document.activeElement, subject, "with nothing unfinished the jump goes on");
+        done();
+    }
+});
+
+test("a jump or a send on Ctrl+G or Alt+G, typed in a run, is dropped over an unfinished address as on any other key", async () => {
+    const actions = { jump: { id: "compose.focus", args: { field: "subject" } }, send: { id: "compose.send" } } as const;
+    for (const [what, action] of Object.entries(actions)) for (const [bound, modifier] of [["<A-g>", { altKey: true }], ["<C-g>", { ctrlKey: true }]] as const) for (const text of ["bob@example.org", ""]) {
+        const { compose, hold, type, pump, done } = await hostile_window("to", { [bound]: action });
+        await hold(`"+Pgt${text}<Esc>`);
+        stub.clipboard.flavors = new Map([["text/plain", "+"]]);
+        stub.clipboard.on_read = () => {
+            stub.clipboard.on_read = undefined;
+            compose.press("g", modifier);
+        };
+        await type("@a");
+        await pump();
+        const { to, subject } = compose.fields;
+        assert.deepEqual(compose.recipients, [], `${what} ${bound}`);
+        if (text) assert.deepEqual([to.value, compose.window.document.activeElement === to, compose.commands], [text, true, []], `${what} ${bound}`);
+        else assert.ok(what === "jump" ? compose.window.document.activeElement === subject : compose.commands.length === 1, `${what} ${bound} works with nothing unfinished`);
         done();
     }
 });

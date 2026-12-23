@@ -182,6 +182,19 @@ const MAIL_ACCOUNT_PREFS = {
   "mail.server.server2.login_at_startup": false,
 };
 
+// An outgoing server for the piece that lets the send key work: the piece's own on this machine, whose port it passes in E2E_SMTP_PORT. No other kind has one, so nothing can leave. A send asks nothing first, so one that slips through goes all the way.
+const smtp_prefs_of = (port) => ({
+  "mail.smtpservers": "smtp1",
+  "mail.smtp.defaultserver": "smtp1",
+  "mail.smtpserver.smtp1.type": "smtp",
+  "mail.smtpserver.smtp1.hostname": "127.0.0.1",
+  "mail.smtpserver.smtp1.port": Number(port),
+  "mail.smtpserver.smtp1.authMethod": 1,
+  "mail.smtpserver.smtp1.try_ssl": 0,
+  "mail.identity.id1.smtpServer": "smtp1",
+  "mail.warn_on_send_accel_key": false,
+});
+
 // E2E_THEME=dark or light starts the app with that built-in theme, for the screenshots of the themed surfaces.
 const THEME_PREFS = {
   dark: { "extensions.activeThemeID": "thunderbird-compact-dark@mozilla.org", "ui.systemUsesDarkTheme": 1 },
@@ -281,7 +294,7 @@ export function build_profile(profile_dir, { kind = "default" } = {}) {
   const layout_prefs = kind === "panes_vertical" ? { "mail.pane_config.dynamic": 2 } : {};
   const shots_prefs = kind === "shots" ? SHOTS_PREFS : {};
   const event_tab_prefs = kind === "windows" ? EVENT_TAB_PREFS : {};
-  const prefs = { ...BASE_PREFS, ...(kind === "owner" ? {} : E2E_ONLY_PREFS), ...event_tab_prefs, ...identity_prefs, ...owner_prefs, ...start_page_prefs, ...mail_prefs, ...remote_prefs, ...feed_prefs, ...header_prefs, ...shots_prefs, ...layout_prefs, ...THEME_PREFS[process.env.E2E_THEME ?? ""], ...(process.env.E2E_CONSOLE ? CONSOLE_PREFS : {}), "mail.server.server1.directory": folder_dir };
+  const prefs = { ...BASE_PREFS, ...(kind === "owner" ? {} : E2E_ONLY_PREFS), ...event_tab_prefs, ...identity_prefs, ...owner_prefs, ...start_page_prefs, ...mail_prefs, ...remote_prefs, ...feed_prefs, ...header_prefs, ...shots_prefs, ...layout_prefs, ...(process.env.E2E_SMTP_PORT ? smtp_prefs_of(process.env.E2E_SMTP_PORT) : {}), ...THEME_PREFS[process.env.E2E_THEME ?? ""], ...(process.env.E2E_CONSOLE ? CONSOLE_PREFS : {}), "mail.server.server1.directory": folder_dir };
   writeFileSync(join(profile_dir, "user.js"), Object.entries(prefs).map(([name, value]) => `user_pref(${JSON.stringify(name)}, ${JSON.stringify(value)});`).join("\n") + "\n");
   // nativeMessaging is an optional permission that the Settings page asks for with a prompt, and a headless run has no one to allow it. The app keeps granted optional permissions in the profile's extension-preferences.json. The editor kinds and the bridge kind need the grant for the native host.
   if (kind.startsWith("compose_editor") || kind === "bridge" || kind === "bridge_attachments" || kind === "bridge_links" || kind.startsWith("bridge_draft_html") || kind === "bridge_compose_set") writeFileSync(join(profile_dir, "extension-preferences.json"), JSON.stringify({ "desertbird@uhs-robert": { permissions: ["nativeMessaging"], origins: [] } }));

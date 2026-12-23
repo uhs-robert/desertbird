@@ -179,8 +179,8 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             // A key that throws must not keep the rest waiting.
             try {
                 const token = event_to_token(event)!;
-                if (HEADER_MOVE_KEYS.test(token) && (entry.phase === "insert" || entry.macros)) {
-                    const moved = (entry.macros ?? (load_macros(window, entry) || undefined))?.move_by_held_key(token);
+                if (in_run && HEADER_MOVE_KEYS.test(token)) {
+                    const moved = entry.macros!.move_by_held_key(token);
                     if (moved === false) entry.held = [];
                     if (moved !== undefined) continue;
                 }
@@ -518,7 +518,7 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             if (!entry?.active) return "tree";
             const verdict = read_key(window, entry, event, bound, prefix);
             // A jump, a save or a send. A lone `g` can still be vim's.
-            const runs_compose_key = verdict === "tree" && (prefix.length || event.key !== "g");
+            const runs_compose_key = verdict === "tree" && (prefix.length || event_to_token(event) !== "g");
             if (!runs_compose_key || !entry.releases_run_key || !entry.macros?.has_unfinished_address()) return verdict;
             entry.held = [];
             return "take";
