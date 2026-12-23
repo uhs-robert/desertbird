@@ -71,6 +71,12 @@ export interface Macros extends Pick<ReturnType<typeof create_vim_macro>, "key_r
     press_key(token: string): boolean;
     /** Ends what goes on in another place than `place`. */
     check_place(place: unknown): void;
+    /** The user's next key: the same check, and with nothing going on the address fields get their suggestions back. */
+    note_key(place: unknown): void;
+    /** Moves the focus as Tab or Enter would, with either Shift, for one that waited. False when it leads nowhere or would make a recipient, so what was typed after it has no field. Undefined for a key that does not move the focus there. */
+    move_by_held_key(key: string): boolean | undefined;
+    /** Whether the focused field holds the text of an address that is no recipient yet. */
+    has_unfinished_address(): boolean;
     /** Whether the run may put in what a put or `.` would, and the edit command may insert `text`. */
     allow_put(register: Register | undefined): Register | undefined;
     allow_edit(box: TextBox, text: string | undefined): boolean;
@@ -296,6 +302,16 @@ export function create_macros(host: MacroHost): Macros {
         if (selectionStart !== selectionEnd) box.setSelectionRange(selectionStart!, selectionEnd!);
     }
 
+    // False when the focus is not there after it.
+    function go_to(target: ComposeField, key: string): boolean {
+        move_focus(target);
+        if (moves.current() !== target) return false;
+        const box = host.field()?.box;
+        // As Tab does in a field of one line.
+        if (/Tab/.test(key) && target !== "body") box?.setSelectionRange(0, box.value.length);
+        return true;
+    }
+
     // Moves the focus of the run. Text in an address field stops it before Thunderbird can make a recipient of it.
     function move_run(target: ComposeField | undefined, key: string, jumped: boolean): void {
         const from = moves.current();
@@ -303,13 +319,10 @@ export function create_macros(host: MacroHost): Macros {
         if (!target || !from) return stop(`Macro stopped at ${text_of_key(key)}`);
         if (target !== from) {
             const mine = run;
-            move_focus(target);
+            const is_there = go_to(target, key);
             // An Escape or the end of vim mode can come in the move.
             if (run !== mine) return;
-            if (moves.current() !== target) stop(`Macro stopped: ${FOCUS_LEFT}`);
-            const box = host.field()?.box;
-            // As Tab does in a field of one line.
-            if (/Tab/.test(key) && target !== "body") box?.setSelectionRange(0, box.value.length);
+            if (!is_there) stop(`Macro stopped: ${FOCUS_LEFT}`);
         }
         settle_mode(jumped);
     }
@@ -498,8 +511,6 @@ export function create_macros(host: MacroHost): Macros {
 
     function check_place(place: unknown): void {
         if (is_moving) return;
-        // With nothing going on, this is the user's next key. The suggestions stay off until then, because the answer to what a run typed can still be on its way and would change the text after it.
-        if (!recording && !run) moves.set_suggestions(true);
         const landed = moves.current();
         if (recording?.leaving && (landed || !host.field())) {
             const has_moved = recording.place !== place;
@@ -567,6 +578,23 @@ export function create_macros(host: MacroHost): Macros {
         },
         press_key,
         check_place,
+        note_key(place) {
+            // Not before this key, because the answer to what a run typed can still be on its way and would change the text after it.
+            if (!recording && !run) moves.set_suggestions(true);
+            check_place(place);
+        },
+        has_unfinished_address: () => !!address_text(),
+        move_by_held_key(key) {
+            const in_body = host.field()?.body;
+            if (host.is_typing() ? in_body && TYPES_IN_BODY.test(key) : in_body || /Enter/.test(key)) return undefined;
+            const target = moves.field_after(key);
+            if (address_text() || !target) return !!in_body;
+            if (target === moves.current()) return true;
+            write(text_of_key(key));
+            const is_there = go_to(target, key);
+            settle_mode(false);
+            return is_there;
+        },
         kept_groups: undo.take_,
         jump(field) {
             const letter = moves.letter_of_field(field);

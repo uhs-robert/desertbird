@@ -220,3 +220,36 @@ test("a repeat that would grow the field past the cap is stopped before it", asy
     assert.equal(subject.value.length, 502);
     done();
 });
+
+test("a compose key typed in a run makes no recipient of the text the run left, and nothing after it is done", async () => {
+    for (const keys of ["gsx", "gmx", "gSx", "gtgsx"]) for (const text of ["bob@example.org", ""]) {
+        const { compose, hold, type, pump, emitted, done } = await hostile_window("to");
+        await hold(`"+Pgt${text}<Esc>`);
+        stub.clipboard.flavors = new Map([["text/plain", "+"]]);
+        stub.clipboard.on_read = () => {
+            stub.clipboard.on_read = undefined;
+            for (const key of keys) compose.press(key);
+        };
+        await type("@a");
+        await pump();
+        const { to, subject } = compose.fields;
+        assert.deepEqual([compose.recipients, emitted], [[], []], keys);
+        if (text) assert.deepEqual([to.value, compose.window.document.activeElement === to, compose.commands], [text, true, []], keys);
+        else if (keys === "gsx") assert.equal(compose.window.document.activeElement, subject, "with nothing unfinished the jump goes on");
+        done();
+    }
+});
+
+test("gg typed in a run still goes to vim over an unfinished address", async () => {
+    const { compose, hold, type, pump, done } = await hostile_window("to");
+    await hold('"+Pgtabc<Esc>');
+    stub.clipboard.flavors = new Map([["text/plain", "+"]]);
+    stub.clipboard.on_read = () => {
+        stub.clipboard.on_read = undefined;
+        for (const key of "ggx") compose.press(key);
+    };
+    await type("@a");
+    await pump();
+    assert.equal(compose.fields.to.value, "bc");
+    done();
+});

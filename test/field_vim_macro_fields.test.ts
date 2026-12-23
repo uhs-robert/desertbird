@@ -219,7 +219,9 @@ describe("suggestions", () => {
         for (const row of ROWS) window.compose.fields[row].closePopup = () => void closed++;
         await window.type("qa");
         assert.deepEqual([suggestions(window), closed], [OFF, 3]);
-        await window.type("lqj");
+        await window.type("lh");
+        assert.deepEqual(suggestions(window), OFF, "the keys of the recording leave them off");
+        await window.type("qj");
         assert.deepEqual(suggestions(window), ON);
         clipboard_text("x");
         let during: unknown;
@@ -285,6 +287,18 @@ describe("suggestions", () => {
             assert.deepEqual(suggestions(window), OFF);
             window.vim.exit(window.window, closed);
             assert.deepEqual(suggestions(window), ON);
+        }
+    });
+
+    test("a run that moved leaves them off until the next key too, when the timer of its blur comes after it", async () => {
+        for (const text of ["gtali", "gtali<Esc>", "gt<Esc>iali<Esc>"]) {
+            const window = window_with({ subject: "s" });
+            window.compose.window.runs_timers_in_focus = false;
+            await run_from(window, "subject", text);
+            await window.finish(2);
+            assert.deepEqual(suggestions(window), OFF, text);
+            await window.type("j");
+            assert.deepEqual(suggestions(window), ON, text);
         }
     });
 
@@ -436,7 +450,98 @@ describe("a recording over several fields", () => {
     });
 });
 
+describe("the first key after a run that ended in another field", () => {
+    test("works on the selection and in the Replace mode that the run left, also after a run that failed", async () => {
+        for (const [text, key, rows] of [["gm<Esc>vl", "d", "dy"], ["gm<Esc>vlfz", "d", "dy"], ["gm<Esc>R", "Z", "Zody"]] as const) {
+            const window = window_with({ subject: "s" });
+            await run_from(window, "subject", text);
+            await window.type(key);
+            assert.deepEqual(window.rows(), [rows], text);
+        }
+    });
+
+    test("is still caught when the user moved the focus", async () => {
+        const window = window_with({ subject: "subject" });
+        await run_from(window, "subject", "gm<Esc>vl");
+        window.compose.focus("subject");
+        await window.type("d");
+        assert.deepEqual([window.subject.value, window.rows()], ["subject", ["body"]]);
+    });
+});
+
+describe("keys that waited for a run", () => {
+    // Runs `text` from the Subject. `keys` are typed while the run reads the clipboard.
+    async function run_with_keys(text: string, keys: string[], { record = false, shown = [] as "cc"[] } = {}): Promise<MacroWindow> {
+        const window = window_with({ subject: "s", shown });
+        clipboard_text("+");
+        await hold(`"+P${text}`);
+        window.compose.focus("subject");
+        if (record) await window.type("qb");
+        stub.clipboard.on_read = () => {
+            stub.clipboard.on_read = undefined;
+            keys.forEach((key) => window.press(key));
+        };
+        await window.type("@a");
+        await window.finish(10);
+        if (record) await window.type("<Esc>q");
+        return window;
+    }
+
+    test("Tab, Shift+Tab and Enter move the focus, and what was typed after them goes to the new field", async () => {
+        for (const [text, keys, to, value] of [
+            ["i", ["<Tab>", "x"], "body", "xbody"], ["i", ["<CR>", "x"], "body", "xbody"], ["i", ["<S-Tab>", "x"], "to", "x"], ["", ["<Tab>", "x"], "body", "ody"],
+            ["gt", ["<Tab>", "x"], "subject", "x"], ["gt", ["<CR>", "<CR>", "x"], "body", "xbody"], ["gmi", ["<S-Tab>", "x"], "subject", "x"],
+        ] as const) {
+            const window = await run_with_keys(text, [...keys]);
+            assert.deepEqual([focused(window), text_of(window, to)], [to, value], `${text} ${keys.join("")}`);
+            assert.deepEqual(window.compose.recipients, []);
+        }
+    });
+
+    test("with an address unfinished the key and all after it are dropped, whatever would leave the field", async () => {
+        for (const [text, keys] of [["gtbob@example.org", ["<Tab>", "x"]], ["gtbob@example.org", ["<CR>", "x"]], ["gtbob@example.org", ["<S-Tab>", "x"]], ["gtbob@example.org", ["<S-CR>", "x"]], ["gtbob@example.org<Esc>", ["<Tab>", "x"]]] as const) {
+            for (const record of [false, true]) {
+                const window = await run_with_keys(text, [...keys], { record });
+                assert.deepEqual([window.compose.recipients, window.compose.fields.to.value, focused(window)], [[], "bob@example.org", "to"], keys.join(""));
+                if (record) assert.equal(await stored("b"), "@a<Esc>".slice(0, text.endsWith("<Esc>") ? 2 : undefined));
+            }
+        }
+    });
+
+    test("a key that leads to no field takes what was typed after it along", async () => {
+        const window = await run_with_keys("gt", ["<S-Tab>", "x"]);
+        assert.deepEqual([focused(window), window.compose.fields.to.value], ["to", ""]);
+    });
+
+    test("they are recorded once, as what they did", async () => {
+        const typed = await run_with_keys("i", ["<Tab>", "x"], { record: true });
+        assert.deepEqual([await stored("b"), typed.rows()], ["@a<Tab>x<Esc>", ["xbody"]]);
+        await run_with_keys("", ["<Tab>", "x"], { record: true });
+        assert.equal(await stored("b"), "@a<Tab>x");
+        // Tab does nothing in the body outside typing, and Shift+Enter nothing in an empty address field.
+        await run_with_keys("gm<Esc>", ["<Tab>", "x"], { record: true });
+        assert.equal(await stored("b"), "@ax");
+        await run_with_keys("gt", ["<S-CR>"], { record: true });
+        assert.equal(await stored("b"), "@a<Esc>");
+    });
+});
+
 describe("focus that moves in a run", () => {
+    test("a move of the run that lands somewhere else stops it there, and so does an Escape inside the move", async () => {
+        for (const [act, says] of [
+            [(window: MacroWindow) => window.compose.focus("cc"), /the focus left the field/],
+            [(window: MacroWindow) => void window.press("<Esc>"), /^Macro stopped$/],
+        ] as const) for (const text of ["gmxyz", "i<Tab>xyz"]) {
+            const window = window_with({ subject: "s", shown: ["cc"] });
+            const { focusMsgBody } = window.compose.window;
+            window.compose.window.focusMsgBody = () => (focusMsgBody(), act(window));
+            await run_from(window, "subject", text);
+            assert.match(window.last_message(), says, text);
+            if (says.test("Macro stopped")) assert.equal(window.label(), "VIM [N]", "the jump starts no typing after the Escape");
+            assert.deepEqual([window.compose.fields.cc.value, window.rows(), window.subject.value], ["", ["body"], "s"], text);
+        }
+    });
+
     test("while a register is read, the run stops and edits neither field, and keys typed before it are dropped", async () => {
         clipboard_text("xx");
         for (const text of ['"+Px', "@+x", 'gm<Esc>"+Px']) for (const keys of [[], ["x", "x"]]) {
