@@ -81,6 +81,33 @@ test("while a macro records, Escape does not leave vim mode, still ends what is 
     assert.equal(subject.value, "v<Esc>d<Esc>xne two");
 });
 
+test("a macro that runs itself can be recorded in an empty register, and runs to its end", async () => {
+    const { type, subject, finish } = macro_window("aaaaaa");
+    await type("qzqqzx@zq");
+    assert.equal(subject.value, "aaaaa");
+    await type('"zP');
+    assert.equal(subject.value, "x@zaaaaa");
+    subject.value = "aaaaa";
+    subject.setSelectionRange(0, 0);
+    await type("@z");
+    await finish(20);
+    assert.equal(subject.value, "");
+    // A name that no register has is no part of a macro.
+    await type('qy@_@<Esc>2@xq"yP');
+    assert.equal(subject.value, "2@x");
+});
+
+for (const keys of ['"byw"bP', '"b2yw3"bp', '"+yw"+p', '"byl"bd$"bP', 'v"byv"bp', '"Byw"bP', 'yw"0P"-Pp', '"bdw"_dl"*P']) {
+    test(`a register is recorded with its name once, as typed: ${keys}`, async () => {
+        const { type, subject } = macro_window("one two three four");
+        await type(`qa${keys}q`);
+        subject.value = "";
+        subject.setSelectionRange(0, 0);
+        await type('"aP');
+        assert.equal(subject.value, keys);
+    });
+}
+
 test("a macro works in visual mode: it can start, stop and run there, with a count that keeps the selection", async () => {
     const { type, subject, label } = macro_window("abcdefghijkl");
     await type("vqalq");

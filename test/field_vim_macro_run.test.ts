@@ -149,6 +149,23 @@ for (const [what, act] of [
     });
 }
 
+for (const [what, act] of [
+    ["an Escape", (window: MacroWindow) => void window.press("<Esc>")],
+    ["the end of vim mode", (window: MacroWindow) => window.vim.exit(window.window)],
+] as const) {
+    test(`${what} while @+ reads the clipboard keeps the first key of its text from running`, async () => {
+        const window = macro_window("abcdefgh");
+        clipboard_text("xx");
+        stub.clipboard.on_read = () => {
+            stub.clipboard.on_read = undefined;
+            act(window);
+        };
+        await window.type("@+");
+        await step(window, 8);
+        assert.equal(window.subject.value, "abcdefgh");
+    });
+}
+
 test("keys typed in a run come after it, in order, a second run included", async () => {
     await hold("xxxx");
     const window = macro_window("abcdefghijklmnop");
@@ -180,6 +197,11 @@ test("keys typed in a run that fails are dropped, and the ones after it are not"
     assert.equal(window.subject.value, "bcdefgh");
     await window.type("x");
     assert.equal(window.subject.value, "cdefgh");
+    // The end of a run that succeeds is where kept keys would come out.
+    await hold("x");
+    await window.type("@a");
+    await step(window, 6);
+    assert.equal(window.subject.value, "defgh");
     assert.deepEqual(window.replayed, []);
 });
 

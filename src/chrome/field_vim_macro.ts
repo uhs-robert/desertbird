@@ -123,6 +123,9 @@ const stop: (message: string) => never = (message) => {
     throw new Stop(message);
 };
 
+// The registers that hold text to run.
+const RUNNABLE = /^[a-zA-Z0-9"+*-]$/;
+
 // The register that `@@` runs, of any window. Memory only, like the registers.
 let last_run: string | undefined;
 
@@ -216,7 +219,7 @@ export function create_macros(host: MacroHost): Macros {
 
     function keys_of_register(name: string): string[] {
         if (/^[_/:.]$/.test(name)) stop(`Register ${name} cannot run`);
-        if (!/^[a-zA-Z0-9"+*-]$/.test(name)) stop("");
+        if (!RUNNABLE.test(name)) stop("");
         const register = host.read_register(storage_name(name));
         if (!register?.text) return stop(`Register ${name} is empty`);
         if (register.text.length > MAX_CHARS) stop(`Register ${name} is too long to run`);
@@ -320,11 +323,12 @@ export function create_macros(host: MacroHost): Macros {
     async function start_run(name: string, count: number): Promise<void> {
         const mine: Run = { turns: [], keys_left: MAX_KEYS, registers_left: MAX_REGISTERS_RUN, waiting_keys: 0, place: host.place(), lengths: new Map(), key: "" };
         run = mine;
+        // Before the look at the register, because a macro that runs itself is recorded while its register is empty.
+        if (name === "@" || RUNNABLE.test(name)) write(`${count > 1 ? count : ""}@${text_of_key(name)}`);
         try {
             // The read of the clipboard lets events in, so the run is on by now and can be gone after it.
             run_register(mine, name, count);
             if (run !== mine) return;
-            write(`${count > 1 ? count : ""}@${text_of_key(name)}`);
             let slice_began = Date.now();
             for (let key; (key = next_key(mine)); ) {
                 if (--mine.keys_left < 0) stop(TOO_LONG);
