@@ -144,21 +144,30 @@ export function fake_body(html: string): FakeBody {
         Object.defineProperty(dom.window, "innerHeight", { get: () => layout.view, configurable: true });
         const selection = () => dom.window.getSelection()!;
         // The caret moves of the layout, where each block is one row: a page is the whole text.
-        const move_to = (row: number, at: (text: Text | Element, row_length: number) => number, extend: boolean) => {
+        const texts_of = (block: Element): Text[] => {
+            const walker = doc.createTreeWalker(block, 4);
+            const texts: Text[] = [];
+            while (walker.nextNode()) texts.push(walker.currentNode as Text);
+            return texts;
+        };
+        const move_to = (row: number, at: (row_length: number) => number, extend: boolean) => {
             const block = doc.body.children[Math.max(0, Math.min(row, doc.body.children.length - 1))]!;
-            const text = (doc.createTreeWalker(block, 4).nextNode() ?? block) as Text | Element;
-            const offset = at(text, text.nodeType === 3 ? (text as Text).length : 0);
+            const texts = texts_of(block);
+            let offset = at(block.textContent!.length);
+            const text = texts.find((each) => offset <= each.length || ((offset -= each.length), false)) ?? block;
             if (extend) selection().extend(text, offset);
             else selection().collapse(text, offset);
         };
         const row_of_caret = () => [...doc.body.children].findIndex((block) => block.contains(selection().focusNode));
         const selectionController = {
             lineMove: (forward: boolean, extend: boolean) => {
-                const column = selection().focusOffset;
-                move_to(row_of_caret() + (forward ? 1 : -1), (_text, length) => Math.min(column, length), extend);
+                const { focusNode, focusOffset } = selection();
+                const texts = texts_of(doc.body.children[row_of_caret()]!);
+                const column = focusOffset + texts.slice(0, Math.max(0, texts.indexOf(focusNode as Text))).reduce((sum, text) => sum + text.length, 0);
+                move_to(row_of_caret() + (forward ? 1 : -1), (length) => Math.min(column, length), extend);
             },
-            intraLineMove: (forward: boolean, extend: boolean) => move_to(row_of_caret(), (_text, length) => (forward ? length : 0), extend),
-            pageMove: (forward: boolean, extend: boolean) => move_to(forward ? Infinity : 0, (_text, length) => (forward ? length : 0), extend),
+            intraLineMove: (forward: boolean, extend: boolean) => move_to(row_of_caret(), (length) => (forward ? length : 0), extend),
+            pageMove: (forward: boolean, extend: boolean) => move_to(forward ? Infinity : 0, (length) => (forward ? length : 0), extend),
         };
         // The paste of the editor answers nothing, and is one undo step over the selection.
         const pasteTransferable = (held: { data: Map<string, { data: string }> }): void => {
