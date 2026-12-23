@@ -6,10 +6,11 @@ import { appended } from "../../vendor/desertfox/vim_edit/registers.ts";
 import type { Register, VimState } from "../../vendor/desertfox/vim_edit/index.ts";
 import { storage_name } from "../../vendor/desertfox/register_names.ts";
 import type { Exec, TextBox } from "../../vendor/desertfox/vim_session/direct_adapter.ts";
-import type { create_session } from "../../vendor/desertfox/vim_session/session.ts";
+import type { KeptGroups, create_session } from "../../vendor/desertfox/vim_session/session.ts";
 import { CLICK_KEY, create_insert_record } from "../../vendor/desertfox/vim_session/vim_insert_record.ts";
 import { create_insert_press } from "../../vendor/desertfox/vim_session/vim_insert_replay.ts";
 import { create_vim_macro } from "../../vendor/desertfox/vim_session/vim_macro.ts";
+import { create_replay_undo } from "../../vendor/desertfox/vim_session/vim_replay_undo.ts";
 import { warn_and_go } from "../shared/swallow.ts";
 import type { ComposeField } from "./compose_runtime.ts";
 import type { FieldBox } from "./field_boxes.ts";
@@ -64,6 +65,8 @@ export interface Macros extends Pick<ReturnType<typeof create_vim_macro>, "key_r
     on_event(event: Event): void;
     /** A field jump of the compose keys while a macro records: it stays in vim mode, ready to type. False while none records, and then the jump is not done. */
     jump(field: unknown): boolean;
+    /** The undo groups that the runs left for the focused field while it shows `text`, handed out once. */
+    kept_groups(text: string | undefined): KeptGroups | undefined;
     /** Does what a typed key does to the field, with an edit or a caret move of its own and no event. False when it had no effect. */
     press_key(token: string): boolean;
     /** Ends what goes on in another place than `place`. */
@@ -157,6 +160,7 @@ export function create_macros(host: MacroHost): Macros {
     // Timers that are due go off inside the focus call, and what they see of the focus is the macro's own move.
     let is_moving = false;
     const moves = create_field_moves(host.document, host.exec);
+    const undo = create_replay_undo<TextBox>({ focused_: () => host.field()?.box ?? null, as_box_: (box) => box ?? undefined, is_secret_: () => false, session_: host.session });
 
     const address_text = (): string => {
         const found = host.field();
@@ -433,6 +437,7 @@ export function create_macros(host: MacroHost): Macros {
         if (name === "@" || RUNNABLE.test(name)) write(`${count > 1 ? count : ""}@${text_of_key(name)}`);
         try {
             moves.set_suggestions(false);
+            undo.begin_();
             // The read of the clipboard lets events in, so the run is on by now, and it can be gone or without its field after it.
             run_register(mine, name, count);
             if (run === mine) check_place(host.place());
@@ -441,6 +446,7 @@ export function create_macros(host: MacroHost): Macros {
             for (let key; (key = next_key(mine)); ) {
                 if (--mine.keys_left < 0) stop(TOO_LONG);
                 mine.key = key;
+                undo.before_edit_();
                 await run_key(key);
                 if (run === mine) check_place(host.place());
                 if (run === mine && mine.refusal) stop(mine.refusal);
@@ -452,12 +458,20 @@ export function create_macros(host: MacroHost): Macros {
                 if (run !== mine) return;
             }
             run = undefined;
+            undo.end_();
+            keep_typing();
             host.run_ended(true);
         } catch (error) {
             if (run !== mine) return;
             if (!(error instanceof Stop)) console.warn("desertbird: vim macro", error);
             fail(mine.refusal ?? (error instanceof Stop ? error.message : "Macro stopped"));
+            keep_typing();
         }
+    }
+
+    // The user can go on typing where the run ended, and that is a change of its own, so the `u` after the one for it takes back the run.
+    function keep_typing(): void {
+        if (host.is_typing() && !host.session().open_insert_()) open_insert();
     }
 
     function note_native_key(token: string): boolean {
@@ -474,6 +488,10 @@ export function create_macros(host: MacroHost): Macros {
     function fail(message: string): void {
         run = asking = undefined;
         drop_typed_keys();
+        // The Escape after it must not repeat what the run typed.
+        const insert = host.session().open_insert_();
+        if (insert) Object.assign(insert, { count: 1, fill: undefined });
+        undo.end_();
         host.run_ended(false);
         if (message) host.say(message);
     }
@@ -530,6 +548,8 @@ export function create_macros(host: MacroHost): Macros {
         },
         on_event(event) {
             const { type } = event;
+            // A count of what the undo of the field took.
+            if (run && type === "input" && (event as InputEvent).inputType) undo.count_((event as InputEvent).inputType);
             if (type === "mousedown") {
                 // The focus that a click moves is not the key's.
                 if (recording) write_leaving_key();
@@ -547,6 +567,7 @@ export function create_macros(host: MacroHost): Macros {
         },
         press_key,
         check_place,
+        kept_groups: undo.take_,
         jump(field) {
             const letter = moves.letter_of_field(field);
             if (!recording || !letter) return false;
@@ -579,6 +600,7 @@ export function create_macros(host: MacroHost): Macros {
         },
         end(silent) {
             run = asking = undefined;
+            undo.end_();
             stop_recording(silent ? undefined : "Recording ended: vim mode ended");
             moves.set_suggestions(true);
         },
