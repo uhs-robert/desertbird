@@ -499,30 +499,67 @@ test("a native undo inside an insert keeps the redo mark of a refused edit, so t
     assert.ok(!text().includes("ZZ"), text());
 });
 
-test("an undo that finds neither the old text nor a way back puts the text in again, in the body and in a field", async () => {
-    // An editor whose undo leaves another text and that has nothing to redo then. The two emoji start with the same half.
-    for (const [text, lost] of [["hello world", ""], ["\u{1f600} hello", "\u{1f602}"]] as const) {
-        const { compose, vim, window, body, type, text: body_text } = start_in_body(`<div>${text}</div>`, 0, text);
-        const { execCommand } = body.document;
-        type("$x");
-        await settle();
-        const left = body_text();
-        assert.notEqual(left, text);
-        body.document.execCommand = (command, ui, value) => (/do$/.test(command) ? command === "undo" && ((body.document.body.firstElementChild!.innerHTML = lost || "<br>"), true) : execCommand.call(body.document, command, ui, value));
-        type("u");
-        assert.equal(body_text(), left);
-        assert.match(compose.window.document.status.textContent, /could not return/);
+// Makes undo leave `lost` in place of the old text, with nothing to redo then. Answers the texts typed after that.
+function lose_undo(compose: ReturnType<typeof compose_window>, lost: string, on_redo = () => {}): string[] {
+    const typed: string[] = [];
+    const lossy = (put: () => void, run: (command: string, text?: string) => boolean) => (command: string, text?: string) => {
+        if (command === "undo") return put(), true;
+        if (command === "redo") return on_redo(), false;
+        if (command === "insertText") typed.push(text ?? "");
+        return run(command, text);
+    };
+    const { document } = compose.body!;
+    const run_in_body = document.execCommand.bind(document);
+    const in_body = lossy(() => void (document.body.firstElementChild!.innerHTML = lost || "<br>"), (command, text) => run_in_body(command, false, text));
+    document.execCommand = (command, _ui, text) => in_body(command, text);
+    const { subject } = compose.fields;
+    subject.exec = lossy(() => void (subject.value = lost), subject.exec);
+    return typed;
+}
 
-        const { subject } = compose.fields;
-        const { exec } = subject;
-        compose.focus("subject");
+test("an undo that finds neither the old text nor a way back puts the text in again, in the body and in a field", async () => {
+    for (const field of ["body", "subject"] as const) {
+        const { compose, vim, window, type, text } = start_in_body("<div>hello world</div>", 0, "hello world");
+        compose.focus(field);
         vim.enter(window, false);
         type("$x");
         await settle();
-        const kept = subject.value;
-        assert.notEqual(kept, text);
-        subject.exec = (command, value) => (/do$/.test(command) ? command === "undo" && ((subject.value = lost), true) : exec(command, value));
+        const shown = () => (field === "body" ? text() : compose.fields.subject.value);
+        assert.equal(shown(), "hello worl");
+        lose_undo(compose, "");
         type("u");
-        assert.equal(subject.value, kept);
+        assert.equal(shown(), "hello worl", field);
+        assert.match(compose.window.document.status.textContent, /could not return/);
     }
+});
+
+test("a text put in again is only the part that differs, with whole emoji and without the images that typing cannot make", async () => {
+    // The two emoji start with the same half, and the two after them end with the same half.
+    for (const [html, lost, typed, left] of [
+        ["<b>one</b> \u{1f600} hello", "<b>one</b> \u{1f602}", ["\u{1f600} hell"], "<b>one</b> \u{1f600} hell"],
+        ["<b>one</b> \u{1f600}<i>two</i>x", "<b>one</b> \u{1fa00}<i>two</i>", ["\u{1f600}"], "<b>one</b> \u{1f600}<i>two</i>"],
+        ['one <img src="cid:a"> twox', "", ["one  two"], "one  two"],
+    ] as const) {
+        const { compose, body, type } = start_in_body(`<div>${html}</div>`);
+        type("$x");
+        await settle();
+        const texts = lose_undo(compose, lost);
+        type("u");
+        assert.deepEqual(texts, typed);
+        assert.equal(body.document.body.firstElementChild!.innerHTML, left);
+    }
+});
+
+test("an undo whose last step moves the focus types nothing into the other field", async () => {
+    const { compose, vim, window, type } = start_in_body("<div>body</div>", 0, "hello world");
+    compose.focus("subject");
+    vim.enter(window, false);
+    type("$x");
+    await settle();
+    const { to } = compose.fields;
+    to.value = "someone";
+    const typed = lose_undo(compose, "", () => compose.focus("to"));
+    type("u");
+    assert.deepEqual([typed, to.value, to.ran], [[], "someone", []]);
+    assert.match(compose.window.document.status.textContent, /focus left the field/);
 });

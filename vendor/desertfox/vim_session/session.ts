@@ -288,8 +288,9 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
     while (start < end && now[start] === text[start]) start++;
     while (Math.min(end, last) > start && now[end - 1] === text[last - 1]) (end--, last--);
     // Never between the halves of an emoji.
-    if (/^[\udc00-\udfff]|[\ud800-\udbff]$/.test(text.slice(start, last))) [start, end, last] = [0, now.length, text.length];
-    land(target, { start, end, insert: text.slice(start, last) });
+    if (/[\ud800-\udbff]/.test(text.charAt(start - 1))) start--;
+    if (/[\udc00-\udfff]/.test(text.charAt(last))) (end++, last++);
+    land(target, { start, end, insert: writable(target)(text.slice(start, last)) });
   }
 
   function walk(target: TextBox, result: VimResult, secret: boolean): Outcome {
@@ -307,6 +308,8 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
       took = walk_group(target, kind, wanted, from);
       walking = undefined;
       if (strayed || typeof took === "string") {
+        // The last step of the walk can move the focus too, and no later step sees it.
+        strayed ||= focused_box() !== target;
         // The page kept no way back to this text, so it goes in again as an edit of its own.
         if (!strayed && typeof took === "string") put_back(target, took);
         lose_history();
