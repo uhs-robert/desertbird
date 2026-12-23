@@ -1,6 +1,8 @@
 // A message body for the tests of the body adapter: a jsdom document with the editing commands the vim host uses, written the way Gecko's editor acts on the cases the tests cover. jsdom has no `execCommand`. Each command is one undo step, as measured on Thunderbird, and an undo selects nothing.
 
 import { JSDOM } from "jsdom";
+import * as field_vim_block from "../../src/chrome/field_vim_block.ts";
+import * as field_vim_macro from "../../src/chrome/field_vim_macro.ts";
 
 export interface FakeBody {
     /** The `editor#messageEditor` element the focus sits on, with the document of the body. */
@@ -46,9 +48,9 @@ export interface FakeClipboard {
     refuses: boolean;
 }
 
-/** What the globals of a system module give the registers: the copy encoder, the transferable, the string object and the clipboard. The copy is the markup of the range, with the inline elements around it. Answers how many copies were made, and the undo of the stubs. */
+/** What the globals of a system module give the vim mode: its on-demand modules, the copy encoder, the transferable, the string object and the clipboard. The copy is the markup of the range, with the inline elements around it. Answers how many copies were made, and the undo of the stubs. */
 export function stub_copy_encoder(): { copies: () => number; ranges: Set<Range>; broken: boolean; clipboard: FakeClipboard; restore(): void } {
-    const names = ["Cu", "Cc", "Ci", "Services"] as const;
+    const names = ["Cu", "Cc", "Ci", "Services", "ChromeUtils"] as const;
     const clipboard: FakeClipboard = { flavors: new Map(), on_read: undefined, reads: [], writes: 0, refuses: false };
     const before = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
     let copies = 0;
@@ -106,7 +108,7 @@ export function stub_copy_encoder(): { copies: () => number; ranges: Set<Range>;
         },
         hasDataMatchingFlavors: (flavors: string[]) => flavors.some((flavor) => clipboard.flavors.has(flavor)),
     };
-    Object.assign(globalThis, { Cu: { createHTMLCopyEncoder: create_encoder }, Ci: {}, Cc: { "@mozilla.org/widget/transferable;1": { createInstance: create_transferable }, "@mozilla.org/supports-string;1": { createInstance: () => create_string() } }, Services: { clipboard: service } });
+    Object.assign(globalThis, { ChromeUtils: { importESModule: (url: string) => (url.endsWith("/fieldvim_macro.sys.mjs") ? field_vim_macro : field_vim_block) }, Cu: { createHTMLCopyEncoder: create_encoder }, Ci: {}, Cc: { "@mozilla.org/widget/transferable;1": { createInstance: create_transferable }, "@mozilla.org/supports-string;1": { createInstance: () => create_string() } }, Services: { clipboard: service } });
     return stub;
 }
 

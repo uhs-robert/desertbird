@@ -2,6 +2,7 @@
 
 import * as field_vim from "../src/chrome/field_vim.ts";
 import * as field_vim_block from "../src/chrome/field_vim_block.ts";
+import * as field_vim_macro from "../src/chrome/field_vim_macro.ts";
 import * as key_matcher from "../src/shared/key_matcher.ts";
 
 export interface PlatformStub {
@@ -53,7 +54,7 @@ export function stub_platform(main_windows: unknown[] = []): PlatformStub {
     const before = { ChromeUtils: globals["ChromeUtils"], Services: globals["Services"], Ci: globals["Ci"], Cc: globals["Cc"] };
     const sheet_service = { USER_SHEET: 1, loadAndRegisterSheet: (uri: { spec: string }) => void stub.sheets.push(uri.spec), unregisterSheet: (uri: { spec: string }) => void (stub.sheets.includes(uri.spec) && stub.sheets.splice(stub.sheets.indexOf(uri.spec), 1)) };
     globals["Cc"] = { "@mozilla.org/content/style-sheet-service;1": { getService: () => sheet_service } };
-    globals["ChromeUtils"] = { importESModule: (url: string) => modules[url] ?? (url.endsWith("/fieldvim_block.sys.mjs") ? field_vim_block : url.startsWith("resource://desertbird-actor-") ? page_actor : url.startsWith("resource://desertbird-keys-") ? (url.endsWith("/experiment/fieldvim.sys.mjs") ? field_vim : key_matcher) : undefined) };
+    globals["ChromeUtils"] = { importESModule: (url: string) => modules[url] ?? (url.endsWith("/fieldvim_block.sys.mjs") ? field_vim_block : url.endsWith("/fieldvim_macro.sys.mjs") ? field_vim_macro : url.startsWith("resource://desertbird-actor-") ? page_actor : url.startsWith("resource://desertbird-keys-") ? (url.endsWith("/experiment/fieldvim.sys.mjs") ? field_vim : key_matcher) : undefined) };
     globals["Services"] = { prefs: fake_prefs(), startup: { shuttingDown: false }, wm: { getEnumerator: () => main_windows }, io: { newURI: (spec: string) => ({ spec }), getProtocolHandler: () => ({ QueryInterface: () => ({ setSubstitution() {} }) }) } };
     globals["Ci"] = { nsIResProtocolHandler: {}, nsMsgNavigationType: { nextMessage: 2, previousMessage: 3, nextUnreadMessage: 7, previousUnreadMessage: 8 } };
     stub.restore = () => {
