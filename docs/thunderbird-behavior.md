@@ -1036,6 +1036,18 @@ One contact, "Alice Example", was in the address book. Scripted typing is `execC
 - A focus move in the same turn as the typing, before the search answered, made a recipient of each text, `xyz` included.
 - The autosaved draft has no `To` header: it drops the unfinished text, and the field keeps it. A manual save makes the recipient first and the draft has it. Sending was not run. Betterbird's source calls `pillifyRecipients` on the send and save commands.
 
+### Switching address suggestions off for a while
+
+Measured on Betterbird 153.9.0 and Thunderbird 153.7.0 ESR, on `#toAddrInput`, `#ccAddrInput` and `#bccAddrInput`, with real keys and with scripted `insertText`, and two matching contacts. Set on each input `completeDefaultIndex = false` and `minResultsForPopup = 1000000`, then `closePopup()`. Switch back with `completeDefaultIndex = true` and `minResultsForPopup = 2`, the values the window ships. No preference is involved, so other windows are untouched and nothing outlives the window.
+
+While off, neither a suffix nor a popup appeared (also on an Arrow Down in To), including in a Cc or Bcc row first shown while off and after a recipient was made while off. The search still runs, so comma, Enter, Tab and blur make the same recipient from a full address, a contact's included, as with suggestions on. It also still completes a prefix on Enter, Tab and blur: `ali` becomes the contact. Two results differ. A comma after a bare prefix stays text, since no suffix is selected for it to accept. On Thunderbird only, a save with unfinished text makes a recipient of the text as typed (`ali`, or a contact's address without the name), where Betterbird completes it.
+
+A search still pending at the switch ends with no suffix. A suffix already showing stays in the value: `execCommand("delete")` removes it, and the matches stay, so a later blur still completes. After switching back on, text already in the field gets suggestions at its next typed character. Switching changed neither the focus, the recipients, the value nor the undo history.
+
+Three other switches do not serve. `disableAutoComplete = true` stops popup and suffix, but also the lookup, so a contact's full address becomes a bare address with no name. `detachController()` is undone by the input's own focus listener. `forceComplete` and `completeDefaultIndex` off leaves the popup. The controller is one service shared by every input, so `stopSearch()` or `resetInternalState()` needs a check that `controller.input` is that field. The edit box of an existing pill is the same kind of input and showed a suffix too. Other header rows were not measured.
+
+A suffix is told from a selection of the user by the controller: its `input` is that field, `matchCount` is above 0, and the selection runs from the length of `searchString`, which is the text as typed, to the end of the value. After `ali` that was 3 to 37. A selection made by hand over the end of a typed address started elsewhere.
+
 ### Undo in Subject and To
 
 After scripted `insertText` and `delete` calls, `execCommand("undo")` once per `input` event gave back the old text exactly, and redo the new one: for edits at several places, for adjacent inserts with and without a 60 ms pause, after the focus went to the body and back (with or without a body edit between) and over an autofilled name. Each scripted insert was its own step, also right after real typing. The exceptions are around text that Thunderbird rewrites on blur, and in both the old text was still reachable by undo:
@@ -1049,6 +1061,23 @@ After scripted `insertText` and `delete` calls, `execCommand("undo")` once per `
 - `showAndFocusAddressRow` on a hidden Cc or Bcc row shows it and focuses its input at once. The row stays shown after the focus leaves.
 - Entering the body fires `focus` events and no `focusin`. Leaving it fires `blur` and no `focusout`. A listener that waits for `focusout` misses every move out of the body. The header inputs fire all four.
 - `focusMsgBody()` with the focus already in the body fires nothing.
+
+### Keys that move the focus
+
+Real keys in the same two apps, with To alone and with Cc and Bcc shown, with and without a recipient in To. An address field was empty, since text in it makes Enter and Tab finish a recipient first.
+
+| Key | To, Cc, Bcc | Subject | Body |
+| --- | --- | --- | --- |
+| Tab | the next shown row, after the last one the Subject | the body | types a tab, or indents a list item |
+| Shift+Tab | the row before, from To the buttons above it | the last shown row | the Subject, or outdents a list item |
+| Enter | as Tab | the body | a new line |
+| Shift+Enter | stays | the body | a line break |
+| Ctrl+Tab, F6 | as Enter | the body | From, in two or three presses To |
+
+- Tab and Shift+Tab stop on the way at the button that removes a shown Cc or Bcc row, and in Betterbird at the splitter between the Subject and the body, so they take two presses there.
+- A field of one line that Tab comes to has its whole text selected.
+- An address field emptied right before the focus leaves it, or left with a blank, made no recipient, also with matches of an earlier search or a search still running.
+- Timers of the window that are due go off inside a scripted focus call: Thunderbird updates its commands in it. So a `setTimeout` from the `blur` of the old field can run before the call returns.
 
 ### Key text put into the body and yanked back
 

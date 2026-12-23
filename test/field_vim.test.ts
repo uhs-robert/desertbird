@@ -13,7 +13,7 @@ const event = (key: string, modifiers: Partial<VimKeyEvent> = {}): VimKeyEvent =
 function start_vim(text = "hello world", caret = 0) {
     const compose = compose_window(1);
     const labels: string[] = [];
-    const vim: FieldVim<never> = create_field_vim<never>({ set_label: (_window, label) => labels.push(label === "normal" ? "normal" : (label as VimLabel).name), replay: (window, event) => void vim.press(window, event, false, []) });
+    const vim: FieldVim<never> = create_field_vim<never>({ set_label: (_window, label) => labels.push(label === "normal" ? "normal" : (label as VimLabel).name), replay: (window, event) => void vim.press(window, event, false, []), focus_field() {} });
     const window = compose.window as never;
     const subject = compose.fields.subject;
     Object.assign(subject, { value: text });
@@ -425,7 +425,7 @@ test("a half-typed quote of a register name is dropped when the focus moves to a
 });
 
 test("a window with no state answers the compose keys, and exit of an unknown window is harmless", () => {
-    const vim = create_field_vim<never>({ set_label() {}, replay() {} });
+    const vim = create_field_vim<never>({ set_label() {}, replay() {}, focus_field() {} });
     const compose = compose_window(3);
     assert.equal(vim.press(compose.window as never, event("x"), false, []), "tree");
     vim.exit(compose.window as never);

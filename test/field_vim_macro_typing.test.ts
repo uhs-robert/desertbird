@@ -3,12 +3,13 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { stub_copy_encoder } from "./support/fake_body.ts";
-import { macro_window } from "./support/macro_window.ts";
+import { macro_window, stop_clock } from "./support/macro_window.ts";
 import type { MacroWindow } from "./support/macro_window.ts";
 
 let stub: ReturnType<typeof stub_copy_encoder>;
-beforeEach(() => (stub = stub_copy_encoder()));
-afterEach(() => stub.restore());
+let start_clock: () => void;
+beforeEach(() => ((stub = stub_copy_encoder()), (start_clock = stop_clock())));
+afterEach(() => (stub.restore(), start_clock()));
 
 // The text of register `a`, read by a put into another window.
 async function held(): Promise<string> {
@@ -108,17 +109,10 @@ test("the page keys are the ends of a field of one line", async () => {
     assert.equal(window.subject.value, "amiddlez");
 });
 
-test("Tab types a tab in the body and stops a run in a header field, where the focus stays", async () => {
-    const in_body = macro_window("", { html: "<div>x</div>" });
-    await run_in(in_body, "i<Tab>y<Esc>");
-    assert.deepEqual(in_body.rows(), ["\tyx"]);
-    for (const key of ["<Tab>", "<S-Tab>", "<CR>", "<S-CR>"]) {
-        const { compose, subject, status, ...window } = macro_window("x");
-        await run_in({ compose, subject, status, ...window }, `iy${key}z`);
-        assert.equal(subject.value, "yx", key);
-        assert.equal(compose.window.document.activeElement, subject);
-        assert.match(status()!, /Macro stopped at </, key);
-    }
+test("Tab types a tab in the body", async () => {
+    const window = macro_window("", { html: "<div>x</div>" });
+    await run_in(window, "i<Tab>y<Esc>");
+    assert.deepEqual(window.rows(), ["\tyx"]);
 });
 
 test("Enter with Ctrl or Alt edits nothing in the body, sends the page nothing and stops the run", async () => {
