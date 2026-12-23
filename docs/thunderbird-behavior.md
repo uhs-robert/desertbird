@@ -999,3 +999,77 @@ A reply to a message of 5,000 lines (a quote of 5,000 lines), measured in the ap
 | `x`, `dw`, `dd` and `u` (an edit, and the text read again after it) | 62 to 69 ms (Betterbird), 56 to 84 ms (Thunderbird) | 14 to 17 ms (Betterbird), 18 to 31 ms (Thunderbird) |
 
 The time is the synchronous time of the module's key handler, `ChromeUtils.now()` before and after, measured with the shared-code session of the accept-edit change (the same figures as before it, within the noise), with no other run of this work going but with other sessions keeping the machine at a load average of 12 to 19 (the e2e pieces `field_vim_long_txt` and `field_vim_long_html`, run with `E2E_CONSOLE=1`). The cost is the rebuild of the text model after an edit: plain-text compose has about 5,000 text nodes and `<br>` elements to walk, HTML compose one text node in a `pre`. Keys that change no text cost almost nothing, since the model is kept until the document mutates. An edit takes several frames at 60 Hz, which a person notices in a very long reply and hardly in a normal one. Typing in the body in VIM [I] reaches the module: each key runs `press` and each `input` event the session's counter, and neither reads the text, so they cost almost nothing.
+
+## Replaying keys in compose
+
+Measured on Betterbird 153.9.0 (build 20261208) and Thunderbird 153.7.0 ESR in a headless labwc session, on temporary profiles with Local Folders only, with real key presses from wtype and the other calls run from chrome through Marionette. The question was what a replay of recorded keys can do with edits and focus moves of its own, since it sends no key events. Both apps gave the same results, apart from the case of one autofilled name. The probe code was throwaway.
+
+### Enter in the body
+
+A typed Enter and Shift+Enter against four scripted calls, on a real reply: in a typed line (start, middle, end) and in the quote (start, middle, end), in HTML compose with the Paragraph format, in HTML compose with Body Text (`mail.compose.default_to_paragraph` off) and in plain-text compose. A call matches when the markup and the place of the next typed character are the same.
+
+| Format | Typed Enter | Typed Shift+Enter |
+| --- | --- | --- |
+| HTML, Paragraph | `execCommand("insertParagraph")`, `editor.insertLineBreak()` | `execCommand("insertLineBreak")`, `execCommand("insertText", false, "\n")` |
+| HTML, Body Text, in a typed line | all four | all four |
+| HTML, Body Text, in the quote | `insertParagraph`, `editor.insertLineBreak()` (the quote splits in two) | `insertLineBreak`, `insertText` of `"\n"` (the line breaks inside the quote) |
+| Plain text, typed line and quote | all four | all four |
+
+So `insertParagraph` stands for Enter and `insertLineBreak` for Shift+Enter everywhere. Each typed key and each call gave one `beforeinput` and one `input`, was one undo step that restored the markup exactly, and redid. In plain text a new line inside a quoted line gets no `> ` of its own, typed or scripted. Lists, the signature and an empty quoted line were not measured.
+
+### When text in To becomes a recipient
+
+One contact, "Alice Example", was in the address book. Scripted typing is `execCommand("insertText")` on the focused input, one call per character. Three texts were tried: a valid address that is no contact, `ali` (the start of the contact) and `xyz`. Text typed by script and by real keys behaved the same.
+
+| Then | A valid address | `ali` | `xyz` |
+| --- | --- | --- | --- |
+| Nothing | stays text | autofilled, the suffix selected | stays text |
+| Scripted `,` | stays text | stays text (see below) | stays text |
+| Real `,` | recipient | recipient (the contact) | stays text |
+| `focus()` on Subject, `focusMsgBody()`, `showAndFocusAddressRow()` for Cc, after the search answered | recipient | recipient | stays text |
+| Another window takes the focus | stays text | stays text | stays text |
+| Real Tab, Enter or Ctrl+S | recipient | recipient | recipient (an invalid one) |
+| Autosave (interval 1 minute, the focus still in To) | stays text | stays text | not tried |
+
+- Scripted typing alone never made a recipient. It does leave an autocomplete choice behind: `al` or `ali` typed 30 to 600 ms apart reads as `alice Example <alice@fixture.invalid>` with the suffix selected, with no popup open (`popupOpen` false). The next typed character replaces the selection, and `delete` removes only the suffix. Thunderbird kept the typed case of the name in the recipient, Betterbird the contact's.
+- A scripted `,` over that selection replaces it, the search runs again and the field reads `ali, >> Alice Example <alice@fixture.invalid>`, still with no recipient.
+- A focus move in the same turn as the typing, before the search answered, made a recipient of each text, `xyz` included.
+- The autosaved draft has no `To` header: it drops the unfinished text, and the field keeps it. A manual save makes the recipient first and the draft has it. Sending was not run. Betterbird's source calls `pillifyRecipients` on the send and save commands.
+
+### Undo in Subject and To
+
+After scripted `insertText` and `delete` calls, `execCommand("undo")` once per `input` event gave back the old text exactly, and redo the new one: for edits at several places, for adjacent inserts with and without a 60 ms pause, after the focus went to the body and back (with or without a body edit between) and over an autofilled name. Each scripted insert was its own step, also right after real typing. The exceptions are around text that Thunderbird rewrites on blur, and in both the old text was still reachable by undo:
+
+- `xyz ` with a trailing blank is trimmed as the focus leaves. The trim is one more undo step.
+- After the text became a recipient, one undo in the emptied input brings the text back, and the recipient stays.
+
+### Focus moves
+
+- `msgSubject.focus()`, `focusMsgBody()` and `showAndFocusAddressRow()` move the focus before they return. No further event followed within 400 ms.
+- `showAndFocusAddressRow` on a hidden Cc or Bcc row shows it and focuses its input at once. The row stays shown after the focus leaves.
+- Entering the body fires `focus` events and no `focusin`. Leaving it fires `blur` and no `focusout`. A listener that waits for `focusout` misses every move out of the body. The header inputs fire all four.
+- `focusMsgBody()` with the focus already in the body fires nothing.
+
+### Key text put into the body and yanked back
+
+With the add-on's vim in the body, a register was put with `"ap` and the line yanked again with `"+y$`.
+
+| Text | Plain-text compose | HTML compose |
+| --- | --- | --- |
+| Key names (`<Esc>`, `<lt>CR>`), angle-bracket addresses, markup-like text, links, smileys, `(c)`, `--`, quotes, emoji | unchanged | unchanged |
+| Leading, trailing and double blanks | unchanged | unchanged (the editor holds `&nbsp;`, and the yank reads a blank) |
+| 600 characters on one line, 400 with no blank | unchanged | unchanged |
+| A tab character | unchanged | each tab comes back as 4 blanks |
+| A no-break space | comes back as a blank | comes back as a blank |
+
+A put of several rows from the clipboard into an empty body and `gg"+yG` gave the rows back unchanged, below the empty line that was there.
+
+### Escape during a run
+
+A loop in the compose window edited the Subject or the body for 50 ms at a time and then yielded, for up to 4 s, and a real Escape was pressed 0.7 s in. A capture listener on the window root read it.
+
+| Yield | Escape |
+| --- | --- |
+| `window.setTimeout(resolve, 0)` | read during the run, 52 to 55 ms after the key tool started |
+| `Services.tm.dispatchToMainThread` | read during the run, 18 to 37 ms |
+| A resolved promise (microtask) | never read during the run |
