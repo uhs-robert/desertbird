@@ -20,7 +20,7 @@ The vim code is also copied: `text_motion.ts`, `text_object.ts`, `vim_edit/`, `v
 
 ## Local edits
 
-All edits live in `local_edits.patch`. They widen the Firefox-only values of `command.ts` and `registry/define.ts` for the chrome, message and compose sides of Thunderbird, cut `find_match.ts` to its pure part, put the text back in the message body after a lost undo in `vim_session/session.ts` and point one import of `newtab/tile.ts` at DesertBird.
+All edits live in `local_edits.patch`. They widen the Firefox-only values of `command.ts` and `registry/define.ts` for the chrome, message and compose sides of Thunderbird, cut `find_match.ts` to its pure part, put the text back after a lost undo in `vim_session/session.ts` and point one import of `newtab/tile.ts` at DesertBird.
 
 ### `command.ts`
 
@@ -47,7 +47,7 @@ All edits live in `local_edits.patch`. They widen the Firefox-only values of `co
 
 ### `vim_session/session.ts`
 
-- In a rich box (the message body), an undo or redo that misses its text and finds no way back types that text in again, through `type_in`, so the next `u` says there is nothing to undo and the text stays. DesertFox types the text only into a plain box and leaves a rich box as the walk left it. The plain text editor of a compose window can drop its redo steps during the walk, and what the user typed was lost with them.
+- An undo or redo that misses its text and finds no way back types the text from before the key in again, through `type_in`, so the next `u` says there is nothing to undo and the text stays. This covers a rich box (the message body), which takes no wanted text, and a plain box (the subject and address fields) that refuses the wanted text. When the box refuses the put-back as well, the message says that the text changed. DesertFox types only the wanted text, and only into a plain box, and otherwise leaves the box as the walk left it. The plain text editor of a compose window can drop its redo steps during the walk, and another add-on can rewrite a field, and what the user typed was lost with them.
 
 ### `ui_styles/terminal/panels.css`
 
@@ -186,7 +186,7 @@ DesertBird never imports `COMPILED_KEYMAP_STORAGE_KEY`. It stores its compiled k
 | `vim_session/direct_adapter.ts` | copy | `a8eb2cbe5d1b0fd5209bc78306eb832de11633060b63f9923385efc29d1ddd77` | `a8eb2cbe5d1b0fd5209bc78306eb832de11633060b63f9923385efc29d1ddd77` |
 | `vim_session/own_edit.ts` | copy | `6788ce641cb90637eec9d991b200b6ff177f27d036625eb4dbf950a289204cc2` | `6788ce641cb90637eec9d991b200b6ff177f27d036625eb4dbf950a289204cc2` |
 | `vim_session/payload.ts` | copy | `e0dc20b4b0f787cb4cae73b7f4ed872bc120bcf67a517d4da7325ad075adaf03` | `e0dc20b4b0f787cb4cae73b7f4ed872bc120bcf67a517d4da7325ad075adaf03` |
-| `vim_session/session.ts` | edited | `ff1ea42aca9631dad683d262f60962f835a29b36fe967524f4bceb5f9f161716` | `30b92280ef4ce5c4504bfc93c169b9127c18568dbeb6a3adfb53014b6f615444` |
+| `vim_session/session.ts` | edited | `ff1ea42aca9631dad683d262f60962f835a29b36fe967524f4bceb5f9f161716` | `706e99f5a56954cb930648e0d9f5940cc5ae609c043e59ca61cde05cad541629` |
 | `vim_session/vim_insert_record.ts` | copy | `752afc6f4eed27f69b5a19b256084a214ae9e37a9e9019a8d8a35c705030c1e8` | `752afc6f4eed27f69b5a19b256084a214ae9e37a9e9019a8d8a35c705030c1e8` |
 | `vim_session/vim_insert_replay.ts` | copy | `0cdd9d346dd8e3b380ebed53c9f5040b0c0f3a4399390564b9a0dea051d569c3` | `0cdd9d346dd8e3b380ebed53c9f5040b0c0f3a4399390564b9a0dea051d569c3` |
 | `vim_session/vim_macro.ts` | copy | `7d7b294f7db31acddc522267a1d123b4271e63fcf6628942de485ef0b4c86049` | `7d7b294f7db31acddc522267a1d123b4271e63fcf6628942de485ef0b4c86049` |

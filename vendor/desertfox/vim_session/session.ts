@@ -296,15 +296,16 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
   }
 
   // Only the part that differs is typed, so the formats around it stay. It goes in through `type_in`, so the next `u` stops at this text and does not take it out again.
-  function put_back(target: TextBox, text: string): void {
+  function put_back(target: TextBox, text: string): Landing {
     const edit = edit_between(target.value, text);
-    type_in(target, { ...edit, insert: writable(target)(edit.insert) });
+    return type_in(target, { ...edit, insert: writable(target)(edit.insert) });
   }
 
   function walk(target: TextBox, result: VimResult, secret: boolean): Outcome {
     const { kind, count } = result.request!;
     check_history(target, target.value);
     const [from, to] = kind === "undo" ? [groups, redo_groups] : [redo_groups, groups];
+    const text_before_key = target.value;
     let walked = false;
     let took: Group | string | undefined;
     strayed = false;
@@ -319,9 +320,9 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
         lose_history();
         // A macro's group can stop at a focus that its last step moved.
         strayed ||= focused_box() !== target;
-        // The editor kept no way back to this text. A plain box takes it in `walk_group`, which types none into a rich box.
-        if (!strayed && typeof took === "string" && target.rich_) put_back(target, took);
-        return { ok: false, message: strayed ? `The focus left the field during the ${kind}` : `The ${kind} went past the change and could not return` };
+        // The steps of a count that went well cannot be redone now, so the text from before the key goes back, not the one the failed step began at.
+        const refused = !strayed && !deps.is_secret_(target) && !put_back(target, text_before_key).ok;
+        return { ok: false, message: strayed ? `The focus left the field during the ${kind}` : `The ${kind} went past the change and could not return${refused ? ", and the text changed" : ""}` };
       }
       // With no group, a step that changed no text is the key an editor takes at the end of its history (Quill): nothing was walked, and the count ends.
       if (!from.length && target.value === was) break;
