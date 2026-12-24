@@ -1,4 +1,4 @@
-// An undo in vim mode whose history never leads back to the wanted text. The body keeps its latest text and says so, and Subject and To get the wanted text typed in.
+// An undo in vim mode whose history never leads back to the wanted text. The body keeps its latest text and says so, and Subject and To get the wanted text typed in. A field that refuses the wanted text keeps its latest text and says so, as the body does.
 // Two things together make such an undo. The editor joins the two typed runs into one step, so the text between them never shows. And the redo steps are lost during the walk, so there is no way back either. The sections differ in what loses them:
 // - `body` is a real case with nothing staged: DesertBird starts (an install, an update) while a new plain text message is open. Thunderbird's own setup step is then still at the bottom of the history, and an undo of it drops every redo step.
 // - `body_html` is staged: a compose script fills the body whenever it is empty, as another add-on could. An HTML message has no setup step.
@@ -137,6 +137,16 @@ async function run_fields({ probe, ask, press_all, reaches, place_holds, place_h
     await press_all(["u"]);
     await place_holds(`${place}: the second u stops there`, place, { text: "Order", caret: 0, status: NOTHING_TO_UNDO });
     // The next field expects a status bar with no message.
+    await reaches("the message to leave the status bar", (all) => all.status === "");
+    // The wanted text is the empty field itself, which the listener refuses, so the text from before the u goes back.
+    await probe("restore");
+    await press_all(["d", "d"]);
+    await place_holds_without_message(`${place}: the field is empty again`, place, { text: "" });
+    await probe("refill_field_when_empty", place, REFILL);
+    await press_all(["i", ..."Later", ESCAPE, "u"]);
+    await place_holds(`${place}: u keeps the latest text when the field refuses the wanted one, and says so`, place, { text: "Later", caret: 0, status: COULD_NOT_RETURN });
+    await press_all(["u"]);
+    await place_holds(`${place}: the second u keeps it too`, place, { text: "Later", caret: 0, status: NOTHING_TO_UNDO });
     await reaches("the message to leave the status bar", (all) => all.status === "");
   }
 }

@@ -593,3 +593,91 @@ test("an undo in the body whose last step moves the focus types nothing into the
     assert.deepEqual([typed, text(), to.value, to.ran], [[], "", "someone", []]);
     assert.match(compose.window.document.status.textContent, /focus left the field/);
 });
+
+// Stands for a listener that sets `.value` to "0" when it sees the text `unwanted`, which also clears the history of the field. With `holds` it takes no other text after that.
+function refuse_text(subject: { value: string; exec: (command: string, text?: string) => boolean }, unwanted: string, holds = false): void {
+    const { exec } = subject;
+    let cleared = false;
+    subject.exec = (command, text) => {
+        if (cleared && /do$/.test(command)) return false;
+        const ran = exec(command, text);
+        if (subject.value === unwanted || (cleared && holds)) (subject.value = "0", cleared = true);
+        return ran;
+    };
+}
+
+async function start_in_subject_after_xxx() {
+    const started = start_in_body("<div>body</div>", 0, "hello");
+    const { compose, vim, window, type } = started;
+    compose.focus("subject");
+    vim.enter(window, false);
+    type("xxx");
+    await settle();
+    const { subject } = compose.fields;
+    assert.equal(subject.value, "lo");
+    const press_redo = async () => {
+        vim.press(window, { ...event("r"), ctrlKey: true }, false, []);
+        await settle();
+    };
+    const type_and_settle = async (keys: string) => {
+        type(keys);
+        await settle();
+    };
+    return { subject, type: type_and_settle, press_redo, status: () => compose.window.document.status.textContent };
+}
+
+test("a field that refuses the wanted text gets back the text from before the u, also with a count, and a second u and Ctrl+R keep it", async () => {
+    for (const [keys, wanted] of [["u", "llo"], ["3u", "hello"]] as const) {
+        const { subject, type, press_redo, status } = await start_in_subject_after_xxx();
+        refuse_text(subject, wanted);
+        await type(keys);
+        assert.equal(subject.value, "lo", keys);
+        assert.match(status(), /could not return$/);
+        await type("u");
+        assert.equal(subject.value, "lo", `${keys}, then u`);
+        assert.match(status(), /Nothing to undo/);
+        await press_redo();
+        assert.equal(subject.value, "lo", `${keys}, then Ctrl+R`);
+    }
+});
+
+test("a field that refuses the text of a redo gets back the text from before the Ctrl+R", async () => {
+    const { subject, type, press_redo, status } = await start_in_subject_after_xxx();
+    await type("u");
+    assert.equal(subject.value, "llo");
+    refuse_text(subject, "lo");
+    await press_redo();
+    assert.equal(subject.value, "llo");
+    assert.match(status(), /The redo went past the change and could not return$/);
+});
+
+test("the message says that the text changed when the field takes neither the wanted text nor the one from before the u", async () => {
+    const { subject, type, status } = await start_in_subject_after_xxx();
+    refuse_text(subject, "llo", true);
+    await type("u");
+    assert.equal(subject.value, "0");
+    assert.match(status(), /could not return, and the text changed$/);
+});
+
+test("a count in the body whose last undo finds no way back brings the text from before the key", async () => {
+    const { compose, body, type, text } = start_in_body("<div>hello</div>");
+    type("xxx");
+    await settle();
+    const { document } = body;
+    const run_in_body = document.execCommand.bind(document);
+    let good_undos = 2;
+    document.execCommand = (command, ui, inserted) => {
+        if (command === "redo") return false;
+        if (command !== "undo" || good_undos-- > 0) return run_in_body(command, ui, inserted);
+        document.body.firstElementChild!.innerHTML = "<br>";
+        return true;
+    };
+    type("3u");
+    await settle();
+    assert.equal(text(), "lo");
+    assert.match(compose.window.document.status.textContent, /could not return$/);
+    type("u");
+    await settle();
+    assert.equal(text(), "lo");
+    assert.match(compose.window.document.status.textContent, /Nothing to undo/);
+});

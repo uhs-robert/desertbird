@@ -255,3 +255,18 @@ test("an undo of a run in the body that finds no way back keeps the text", async
     assert.equal(document.body.textContent, "e two three");
     assert.match(window.last_message(), /could not return/);
 });
+
+test("an undo of a run in a field that refuses the old text keeps the text", async () => {
+    const window = window_with("one two three");
+    await run(window, "xx");
+    // A listener that writes "0" over the old text, which clears the history too.
+    const { exec } = window.subject;
+    window.subject.exec = (command, text) => {
+        const ran = command !== "redo" && exec(command, text);
+        if (command === "undo" || window.subject.value === "one two three") window.subject.value = "0";
+        return ran;
+    };
+    await window.type("u");
+    assert.equal(window.subject.value, "e two three");
+    assert.match(window.last_message(), /could not return$/);
+});
