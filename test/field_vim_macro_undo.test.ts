@@ -227,7 +227,7 @@ test("one u in a new plain text message takes back a run of several characters a
     assert.equal(window.body!.document.body.textContent, "Order-checked");
 });
 
-test("an undo of a run that finds no way back puts the text in again", async () => {
+test("an undo of a run that finds no way back types the old text into a field", async () => {
     const window = window_with("one two three");
     await run(window, "xx");
     // An editor whose undo empties the field and that has nothing to redo.
@@ -237,6 +237,21 @@ test("an undo of a run that finds no way back puts the text in again", async () 
         return /do$/.test(command) ? command === "undo" : exec(command, text);
     };
     await window.type("u");
-    assert.equal(window.subject.value, "e two three");
+    assert.equal(window.subject.value, "one two three");
+    assert.doesNotMatch(window.last_message() ?? "", /could not return/);
+});
+
+test("an undo of a run in the body that finds no way back keeps the text", async () => {
+    const window = window_with("subject", "<div>one two three</div>", "body");
+    await run(window, "xx");
+    const { document } = window.body!;
+    const run_in_body = document.execCommand.bind(document);
+    // An editor whose undo empties the body and that has nothing to redo.
+    document.execCommand = (command, ui, text) => {
+        if (command === "undo") document.body.firstElementChild!.innerHTML = "<br>";
+        return /do$/.test(command) ? command === "undo" : run_in_body(command, ui, text);
+    };
+    await window.type("u");
+    assert.equal(document.body.textContent, "e two three");
     assert.match(window.last_message(), /could not return/);
 });

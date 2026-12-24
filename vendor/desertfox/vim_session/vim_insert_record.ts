@@ -23,7 +23,10 @@ const key_of = (event: KeyboardEvent): string => {
 type Shown = { text_: string; start_: number; end_: number };
 const shown_in = (box: TextBox): Shown => ({ text_: box.value, start_: box.selectionStart!, end_: box.selectionEnd! });
 
-const key_per_character = (key: string, text: string, from: number, to: number): string[] => Array.from(text.slice(from, to), () => key);
+// A letter and its marks, as `after_base` of `text_motion.ts` reads them. That module's tables are too large for this bundle.
+const CHARACTERS = /\n|[^\n]\p{M}*/gu;
+const is_boundary = (text: string, at: number): boolean => !/^(?:[\udc00-\udfff]|\p{M})/u.test(text.slice(at, at + 2)) || text[at - 1] === "\n" || at === 0;
+const key_per_character = (key: string, text: string, from: number, to: number): string[] => (text.slice(from, to).match(CHARACTERS) ?? []).map(() => key);
 
 // How much of the start and of the end the two texts share, at most `head_limit` and `tail_limit` of them.
 // A cut never lands inside a surrogate pair, so an emoji typed before an equal-looking one does not leave lone halves.
@@ -40,7 +43,13 @@ export function change_between(before: string, after: string, head_limit = Infin
 
 // The keys that make `was` into `now`. The change is taken around the selection, where the user typed, since the text alone cannot tell which of two equal characters is new.
 export function edit_keys(was: Shown, now: Shown): string[] {
-  const [head, tail] = change_between(was.text_, now.text_, Math.min(was.start_, now.start_), Math.min(was.text_.length - was.end_, now.text_.length - now.start_));
+  let [head, tail] = change_between(was.text_, now.text_, Math.min(was.start_, now.start_), Math.min(was.text_.length - was.end_, now.text_.length - now.start_));
+  // A Backspace can take only the accent off a letter, which no replayed delete can do, so what goes is widened to whole characters.
+  // Pure typing takes nothing and is not widened, or a typed mark would be recorded as its whole letter typed again.
+  if (head + tail < was.text_.length) {
+    while (head && !is_boundary(was.text_, head)) head--;
+    while (tail && !is_boundary(was.text_, was.text_.length - tail)) tail--;
+  }
   const typed_end = now.text_.length - tail;
   // A run without a blank is one token, so a paste replays in few edits. It never starts with `<`, which would read as a key, and 30 of them fit in a step.
   const typed = (now.text_.slice(head, typed_end).match(/ |<|[^ <]{1,30}/gu) ?? []).map((run) => (run === " " ? "<Space>" : run));

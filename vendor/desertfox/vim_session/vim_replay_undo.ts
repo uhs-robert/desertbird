@@ -1,8 +1,8 @@
 // One `u` for all that a macro did in a field, and one `<C-r>` that brings it back. The host says when a replay begins and ends and what it changes. The session asks for the undo groups of a field as it reads one (`kept_groups_`).
 //
-// The group walks the page's own history by the number of steps the replay took. An editor that merges edits, or a page that writes the value and so clears its history, does not fit that number, so the text decides: the walk looks for it on both sides, and a field that has no way back gets the text put in again.
+// The group walks the page's own history by the number of steps the replay took. An editor that merges edits, or a page that writes the value and so clears its history, does not fit that number, so the text decides: the walk looks for it on both sides, and a plain field that has no way to it gets the text typed in.
 
-import { walk_history } from "./direct_adapter.ts";
+import { edit_between, walk_history } from "./direct_adapter.ts";
 import type { TextBox } from "./direct_adapter.ts";
 import type { create_session, Group, KeptGroups, WalkGroup } from "./session.ts";
 
@@ -61,20 +61,16 @@ export function create_replay_undo<Field extends object>(deps: ReplayUndoDeps<Fi
           }
         }
         if (is_off()) {
-          if (target.value !== start) return start!;
-          // Text put into a rich box would lose the formats around it.
-          if ((target as TextBox & { rich_?: boolean }).rich_) {
+          // Text put into a rich box would lose the formats around it. The page can make a password of the field during the walk.
+          const takes_no_text = target.rich_ || deps.is_secret_(field);
+          if (deps.focused_() !== field || (takes_no_text && target.value !== start)) return start!;
+          if (takes_no_text) {
             from.length = 0;
             return walk_history(target, kind, 1, exec) || undefined;
           }
-          let at = 0;
-          while (goal[at] && goal[at] === start[at]) at++;
-          // Not between the halves of an emoji, where the first is 0xd800 to 0xdbff.
-          if (goal.charCodeAt(at - 1) >> 10 === 54) at--;
-          if (!land(target, { start: at, end: start.length, insert: goal.slice(at) }).ok) return target.value === start ? undefined : start;
-          target.setSelectionRange(at, at);
-          // The groups below no longer fit the history, and the next step of it would only take this edit back.
-          from.splice(0, from.length - 1, { walk_: () => undefined });
+          if (!land(target, edit_between(target.value, goal)).ok) return target.value === start ? undefined : start;
+          // The groups below no longer fit the history. The session stops the next `u` at this text.
+          from.splice(0, from.length - 1);
           way = kind;
           took = -1;
         }

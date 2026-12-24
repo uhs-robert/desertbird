@@ -517,7 +517,7 @@ function lose_undo(compose: ReturnType<typeof compose_window>, lost: string, on_
     return typed;
 }
 
-test("an undo that finds neither the old text nor a way back puts the text in again, in the body and in a field", async () => {
+test("an undo that finds neither the old text nor a way back puts the text in again in the body and types the old text in a field", async () => {
     for (const field of ["body", "subject"] as const) {
         const { compose, vim, window, type, text } = start_in_body("<div>hello world</div>", 0, "hello world");
         compose.focus(field);
@@ -528,9 +528,27 @@ test("an undo that finds neither the old text nor a way back puts the text in ag
         assert.equal(shown(), "hello worl");
         lose_undo(compose, "");
         type("u");
-        assert.equal(shown(), "hello worl", field);
-        assert.match(compose.window.document.status.textContent, /could not return/);
+        assert.equal(shown(), field === "body" ? "hello worl" : "hello world", field);
+        assert.equal(/could not return/.test(compose.window.document.status.textContent), field === "body", field);
     }
+});
+
+test("a second u after a failed undo in the body says Nothing to undo and keeps the text, and so does Ctrl+R", async () => {
+    const { compose, vim, window, body, type, text } = start_in_body("<div>hello world</div>");
+    type("$x");
+    await settle();
+    const { document } = body;
+    const editor_command = document.execCommand;
+    lose_undo(compose, "");
+    type("u");
+    // The editor has its history again, so a step that vim asked for would take the put-back text out.
+    document.execCommand = editor_command;
+    type("u");
+    assert.equal(text(), "hello worl");
+    assert.match(compose.window.document.status.textContent, /Nothing to undo/);
+    vim.press(window, { ...event("r"), ctrlKey: true }, false, []);
+    await settle();
+    assert.equal(text(), "hello worl");
 });
 
 test("a text put in again is only the part that differs, with whole emoji and without the images that typing cannot make", async () => {

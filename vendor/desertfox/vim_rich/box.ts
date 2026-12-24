@@ -19,6 +19,7 @@ export type RichBox = {
   edge_at_: (index: number) => DomPoint | undefined;
   // `writable_text`, which keeps the placeholder of an image or a chip out of every text the session writes (see `TextBox`).
   writable_: (text: string, in_block?: boolean) => string;
+  readonly rich_: true;
   // Why the last command was refused before it changed anything, or "" (see `TextBox`).
   refusal_?: string;
   // How many steps of the browser's undo a command that stopped halfway takes at the least (see `TextBox`).
@@ -84,6 +85,7 @@ export function create_rich_box(win: RichWindow, host: HTMLElement): RichBox {
     host_: host,
     edge_at_: (index) => current().edge_at_(index),
     writable_: writable_text,
+    rich_: true,
     setSelectionRange: (start, end, direction) => {
       const first = current().edge_at_(start);
       const last = current().edge_at_(end);

@@ -16,6 +16,8 @@ export type TextBox = {
   setSelectionRange: (start: number, end: number, direction?: "forward" | "backward") => void;
   // The part of a text that can go into the box as typed text, for a box whose text has characters that stand for something else (an image in a rich box), and for a box that shares registers with one. In a block the rest keeps its columns. A box without it takes every text.
   writable_?: (text: string, in_block?: boolean) => string;
+  // Set on a box whose text has formats, which text typed over them would lose. An undo with no way back types no text into it.
+  rich_?: boolean;
   // The reason for an edit the box did not take, for the toast. Set by the box's own edit command.
   refusal_?: string;
   // How many undo steps the edits of a refused command take at the least, so the walk back need not read the text before each of them. Set with `refusal_`, and 0 where that is not certain. The box sets it to 0 too when an undo step was not the browser's own.
@@ -83,6 +85,19 @@ export function walk_history(box: TextBox, kind: "undo" | "redo", goal: number |
     if (idle_ends && !skipping && box.value === was) break;
   }
   return steps;
+}
+
+// The one edit that makes `text` of `now`. It covers only what differs, and never half an emoji.
+export function edit_between(now: string, text: string): Edit {
+  let start = 0;
+  let end = now.length;
+  let last = text.length;
+  while (start < end && now[start] === text[start]) start++;
+  while (end > start && last > start && now[end - 1] === text[last - 1]) (end--, last--);
+  // The first half of an emoji is 0xd800 to 0xdbff and the second 0xdc00 to 0xdfff.
+  if (text.charCodeAt(start - 1) >> 10 === 54) start--;
+  if (text.charCodeAt(last) >> 10 === 55) (end++, last++);
+  return { start, end, insert: text.slice(start, last) };
 }
 
 // The caret one character left of where an insert ended, but not past the start of its row: where Vim leaves it on Escape.

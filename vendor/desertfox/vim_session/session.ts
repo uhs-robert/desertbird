@@ -5,7 +5,7 @@ import type { BlockFill, BlockOps, Edit, Indent, VimResult, VimState, VimView, R
 import { is_chord } from "../keys/token.ts";
 import { storage_name } from "../register_names.ts";
 import type { Outcome } from "../messages/content.ts";
-import { caret_of, land_edit, place_caret, read_box, real_exec, step_left, walk_history } from "./direct_adapter.ts";
+import { caret_of, edit_between, land_edit, place_caret, read_box, real_exec, step_left, walk_history } from "./direct_adapter.ts";
 import type { Exec, Landing, TextBox } from "./direct_adapter.ts";
 import type { PayloadPort, PayloadRun } from "./payload.ts";
 
@@ -128,6 +128,16 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
       else if (steps) bar_redo(target);
       walking = undefined;
     }
+    return landing;
+  };
+  // The texts each box showed after an undo or a redo typed them in, because the page's history had no way to them. The step below such a text is that edit, and undoing it would lose the text again. So `u` stops there when no group is left.
+  const typed_in_at = new WeakMap<TextBox, Set<string>>();
+  const type_in = (target: TextBox, edit: Edit): Landing => {
+    const before = target.value;
+    const landing = land(target, edit);
+    // Without a change no edit lies below the text, so `u` may go on from it.
+    if (target.value !== before) typed_in_at.set(target, new Set(typed_in_at.get(target)).add(target.value));
+    place_caret(target, edit.start);
     return landing;
   };
   // `text` as the box can take it. The user hears when a part of it stays out.
@@ -255,10 +265,10 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
 
   // The page's undo or redo up to the group's text at the other end. An editor can merge the group's first edit into the typing before it (ProseMirror does within 500 ms), and then no step lands on that text. The walk then goes back as many steps as it took and takes one step of the page's history instead, so it never leaves older text undone past that step.
   // That step can take an older group's edit with it, so the groups no longer fit the page's history and are dropped.
-  // Answers the group the walk took, the text it could not get back to, 0 for a step that changed no text, or undefined when the page took no step.
+  // Answers the group the walk took, 1 for a text it typed in, the text it could not get back to, 0 for a step that changed no text, or undefined when the page took no step.
   function walk_group(target: TextBox, kind: "undo" | "redo", group: Group, from: Group[]): Group | string | undefined {
     if (typeof group === "number") return walk_history(target, kind, group, exec) || undefined;
-    if (group.walk_) return group.walk_(target, kind, exec, land, from);
+    if (group.walk_) return group.walk_(target, kind, exec, type_in, from);
     const [goal, start] = kind === "undo" ? [group.before, group.after] : [group.after, group.before];
     // A missing or bad count from a stored record is 0. The box takes the count back when the page's own history takes a step.
     target.sure_steps_ = Number.isSafeInteger(group.sure) ? Math.max(0, Math.min(group.sure!, group.cap)) : 0;
@@ -275,22 +285,20 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
     if (target.value === start) return steps ? 0 : undefined;
     // An editor that takes the key at the end of its history (Quill) counts a step there, so the walk back stops at its text, not after all the steps.
     walk_history(target, kind === "undo" ? "redo" : "undo", start, exec, steps, false);
-    if (target.value !== start) return start;
+    if (target.value !== start) {
+      // A page that writes the value during the walk clears its history, so the text the walk was after is typed in. The last step can move the focus or make a password of the field, and no step after it sees that.
+      if (strayed || focused_box() !== target || deps.is_secret_(target) || target.rich_ || !type_in(target, edit_between(target.value, goal)).ok) return start;
+      lose_history();
+      return 1;
+    }
     lose_history();
     return walk_history(target, kind, 1, exec) || undefined;
   }
 
-  // Only the part that differs is typed, so the formats around it stay.
+  // Only the part that differs is typed, so the formats around it stay. It goes in through `type_in`, so the next `u` stops at this text and does not take it out again.
   function put_back(target: TextBox, text: string): void {
-    const now = target.value;
-    let start = 0;
-    let [end, last] = [now.length, text.length];
-    while (start < end && now[start] === text[start]) start++;
-    while (Math.min(end, last) > start && now[end - 1] === text[last - 1]) (end--, last--);
-    // Never between the halves of an emoji.
-    if (/[\ud800-\udbff]/.test(text.charAt(start - 1))) start--;
-    if (/[\udc00-\udfff]/.test(text.charAt(last))) (end++, last++);
-    land(target, { start, end, insert: writable(target)(text.slice(start, last)) });
+    const edit = edit_between(target.value, text);
+    type_in(target, { ...edit, insert: writable(target)(edit.insert) });
   }
 
   function walk(target: TextBox, result: VimResult, secret: boolean): Outcome {
@@ -301,18 +309,18 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
     let took: Group | string | undefined;
     strayed = false;
     for (let left = count; left > 0; left--) {
-      if (kind === "redo" && !from.length && refused_at.get(target) === target.value) break;
-      const wanted = from.at(-1) ?? 1;
       const was = target.value;
+      if (!from.length && (kind === "undo" ? typed_in_at.get(target)?.has(was) : refused_at.get(target) === was)) break;
+      const wanted = from.at(-1) ?? 1;
       walking = target;
       took = walk_group(target, kind, wanted, from);
       walking = undefined;
       if (strayed || typeof took === "string") {
-        // The last step of the walk can move the focus too, and no later step sees it.
-        strayed ||= focused_box() !== target;
-        // The page kept no way back to this text, so it goes in again as an edit of its own.
-        if (!strayed && typeof took === "string") put_back(target, took);
         lose_history();
+        // A macro's group can stop at a focus that its last step moved.
+        strayed ||= focused_box() !== target;
+        // The editor kept no way back to this text. A plain box takes it in `walk_group`, which types none into a rich box.
+        if (!strayed && typeof took === "string" && target.rich_) put_back(target, took);
         return { ok: false, message: strayed ? `The focus left the field during the ${kind}` : `The ${kind} went past the change and could not return` };
       }
       // With no group, a step that changed no text is the key an editor takes at the end of its history (Quill): nothing was walked, and the count ends.
