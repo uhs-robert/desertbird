@@ -581,3 +581,15 @@ test("an undo whose last step moves the focus types nothing into the other field
     assert.deepEqual([typed, to.value, to.ran], [[], "someone", []]);
     assert.match(compose.window.document.status.textContent, /focus left the field/);
 });
+
+test("an undo in the body whose last step moves the focus types nothing into the body or the other field", async () => {
+    const { compose, type, text } = start_in_body("<div>hello world</div>");
+    type("$x");
+    await settle();
+    const { to } = compose.fields;
+    to.value = "someone";
+    const typed = lose_undo(compose, "", () => compose.focus("to"));
+    type("u");
+    assert.deepEqual([typed, text(), to.value, to.ran], [[], "", "someone", []]);
+    assert.match(compose.window.document.status.textContent, /focus left the field/);
+});
