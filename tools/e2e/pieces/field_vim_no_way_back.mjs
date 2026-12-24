@@ -1,0 +1,138 @@
+// An undo in vim mode whose history never leads back to the wanted text. The body keeps its latest text and says so, and Subject and To get the wanted text typed in.
+// Two things together make such an undo. The editor joins the two typed runs into one step, so the text between them never shows. And the redo steps are lost during the walk, so there is no way back either. The sections differ in what loses them:
+// - `body` is a real case with nothing staged: DesertBird starts (an install, an update) while a new plain text message is open. Thunderbird's own setup step is then still at the bottom of the history, and an undo of it drops every redo step.
+// - `body_html` is staged: a compose script fills the body whenever it is empty, as another add-on could. An HTML message has no setup step.
+// - `fields` is staged: a listener in the window fills Subject and To whenever they are empty. Only an add-on with an Experiment can do that. No user input was found that does it.
+
+import { sleep, mail_window_ready } from "../predicates.mjs";
+
+export const areas = ["compose"];
+
+const ESCAPE = ["-k", "Escape"];
+const SPACE = ["-k", "space"];
+const ALT_N = ["-M", "alt", "n", "-m", "alt"];
+const REFILL = "0";
+const COULD_NOT_RETURN = "The undo went past the change and could not return";
+const NOTHING_TO_UNDO = "Nothing to undo";
+// Longer than the status bar holds a message.
+const PATIENCE_MS = 6000;
+
+function helpers(instance, ctx) {
+  const { app, kind, check } = ctx;
+  const probe = async (verb, ...args) => {
+    const reply = await instance.ask("compose_probe", 20000, { verb, args });
+    if (reply.error) throw new Error(`${verb}: ${reply.error}`);
+    return reply.answer;
+  };
+  const ask = async (name, args) => {
+    const reply = await instance.ask(name, 20000, args);
+    if (reply.error) throw new Error(`${name}: ${reply.error}`);
+  };
+  const press_all = async (keys) => {
+    for (const key of keys) await instance.press(Array.isArray(key) ? key : [key]);
+  };
+  const read_until = async (is_reached) => {
+    const deadline = Date.now() + PATIENCE_MS;
+    const first = await probe("read");
+    let last = first;
+    while (!is_reached(last) && Date.now() < deadline) {
+      await sleep(100);
+      last = await probe("read");
+    }
+    return { reached: is_reached(last), first, last };
+  };
+  const reaches = async (what, is_reached) => {
+    const { reached, last } = await read_until(is_reached);
+    if (!reached) throw new Error(`waited for ${what}: ${JSON.stringify(last)}`);
+  };
+  // A message leaves the status bar by itself, so a failure shows the first reading beside the last.
+  const place_holds = async (what, place, wanted) => {
+    const seen_in = (all) => ({ ...all[place], status: all.status });
+    const { reached, first, last } = await read_until((all) => Object.entries(wanted).every(([name, value]) => seen_in(all)[name] === value));
+    check(app, kind, what, reached, JSON.stringify({ first: seen_in(first), last: seen_in(last) }));
+  };
+  const type_two_runs = async (place) => {
+    await press_all([ESCAPE, ALT_N, "i", ..."Order", ESCAPE]);
+    await place_holds(`${place}: the first run is typed`, place, { text: "Order" });
+    await press_all(["A", SPACE, "x", "y", ESCAPE]);
+    await place_holds(`${place}: the second run is typed`, place, { text: "Order xy", status: "" });
+  };
+  const jump = async (letter) => {
+    await press_all([ESCAPE, "g", letter]);
+    await sleep(700);
+  };
+  const vim_starts = async () => {
+    await reaches("the mode label", (all) => all.mode_label !== "");
+    await sleep(1000);
+  };
+  return { probe, ask, press_all, reaches, place_holds, type_two_runs, jump, vim_starts };
+}
+
+// Puts back what a section staged, also after a failure. The compose script of `body_html` ends with its window.
+const with_cleanup = (run) => async (instance, ctx) => {
+  const { app, kind, check, close_compose, wait_for_state } = ctx;
+  const tools = helpers(instance, ctx);
+  try {
+    await wait_for_state(instance, mail_window_ready);
+    await run(tools);
+  } finally {
+    if (instance.exited() === null) {
+      await tools.probe("restore");
+      await close_compose(instance);
+    }
+  }
+  check(app, kind, "the app survived", instance.exited() === null);
+};
+
+async function open_before_desertbird({ probe, ask, reaches, vim_starts }) {
+  await probe("set_desertbird_enabled", false);
+  await ask("begin_new", { isPlainText: true });
+  await reaches("Thunderbird's setup step", (all) => all.body.can_undo);
+  await probe("set_desertbird_enabled", true);
+  await vim_starts();
+}
+
+async function open_with_refilled_body({ ask, vim_starts }) {
+  await ask("begin_new", { isPlainText: false });
+  await vim_starts();
+  await ask("refill_body_when_empty", { text: REFILL });
+}
+
+const run_body = (open_message) => async (tools) => {
+  const { press_all, place_holds, type_two_runs, jump } = tools;
+  await open_message(tools);
+  await jump("m");
+  await type_two_runs("body");
+  await press_all(["u"]);
+  await place_holds("body: the first u keeps the latest text and says that it could not return", "body", { text: "Order xy", caret: 0, status: COULD_NOT_RETURN });
+  await press_all(["u"]);
+  await place_holds("body: the second u has nothing to undo, and the text stays", "body", { text: "Order xy", caret: 0, status: NOTHING_TO_UNDO });
+  await press_all(["A", "!", ESCAPE]);
+  await place_holds("body: typing goes on after the text", "body", { text: "Order xy!" });
+  await press_all(["u"]);
+  await place_holds("body: u takes back the new typing alone", "body", { text: "Order xy" });
+};
+
+async function run_fields({ probe, ask, press_all, reaches, place_holds, type_two_runs, jump, vim_starts }) {
+  await ask("begin_new", { isPlainText: true });
+  await vim_starts();
+  for (const [place, letter] of [["subject", "s"], ["to", "t"]]) {
+    await probe("refill_field_when_empty", place, REFILL);
+    await jump(letter);
+    await type_two_runs(place);
+    await press_all(["u"]);
+    await place_holds(`${place}: u types the wanted text, with no message`, place, { text: "Order", caret: 0, status: "" });
+    await press_all(["u"]);
+    await place_holds(`${place}: the second u stops there`, place, { text: "Order", caret: 0, status: NOTHING_TO_UNDO });
+    // The next field expects a status bar with no message.
+    await reaches("the message to leave the status bar", (all) => all.status === "");
+  }
+}
+
+// The profile of `field_vim`: no signature, so a new message starts empty.
+const no_way_back = { kind: "field_vim_no_way_back", profile_kind: "field_vim" };
+export const pieces = [
+  { ...no_way_back, section: "body", run: with_cleanup(run_body(open_before_desertbird)) },
+  { ...no_way_back, section: "body_html", run: with_cleanup(run_body(open_with_refilled_body)) },
+  { ...no_way_back, section: "fields", run: with_cleanup(run_fields) },
+];
