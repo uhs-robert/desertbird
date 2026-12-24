@@ -35,27 +35,39 @@ function helpers(instance, ctx) {
     const deadline = Date.now() + PATIENCE_MS;
     const first = await probe("read");
     let last = first;
+    const messages = new Set([first.status]);
     while (!is_reached(last) && Date.now() < deadline) {
       await sleep(100);
       last = await probe("read");
+      messages.add(last.status);
     }
-    return { reached: is_reached(last), first, last };
+    messages.delete("");
+    return { reached: is_reached(last), first, last, messages };
   };
   const reaches = async (what, is_reached) => {
     const { reached, last } = await read_until(is_reached);
     if (!reached) throw new Error(`waited for ${what}: ${JSON.stringify(last)}`);
   };
+  const seen_in = (all, place) => ({ ...all[place], status: all.status });
+  const holds = (place, wanted) => (all) => Object.entries(wanted).every(([name, value]) => seen_in(all, place)[name] === value);
   // A message leaves the status bar by itself, so a failure shows the first reading beside the last.
   const place_holds = async (what, place, wanted) => {
-    const seen_in = (all) => ({ ...all[place], status: all.status });
-    const { reached, first, last } = await read_until((all) => Object.entries(wanted).every(([name, value]) => seen_in(all)[name] === value));
-    check(app, kind, what, reached, JSON.stringify({ first: seen_in(first), last: seen_in(last) }));
+    const { reached, first, last } = await read_until(holds(place, wanted));
+    check(app, kind, what, reached, JSON.stringify({ first: seen_in(first, place), last: seen_in(last, place) }));
+  };
+  // Waiting for an empty status bar would pass once a message has left it, so any message seen on the way fails here. The late reading catches one that comes after the text.
+  const place_holds_without_message = async (what, place, wanted) => {
+    const { reached, first, messages } = await read_until(holds(place, wanted));
+    await sleep(500);
+    const late = await probe("read");
+    if (late.status) messages.add(late.status);
+    check(app, kind, what, reached && holds(place, wanted)(late) && messages.size === 0, JSON.stringify({ first: seen_in(first, place), late: seen_in(late, place), messages: [...messages] }));
   };
   const type_two_runs = async (place) => {
     await press_all([ESCAPE, ALT_N, "i", ..."Order", ESCAPE]);
-    await place_holds(`${place}: the first run is typed`, place, { text: "Order" });
+    await place_holds_without_message(`${place}: the first run is typed`, place, { text: "Order" });
     await press_all(["A", SPACE, "x", "y", ESCAPE]);
-    await place_holds(`${place}: the second run is typed`, place, { text: "Order xy", status: "" });
+    await place_holds_without_message(`${place}: the second run is typed`, place, { text: "Order xy" });
   };
   const jump = async (letter) => {
     await press_all([ESCAPE, "g", letter]);
@@ -65,7 +77,7 @@ function helpers(instance, ctx) {
     await reaches("the mode label", (all) => all.mode_label !== "");
     await sleep(1000);
   };
-  return { probe, ask, press_all, reaches, place_holds, type_two_runs, jump, vim_starts };
+  return { probe, ask, press_all, reaches, place_holds, place_holds_without_message, type_two_runs, jump, vim_starts };
 }
 
 // Puts back what a section staged, also after a failure. The compose script of `body_html` ends with its window.
@@ -113,7 +125,7 @@ const run_body = (open_message) => async (tools) => {
   await place_holds("body: u takes back the new typing alone", "body", { text: "Order xy" });
 };
 
-async function run_fields({ probe, ask, press_all, reaches, place_holds, type_two_runs, jump, vim_starts }) {
+async function run_fields({ probe, ask, press_all, reaches, place_holds, place_holds_without_message, type_two_runs, jump, vim_starts }) {
   await ask("begin_new", { isPlainText: true });
   await vim_starts();
   for (const [place, letter] of [["subject", "s"], ["to", "t"]]) {
@@ -121,7 +133,7 @@ async function run_fields({ probe, ask, press_all, reaches, place_holds, type_tw
     await jump(letter);
     await type_two_runs(place);
     await press_all(["u"]);
-    await place_holds(`${place}: u types the wanted text, with no message`, place, { text: "Order", caret: 0, status: "" });
+    await place_holds_without_message(`${place}: u types the wanted text, with no message`, place, { text: "Order", caret: 0 });
     await press_all(["u"]);
     await place_holds(`${place}: the second u stops there`, place, { text: "Order", caret: 0, status: NOTHING_TO_UNDO });
     // The next field expects a status bar with no message.
