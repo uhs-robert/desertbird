@@ -60,7 +60,7 @@ const COMPOSEWIN_MAX_BYTES = 7168;
 const COMPOSEWIN_CEILING_BYTES = 9216;
 
 // `experiment/fieldvim.sys.mjs`, vim editing in the text fields of a compose window, which `composewin.js` loads on the first key that starts vim mode. See docs/design.md, "Field vim bundle".
-const FIELDVIM_MAX_BYTES = 73728;
+const FIELDVIM_MAX_BYTES = 74240;
 const FIELDVIM_CEILING_BYTES = 86016;
 
 // `experiment/fieldvim_block.sys.mjs`, visual block mode for that module, which loads it on the first block key. See docs/design.md, "Field vim block bundle".
@@ -68,7 +68,7 @@ const FIELDVIM_BLOCK_MAX_BYTES = 11776;
 const FIELDVIM_BLOCK_CEILING_BYTES = 17408;
 
 // `experiment/fieldvim_macro.sys.mjs`, the macros of that module, which loads it on the first `q` or `@`. See docs/design.md, "Field vim macro bundle".
-const FIELDVIM_MACRO_MAX_BYTES = 20992;
+const FIELDVIM_MACRO_MAX_BYTES = 21504;
 const FIELDVIM_MACRO_CEILING_BYTES = 22528;
 
 // `experiment/menukeys.js`, the keys that move an open native menu, hooked into every window at startup. See docs/design.md, "Menu keys bundle".
