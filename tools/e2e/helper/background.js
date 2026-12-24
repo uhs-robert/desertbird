@@ -484,6 +484,17 @@ async function poll_forever() {
         const folder = flat_folders((await browser.accounts.list(true)).flatMap((account) => account.folders ?? [])).find((candidate) => candidate.path === command.args.path);
         await browser.folders.update(folder, { isFavorite: true });
         await post({ seq: command.seq, favorite: folder.path });
+      } else if (command.name === "compose_probe") {
+        const { verb, args = [] } = command.args;
+        await post({ seq: command.seq, answer: await browser.compose_probe[verb](...args) });
+      } else if (command.name === "begin_new") {
+        await post({ seq: command.seq, tab_id: (await browser.compose.beginNew(undefined, command.args)).id });
+      } else if (command.name === "refill_body_when_empty") {
+        // The script writes the text into the page itself: Gecko refuses an editing command inside the input event of another one. It goes away with the window.
+        const [window] = await browser.windows.getAll({ populate: true, windowTypes: ["messageCompose"] });
+        const refill = `document.addEventListener("input", () => { if (!document.body.textContent.trim()) (document.querySelector("p") ?? document.body).textContent = ${JSON.stringify(command.args.text)}; }); true`;
+        await browser.tabs.executeScript(window.tabs[0].id, { code: refill });
+        await post({ seq: command.seq, set: true });
       } else if (command.name === "query_folder") {
         await post({ seq: command.seq, ...(await query_folder(command.args)) });
       }

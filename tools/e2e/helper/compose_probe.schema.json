@@ -1,0 +1,39 @@
+[
+  {
+    "namespace": "compose_probe",
+    "description": "Test only. What the e2e run needs in a compose window and no WebExtension API gives. The script loads when the first verb is called.",
+    "functions": [
+      {
+        "name": "set_desertbird_enabled",
+        "type": "function",
+        "async": true,
+        "description": "Turns DesertBird on or off, as in the Add-ons Manager. management.setEnabled takes themes only.",
+        "parameters": [{ "name": "on", "type": "boolean" }]
+      },
+      {
+        "name": "refill_field_when_empty",
+        "type": "function",
+        "async": true,
+        "description": "Writes a text into the field at each input event that leaves it empty, until restore.",
+        "parameters": [
+          { "name": "field", "type": "string", "enum": ["subject", "to"] },
+          { "name": "text", "type": "string" }
+        ]
+      },
+      {
+        "name": "read",
+        "type": "function",
+        "async": true,
+        "description": "Answers the text and the caret of the Subject, the unfinished text of To and the body, whether the body can undo, the status bar text and the mode label.",
+        "parameters": []
+      },
+      {
+        "name": "restore",
+        "type": "function",
+        "async": true,
+        "description": "Turns DesertBird on again and takes the refills off.",
+        "parameters": []
+      }
+    ]
+  }
+]
