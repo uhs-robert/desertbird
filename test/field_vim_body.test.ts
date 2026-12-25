@@ -609,14 +609,14 @@ test("an undo in the body whose last step moves the focus types nothing into the
     assert.match(compose.window.document.status.textContent, /focus left the field/);
 });
 
-// Stands for a listener that sets `.value` to "0" when it sees the text `unwanted`, which also clears the history of the field. With `holds` it takes no other text after that.
-function refuse_text(subject: { value: string; exec: (command: string, text?: string) => boolean }, unwanted: string, holds = false): void {
+// Stands for a listener that sets `.value` to `written` when it sees the text `unwanted`, which also clears the history of the field. With `holds` it takes no other text after that.
+function refuse_text(subject: { value: string; exec: (command: string, text?: string) => boolean }, unwanted: string, { holds = false, written = "0" } = {}): void {
     const { exec } = subject;
     let cleared = false;
     subject.exec = (command, text) => {
         if (cleared && /do$/.test(command)) return false;
         const ran = exec(command, text);
-        if (subject.value === unwanted || (cleared && holds)) (subject.value = "0", cleared = true);
+        if (subject.value === unwanted || (cleared && holds)) (subject.value = written, cleared = true);
         return ran;
     };
 }
@@ -668,10 +668,27 @@ test("a field that refuses the text of a redo gets back the text from before the
 
 test("the message says that the text changed when the field takes neither the wanted text nor the one from before the u", async () => {
     const { subject, type, status } = await start_in_subject_after_xxx();
-    refuse_text(subject, "llo", true);
+    refuse_text(subject, "llo", { holds: true });
     await type("u");
     assert.equal(subject.value, "0");
     assert.match(status(), /could not return, and the text changed$/);
+});
+
+test("the text from before the u goes back also where the wanted text shows with a mark added to it", async () => {
+    const { subject, type, status } = await start_in_subject_after_xxx();
+    refuse_text(subject, "llo", { written: "llo." });
+    await type("u");
+    assert.equal(subject.value, "lo");
+    assert.match(status(), /could not return$/);
+
+    const in_body = start_in_body("<div>hello</div>");
+    in_body.type("x");
+    await settle();
+    lose_undo(in_body.compose, "hello.");
+    in_body.type("u");
+    await settle();
+    assert.equal(in_body.text(), "ello");
+    assert.match(in_body.compose.window.document.status.textContent, /could not return$/);
 });
 
 test("a count in the body whose last undo finds no way back brings the text from before the key", async () => {

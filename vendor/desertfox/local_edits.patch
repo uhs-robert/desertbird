@@ -238,3 +238,29 @@ index 9df16c3..dd288d7 100644
  :where(.desertfox-whichkey) .arrow { visibility: hidden; }
  :where(.desertfox-whichkey) .label { color: var(--fg); }
  :where(.desertfox-whichkey) .footer { border-top: 1px dashed var(--muted); color: var(--muted); }
+diff --git a/vendor/desertfox/vim_session/session.ts b/vendor/desertfox/vim_session/session.ts
+--- a/vendor/desertfox/vim_session/session.ts
++++ b/vendor/desertfox/vim_session/session.ts
+@@ -335,13 +335,6 @@
+     return is_back ? walk_history(target, kind, 1, exec) || undefined : 1;
+   }
+ 
+-  // The page wrote the wanted text in its own form, such as `1,234` for `1234`: every character of it in order, with nothing but blanks, punctuation and symbols between them. A blank text has no form.
+-  function shows_own_form(target: TextBox, group: Group | 1, kind: "undo" | "redo"): boolean {
+-    const wanted = [...((typeof group === "object" && (kind === "undo" ? group.before : group.after)) || "")];
+-    let held = 0;
+-    return [...target.value].every((char) => (char === wanted[held] ? ++held : /[\s\p{P}\p{S}]/u.test(char))) && held === wanted.length && wanted.some((char) => char.trim());
+-  }
+-
+   // Only the part that differs is typed, so the formats around it stay. It goes in through `type_in`, so the next `u` stops at this text and does not take it out again.
+   // An image or a chip cannot be typed. Its placeholder stays in the edit for each one the page still shows there, so the box edits around it, and the ones past that number are left out.
+   function put_back(target: TextBox, text: string): void {
+@@ -373,7 +366,7 @@
+         strayed ||= focused_box() !== target;
+         if (strayed) return { ok: false, message: `The focus left the field during the ${kind}` };
+         let is_changed = false;
+-        if (!deps.is_secret_(target) && !shows_own_form(target, wanted, kind)) {
++        if (!deps.is_secret_(target)) {
+           // The steps of a count that went well cannot be redone now, so the text from before the key goes back, not the one the failed step began at.
+           put_back(target, text_before_key);
+           is_changed = target.value !== text_before_key;

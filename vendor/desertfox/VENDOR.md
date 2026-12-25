@@ -20,7 +20,7 @@ The vim code is also copied: `text_motion.ts`, `text_object.ts`, `vim_edit/`, `v
 
 ## Local edits
 
-All edits live in `local_edits.patch`. They widen the Firefox-only values of `command.ts` and `registry/define.ts` for the chrome, message and compose sides of Thunderbird, cut `find_match.ts` to its pure part and point one import of `newtab/tile.ts` at DesertBird.
+All edits live in `local_edits.patch`. They widen the Firefox-only values of `command.ts` and `registry/define.ts` for the chrome, message and compose sides of Thunderbird, cut `find_match.ts` to its pure part, put the text back after every failed undo in `vim_session/session.ts` and point one import of `newtab/tile.ts` at DesertBird.
 
 ### `command.ts`
 
@@ -44,6 +44,10 @@ All edits live in `local_edits.patch`. They widen the Firefox-only values of `co
 ### `dom.ts`
 
 - The three imports that reach into `src/shared/` (`../shared/copy/copy_text.ts`, `../shared/key_caps.ts`, `../shared/page/help_route.ts`) point at the flat folder (`./copy/copy_text.ts`, `./key_caps.ts`, `./page/help_route.ts`). `copy/copy_text.ts` and `page/help_route.ts` are stand-ins: the first keeps only `copy_text`, the second re-exports `PAGES` and `PageId` from `src/help/help_route.ts`, since DesertBird has four pages.
+
+### `vim_session/session.ts`
+
+- `shows_own_form` and its check in `walk` are gone. DesertFox puts the text from before the key back when an undo or redo finds no way back, except when the box shows the wanted text with only blanks, punctuation or symbols added. It needs that for web pages that format a value (`1,234` for `1234`), where a put-back would make every `u` fail. No field of a compose window is known to do that. Here the exception would only lose what the user typed (`Order xy` when another add-on writes `Order.` for `Order`), under the same message as a text that was put back. Drop this edit when DesertFox lets a host turn the exception off, or when a compose field formats its text.
 
 ### `ui_styles/terminal/panels.css`
 
@@ -183,7 +187,7 @@ DesertBird never imports `COMPILED_KEYMAP_STORAGE_KEY`. It stores its compiled k
 | `vim_session/direct_adapter.ts` | copy | `033c7718c976d99d8e69207fe7bf2ec6ae89eaffd14947b38f28824f3573b055` | `033c7718c976d99d8e69207fe7bf2ec6ae89eaffd14947b38f28824f3573b055` |
 | `vim_session/own_edit.ts` | copy | `6788ce641cb90637eec9d991b200b6ff177f27d036625eb4dbf950a289204cc2` | `6788ce641cb90637eec9d991b200b6ff177f27d036625eb4dbf950a289204cc2` |
 | `vim_session/payload.ts` | copy | `e0dc20b4b0f787cb4cae73b7f4ed872bc120bcf67a517d4da7325ad075adaf03` | `e0dc20b4b0f787cb4cae73b7f4ed872bc120bcf67a517d4da7325ad075adaf03` |
-| `vim_session/session.ts` | copy | `ade3da87f9f302e87873fd6aaf116862a36c95766ec589f20f05ec460b3720d8` | `ade3da87f9f302e87873fd6aaf116862a36c95766ec589f20f05ec460b3720d8` |
+| `vim_session/session.ts` | edited | `ade3da87f9f302e87873fd6aaf116862a36c95766ec589f20f05ec460b3720d8` | `cd6e95c77727bcb63840b92612bd27faf0129b6c5c993207b0f0f283c8ff0493` |
 | `vim_session/vim_insert_record.ts` | copy | `752afc6f4eed27f69b5a19b256084a214ae9e37a9e9019a8d8a35c705030c1e8` | `752afc6f4eed27f69b5a19b256084a214ae9e37a9e9019a8d8a35c705030c1e8` |
 | `vim_session/vim_insert_replay.ts` | copy | `0cdd9d346dd8e3b380ebed53c9f5040b0c0f3a4399390564b9a0dea051d569c3` | `0cdd9d346dd8e3b380ebed53c9f5040b0c0f3a4399390564b9a0dea051d569c3` |
 | `vim_session/vim_macro.ts` | copy | `7d7b294f7db31acddc522267a1d123b4271e63fcf6628942de485ef0b4c86049` | `7d7b294f7db31acddc522267a1d123b4271e63fcf6628942de485ef0b4c86049` |
