@@ -184,6 +184,14 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
         });
     }
 
+    // Runs what can jump to another field. The keys that wait in the field it leaves go along.
+    function take_held_along<Result>(window: Window, entry: Entry, move: () => Result): Result {
+        const from = place_of(window);
+        const result = move();
+        for (const key of entry.held) if (key.place === from) key.place = place_of(window);
+        return result;
+    }
+
     function release_held(window: Window, entry: Entry): void {
         if (entry.in_key) return;
         entry.in_key = entry.releases_held = true;
@@ -211,7 +219,7 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
                 // The field never saw the key, and its event has no effect any more. So what the field would do with it is done here.
                 // Where a key before it ended vim mode, it is the compose keys' or, after a jump, text for the new field.
                 if (!entry.active || entry.phase === "insert") {
-                    if (entry.active ? vim.press(window, event, false, []) !== "pass" : !host.replay(window, event)) continue;
+                    if (entry.active ? vim.press(window, event, false, []) !== "pass" : !take_held_along(window, entry, () => host.replay(window, event))) continue;
                     if ([...event.key].length === 1 && !is_chord(token)) entry.macro_host.exec("insertText", event.key);
                     else (entry.macros ?? (load_macros(window, entry) || undefined))?.press_key(token);
                 } else if (!entry.macros?.press_native_key(token)) {
@@ -290,11 +298,8 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
         };
         entry.macro_host = {
             document: window.document,
-            // The keys that wait go along with the macro.
             focus_field: (name) => {
-                const from = place_of(window);
-                host.focus_field(window, name);
-                for (const key of entry.held) if (key.place === from) key.place = place_of(window);
+                take_held_along(window, entry, () => host.focus_field(window, name));
                 // The next key is no first one in this field.
                 entry.field = place_of(window);
             },

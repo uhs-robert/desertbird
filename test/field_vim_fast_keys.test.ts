@@ -277,6 +277,40 @@ test("a key that arrives while the letters after a jump go in comes after them, 
     }
 });
 
+const LEAVING_VIM: [name: string, keys: string][] = [
+    ["Escape, a jump and a name", "<Esc>gtann"],
+    ["Escape and letters with no jump", "<Esc>xdwann"],
+    ["Escape, i and letters", "<Esc>xiann"],
+    ["a jump, a name, Escape and letters", "gtann<Esc>xdw"],
+    ["a jump and then the letters of another", "gtgsZ"],
+    ["two jumps with Escape between them", "gtann<Esc>gsZ"],
+    ["Escape and two jumps with Escape between them", "<Esc>gtann<Esc>gsZ"],
+];
+for (const [name, keys] of LEAVING_VIM) {
+    test(`${name}: the same result inside an edit and behind a put as typed slowly`, async () => {
+        for (const first of ["x", "p"]) {
+            const type = async (is_fast: boolean) => {
+                const { compose, subject, queue, let_in, press, finish } = await open();
+                press("x");
+                await settle();
+                if (is_fast && first === "x") {
+                    let_in("exec");
+                    queue.push(() => void press(keys));
+                }
+                press(first);
+                if (!is_fast) await settle();
+                if (!is_fast || first === "p") press(keys);
+                await finish();
+                const end = { subject: subject.value, to: compose.fields.to.value, recipients: compose.recipients, focus: compose.window.document.activeElement?.id, label: compose.label() };
+                end_runtime();
+                end_runtime = () => {};
+                return end;
+            };
+            assert.deepEqual(await type(true), await type(false), `behind ${first}`);
+        }
+    });
+}
+
 test("a Backspace among the letters after a jump takes the letter before it", async () => {
     const { compose, queue, let_in, press, finish } = await open();
     let_in("exec");
