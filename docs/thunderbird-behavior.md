@@ -1079,6 +1079,17 @@ Real keys in the same two apps, with To alone and with Cc and Bcc shown, with an
 - An address field emptied right before the focus leaves it, or left with a blank, made no recipient, also with matches of an earlier search or a search still running.
 - Timers of the window that are due go off inside a scripted focus call: Thunderbird updates its commands in it. So a `setTimeout` from the `blur` of the old field can run before the call returns.
 
+### The Edit menu update inside an edit
+
+Measured on Betterbird 153.9 and Thunderbird 153.7 (Wayland) with vim mode in Subject and To and keys from `wtype`.
+
+- Each call that starts or ends a selection in Subject or To (`setSelectionRange`, `execCommand`) sends the `commandupdate` event `select` before it returns, and a focus call sends `focus`. `utilityOverlay.js` then checks every command of the Edit menu. It replaces Firefox's version, which skips the check while the menu is hidden.
+- The check of `cmd_paste` asks the clipboard for its formats and runs GTK's event loop until it has an answer. A key event that arrives meanwhile is delivered inside the call.
+- With an empty clipboard the check takes 54 to 57 ms at every edit. With text on it the app keeps the answer, and the check takes under 1 ms, about 1 ms after a change. Under X11 with a clipboard owner that does not answer it took 2 s.
+- With an empty clipboard and no queue, `Rabcdef` lost keys in 5 of 5 runs with gaps up to about 44 ms and in none from 54 ms on.
+- The body sends the same events, but its check of `cmd_paste` never asks the clipboard, so no key arrives inside its edits.
+- A listener for `commandupdate` on the window in the capture phase sees these events first and can stop them.
+
 ### Key text put into the body and yanked back
 
 With the add-on's vim in the body, a register was put with `"ap` and the line yanked again with `"+y$`.

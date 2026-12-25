@@ -138,11 +138,26 @@ export function create_compose_runtime<Window>(deps: ComposeDeps<Window>): Compo
         return true;
     }
 
+    function replay_key(window: Window, event: ComposeKeyEvent): boolean {
+        const is_field_text = modes.get(window) === "insert";
+        on_keydown(window, event);
+        return is_field_text;
+    }
+
     // `back` is the entry from typing.
     function enter_vim(window: Window, back: boolean): void {
         if (is_vim(modes.get(window))) return;
-        vim ??= deps.load_vim({ set_label: set_mode, replay: on_keydown, focus_field: deps.focus_field });
+        vim ??= deps.load_vim({ set_label: set_mode, replay: replay_key, focus_field: deps.focus_field });
         vim.enter(window, back);
+    }
+
+    const take_event = (event: ComposeKeyEvent) => void (event.preventDefault(), event.stopPropagation());
+
+    // An edit or a focus move can wait for the clipboard, and the next key then arrives before this one is done. Vim keeps such a key for its turn. Escape for an open popup, a composition and a focus with no keys of ours never wait.
+    function on_key_event(window: Window, event: ComposeKeyEvent): void {
+        const run = () => on_keydown(window, event);
+        if (!vim || event.isComposing || deps.target_of(window) === "other" || (event.key === "Escape" && deps.field_takes_escape(window))) run();
+        else if (vim.take_turn(window, event, run)) take_event(event);
     }
 
     function on_keydown(window: Window, event: ComposeKeyEvent): void {
@@ -151,7 +166,7 @@ export function create_compose_runtime<Window>(deps: ComposeDeps<Window>): Compo
         if (target === "other" || sequence_window !== window) set_pending(sequence_window, null);
         sequence_window = window;
         if (target === "other") return;
-        const take = () => void (event.preventDefault(), event.stopPropagation());
+        const take = () => take_event(event);
         const mode = modes.get(window)!;
         const token = compose_token(event);
         // A held key repeats. Only the first press runs, so a held `q` asks to close once.
@@ -201,7 +216,7 @@ export function create_compose_runtime<Window>(deps: ComposeDeps<Window>): Compo
         deps.show_mode(window, mode);
         if (hooked.has(window)) return;
         const target = deps.key_target_of(window);
-        const handler = (event: ComposeKeyEvent) => on_keydown(window, event);
+        const handler = (event: ComposeKeyEvent) => on_key_event(window, event);
         hooked.set(window, { target, handler });
         target.addEventListener("keydown", handler, true);
     }
