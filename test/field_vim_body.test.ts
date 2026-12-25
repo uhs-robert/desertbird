@@ -444,6 +444,20 @@ test("a key that moves the caret scrolls the body once, and only when the moving
     assert.deepEqual(body.layout.scrolls, [], "in view: no scroll");
 });
 
+test("the Escape that ends typing brings a scrolled-away caret back, in vim's insert and on the way into vim", async () => {
+    const { vim, window, body, press } = start_in_body("<div>hello world</div>", 5);
+    const away = () => ({ top: -500, bottom: -480, height: 20 });
+    press("i");
+    await settle();
+    body.layout.rect = away;
+    press("Escape");
+    assert.deepEqual(body.layout.scrolls, [-500], "out of an insert of vim");
+    body.layout.scrolls.length = 0;
+    vim.exit(window);
+    vim.enter(window, true);
+    assert.deepEqual(body.layout.scrolls, [-500], "from typing into vim, as with vim_on_escape");
+});
+
 test("a visual selection scrolls to its moving end, and an edit that sets several ranges scrolls at most once", async () => {
     const { body, press } = start_in_body("<div>one</div><div>two</div><div>three</div>");
     body.layout.rect = () => ({ top: 300, bottom: 320, height: 20 });

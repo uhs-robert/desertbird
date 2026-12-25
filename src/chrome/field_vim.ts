@@ -483,9 +483,16 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
         return "take";
     }
 
+    // `back` steps the caret left, as the Escape that ends typing does. The session reveals the caret after a vim key only, and that Escape is none.
+    function start_session(window: Window, entry: Entry, back: boolean): void {
+        entry.session.start(back);
+        const box = back ? adapt(window, window.document.activeElement)?.box : undefined;
+        box?.reveal_?.(box.selectionStart ?? 0);
+    }
+
     function end_typing(window: Window, entry: Entry): void {
         entry.phase = "normal";
-        entry.session.start(true);
+        start_session(window, entry, true);
         show_label(window, entry);
     }
 
@@ -561,7 +568,7 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             // The window sees the mouse in the fields, and the body's document the mouse in the body, so both listen from the start: a click that moves the focus comes before the next key.
             watch(window, entry, window as FieldBox["events"]);
             watch(window, entry, adapt(window, window.document.getElementById("messageEditor") as Element | null)?.events);
-            entry.session.start(back);
+            start_session(window, entry, back);
             host.set_label(window, NORMAL);
         },
         press(window, event, bound, prefix) {
