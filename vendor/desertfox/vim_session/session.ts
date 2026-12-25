@@ -5,7 +5,7 @@ import type { BlockFill, BlockOps, BoxOf, Edit, Indent, VimResult, VimState, Vim
 import { is_chord } from "../keys/token.ts";
 import { storage_name } from "../register_names.ts";
 import type { Outcome } from "../messages/content.ts";
-import { caret_of, edit_between, land_edit, place_caret, read_box, real_exec, step_left, walk_history } from "./direct_adapter.ts";
+import { caret_of, edit_between, flipped, land_edit, place_caret, read_box, real_exec, step_left, walk_history } from "./direct_adapter.ts";
 import type { Exec, Landing, TextBox } from "./direct_adapter.ts";
 import type { PayloadPort, PayloadRun } from "./payload.ts";
 
@@ -282,6 +282,9 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
       // In a contenteditable box a step in the middle of a run can change no text (a blank typed again). Anywhere else such a step is no part of the run: it is another entry, such as a bold, or an editor's key at the end of its history.
       if (!run.native && now === was) {
         if (!steps) return 0;
+        // So it is taken back. At the end of an editor's history the key took no entry (Quill), and then this moves into the run and one more step moves out again.
+        walk_history(target, flipped(kind), 1, exec);
+        if (target.value !== now) walk_history(target, kind, 1, exec);
         break;
       }
       steps++;
@@ -291,9 +294,9 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
       if (!run.native && !--starts_left) break;
     }
     if (!steps) return undefined;
-    // The way back takes these steps and no more. ProseMirror takes a redo key with nothing to redo for an undo.
+    // The way back takes these steps and no more. An editor can take a redo key with nothing to redo for an undo.
     run.run = steps_to_goal || steps;
-    walk_history(target, kind === "undo" ? "redo" : "undo", steps - steps_to_goal, exec);
+    walk_history(target, flipped(kind), steps - steps_to_goal, exec);
     return !!steps_to_goal && target.value === goal;
   }
 
@@ -326,7 +329,7 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
       // A first step that changed no text undid an entry with no text in it, such as a bold. That is the whole `u`, and the next one walks on.
       if (target.value === start) return steps ? 0 : undefined;
       // An editor that takes the key at the end of its history (Quill) counts a step there, so the walk back stops at its text, not after all the steps.
-      walk_history(target, kind === "undo" ? "redo" : "undo", start, exec, steps, false);
+      walk_history(target, flipped(kind), start, exec, steps, false);
     }
     const is_back = target.value === start;
     // A page that writes the value during the walk clears its history, so the text the walk was after is typed in. The last step can move the focus or make a password of the field, and no step after it sees that.
@@ -341,7 +344,7 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
     const edit = edit_between(target.value, text);
     let items_shown = target.value.slice(edit.start, edit.end).split("\ufffc").length - 1;
     type_in(target, { ...edit, insert: edit.insert.replace(/\ufffc/g, (item) => (items_shown-- > 0 ? item : writable(target)(item))) });
-    // ProseMirror takes a redo with nothing to redo for an undo, which would take the text out again.
+    // Typing it left the page nothing to redo, and an editor that takes such a redo for an undo would take the text out again.
     if (target.value === text) bar_redo(target);
   }
 
@@ -647,6 +650,7 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
         const began = insert;
         insert = undefined;
         if (!back || !box) return drop_typed();
+        let copied: boolean | Failed | undefined;
         // The text typed since the insert began, if the caret is still where that text ends. A count repeats it, on new lines after `o` and `O`.
         // A caret that moved in the insert split it into several undo steps, as in Vim, so the command is no group then.
         if (began?.box === box) {
@@ -654,12 +658,13 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
           typed = { text: end >= began.start && box.selectionStart === end ? box.value.slice(began.start, end) : "", secret: began.secret };
           const text = began.count > 1 || began.fill ? writable(box)(typed.text) : "";
           const grown = text && began.count > 1 ? land(box, { start: end, end, insert: repeated(text, began.line, began.count - 1) }) : undefined;
-          const copied = grown && !grown.ok ? grown : copy_to_rows(box, began.fill, text.repeat(began.count));
+          copied = grown && !grown.ok ? grown : copy_to_rows(box, began.fill, text.repeat(began.count));
           close_insert(began);
           if (typeof copied === "object") deps.show_toast_(copied.message);
-          else if (copied) return;
         }
-        step_left(box);
+        // A copy to the rows of a block has set the caret already.
+        if (copied !== true) step_left(box);
+        box.reveal_?.(caret_of(box));
       }),
     // Every way out of the mode ends here, so no half-typed command outlives it. The insert of a session leaves the mode for a moment and comes back.
     exit: (to?: string): void => {

@@ -93,17 +93,21 @@ export function screen_row_reach(key: RowKey, c: MotionContext, box_of: BoxOf): 
     row = row_at(text, next, box_of);
     if (!row) return undefined;
   }
-  if (key === "g$") return { target: row.last, kind: "inclusive", want_col: row.last - row_start(text, row.last), x: Infinity, row_col: row.last - row.first };
-  if (!moved) return "edge";
+  if (!moved && key !== "g$") return "edge";
 
-  const want = c.want?.caret === caret ? c.want : undefined;
+  // A plain `g$` moves on as from the last character of its row and keeps that column. With a count it aims for the end of each row, as `$` does.
+  const plain_row_end = key === "g$" && !steps;
+  const from = plain_row_end ? row.last : caret;
+  const want = !plain_row_end && c.want?.caret === caret ? c.want : undefined;
   // After `$` the caret aims for the end of each row, and takes the line break where that end is the line's own.
-  const to_end = want?.col === Infinity || want?.to_end;
-  const x = to_end ? Infinity : (want?.x ?? left_of(own_row, caret));
-  const row_col = want?.row_col ?? caret - own_row.first;
+  const to_end = (key === "g$" && !plain_row_end) || want?.col === Infinity || want?.to_end;
+  const x = to_end ? Infinity : (want?.x ?? left_of(own_row, from));
+  const row_col = want?.row_col ?? from - own_row.first;
   const target = nearest(row, x);
   const at_line_end = after_char(text, target) >= row_end(text, target);
   // `want_col` counts from the start of the line, as `j` over lines reads it.
   const col = to_end && at_line_end ? Infinity : row.first - row_start(text, row.first) + row_col;
-  return { target, kind: "exclusive", want_col: col, x, row_col, ...(to_end && { to_end }) };
+  // Too few rows for the count cancel an operator, and the caret still moves, as in Vim.
+  const refused = !!c.operator && moved < steps;
+  return { target, kind: to_end || plain_row_end ? "inclusive" : "exclusive", want_col: col, x, row_col, refused, ...(to_end && { to_end }) };
 }

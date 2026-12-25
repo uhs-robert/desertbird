@@ -796,6 +796,18 @@ test("gj, gk, g0, g^ and g$ work on the wrapped row", () => {
     assert.deepEqual(walk("g0", "g$", "gj", "gk", "g^"), ["k", "t", "y", "t", "k"]);
 });
 
+test("gj after a plain g$ keeps the column, and after a counted one it goes to the end of the row", () => {
+    assert.deepEqual(start_wrapped(22).walk("g$", "gj"), ["y", "4"]);
+    assert.deepEqual(start_wrapped(13).walk("2g$", "gj"), ["y", "9"]);
+});
+
+test("a row motion with too few rows for its count moves the caret and deletes nothing", async () => {
+    const { at, type, text } = start_wrapped(22);
+    type("d9gj");
+    await settle();
+    assert.deepEqual([at(), text()], ["C", "abcdefghijklmnopqrstuvwxy\n0123456789ABCDE"]);
+});
+
 test("a typed count and an operator stay on the lines of the text", async () => {
     const { walk, type, text } = start_wrapped(3);
     assert.deepEqual(walk("1j"), ["3"]);
