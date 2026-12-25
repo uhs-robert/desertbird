@@ -1,7 +1,7 @@
 // Vim mode in one frame: the engine's state, the box it works on and the path from a key to a landed edit. The engine in `src/shared/vim_edit/` knows no DOM, and the direct adapter knows no keys. This file joins them.
 
 import { apply_edit, vim_key, initial_state, selection_through_break, visual_span } from "../vim_edit/index.ts";
-import type { BlockFill, BlockOps, Edit, Indent, VimResult, VimState, VimView, Register, RegisterWrite } from "../vim_edit/index.ts";
+import type { BlockFill, BlockOps, BoxOf, Edit, Indent, VimResult, VimState, VimView, Register, RegisterWrite } from "../vim_edit/index.ts";
 import { is_chord } from "../keys/token.ts";
 import { storage_name } from "../register_names.ts";
 import type { Outcome } from "../messages/content.ts";
@@ -27,6 +27,9 @@ export type SessionDeps<Field = Element> = {
   block: () => BlockOps | undefined;
   // The columns and the blank kind of `<` and `>`, from the settings now in force.
   indent: () => Indent;
+  // For a host whose boxes wrap their lines: the box of each character of a box, for the motions over screen rows, and whether `j` and `k` are two of them. Without them every motion goes by the lines of the text.
+  row_boxes_?: (box: TextBox) => BoxOf | undefined;
+  wrapped_rows_?: () => boolean;
   // Loads the `vim_block` bundle, which the first block key needs. Undefined once it is in.
   load_block_: () => Promise<Outcome> | undefined;
   // Keys typed while a register is read wait for the answer, so they cannot overtake the command.
@@ -508,7 +511,7 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
     }
     // Read once: a page that moves the focus mid-edit must not let the checks of one key disagree.
     const secret = deps.is_secret_(target);
-    const view = { ...read_box(target, secret), block: deps.block(), indent: deps.indent(), writable_: writable(target), ...(state.mode === "normal" || state.mode === "replace" ? {} : ends) };
+    const view = { ...read_box(target, secret), block: deps.block(), indent: deps.indent(), writable_: writable(target), row_boxes_: deps.row_boxes_ && (() => deps.row_boxes_!(target)), wrapped_rows_: deps.wrapped_rows_?.(), ...(state.mode === "normal" || state.mode === "replace" ? {} : ends) };
     const replay = token === "." && state.mode === "normal" && !state.parse.wait && !state.parse.operator;
     // The engine starts a new run when the box is not as it left it, and the new run is a group of its own.
     if (state.replace && (view.caret !== state.replace.at || view.text !== state.replace.text)) run_open = false;
@@ -519,7 +522,10 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
     put(result.state);
     ends = { anchor: result.anchor, caret: result.caret };
     deps.key_read_?.(token, before_key, result, secret);
-    return result.request ? walk(target, result, secret) : apply(target, result, view, replay, before_key, secret, payload);
+    const outcome = result.request ? walk(target, result, secret) : apply(target, result, view, replay, before_key, secret, payload);
+    // The focus is asked last, because asking for a box with a virtual caret ends the undo entry of its typing.
+    if (target.reveal_ && !result.status && !result.leave && focused_box() === target) target.reveal_(state.mode.startsWith("visual") ? ends.caret : caret_of(target));
+    return outcome;
   }
 
   function feed_all(tokens: readonly string[]): Outcome {

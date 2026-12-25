@@ -34,6 +34,7 @@ export const WEB_ONLY_REASONS: Readonly<Record<string, readonly string[]>> = {
         "browser_bar_look",
         "browser_module", "browser_module_pages", "browser_module_addons", "browser_bar", "browser_bar_left", "browser_bar_right", "browser_bar_border", "browser_bar_mode_style",
     ],
+    "DesertBird does not move the caret by wrapped screen row yet": ["vim_wrapped_rows"],
     "DesertBird sets no command line placement": ["cmdline_position"],
     "Firefox workspaces and the page find key": ["workspace_unload_minutes", "ctrl_find", "browser_focus_edge"],
     "Thunderbird has no new tab to replace": ["new_tab_page"],
