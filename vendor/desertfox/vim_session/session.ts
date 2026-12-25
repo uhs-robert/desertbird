@@ -66,13 +66,16 @@ const ENGINE_CHORDS = /^<C-[rv[]>$/;
 type Insert = { box: TextBox; start: number; length: number; count: number; line: boolean; secret: boolean; fill: BlockFill | undefined; before: string | undefined; moved?: boolean; inputs: number; goal_?: number | undefined };
 // How many of the cuts an edit landed may have made no undo step of their own, which the bound of the steps a walk skips leaves out.
 const SURE_MARGIN = 9;
-// One undo group: a count of the page's undo steps (a Replace run, or any edit in a password), or the text before and after the group's edits, which `u` and `<C-r>` walk to however many steps the page took for them.
+// One undo group: a count of the page's undo steps (any edit in a password), or the text before and after the group's edits, which `u` and `<C-r>` walk to however many steps the page took for them.
 // `cap` bounds the steps of a walk: it is sized from the edits the group landed, not from the box, so a long text costs no long walk.
 // `sure` is the steps of the walk after the first that surely belong to the group, so a walk reads no text for them.
 // `idle` marks the put of a payload, where a step in the middle can leave the text as it is, so the walk goes on over such a step. One that put the same text back, such as a link over its plain word, is a count of one step.
-type StepGroup = number | { before: string; after: string; cap: number; sure?: number; idle?: boolean; walk_?: undefined };
-// The group of a macro replay walks by itself, with the answer of `walk_group`. `from` is the list it is the last of. Only a page has one, so no stored session holds it.
-export type WalkGroup = { walk_: (target: TextBox, kind: "undo" | "redo", exec: Exec, land: (target: TextBox, edit: Edit) => Landing, from: Group[]) => Group | string | undefined };
+type TextGroup = { before: string; after: string; cap: number; sure?: number; idle?: boolean; walk_?: undefined; run?: undefined };
+// A Replace run. `run` is the steps its keys took, as far as the box can tell, and the exact number once an undo has walked it. The run can pass its own first text again (Backspace), so the text alone does not say where it began: `starts` counts the keys pressed at that text. `native` says that the box counts the steps of its edits, as a contenteditable box with the browser's own history does. A textarea or an input counts none, and neither does an editor with its own history. The stored sidebar session checks `cap` on every group.
+type ReplaceRun = Omit<TextGroup, "run" | "idle"> & { run: number; starts: number; native: boolean; idle?: undefined };
+type StepGroup = number | TextGroup | ReplaceRun;
+// The group of a macro replay walks by itself, with the answer of `walk_group`. A password has no `before` and `after`. `from` is the list it is the last of. Only a page has one, so no stored session holds it.
+export type WalkGroup = { before: string | undefined; after: string | undefined; walk_: (target: TextBox, kind: "undo" | "redo", exec: Exec, land: (target: TextBox, edit: Edit) => Landing, from: Group[]) => Group | string | undefined };
 export type Group = StepGroup | WalkGroup;
 export type KeptGroups = { undo_: Group[]; redo_: Group[] };
 // The text typed in the last insert of the session, which `.` types again. It belongs to a password only while the session lasts.
@@ -266,49 +269,94 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
     return { ok: false, message: landing.message };
   }
 
+  // The undo or redo of a Replace run: true when it came to `goal`, 0 for a first step that changed no text, or undefined when the page took no step. An editor can make one step of several keys (two Enters in a contenteditable box, a whole run in ProseMirror), so the count can lead past the run, and the walk then goes back to the last place that showed the text.
+  // Without the goal it is back at the text it began with, unless the page left no way there.
+  function walk_run(target: TextBox, kind: "undo" | "redo", run: ReplaceRun, goal: string): boolean | 0 | undefined {
+    let now = target.value;
+    let steps = 0;
+    let steps_to_goal = 0;
+    let starts_left = kind === "undo" ? run.starts : 0;
+    while (steps < run.run && walk_history(target, kind, 1, exec)) {
+      const was = now;
+      now = target.value;
+      // In a contenteditable box a step in the middle of a run can change no text (a blank typed again). Anywhere else such a step is no part of the run: it is another entry, such as a bold, or an editor's key at the end of its history.
+      if (!run.native && now === was) {
+        if (!steps) return 0;
+        break;
+      }
+      steps++;
+      if (now !== goal) continue;
+      steps_to_goal = steps;
+      // No step past the run where none is needed: it could undo a bold, which the text does not show.
+      if (!run.native && !--starts_left) break;
+    }
+    if (!steps) return undefined;
+    // The way back takes these steps and no more. ProseMirror takes a redo key with nothing to redo for an undo.
+    run.run = steps_to_goal || steps;
+    walk_history(target, kind === "undo" ? "redo" : "undo", steps - steps_to_goal, exec);
+    return !!steps_to_goal && target.value === goal;
+  }
+
   // The page's undo or redo up to the group's text at the other end. An editor can merge the group's first edit into the typing before it (ProseMirror does within 500 ms), and then no step lands on that text. The walk then goes back as many steps as it took and takes one step of the page's history instead, so it never leaves older text undone past that step.
   // That step can take an older group's edit with it, so the groups no longer fit the page's history and are dropped.
   // Answers the group the walk took, 1 for a text it typed in, the text it could not get back to, 0 for a step that changed no text, or undefined when the page took no step.
   function walk_group(target: TextBox, kind: "undo" | "redo", group: Group, from: Group[]): Group | string | undefined {
     if (typeof group === "number") return walk_history(target, kind, group, exec) || undefined;
     if (group.walk_) return group.walk_(target, kind, exec, type_in, from);
-    const [goal, start] = kind === "undo" ? [group.before, group.after] : [group.after, group.before];
-    // A missing or bad count from a stored record is 0. The box takes the count back when the page's own history takes a step.
-    target.sure_steps_ = Number.isSafeInteger(group.sure) ? Math.max(0, Math.min(group.sure!, group.cap)) : 0;
-    let steps: number;
-    try {
-      steps = walk_history(target, kind, goal, exec, group.idle ? 1 : group.cap, undefined, true);
-    } finally {
-      target.sure_steps_ = 0;
+    const goal = kind === "undo" ? group.before : group.after;
+    // Not the other end of the group: the undo of a counted run can end inside it.
+    const start = target.value;
+    if (group.run) {
+      const came = walk_run(target, kind, group, goal);
+      if (came !== false) return came && group;
+      // The browser took more steps than the run counted (a count over new rows). The walk ends inside the run, and the way back is there.
+      if (group.native && target.value === start) return walk_history(target, kind, group.run, exec) ? group : undefined;
+    } else {
+      // A missing or bad count from a stored record is 0. The box takes the count back when the page's own history takes a step.
+      target.sure_steps_ = Number.isSafeInteger(group.sure) ? Math.max(0, Math.min(group.sure!, group.cap)) : 0;
+      let steps: number;
+      try {
+        steps = walk_history(target, kind, goal, exec, group.idle ? 1 : group.cap, undefined, true);
+      } finally {
+        target.sure_steps_ = 0;
+      }
+      // A first step that changed no text is no part of the put, whose last edit changes the text.
+      if (group.idle && target.value !== start) steps += walk_history(target, kind, goal, exec, group.cap, false);
+      if (target.value === goal) return steps ? group : undefined;
+      // A first step that changed no text undid an entry with no text in it, such as a bold. That is the whole `u`, and the next one walks on.
+      if (target.value === start) return steps ? 0 : undefined;
+      // An editor that takes the key at the end of its history (Quill) counts a step there, so the walk back stops at its text, not after all the steps.
+      walk_history(target, kind === "undo" ? "redo" : "undo", start, exec, steps, false);
     }
-    // A first step that changed no text is no part of the put, whose last edit changes the text.
-    if (group.idle && target.value !== start) steps += walk_history(target, kind, goal, exec, group.cap, false);
-    if (target.value === goal) return steps ? group : undefined;
-    // A first step that changed no text undid an entry with no text in it, such as a bold. That is the whole `u`, and the next one walks on.
-    if (target.value === start) return steps ? 0 : undefined;
-    // An editor that takes the key at the end of its history (Quill) counts a step there, so the walk back stops at its text, not after all the steps.
-    walk_history(target, kind === "undo" ? "redo" : "undo", start, exec, steps, false);
-    if (target.value !== start) {
-      // A page that writes the value during the walk clears its history, so the text the walk was after is typed in. The last step can move the focus or make a password of the field, and no step after it sees that.
-      if (strayed || focused_box() !== target || deps.is_secret_(target) || target.rich_ || !type_in(target, edit_between(target.value, goal)).ok) return start;
-      lose_history();
-      return 1;
-    }
+    const is_back = target.value === start;
+    // A page that writes the value during the walk clears its history, so the text the walk was after is typed in. The last step can move the focus or make a password of the field, and no step after it sees that.
+    if (!is_back && target.value !== goal && (strayed || focused_box() !== target || deps.is_secret_(target) || target.rich_ || !type_in(target, edit_between(target.value, goal)).ok)) return start;
     lose_history();
-    return walk_history(target, kind, 1, exec) || undefined;
+    return is_back ? walk_history(target, kind, 1, exec) || undefined : 1;
+  }
+
+  // The page wrote the wanted text in its own form, such as `1,234` for `1234`: every character of it in order, with nothing but blanks, punctuation and symbols between them. A blank text has no form.
+  function shows_own_form(target: TextBox, group: Group | 1, kind: "undo" | "redo"): boolean {
+    const wanted = [...((typeof group === "object" && (kind === "undo" ? group.before : group.after)) || "")];
+    let held = 0;
+    return [...target.value].every((char) => (char === wanted[held] ? ++held : /[\s\p{P}\p{S}]/u.test(char))) && held === wanted.length && wanted.some((char) => char.trim());
   }
 
   // Only the part that differs is typed, so the formats around it stay. It goes in through `type_in`, so the next `u` stops at this text and does not take it out again.
-  function put_back(target: TextBox, text: string): Landing {
+  // An image or a chip cannot be typed. Its placeholder stays in the edit for each one the page still shows there, so the box edits around it, and the ones past that number are left out.
+  function put_back(target: TextBox, text: string): void {
     const edit = edit_between(target.value, text);
-    return type_in(target, { ...edit, insert: writable(target)(edit.insert) });
+    let items_shown = target.value.slice(edit.start, edit.end).split("\ufffc").length - 1;
+    type_in(target, { ...edit, insert: edit.insert.replace(/\ufffc/g, (item) => (items_shown-- > 0 ? item : writable(target)(item))) });
+    // ProseMirror takes a redo with nothing to redo for an undo, which would take the text out again.
+    if (target.value === text) bar_redo(target);
   }
 
   function walk(target: TextBox, result: VimResult, secret: boolean): Outcome {
     const { kind, count } = result.request!;
     check_history(target, target.value);
-    const [from, to] = kind === "undo" ? [groups, redo_groups] : [redo_groups, groups];
     const text_before_key = target.value;
+    const [from, to] = kind === "undo" ? [groups, redo_groups] : [redo_groups, groups];
     let walked = false;
     let took: Group | string | undefined;
     strayed = false;
@@ -323,9 +371,14 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
         lose_history();
         // A macro's group can stop at a focus that its last step moved.
         strayed ||= focused_box() !== target;
-        // The steps of a count that went well cannot be redone now, so the text from before the key goes back, not the one the failed step began at.
-        const refused = !strayed && !deps.is_secret_(target) && !put_back(target, text_before_key).ok;
-        return { ok: false, message: strayed ? `The focus left the field during the ${kind}` : `The ${kind} went past the change and could not return${refused ? ", and the text changed" : ""}` };
+        if (strayed) return { ok: false, message: `The focus left the field during the ${kind}` };
+        let is_changed = false;
+        if (!deps.is_secret_(target) && !shows_own_form(target, wanted, kind)) {
+          // The steps of a count that went well cannot be redone now, so the text from before the key goes back, not the one the failed step began at.
+          put_back(target, text_before_key);
+          is_changed = target.value !== text_before_key;
+        }
+        return { ok: false, message: `The ${kind} went past the change and could not return${is_changed ? ", and the text changed" : ""}` };
       }
       // With no group, a step that changed no text is the key an editor takes at the end of its history (Quill): nothing was walked, and the count ends.
       if (!from.length && target.value === was) break;
@@ -382,10 +435,13 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
     redo_groups = [];
   };
 
-  // An edit of a Replace run is one undo step, and the edits of one run, up to the key that ends it, are one group.
-  function count_step(steps = 1): void {
+  // The edits of one Replace run, up to the key that ends it, are one group. `cuts` is how many steps the key surely took, 0 where the box cannot tell, and then it counts as one. A password keeps the count alone.
+  function count_run_key(before: string | undefined, after: string, cuts: number): void {
     drop_redo();
-    groups.push((run_open ? (groups.pop() as number) : 0) + steps);
+    // A password's count has none of these parts, and its next key starts another group.
+    const { before: first = before, run = 0, starts = 0, native = true } = ((run_open && groups.pop()) || {}) as Partial<ReplaceRun>;
+    const steps = run + Math.max(1, cuts);
+    groups = [...groups.slice(-19), first === undefined || before === undefined ? steps : { before: first, after, cap: steps, run: steps, starts: starts + Number(before === first), native: native && cuts > 0 }];
     run_open = true;
   }
 
@@ -439,7 +495,7 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
       if (in_run && target.value !== before) {
         check_history(target, before);
         // A rich box can take a step more than the key, where it types again a blank that the page dropped.
-        count_step(Math.max(1, target.landed_cuts_ ?? 0));
+        count_run_key(secret ? undefined : before, target.value, target.landed_cuts_ ?? 0);
         counted(target, secret);
       }
     }

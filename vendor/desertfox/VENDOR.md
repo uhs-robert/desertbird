@@ -3,7 +3,7 @@
 This folder holds a pinned copy of part of DesertFox, the keyboard-first Firefox extension. DesertFox is the source of the key matcher, the key notation, the keymap compiler, the command registry validator, the command line parser and printer, the completion tokenizer and scorer, and the search query compiler and match stepper. The copy exists so DesertBird can build from its own repository and the store reviewer can match every file against the pin.
 
 - Source: the DesertFox repository, folder `src/shared/` plus the style files named below
-- Commit: `aefb7afdbe3c85149b14a95093ec954d46489d4f`, a commit on DesertFox `main` after `v1.1.0` (use the commit, since a tag can move)
+- Commit: `485ed7e085d8d3d812e9439184c17e79c0d05d03`, a commit on DesertFox `main` after `v1.1.0` (use the commit, since a tag can move)
 - License: MPL-2.0, the same as DesertBird (see `LICENSE` at the repository root). The copied files keep their text unchanged apart from the edits listed below.
 
 The folder mirrors `src/shared/` (the theme files are `themes.ts`, `theme_names.ts` and `theme/{roles,tokens,contrast,derive,theme_file,load,older_tables}.ts`, all copies at the same pin), except `dom.ts` and `blocks.ts` (the DOM toolkit of the help site, from `src/help/`), `history_cursor.ts`, which comes from `src/cmdline/`, and `find_match.ts`, which comes from `src/content/caret/`. The three style modules keep their sheets as pure text and have distinct names here, since two upstream files are called `style.ts`: `whichkey_style.ts` and `whichkey_layout.ts` come from `src/shared/whichkey/` (`style.ts`, `layout.ts`), and `cmdline_style.ts` comes from `src/cmdline/style.ts`. Those sheets hold structure only. The look comes from three CSS files of each ui style, `ui_styles/<name>/cmdline.css`, `ui_styles/<name>/panels.css` and `ui_styles/<name>/pages.css`, copied from `src/ui_styles/<name>/`, for `reticle`, `neovim`, `terminal` and `modern`. The Reticle folder also holds `fonts/` (Share Tech Mono and Jura with their OFL texts) and the Modern folder holds `fonts/` (Geist with its OFL text), copied as bytes. The `ui_style` setting picks the look, and DesertBird's overlay pages link it after the structure sheets. The `terminal` style has no fonts. Each ui style folder also carries a `pages.css`, and `page_base.css` (the shared base they build on) is copied from `src/shared/`. They are vendored for the Settings and help pages. The build ships each `pages.css` beside the `cmdline.css` and `panels.css` of its look, and `page_base.css` into `help/`, which also link DesertBird's own `src/shared/page_layout.css` (the layout DesertFox keeps in an inline style of `help/home.html`). The pages link the look sheet as `../overlay/ui_style/<name>/pages.css`. `modern` loads Geist from `cmdline.css` only, so DesertBird lists no panel fonts for it. `ui_style_borders.ts` (the corner shape of each look and the rule behind `which_key_border: style`) is copied, and its stand-in `ui_style_names.ts` re-exports the type from `src/shared/ui_style_names.ts`. The `cmdline.html` body sets `data-placement="bottom"`, which the Modern sheet reads to put the list rule on the side that faces the line. `newtab/` holds the pure widgets of the DesertFox New Tab page, copied from `src/newtab/`: `clock.ts` (the analog clock), `digital_clock.ts` (the seven-segment clock) and `tile.ts` (one card per list row), with `fonts/` (the DSEG7 Classic font and its OFL text, copied as bytes). DesertBird's start page (`src/start/`) draws with them. The weather, IP info and list reader files stay out. `page/lock_on.ts` (from `src/shared/page/`) marks the boxes that each look's `pages.css` animates in its intro, replays it on a look switch and carries it through the redraws a switch causes. The start page calls it, and it has no imports. A file marked `copy` below is byte-identical to the pin. A file marked `edited` differs only by the edits under Local edits. A file marked `stub` is not a DesertFox file: it carries a `STUB` header and stands in for a DesertFox file that is not copied.
@@ -20,7 +20,7 @@ The vim code is also copied: `text_motion.ts`, `text_object.ts`, `vim_edit/`, `v
 
 ## Local edits
 
-All edits live in `local_edits.patch`. They widen the Firefox-only values of `command.ts` and `registry/define.ts` for the chrome, message and compose sides of Thunderbird, cut `find_match.ts` to its pure part, put the text back after a lost undo in `vim_session/session.ts` and point one import of `newtab/tile.ts` at DesertBird.
+All edits live in `local_edits.patch`. They widen the Firefox-only values of `command.ts` and `registry/define.ts` for the chrome, message and compose sides of Thunderbird, cut `find_match.ts` to its pure part and point one import of `newtab/tile.ts` at DesertBird.
 
 ### `command.ts`
 
@@ -44,10 +44,6 @@ All edits live in `local_edits.patch`. They widen the Firefox-only values of `co
 ### `dom.ts`
 
 - The three imports that reach into `src/shared/` (`../shared/copy/copy_text.ts`, `../shared/key_caps.ts`, `../shared/page/help_route.ts`) point at the flat folder (`./copy/copy_text.ts`, `./key_caps.ts`, `./page/help_route.ts`). `copy/copy_text.ts` and `page/help_route.ts` are stand-ins: the first keeps only `copy_text`, the second re-exports `PAGES` and `PageId` from `src/help/help_route.ts`, since DesertBird has four pages.
-
-### `vim_session/session.ts`
-
-- An undo or redo that misses its text and finds no way back types the text from before the key in again, through `type_in`, so the next `u` says there is nothing to undo and the text stays. This covers a rich box (the message body), which takes no wanted text, and a plain box (the subject and address fields) that refuses the wanted text. When the box refuses the put-back as well, the message says that the text changed. DesertFox types only the wanted text, and only into a plain box, and otherwise leaves the box as the walk left it. The plain text editor of a compose window can drop its redo steps during the walk, and another add-on can rewrite a field, and what the user typed was lost with them.
 
 ### `ui_styles/terminal/panels.css`
 
@@ -184,14 +180,14 @@ DesertBird never imports `COMPILED_KEYMAP_STORAGE_KEY`. It stores its compiled k
 | `vim_edit/word_object.ts` | copy | `62b8c9e0d0ad12c7d7935e0dac3dcc25e66b03e90c47bfecedcc7e9411bbef79` | `62b8c9e0d0ad12c7d7935e0dac3dcc25e66b03e90c47bfecedcc7e9411bbef79` |
 | `vim_rich/box.ts` | copy | `19bc1da48beaa0145237169395000e74c383bc8acefbd4fff49817ed6facb177` | `19bc1da48beaa0145237169395000e74c383bc8acefbd4fff49817ed6facb177` |
 | `vim_rich/text.ts` | copy | `22c7cff77aff3c10561916d697e79810ef29e5b555215faccce7cb454d9a4c85` | `22c7cff77aff3c10561916d697e79810ef29e5b555215faccce7cb454d9a4c85` |
-| `vim_session/direct_adapter.ts` | copy | `0bea8c3e71447776947992847d6081766de39b69af42381dcb6946444c59a6a2` | `0bea8c3e71447776947992847d6081766de39b69af42381dcb6946444c59a6a2` |
+| `vim_session/direct_adapter.ts` | copy | `033c7718c976d99d8e69207fe7bf2ec6ae89eaffd14947b38f28824f3573b055` | `033c7718c976d99d8e69207fe7bf2ec6ae89eaffd14947b38f28824f3573b055` |
 | `vim_session/own_edit.ts` | copy | `6788ce641cb90637eec9d991b200b6ff177f27d036625eb4dbf950a289204cc2` | `6788ce641cb90637eec9d991b200b6ff177f27d036625eb4dbf950a289204cc2` |
 | `vim_session/payload.ts` | copy | `e0dc20b4b0f787cb4cae73b7f4ed872bc120bcf67a517d4da7325ad075adaf03` | `e0dc20b4b0f787cb4cae73b7f4ed872bc120bcf67a517d4da7325ad075adaf03` |
-| `vim_session/session.ts` | edited | `2d0777008d63e16278e48cb3328bf577d5a9cef225fcb7523536f1435441f4bc` | `6d88da11557ee2d0194ec7a0681cea5047651d801be5ff2e1a3abc73aeb8bd04` |
+| `vim_session/session.ts` | copy | `ade3da87f9f302e87873fd6aaf116862a36c95766ec589f20f05ec460b3720d8` | `ade3da87f9f302e87873fd6aaf116862a36c95766ec589f20f05ec460b3720d8` |
 | `vim_session/vim_insert_record.ts` | copy | `752afc6f4eed27f69b5a19b256084a214ae9e37a9e9019a8d8a35c705030c1e8` | `752afc6f4eed27f69b5a19b256084a214ae9e37a9e9019a8d8a35c705030c1e8` |
 | `vim_session/vim_insert_replay.ts` | copy | `0cdd9d346dd8e3b380ebed53c9f5040b0c0f3a4399390564b9a0dea051d569c3` | `0cdd9d346dd8e3b380ebed53c9f5040b0c0f3a4399390564b9a0dea051d569c3` |
 | `vim_session/vim_macro.ts` | copy | `7d7b294f7db31acddc522267a1d123b4271e63fcf6628942de485ef0b4c86049` | `7d7b294f7db31acddc522267a1d123b4271e63fcf6628942de485ef0b4c86049` |
-| `vim_session/vim_replay_undo.ts` | copy | `88c3980612471a7a2c7d6eaf67b6789a50387d6005006c80049272c14f14884f` | `88c3980612471a7a2c7d6eaf67b6789a50387d6005006c80049272c14f14884f` |
+| `vim_session/vim_replay_undo.ts` | copy | `f9780cf190d07e7cf4ebccb7731b43e64e8b02f1b0d71558f60896fb4c8d2910` | `f9780cf190d07e7cf4ebccb7731b43e64e8b02f1b0d71558f60896fb4c8d2910` |
 | `whichkey_layout.ts` | copy | `e5e187e5fdacedda2cd1f281af2b88e2dbd44d249fb3aa9c6bbf07afd7b8b3fe` | `e5e187e5fdacedda2cd1f281af2b88e2dbd44d249fb3aa9c6bbf07afd7b8b3fe` |
 | `whichkey_style.ts` | copy | `135cc042c836d05d2e10b76595ff5a2ffeedfa58671d8d62f1e78a085dfcc05b` | `135cc042c836d05d2e10b76595ff5a2ffeedfa58671d8d62f1e78a085dfcc05b` |
 <!-- hash table end -->

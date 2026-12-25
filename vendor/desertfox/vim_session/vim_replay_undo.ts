@@ -39,6 +39,8 @@ export function create_replay_undo<Field extends object>(deps: ReplayUndoDeps<Fi
   // `steps` leads from `after` to `before`, below 0 where the way is a redo, as after a macro that only pressed `u`.
   function group_of(field: Field, before: string | undefined, after: string | undefined, steps: number): WalkGroup {
     const group: WalkGroup = {
+      before,
+      after,
       walk_: (target, kind, exec, land, from) => {
         const [goal, start] = kind === "undo" ? [before, after] : [after, before];
         const is_off = () => target.value !== goal;
