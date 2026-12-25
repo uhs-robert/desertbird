@@ -68,6 +68,8 @@ export function create_body_box(win: RichWindow, host: HTMLElement, element_: El
         shell_,
         range_: range,
         element_,
+        // The shared session's own caret scroll stays off: follow_caret already scrolls this box, also for the selections that do not go through the session.
+        reveal_: () => {},
         setSelectionRange: (start: number, end: number, direction?: string) => {
             focus_editor();
             rich.setSelectionRange(start, end, direction);

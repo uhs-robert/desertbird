@@ -1,6 +1,7 @@
 // The data the editing engine passes around. Positions are UTF-16 indexes into the field's text, as in text_motion.ts.
 
 import type { CharFind } from "../text_motion.ts";
+import type { BoxOf } from "./screen_rows.ts";
 import type { BlockOps } from "./visual.ts";
 
 // A register holds text, and whether it was taken by whole lines. Linewise text has no trailing line break. `block` marks a block (Ctrl-V) yank or delete: the text holds its rows, and the number is the block's width, which a put pads every row to.
@@ -51,7 +52,8 @@ export type VimState = {
   // The column that `j` and `k` aim for, valid only while the caret is still where they left it.
   // `exact` marks a block that `.` selected again: its column holds past the end of a short row.
   // `anchor` is the same for the other end of a block, which `O` leaves on a short row.
-  want?: { col: number; caret: number; exact?: true; anchor?: { col: number; caret: number } } | undefined;
+  // `col` counts from the start of a line. In a box that wraps, `x` (in the units of the host's boxes) and `row_col` (in characters) are the same goal within a screen row. `to_end` keeps the `$` of a move by rows on a row that is not its line's last.
+  want?: { col: number; caret: number; x?: number; row_col?: number | undefined; to_end?: boolean; exact?: true; anchor?: { col: number; caret: number } } | undefined;
   replace?: Replace | undefined;
   // A change command was refused, so the letters the user types next are text with no place to go. The session drops them until Escape.
   blocked?: boolean | undefined;
@@ -63,7 +65,9 @@ export type Indent = { width: number; expand: boolean };
 // What the adapter read from the field. `anchor` matters only in visual mode. A secret field (a password) never reads or writes a register.
 // `writable_` gives the part of a text that the field can take as typed text. Set it where a character of the field's text stands for something else (an image), and every put and every restored character goes through it. A text for a block keeps its columns.
 // `puts_payload_` makes a put over the same text a change for `.`, since a payload can change more than the text, such as a word that becomes a link.
-export type VimView = { text: string; caret: number; anchor: number; secret?: boolean | undefined; block?: BlockOps | undefined; indent?: Indent | undefined; writable_?: ((text: string, in_block?: boolean) => string) | undefined; puts_payload_?: boolean | undefined };
+export type VimView = { text: string; caret: number; anchor: number; secret?: boolean | undefined; block?: BlockOps | undefined; indent?: Indent | undefined; writable_?: ((text: string, in_block?: boolean) => string) | undefined; puts_payload_?: boolean | undefined;
+  // `row_boxes_` measures a box that wraps its lines, for the motions over screen rows. `wrapped_rows_` makes `j` and `k` two of them.
+  row_boxes_?: (() => BoxOf | undefined) | undefined; wrapped_rows_?: boolean | undefined };
 
 export type VimResult = {
   state: VimState;

@@ -18,6 +18,8 @@ export type TextBox = {
   writable_?: (text: string, in_block?: boolean) => string;
   // Set on a box whose text has formats, which text typed over them would lose. An undo with no way back types no text into it.
   rich_?: boolean;
+  // Scrolls the caret at an index into view, on a box where the browser does not.
+  reveal_?: (index: number) => void;
   // The reason for an edit the box did not take, for the toast. Set by the box's own edit command.
   refusal_?: string;
   // How many undo steps the edits of a refused command take at the least, so the walk back need not read the text before each of them. Set with `refusal_`, and 0 where that is not certain. The box sets it to 0 too when an undo step was not the browser's own.

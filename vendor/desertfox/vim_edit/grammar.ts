@@ -66,12 +66,12 @@ function move_caret(state: VimState, found: Reach, where: Where, remembered?: Ch
   // A block keeps the column its other end rests on past a short row, while that end stays where it is.
   const anchor = state.want?.anchor?.caret === where.anchor ? state.want.anchor : undefined;
   const col = found.want_col ?? (anchor ? caret - row_start(where.text, caret) : undefined);
-  const want = col === undefined ? undefined : { col, caret, ...(anchor && { anchor }) };
+  const want = col === undefined ? undefined : { col, caret, ...(found.x !== undefined && { x: found.x, row_col: found.row_col }), ...(found.to_end && { to_end: true }), ...(anchor && { anchor }) };
   return { caret, anchor: state.mode === "normal" ? caret : where.anchor, want, last_find: remembered };
 }
 
 function motion_step(state: VimState, parse: Parse, spec: MotionSpec, where: Where, remembered?: CharFind): Step {
-  const found = reach(spec, { text: where.text, caret: where.caret, count: total_count(parse), operator: parse.operator, want: state.want, last_search: state.last_search });
+  const found = reach(spec, { text: where.text, caret: where.caret, count: total_count(parse), operator: parse.operator, want: state.want, last_search: state.last_search, row_boxes_: where.row_boxes_ });
   if (!found) return refuse(state, parse, where);
   if (found.refused) return finish(parse, { caret: clamp_caret(where.text, found.target), anchor: where.anchor, refused: true });
   // A password box keeps no search, as it keeps no register.
@@ -182,7 +182,7 @@ function wait_step(state: VimState, parse: Parse, key: string, where: Where): St
   const next: Parse = { ...parse, wait: undefined };
   if (waiting === "register") return is_register_name(key) ? { pending: { ...next, register: key } } : cancel(next, where);
   const keyed: Parse = { ...next, keys: [...next.keys, key] };
-  if (waiting === "g") return ["g", "e", "E"].includes(key) ? motion_step(state, keyed, { key: `g${key}` }, where) : cancel(keyed, where);
+  if (waiting === "g") return ["g", "e", "E", "j", "k", "0", "^", "$"].includes(key) ? motion_step(state, keyed, { key: `g${key}` }, where) : cancel(keyed, where);
   if (waiting === "inner" || waiting === "around") return object_step(state, keyed, key, waiting, where);
   const char = typed_char(key);
   if (char === undefined) return cancel(keyed, where);
@@ -264,6 +264,10 @@ function normal_step(state: VimState, parse: Parse, key: string, where: Where): 
   }
 }
 
+// `j` and `k` go by screen rows where the host asks for it. A typed count and an operator mean lines of the text, and so do the selections of `V` and Ctrl-V, which are made of them.
+const goes_by_rows = (state: VimState, parse: Parse, key: string, where: Where): boolean =>
+  !!where.wrapped_rows_ && (key === "j" || key === "k") && !parse.operator && total_count(parse) === undefined && (state.mode === "normal" || state.mode === "visual");
+
 function dispatch(state: VimState, key: string, where: Where): Step {
   const parse = state.parse;
   const visual = state.mode !== "normal";
@@ -292,7 +296,7 @@ function dispatch(state: VimState, key: string, where: Where): Step {
     const left = (total_count(keyed) ?? 1) - 1;
     return left === 0 ? finish(keyed, { caret: where.caret, anchor: where.anchor }) : motion_step(state, { ...keyed, count: left }, { key }, where);
   }
-  if (MOTION_KEYS.has(key)) return motion_step(state, keyed, { key }, where);
+  if (MOTION_KEYS.has(key)) return motion_step(state, keyed, { key: goes_by_rows(state, keyed, key, where) ? `g${key}` : key }, where);
   if (parse.operator || visual) return cancel(EMPTY_PARSE, where);
   return normal_step(state, parse, key, where);
 }

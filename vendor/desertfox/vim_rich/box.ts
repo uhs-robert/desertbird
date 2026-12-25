@@ -17,6 +17,8 @@ export type RichBox = {
   readonly host_: HTMLElement;
   // The DOM point of a flat index, for drawing a part of the text. Undefined when it has none.
   edge_at_: (index: number) => DomPoint | undefined;
+  // Scrolls the caret at a flat index into view (see `TextBox`).
+  reveal_?: (index: number) => void;
   // `writable_text`, which keeps the placeholder of an image or a chip out of every text the session writes (see `TextBox`).
   writable_: (text: string, in_block?: boolean) => string;
   readonly rich_: true;
@@ -84,6 +86,7 @@ export function create_rich_box(win: RichWindow, host: HTMLElement): RichBox {
     },
     host_: host,
     edge_at_: (index) => current().edge_at_(index),
+    reveal_: (index) => reveal(win, host, current(), index),
     writable_: writable_text,
     rich_: true,
     setSelectionRange: (start, end, direction) => {
@@ -98,17 +101,65 @@ export function create_rich_box(win: RichWindow, host: HTMLElement): RichBox {
   };
 }
 
+// How far to scroll so that [start, end) shows between `low` and `high`: nothing when it does already, and never past its start.
+const overshoot = (start: number, end: number, low: number, high: number): number => (start < low ? start - low : end > high ? Math.min(end - high, start - low) : 0);
+
+// An empty line gives its range no rectangle, and its `<br>` has one. A box of only blanks or a comment has no element there, so the box itself stands in.
+function element_at({ node, offset }: DomPoint): Element {
+  const child = node.childNodes[offset];
+  return (child?.nodeType === 1 ? child : node.nodeType === 1 ? node : node.parentElement) as Element;
+}
+
+// Firefox does not scroll to a selection that a script set, as it does in a textarea. So the boxes that scroll around the caret, and then the page, move here as far as the caret needs.
+function reveal(win: RichWindow, host: HTMLElement, { text, edge_at_ }: RichText, index: number): void {
+  const from = edge_at_(index);
+  if (!from) return;
+  const to = text[index] === "\n" ? undefined : edge_at_(index + 1);
+  const range = win.document.createRange();
+  range.setStart(from.node, from.offset);
+  if (to) range.setEnd(to.node, to.offset);
+  const pieces = Array.from(range.getClientRects());
+  const rect = pieces.find((piece) => piece.width > 0) ?? pieces[0] ?? element_at(from).getBoundingClientRect();
+  let { left, right, top, bottom } = rect;
+  const root = win.document.documentElement;
+  // What scrolls the page. In a quirks-mode page it can be the body, whose rectangle is the whole page and whose `scrollBy` moves the window.
+  const page = win.document.scrollingElement ?? root;
+  // Past an absolutely positioned element, a scroller with no position of its own does not move it.
+  let out_of_flow = false;
+  for (let box: Element | undefined = host; box && box !== root && box !== page; box = box.parentElement ?? (box.getRootNode() as Partial<ShadowRoot>).host) {
+    const { overflowX, overflowY, position } = win.getComputedStyle(box);
+    if (out_of_flow && position === "static") continue;
+    const edge = box.getBoundingClientRect();
+    const [x, y] = [edge.left + box.clientLeft, edge.top + box.clientTop];
+    const move_x = /auto|scroll/.test(overflowX) ? overshoot(left, right, x, x + box.clientWidth) : 0;
+    const move_y = /auto|scroll/.test(overflowY) ? overshoot(top, bottom, y, y + box.clientHeight) : 0;
+    if (move_x || move_y) {
+      const { scrollLeft, scrollTop } = box;
+      // Not smooth, or the boxes further out would measure a caret that still moves.
+      box.scrollBy({ left: move_x, top: move_y, behavior: "instant" });
+      const [moved_x, moved_y] = [box.scrollLeft - scrollLeft, box.scrollTop - scrollTop];
+      [left, right, top, bottom] = [left - moved_x, right - moved_x, top - moved_y, bottom - moved_y];
+    }
+    // Nothing further out moves a fixed element, the page included.
+    if (position === "fixed") return;
+    out_of_flow = position === "absolute";
+  }
+  const [page_x, page_y] = [overshoot(left, right, 0, page.clientWidth), overshoot(top, bottom, 0, page.clientHeight)];
+  if (page_x || page_y) win.scrollBy({ left: page_x, top: page_y, behavior: "instant" });
+}
+
 // The roots of editors that keep their own history and bind it to a key. A short list, not every editor: an editor that takes its history from the browser's own undo (Slate) is left off, and so is one with no marker here. The browser's undo would run their DOM back, and they record that as one more edit.
 const has_own_history = (host: HTMLElement): boolean => !!host.closest(".ProseMirror,[data-lexical-editor],.ql-editor,.DraftEditor-root");
 
 // The page's own undo or redo keeps a framework's history right, because the framework hears its key. So the key goes first. The browser's undo runs only on a bare host: an editor with its own history answers a key with nothing to undo by not taking it, and the browser's undo would then rewrite its DOM. An answer is true when the page took a step, also one that changed no text, such as a bold.
 // On a Mac the redo key is Cmd+Shift+Z, which Quill binds too.
+// Quill 1 reads a key by `keyCode` alone.
 // Quill binds redo to Ctrl+Shift+Z and adds Ctrl+Y only on Windows, so a Ctrl+Y that changed nothing is followed by Ctrl+Shift+Z, also when a handler took it.
 function walk_history(win: RichWindow, host: HTMLElement, box: RichBox, command: "undo" | "redo"): boolean {
   const metaKey = /Mac/.test(win.navigator.platform);
   // Mod-z, Shift-Mod-z or Mod-y, the shortcuts a framework binds, as ProseMirror does. True when a handler took it.
   const press = (key: "z" | "y", shiftKey: boolean): boolean => {
-    const event = new win.KeyboardEvent("keydown", { key, code: `Key${key.toUpperCase()}`, shiftKey, metaKey, ctrlKey: !metaKey, bubbles: true, cancelable: true, composed: true });
+    const event = new win.KeyboardEvent("keydown", { key, code: `Key${key.toUpperCase()}`, keyCode: key === "z" ? 90 : 89, shiftKey, metaKey, ctrlKey: !metaKey, bubbles: true, cancelable: true, composed: true });
     host.dispatchEvent(event);
     return event.defaultPrevented;
   };
