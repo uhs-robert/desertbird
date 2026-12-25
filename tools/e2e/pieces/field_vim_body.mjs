@@ -1,4 +1,4 @@
-// Vim editing in the message body of a reply, in plain text and in HTML compose. `field_vim_body_txt` leaves `vim_on_escape` off and enters vim with Alt+N. `field_vim_body_html` turns it on and enters with Escape. Both reply to a message, so the body holds the quote, the caret and the signature. The text is read back through `getComposeDetails` (`body` is the plain text, `html` the markup of an HTML compose). `field_vim_body_txt/last_row` and `field_vim_body_html/last_row` change the last line of a body with VU and Vr-, then u and Ctrl+R, and the html one presses Ctrl+R after a refused edit. `field_vim_long_txt` and `field_vim_long_html` reply to a message of 5,000 lines and check that vim edits it and answers in time. `field_vim_rich_html` yanks, deletes and puts lines with links, images, formatting and list items, and its section `remote` does so in quotes with an image that the window blocks.
+// Vim editing in the message body of a reply, in plain text and in HTML compose. `field_vim_body_txt` leaves `vim_on_escape` off and enters vim with Alt+N. `field_vim_body_html` turns it on and enters with Escape. Both reply to a message, so the body holds the quote, the caret and the signature. The text is read back through `getComposeDetails` (`body` is the plain text, `html` the markup of an HTML compose). `field_vim_body_txt/wrapped_rows` moves by screen row in a long line and turns `vim_wrapped_rows` off and on. `field_vim_body_txt/last_row` and `field_vim_body_html/last_row` change the last line of a body with VU and Vr-, then u and Ctrl+R, and the html one presses Ctrl+R after a refused edit. `field_vim_long_txt` and `field_vim_long_html` reply to a message of 5,000 lines and check that vim edits it and answers in time. `field_vim_rich_html` yanks, deletes and puts lines with links, images, formatting and list items, and its section `remote` does so in quotes with an image that the window blocks.
 
 import http from "node:http";
 import { LONG_PIECE_DEADLINE_S } from "../registry.mjs";
@@ -50,6 +50,77 @@ function helpers(instance, ctx) {
   };
   const label_pixels = (name) => wait_pixels(instance, `the label to hold (${name})`, `${app}_${kind}_${name}`, LABEL_REGION, () => true, { timeout_ms: 2000 });
   return { tab_now, body_now, html_now, body_becomes, press_all, label_pixels };
+}
+
+// A plain text compose wraps at 72 columns, so 25 words of 8 characters make rows that start 72 characters apart.
+const LONG_LINE = "abcdefg ".repeat(25).trim();
+const ROW_CHARS = 72;
+
+async function run_field_vim_wrapped_rows(instance, ctx) {
+  const { app, kind, check, open_command_line, report, close_compose } = ctx;
+  await open_reply(instance, ctx);
+  const { body_now, press_all } = helpers(instance, ctx);
+  const caret = async () => (await instance.ask("compose_probe", 20000, { verb: "read", args: [] })).answer.body.caret;
+  const caret_after = async (...keys) => {
+    await press_all(keys);
+    return await caret();
+  };
+  await instance.press(ESCAPE);
+  await sleep(500);
+  await instance.press(ALT_N);
+  await sleep(500);
+  await press_all(["g", "g", "O"]);
+  await instance.press([LONG_LINE]);
+  await instance.press(ESCAPE);
+  await sleep(500);
+
+  const top = await caret_after("g", "g");
+  const rows = [await caret_after("j"), await caret_after("j"), await caret_after("k")];
+  check(app, kind, "j and k move one wrapped row inside a long line", top === 0 && rows.join() === [ROW_CHARS, 2 * ROW_CHARS, ROW_CHARS].join(), `caret ${top}, then ${rows.join(", ")}`);
+  report.shots.push({ app, kind, path: await instance.shot(`${app}_${kind}_wrapped_row`), name: "wrapped_row", line: "a reply with a long line wrapped to three rows, the vim cursor at the start of the second row" });
+  await press_all(["k"]);
+  await instance.press(["-k", "Down"]);
+  await sleep(300);
+  const down = await caret();
+  await instance.press(["-k", "Up"]);
+  await sleep(300);
+  const up = await caret();
+  check(app, kind, "the Down and Up arrows move by wrapped row too", down === ROW_CHARS && up === 0, `caret ${down}, then ${up}`);
+  const by_g = [await caret_after("g", "j"), await caret_after("g", "$"), await caret_after("g", "0"), await caret_after("g", "k")];
+  check(app, kind, "gj, g$, g0 and gk work on the wrapped row", by_g[0] === ROW_CHARS && by_g[1] === 2 * ROW_CHARS - 1 && by_g[2] === ROW_CHARS && by_g[3] === 0, `caret ${by_g.join(", ")}`);
+  const counted = await caret_after("g", "g", "1", "j");
+  check(app, kind, "a typed count goes by lines of the text", counted === LONG_LINE.length, `caret ${counted}`);
+  const before_dj = await body_now();
+  await press_all(["g", "g", "d", "j"]);
+  const after_dj = await body_now();
+  check(app, kind, "dj deletes two lines of the text, the whole long line included", !after_dj.includes("abcdefg"), JSON.stringify(after_dj.slice(0, 120)));
+  await press_all(["u"]);
+  check(app, kind, "u brings both lines back", (await body_now()) === before_dj);
+
+  // The setting changes on the command line of the main window, while the compose window stays open in vim mode.
+  const { windows } = await instance.ask("state");
+  const window_of = (type) => windows.find((window) => window.type === type).id;
+  const run_in_main_window = async (line) => {
+    await instance.ask("focus_window", 20000, { windowId: window_of("normal") });
+    await sleep(800);
+    await open_command_line(instance, [":"], { attempts: 2, timeout_ms: 4000 });
+    await instance.press([line]);
+    await sleep(500);
+    await instance.press(["-k", "Return"]);
+    await sleep(1500);
+    await instance.ask("focus_window", 20000, { windowId: window_of("messageCompose") });
+    await sleep(800);
+  };
+  await run_in_main_window("toggle vim_wrapped_rows");
+  const off = await caret_after("g", "g", "j");
+  check(app, kind, ":toggle vim_wrapped_rows reaches the open window: j goes by lines", off === LONG_LINE.length, `caret ${off}`);
+  const off_gj = await caret_after("g", "g", "g", "j");
+  check(app, kind, "with the setting off gj still moves by wrapped row", off_gj === ROW_CHARS, `caret ${off_gj}`);
+  await run_in_main_window("set vim_wrapped_rows true");
+  const on = await caret_after("g", "g", "j");
+  check(app, kind, ":set vim_wrapped_rows true reaches the open window: j goes by row again", on === ROW_CHARS, `caret ${on}`);
+  await close_compose(instance);
+  check(app, kind, "the app survived", instance.exited() === null);
 }
 
 async function run_field_vim_body(instance, ctx, { escape_enters }) {
@@ -651,6 +722,7 @@ async function run_field_vim_rich_remote(instance, ctx) {
 export const pieces = [
   { kind: "field_vim_body_txt", section: "last_row", deadline_s: LONG_PIECE_DEADLINE_S, run: (instance, ctx) => run_field_vim_last_row(instance, ctx, { escape_enters: false }) },
   { kind: "field_vim_body_html", section: "last_row", seeds: { desertbird_settings: { vim_on_escape: true } }, deadline_s: LONG_PIECE_DEADLINE_S, run: (instance, ctx) => run_field_vim_last_row(instance, ctx, { escape_enters: true }) },
+  { kind: "field_vim_body_txt", section: "wrapped_rows", deadline_s: LONG_PIECE_DEADLINE_S, run: run_field_vim_wrapped_rows },
   { kind: "field_vim_body_txt", section: "main", deadline_s: LONG_PIECE_DEADLINE_S, run: (instance, ctx) => run_field_vim_body(instance, ctx, { escape_enters: false }) },
   { kind: "field_vim_body_html", section: "main", seeds: { desertbird_settings: { vim_on_escape: true } }, deadline_s: LONG_PIECE_DEADLINE_S, run: (instance, ctx) => run_field_vim_body(instance, ctx, { escape_enters: true }) },
   { kind: "field_vim_long_txt", section: "main", deadline_s: LONG_PIECE_DEADLINE_S, run: (instance, ctx) => run_field_vim_long(instance, ctx) },
