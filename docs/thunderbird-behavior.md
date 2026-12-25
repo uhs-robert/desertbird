@@ -1091,6 +1091,8 @@ Measured on Betterbird 153.9 and Thunderbird 153.7 (Wayland) with vim mode in Su
 - With an empty clipboard the check takes 54 to 57 ms at every edit. With text on it the app keeps the answer, and the check takes under 1 ms, about 1 ms after a change. Under X11 with a clipboard owner that does not answer it took 2 s.
 - With an empty clipboard and no queue, `Rabcdef` lost keys in 5 of 5 runs with gaps up to about 44 ms and in none from 54 ms on.
 - The body sends the same events, but its check of `cmd_paste` never asks the clipboard, so no key arrives inside its edits.
+- A focus call on Subject, To, Cc or Bcc makes the same check once the new field has the focus, so a key that arrives in it is already sent to that field. While a jump leaves one field for another, the focus is nowhere for a moment, and the check made then never asks the clipboard (clipboard log, Betterbird).
+- In a focus call the check took 0.3 ms at most right after `wl-copy --clear`, so an empty clipboard does not make a jump wait. On a busy core the whole call took up to 47 ms, and letters typed behind the jump arrived in it.
 - A listener for `commandupdate` on the window in the capture phase sees these events first and can stop them.
 
 ### Key text put into the body and yanked back
