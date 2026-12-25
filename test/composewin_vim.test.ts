@@ -186,6 +186,31 @@ test("g c still jumps to the Cc field in vim mode, enters insert mode and ends v
     }
 });
 
+test("the g motions over rows reach vim, not the compose keys, in a field and in the body", async () => {
+    const a = window_with(1, "one two three");
+    const b = body_window(2, "<div>first</div><div>second</div>");
+    const { done, emitted } = await setup([a, b]);
+    try {
+        a.press("n", alt_n);
+        for (const [motion, at] of [["$", 12], ["0", 0], ["^", 0]] as const) {
+            a.fields.subject.setSelectionRange(8, 8);
+            type(a, `g${motion}`);
+            assert.equal(a.fields.subject.selectionStart, at, `g${motion}`);
+        }
+        b.body!.select(b.body!.document.body.firstChild!.firstChild!, 0);
+        b.press("n", alt_n);
+        type(b, "gjx");
+        await settle();
+        assert.equal(body_text(b), "firstecond");
+        type(b, "gkx");
+        await settle();
+        assert.equal(body_text(b), "irstecond");
+        assert.deepEqual([emitted, a.label(), b.label()], [[], "-- VIM [N] --", "-- VIM [N] --"]);
+    } finally {
+        done();
+    }
+});
+
 test("keys typed at once after the key that starts vim all arrive, in order, though the module has only just loaded", async () => {
     const a = window_with(1, "one two three four");
     const { done } = await setup([a]);

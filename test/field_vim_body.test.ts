@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { create_field_vim } from "../src/chrome/field_vim.ts";
 import type { FieldVim, VimKeyEvent, VimLabel } from "../src/chrome/field_vim.ts";
 import { compose_window } from "./support/compose_window.ts";
+import { wrap_rows } from "./support/fake_body.ts";
 
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 const event = (key: string): VimKeyEvent => ({ key, code: "", ctrlKey: false, altKey: false, shiftKey: false, metaKey: false });
@@ -680,4 +681,62 @@ test("a count in the body whose last undo finds no way back brings the text from
     await settle();
     assert.equal(text(), "lo");
     assert.match(compose.window.document.status.textContent, /Nothing to undo/);
+});
+
+// Two blocks that wrap at ten columns: rows "abcdefghij", "klmnopqrst", "uvwxy", then "0123456789", "ABCDE".
+function start_wrapped(caret = 0) {
+    const started = start_in_body("<div>abcdefghijklmnopqrstuvwxy</div><div>0123456789ABCDE</div>", caret);
+    wrap_rows(started.body, 10);
+    // The character the vim caret stands on.
+    const at = () => {
+        const { focusNode, focusOffset } = started.body.window.getSelection()!;
+        return (focusNode as Text).data[focusOffset];
+    };
+    const walk = (...keys: string[]) =>
+        keys.map((key) => {
+            for (const part of key.startsWith("<") ? [key.slice(1, -1)] : [...key]) started.press(part);
+            return at();
+        });
+    return { ...started, at, walk };
+}
+
+test("j, k and the arrows move by wrapped row and keep the column across rows and blocks", () => {
+    const { walk } = start_wrapped(3);
+    assert.deepEqual(walk("j", "j", "j", "<ArrowDown>"), ["n", "x", "3", "D"]);
+    assert.deepEqual(walk("k", "<ArrowUp>"), ["3", "x"]);
+});
+
+test("gj, gk, g0, g^ and g$ work on the wrapped row", () => {
+    const { walk } = start_wrapped(13);
+    assert.deepEqual(walk("g0", "g$", "gj", "gk", "g^"), ["k", "t", "y", "t", "k"]);
+});
+
+test("a typed count and an operator stay on the lines of the text", async () => {
+    const { walk, type, text } = start_wrapped(3);
+    assert.deepEqual(walk("1j"), ["3"]);
+    type("kdj");
+    await settle();
+    assert.equal(text(), "");
+});
+
+test("a visual selection started with v grows by wrapped row, with j and with the arrow", async () => {
+    for (const down of ["j", "ArrowDown"]) {
+        const { press, text } = start_wrapped(3);
+        press("v");
+        press(down);
+        press("d");
+        await settle();
+        assert.equal(text(), "abcopqrstuvwxy\n0123456789ABCDE", down);
+    }
+});
+
+test("the column of a row does not move with a sideways scroll of the view", () => {
+    const { body, walk } = start_wrapped(3);
+    let shifted = 0;
+    wrap_rows(body, 10, () => shifted);
+    // A compose body is a quirks-mode document, where the body reports the scroll of the window as its own.
+    Object.defineProperty(body.document.body, "scrollLeft", { get: () => shifted, configurable: true });
+    walk("j");
+    shifted = 40;
+    assert.deepEqual(walk("j"), ["x"]);
 });

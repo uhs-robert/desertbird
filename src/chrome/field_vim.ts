@@ -9,7 +9,7 @@ import { payload_port } from "../../vendor/desertfox/vim_session/payload.ts";
 import { keep_chain } from "../shared/swallow.ts";
 import { adapt } from "./field_boxes.ts";
 import type { Exec, FieldBox, FieldWindow } from "./field_boxes.ts";
-import { TEXT_ONLY, body_payloads, takes_markup } from "./field_body.ts";
+import { TEXT_ONLY, body_payloads, row_boxes_of, takes_markup } from "./field_body.ts";
 import { read_clipboard, write_clipboard } from "./field_clipboard.ts";
 import { CLIPBOARD_REGISTER, storage_name } from "../../vendor/desertfox/register_names.ts";
 import type { ComposeField } from "./compose_runtime.ts";
@@ -85,7 +85,7 @@ const ARROW_KEYS = /^<(?:S-)?Arrow/;
 // What a put that waits must never block: close, quit and the window switch.
 const WINDOW_KEYS = /^<(?:[CM]S?-w|[CM]-q|A-F4|[AM]-Tab)>$/;
 const EVENTS = ["mouseup", "input", "blur", "mousedown", "keyup", "beforeinput", "paste", "compositionstart", "commandupdate"] as const;
-const VIM_G_KEYS = /^[geE]$/;
+const VIM_G_KEYS = /^[geEjk0^$]$/;
 const ARROWS: Record<string, string> = { "<ArrowLeft>": "h", "<ArrowRight>": "l", "<ArrowUp>": "k", "<ArrowDown>": "j" };
 // An arrow is the letter of its motion, except for a command that waits for a character and in Replace mode, where it must not type a letter.
 const letter_of_arrow: MacroHost["letter_of_arrow"] = (token, { mode, parse }) => (parse.wait || mode === "replace" ? token : (ARROWS[token] ?? token));
@@ -340,6 +340,8 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             // The editor lands some edits its own way (a reply quote splits, two blocks join): its text stands, and the register, the dot and the undo group go on from it.
             accept_changed_: true,
             payloads_: payloads,
+            row_boxes_: row_boxes_of,
+            wrapped_rows_: () => true,
             // `insert` is the typing of the field itself. `normal` is the session ending vim, as when the focus has left every box it covers.
             set_mode_: (mode) => {
                 if (!entry.active) return;

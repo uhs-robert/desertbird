@@ -6,6 +6,7 @@ import { CLIPBOARD_REGISTER } from "../../vendor/desertfox/register_names.ts";
 import { run_command } from "../../vendor/desertfox/vim_rich/box.ts";
 import type { RichWindow } from "../../vendor/desertfox/vim_rich/text.ts";
 import type { PayloadHooks } from "../../vendor/desertfox/vim_session/payload.ts";
+import type { BoxOf } from "../../vendor/desertfox/vim_edit/index.ts";
 import type { Exec } from "../../vendor/desertfox/vim_session/direct_adapter.ts";
 import { HTML_FLAVORS, create_transferable, hold_text } from "./field_clipboard.ts";
 import type { Payload, Row, Transferable } from "./field_clipboard.ts";
@@ -34,6 +35,23 @@ export interface BodyShell {
 
 /** The box of a body. `editor_` is the HTML editor, or undefined in a plain-text compose window, whose editor would take pasted elements although the message cannot hold them. `shell_` is the docShell of the body. `range_` is the one range of the box, moved to each place that is looked at: the editor updates every live range for every node it removes, so a range for each of thousands of rows makes their delete take seconds. `element_` is the editor element of the compose window. */
 export type BodyBox = RichBox & { exec: Exec; readonly break_line_: (within_paragraph: boolean) => boolean; readonly move_by_layout_: (token: string) => boolean; readonly editor_: BodyEditor | undefined; readonly shell_: BodyShell; readonly range_: Range; readonly element_: Element };
+
+/** Where each character of a body box is drawn, for the motions over screen rows. None for the box of a header field, which never wraps. */
+export function row_boxes_of(box: object): BoxOf | undefined {
+    if (!("range_" in box)) return undefined;
+    const { edge_at_, range_, host_ } = box as BodyBox;
+    // `scrollLeft` is not taken off, as DesertFox does for its boxes: in a quirks-mode document, which a compose body is, the body reports the scroll of the window there, and its rectangle has moved by that already.
+    const origin = host_.getBoundingClientRect().left;
+    return (from, to) => {
+        const first = edge_at_(from);
+        const last = edge_at_(to);
+        if (!first || !last) return undefined;
+        range_.setStart(first.node, first.offset);
+        range_.setEnd(last.node, last.offset);
+        const drawn = Array.from(range_.getClientRects()).find((rect) => rect.width > 0 && rect.height > 0);
+        return drawn && { left: drawn.left - origin, top: drawn.top, bottom: drawn.bottom };
+    };
+}
 
 // The caret keys whose way depends on where the text wraps, which the flat text of the box does not know.
 const LAYOUT_MOVES: Record<string, ["lineMove" | "intraLineMove" | "pageMove", forward: boolean]> = { ArrowUp: ["lineMove", false], ArrowDown: ["lineMove", true], Home: ["intraLineMove", false], End: ["intraLineMove", true], PageUp: ["pageMove", false], PageDown: ["pageMove", true] };
