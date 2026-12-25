@@ -312,13 +312,15 @@ async function run_fast_keys(instance, ctx) {
   const opened = await instance.ask("begin_new", 20000, { isPlainText: true });
   if (opened.error) throw new Error(opened.error);
   await sleep(2000);
-  let types = "nothing";
+  instance.clipboard.clear();
+  await sleep(500);
+  let answer;
   try {
-    types = instance.clipboard.read("text/plain");
-  } catch {
-    // wl-paste fails on an empty clipboard.
+    answer = instance.clipboard.read("text/plain");
+  } catch (error) {
+    answer = String(error.stderr || error);
   }
-  check(app, kind, "the clipboard is empty, so an edit waits for it", types === "nothing", types);
+  check(app, kind, "the clipboard is empty, so an edit waits for it", /^Nothing is copied/.test(answer), answer.trim());
   for (const [field, letter] of [["subject", "s"], ["to", "t"]]) {
     await instance.press(ESCAPE);
     await instance.press(["g"]);
