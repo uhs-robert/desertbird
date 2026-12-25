@@ -5,7 +5,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { setFlagsFromString } from "node:v8";
 import { compose_tree, compose_window, setup } from "./support/compose_window.ts";
 import type { FakeCompose } from "./support/compose_window.ts";
-import { stub_copy_encoder } from "./support/fake_body.ts";
+import { stub_copy_encoder, wrap_rows } from "./support/fake_body.ts";
 import { key_event, settle, stop_clock } from "./support/macro_window.ts";
 import { create_field_vim } from "../src/chrome/field_vim.ts";
 import * as field_vim_macro from "../src/chrome/field_vim_macro.ts";
@@ -468,3 +468,44 @@ test("the Edit menu updates that look at Paste wait during a key and run once af
     compose.run_timers();
     assert.equal(updates, 2);
 });
+
+// A body whose first block wraps into "abcdefghij", "klmnopqrst", "uvwxy", with vim on Escape and the caret on the d.
+async function open_wrapped_body() {
+    const compose = compose_window(1, "<div>abcdefghijklmnopqrstuvwxy</div><div>0123456789ABCDE</div>");
+    const body = compose.body!;
+    wrap_rows(body, 10);
+    end_runtime = (await setup([compose], { vim_on_escape: true })).done;
+    body.window.getSelection()!.collapse(body.document.body.firstElementChild!.firstChild, 3);
+    compose.press("n", { altKey: true });
+    const press = (keys: string) => keys_of(keys).map((key) => press_one(compose, key));
+    const at = () => {
+        const { focusNode, focusOffset } = body.window.getSelection()!;
+        return (focusNode as Text).data[focusOffset];
+    };
+    const finish = async () => {
+        for (let turn = 0; turn < 5; turn++) (await settle(), compose.run_timers());
+    };
+    return { body, press, at, finish };
+}
+
+// The x keeps the key turn open while the rest of the burst arrives.
+const BODY_BURSTS = [
+    ["row and g motions", "jjjg$k", "y"],
+    ["j right after the Escape that ends an insert", "i<Esc>j", "n"],
+    ["j right after an Escape that starts vim again", "<Esc>i<Esc>j", "n"],
+] as const;
+
+for (const [name, burst, wanted] of BODY_BURSTS) {
+    test(`${name}: keys that waited move by wrapped row in the body`, async () => {
+        const { body, press, at, finish } = await open_wrapped_body();
+        let waited: boolean[] = [];
+        body.after_edit = () => {
+            body.after_edit = undefined;
+            waited = press(burst).map((event) => event.cancelled);
+        };
+        press("x");
+        await finish();
+        assert.deepEqual(waited, keys_of(burst).map(() => true));
+        assert.equal(at(), wanted);
+    });
+}
