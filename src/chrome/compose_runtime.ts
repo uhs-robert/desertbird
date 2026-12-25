@@ -95,6 +95,8 @@ export function create_compose_runtime<Window>(deps: ComposeDeps<Window>): Compo
     let listening = false;
     // Loaded on the first key that starts vim mode.
     let vim: FieldVim<Window> | null = null;
+    // The keys that arrived in the `act` that runs now, by window.
+    const act_keys = new Map<Window, Set<ComposeKeyEvent>>();
     const is_vim = (mode: ComposeMode | undefined) => typeof mode === "object";
 
     const report = (window: Window, keys: string[], root?: true) => deps.emit({ command: "pending", keys, ...(root && { root }), windowId: deps.window_id_of(window), source: "compose" });
@@ -129,10 +131,32 @@ export function create_compose_runtime<Window>(deps: ComposeDeps<Window>): Compo
         }
     }
 
+    // Thunderbird can let the next keys in before a focus call returns. So the mode changes first, and they type in the new field.
+    function jump_to(window: Window, field: ComposeField): void {
+        // Vim keeps such keys for the end of the turn, and hands them to the new field only when it ends after the move.
+        const vim_keeps_keys = is_vim(modes.get(window));
+        if (!vim_keeps_keys) set_mode(window, "insert");
+        deps.focus_field(window, field);
+        if (vim_keeps_keys) set_mode(window, "insert");
+    }
+
+    // A jump or close from outside is a turn as a key is, so vim keeps the keys that arrive in it.
+    function act_in_turn(window: Window, run: () => void): void {
+        if (!vim) return run();
+        const is_outermost = !act_keys.has(window);
+        if (is_outermost) act_keys.set(window, new Set());
+        try {
+            // No key, so inside another turn it runs at once instead of waiting.
+            vim.take_turn(window, { key: "Unidentified" } as ComposeKeyEvent, run);
+        } finally {
+            if (is_outermost) act_keys.delete(window);
+        }
+    }
+
     // The fixed table of chrome leaves, shared by the keys and `act`. Answers false when the leaf runs nothing.
     function run_chrome_leaf(window: Window, id: string, field: unknown): boolean {
         if (id === "vim.enter") enter_vim(window, false);
-        else if (id === "compose.focus" && COMPOSE_FIELDS.includes(field as ComposeField)) (deps.focus_field(window, field as ComposeField), set_mode(window, "insert"));
+        else if (id === "compose.focus" && COMPOSE_FIELDS.includes(field as ComposeField)) jump_to(window, field as ComposeField);
         else if (id === "compose.close") deps.run_command(window, "cmd_close");
         else if (id === "compose.send" && allow_send) deps.run_command(window, "cmd_sendWithCheck");
         else return false;
@@ -140,6 +164,8 @@ export function create_compose_runtime<Window>(deps: ComposeDeps<Window>): Compo
     }
 
     function replay_key(window: Window, event: ComposeKeyEvent): boolean {
+        // Typed before the jump, so it is none of the new field's.
+        if (act_keys.get(window)?.has(event) === false) return false;
         const is_field_text = modes.get(window) === "insert";
         on_keydown(window, event);
         return is_field_text;
@@ -156,6 +182,7 @@ export function create_compose_runtime<Window>(deps: ComposeDeps<Window>): Compo
 
     // An edit or a focus move can wait for the clipboard, and the next key then arrives before this one is done. Vim keeps such a key for its turn. Escape for an open popup, a composition and a focus with no keys of ours never wait.
     function on_key_event(window: Window, event: ComposeKeyEvent): void {
+        act_keys.get(window)?.add(event);
         const run = () => on_keydown(window, event);
         if (!vim || event.isComposing || deps.target_of(window) === "other" || (event.key === "Escape" && deps.field_takes_escape(window))) run();
         else if (vim.take_turn(window, event, run)) take_event(event);
@@ -253,7 +280,9 @@ export function create_compose_runtime<Window>(deps: ComposeDeps<Window>): Compo
             if (window === undefined || leaf === undefined) throw no_such();
             // A half-typed sequence in another window ends, as a key in this window ends it, so that window's hud hears the end.
             if (sequence_window !== window) set_pending(sequence_window, null);
-            if (!run_chrome_leaf(window, leaf, field)) throw no_such();
+            let ran = false;
+            act_in_turn(window, () => void (ran = run_chrome_leaf(window, leaf, field)));
+            if (!ran) throw no_such();
         },
         shutdown() {
             for (const window of [...hooked.keys()]) unhook(window);
