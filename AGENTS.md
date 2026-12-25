@@ -70,7 +70,7 @@ If code and the design disagree, stop and ask the maintainer. Do not change the 
   - `experiment/startpage.js`: guard 2560, ceiling 4096 (`STARTPAGE_MAX_BYTES`).
   - `content/compose_keys.js`: guard 512, ceiling 1024 (`COMPOSE_MAX_BYTES`).
   - `experiment/composewin.js`: guard 7168, ceiling 9216 (`COMPOSEWIN_MAX_BYTES`).
-  - `experiment/fieldvim.sys.mjs`: guard 78336, ceiling 86016 (`FIELDVIM_MAX_BYTES`).
+  - `experiment/fieldvim.sys.mjs`: guard 79360, ceiling 86016 (`FIELDVIM_MAX_BYTES`).
   - `experiment/fieldvim_block.sys.mjs`: guard 11776, ceiling 17408 (`FIELDVIM_BLOCK_MAX_BYTES`).
   - `experiment/fieldvim_macro.sys.mjs`: guard 21504, ceiling 22528 (`FIELDVIM_MACRO_MAX_BYTES`).
   - `experiment/filter.js`: guard 3072, ceiling 5120 (`FILTER_MAX_BYTES`).
