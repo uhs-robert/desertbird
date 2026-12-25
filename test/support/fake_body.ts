@@ -19,7 +19,7 @@ export interface FakeBody {
     replace(html: string): void;
     select(node: Node, start: number, end?: number): void;
     /** What the window says about the layout, which jsdom has none of: the height of the view, the rectangle of a range (none by default) and the scrolls asked for, as the vertical distance of each. */
-    layout: { view: number; rect: ((range: Range) => { top: number; bottom: number; height: number }) | undefined; scrolls: number[] };
+    layout: { view: number; rect: ((range: Range) => { top: number; bottom: number; height: number; left?: number; width?: number }) | undefined; scrolls: number[] };
     /** The highlights drawn over the document by name, and the style sheets added to its window. */
     highlights: Map<string, { ranges: StaticRange[] }>;
     sheets: string[];
@@ -110,6 +110,25 @@ export function stub_copy_encoder(): { copies: () => number; ranges: Set<Range>;
     };
     Object.assign(globalThis, { ChromeUtils: { importESModule: (url: string) => (url.endsWith("/fieldvim_macro.sys.mjs") ? field_vim_macro : field_vim_block) }, Cu: { createHTMLCopyEncoder: create_encoder }, Ci: {}, Cc: { "@mozilla.org/widget/transferable;1": { createInstance: create_transferable }, "@mozilla.org/supports-string;1": { createInstance: () => create_string() } }, Services: { clipboard: service } });
     return stub;
+}
+
+export const ROW_HEIGHT = 20;
+export const CHAR_WIDTH = 8;
+
+/** Lays the body out as a narrow window would: each block starts a screen row and wraps after `columns` characters. `shifted` is how far the view is scrolled sideways, which moves every rectangle. */
+export function wrap_rows(body: FakeBody, columns: number, shifted: () => number = () => 0): void {
+    const rows_of = (block: Element) => Math.max(1, Math.ceil(block.textContent!.length / columns));
+    body.layout.rect = (range) => {
+        const blocks = [...body.document.body.children];
+        const nth = blocks.findIndex((block) => block.contains(range.startContainer));
+        if (nth < 0) return { left: -shifted(), top: 0, bottom: ROW_HEIGHT, height: ROW_HEIGHT };
+        const before = body.document.createRange();
+        before.setStart(blocks[nth]!, 0);
+        before.setEnd(range.startContainer, range.startOffset);
+        const offset = before.toString().length;
+        const top = (blocks.slice(0, nth).reduce((sum, block) => sum + rows_of(block), 0) + Math.floor(offset / columns)) * ROW_HEIGHT;
+        return { left: (offset % columns) * CHAR_WIDTH - shifted(), width: CHAR_WIDTH, top, bottom: top + ROW_HEIGHT, height: ROW_HEIGHT };
+    };
 }
 
 export function fake_body(html: string): FakeBody {
