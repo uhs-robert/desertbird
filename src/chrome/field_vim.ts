@@ -127,6 +127,8 @@ interface Entry {
     reading: Promise<void> | null;
     /** Set while a key runs, a held one included. An edit or a focus move can let new key events in, and those wait in `held`. */
     in_key: boolean;
+    /** Set while the held keys go on. A new key waits behind them, also once one of them has ended vim mode. */
+    releases_held: boolean;
     /** An update of the Edit menu is on its way. */
     menu_update_due: boolean;
     /** The keys that wait for another key, a put or a run, in the order typed. `place` is the box a key was typed in, or for a key typed in a run the one that run ends in, and undefined until then. A key whose box has lost the focus is dropped. */
@@ -184,11 +186,11 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
 
     function release_held(window: Window, entry: Entry): void {
         if (entry.in_key) return;
-        entry.in_key = true;
+        entry.in_key = entry.releases_held = true;
         try {
             run_held(window, entry);
         } finally {
-            entry.in_key = false;
+            entry.in_key = entry.releases_held = false;
         }
     }
 
@@ -206,14 +208,10 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
                     if (moved === false) entry.held = [];
                     if (moved !== undefined) continue;
                 }
-                // A key before it ended vim mode, so this one is the compose keys' or, after a jump, text for the new field.
-                if (!entry.active) {
-                    if (host.replay(window, event) && [...event.key].length === 1 && !is_chord(token)) adapt(window, window.document.activeElement)?.exec("insertText", event.key);
-                    continue;
-                }
                 // The field never saw the key, and its event has no effect any more. So what the field would do with it is done here.
-                if (entry.phase === "insert") {
-                    if (vim.press(window, event, false, []) !== "pass") continue;
+                // Where a key before it ended vim mode, it is the compose keys' or, after a jump, text for the new field.
+                if (!entry.active || entry.phase === "insert") {
+                    if (entry.active ? vim.press(window, event, false, []) !== "pass" : !host.replay(window, event)) continue;
                     if ([...event.key].length === 1 && !is_chord(token)) entry.macro_host.exec("insertText", event.key);
                     else (entry.macros ?? (load_macros(window, entry) || undefined))?.press_key(token);
                 } else if (!entry.macros?.press_native_key(token)) {
@@ -276,7 +274,7 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
 
     function create_entry(window: Window): Entry {
         const field = () => window.document.activeElement;
-        const entry: Entry = { session: undefined as never, macros: undefined, macro_host: undefined as never, loading: null, unread_name: null, by_mouse: false, phase: "normal", part: undefined, reading: null, in_key: false, menu_update_due: false, held: [], releases_run_key: false, quote: null, active: true, field: null, seen: undefined, block: undefined, watched: new Map() };
+        const entry: Entry = { session: undefined as never, macros: undefined, macro_host: undefined as never, loading: null, unread_name: null, by_mouse: false, phase: "normal", part: undefined, reading: null, in_key: false, releases_held: false, menu_update_due: false, held: [], releases_run_key: false, quote: null, active: true, field: null, seen: undefined, block: undefined, watched: new Map() };
         const read_register = (name: string): Register | undefined => {
             if (OWN_REGISTER.test(name)) return entry.session.peek_().registers[name];
             if (name !== CLIPBOARD_REGISTER) return registers.get(name);
@@ -583,7 +581,7 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             const typed = event_to_token(event);
             const token = typed === "<C-[>" ? "<Escape>" : typed;
             // A run and a load hold keys by rules of their own. A dead key and a key of a composition have no token.
-            if (token === null || WINDOW_KEYS.test(token) || !entry.active || entry.loading || entry.macros?.is_running()) return run(), false;
+            if (token === null || WINDOW_KEYS.test(token) || !(entry.active || entry.releases_held) || entry.loading || entry.macros?.is_running()) return run(), false;
             // Its own action cannot be run later, and now it would come before the key at hand is done.
             const is_dropped = NATIVE_KEYS.test(token) || (is_chord(token) && !VIM_CHORDS.test(token));
             if (!is_dropped) entry.held.push({ event, place: place_of(window) });
