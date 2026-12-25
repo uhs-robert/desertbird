@@ -768,6 +768,63 @@ test("u of a Replace run stops at the text from before it where the editor makes
     assert.equal(text(), "a\n\nblo");
 });
 
+// The editor makes one undo entry of two inserts that run into each other.
+function start_with_history(html: string) {
+    const started = start_in_body(html);
+    const { body } = started.body.document;
+    const history = { undo: [] as string[], redo: [] as string[] };
+    const run = started.body.document.execCommand.bind(started.body.document);
+    let joins = false;
+    let typing = false;
+    const land = (edit: () => boolean): boolean => {
+        if (!(joins && typing)) history.undo.push(body.innerHTML);
+        history.redo = [];
+        joins = typing;
+        return edit();
+    };
+    started.body.document.execCommand = (command, ui, inserted) => {
+        if (command !== "undo" && command !== "redo") return land(() => run(command, ui, inserted));
+        const html_to = history[command].pop();
+        if (html_to === undefined) return false;
+        history[command === "undo" ? "redo" : "undo"].push(body.innerHTML);
+        body.innerHTML = html_to;
+        return true;
+    };
+    const append = async (letter: string) => {
+        started.type("A");
+        await settle();
+        typing = true;
+        started.body.document.execCommand("insertText", false, letter);
+        typing = false;
+        started.press("Escape");
+    };
+    const keys = async (typed: string) => {
+        for (const key of typed) {
+            if (key === "^") started.vim.press(started.window, { ...event("r"), ctrlKey: true }, false, []);
+            else started.press(key === "<" ? "Escape" : key);
+            await settle();
+        }
+        return body.innerHTML;
+    };
+    return { ...started, append, keys };
+}
+
+test("after u over two joined inserts, one Ctrl+R brings a whole Replace run back, and one u takes a run below them back", async () => {
+    const after = start_with_history("<div>one</div>");
+    await after.append("b");
+    await after.append("c");
+    await after.keys("0Rxy<");
+    assert.equal(await after.keys("uu"), "<div>one</div>");
+    assert.equal(await after.keys("2^"), "<div>xyebc</div>");
+    const below = start_with_history("<div>one</div>");
+    await below.keys("Rxy<");
+    await below.append("b");
+    await below.append("c");
+    assert.equal(await below.keys("u"), "<div>xye</div>");
+    assert.equal(await below.keys("u"), "<div>one</div>");
+    assert.equal(await below.keys("2^"), "<div>xyebc</div>");
+});
+
 // Two blocks that wrap at ten columns: rows "abcdefghij", "klmnopqrst", "uvwxy", then "0123456789", "ABCDE".
 function start_wrapped(caret = 0) {
     const started = start_in_body("<div>abcdefghijklmnopqrstuvwxy</div><div>0123456789ABCDE</div>", caret);

@@ -301,12 +301,12 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
   }
 
   // The page's undo or redo up to the group's text at the other end. An editor can merge the group's first edit into the typing before it (ProseMirror does within 500 ms), and then no step lands on that text. The walk then goes back as many steps as it took and takes one step of the page's history instead, so it never leaves older text undone past that step.
-  // That step can take an older group's edit with it, so the groups no longer fit the page's history and are dropped.
   // Answers the group the walk took, 1 for a text it typed in, the text it could not get back to, 0 for a step that changed no text, or undefined when the page took no step.
   function walk_group(target: TextBox, kind: "undo" | "redo", group: Group, from: Group[]): Group | string | undefined {
     if (typeof group === "number") return walk_history(target, kind, group, exec) || undefined;
     if (group.walk_) return group.walk_(target, kind, exec, type_in, from);
-    const goal = kind === "undo" ? group.before : group.after;
+    const [near, far] = kind === "undo" ? (["after", "before"] as const) : (["before", "after"] as const);
+    const goal = group[far];
     // Not the other end of the group: the undo of a counted run can end inside it.
     const start = target.value;
     if (group.run) {
@@ -334,8 +334,11 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
     const is_back = target.value === start;
     // A page that writes the value during the walk clears its history, so the text the walk was after is typed in. The last step can move the focus or make a password of the field, and no step after it sees that.
     if (!is_back && target.value !== goal && (strayed || focused_box() !== target || deps.is_secret_(target) || target.rich_ || !type_in(target, edit_between(target.value, goal)).ok)) return start;
-    lose_history();
-    return is_back ? walk_history(target, kind, 1, exec) || undefined : 1;
+    if (!is_back || !walk_history(target, kind, 1, exec)) return (lose_history(), is_back ? undefined : 1);
+    // The step can take older groups with it, so only those that lead to the text it came to stay, below the one that `walk` drops. What it steps over is one group on the way back.
+    // A count has no text, and reads as undefined here.
+    from.splice(from.findLastIndex((older) => (older as TextGroup)[near] === target.value) + 1, from.length, 1);
+    return { [near]: start, [far]: target.value, cap: 9 } as unknown as TextGroup;
   }
 
   // Only the part that differs is typed, so the formats around it stay. It goes in through `type_in`, so the next `u` stops at this text and does not take it out again.
