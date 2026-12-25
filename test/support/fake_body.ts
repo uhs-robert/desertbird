@@ -131,7 +131,7 @@ export function fake_body(html: string): FakeBody {
     const BLOCKS = new Set(["DIV", "P", "LI", "PRE", "BLOCKQUOTE", "H1", "H2", "H3", "TD"]);
     const install = (): void => {
         const doc = dom.window.document;
-        const win = dom.window as unknown as { Range: { prototype: { getBoundingClientRect(this: Range): unknown } }; scrollBy(x: number, y: number): void };
+        const win = dom.window as unknown as { Range: { prototype: { getBoundingClientRect(this: Range): unknown } }; scrollBy(x: number | { top: number }, y?: number): void };
         win.Range.prototype.getBoundingClientRect = function (this: Range) {
             return layout.rect?.(this) ?? { top: 0, bottom: 0, height: 0 };
         };
@@ -140,7 +140,20 @@ export function fake_body(html: string): FakeBody {
             CSS: { highlights },
             windowUtils: { USER_SHEET: 1, loadSheetUsingURIString: (uri: string) => void sheets.push(decodeURIComponent(uri)) },
         });
-        win.scrollBy = (_x, y) => void layout.scrolls.push(y);
+        // A scroll that only goes sideways is not noted.
+        win.scrollBy = (x, y) => {
+            const down = typeof x === "object" ? x.top : y!;
+            if (down) layout.scrolls.push(down);
+        };
+        const rect_of = (range: Range) => ({ left: 0, right: 0, width: 1, ...(layout.rect?.(range) ?? { top: 0, bottom: 0, height: 0 }) });
+        Object.assign(win.Range.prototype, { getClientRects(this: Range) { return [rect_of(this)]; } });
+        dom.window.Element.prototype.getBoundingClientRect = function () {
+            const range = doc.createRange();
+            range.selectNode(this);
+            return rect_of(range) as unknown as DOMRect;
+        };
+        Object.defineProperty(doc.documentElement, "clientHeight", { get: () => layout.view, configurable: true });
+        Object.defineProperty(doc.documentElement, "clientWidth", { get: () => 1000, configurable: true });
         Object.defineProperty(dom.window, "innerHeight", { get: () => layout.view, configurable: true });
         const selection = () => dom.window.getSelection()!;
         // The caret moves of the layout, where each block is one row: a page is the whole text.

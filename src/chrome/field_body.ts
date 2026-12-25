@@ -6,7 +6,6 @@ import { CLIPBOARD_REGISTER } from "../../vendor/desertfox/register_names.ts";
 import { run_command } from "../../vendor/desertfox/vim_rich/box.ts";
 import type { RichWindow } from "../../vendor/desertfox/vim_rich/text.ts";
 import type { PayloadHooks } from "../../vendor/desertfox/vim_session/payload.ts";
-import { ignore_refusal } from "../shared/swallow.ts";
 import type { Exec } from "../../vendor/desertfox/vim_session/direct_adapter.ts";
 import { HTML_FLAVORS, create_transferable, hold_text } from "./field_clipboard.ts";
 import type { Payload, Row, Transferable } from "./field_clipboard.ts";
@@ -42,23 +41,7 @@ const LAYOUT_MOVES: Record<string, ["lineMove" | "intraLineMove" | "pageMove", f
 /** The box over the body `host` of the editor window `win`, which sits in `element_` of the compose window. `focus_editor` gives the editor the focus: the editing commands run on the focused editor only. The text is read again after any mutation, so a text read right after an edit is the editor's own result. */
 export function create_body_box(win: RichWindow, host: HTMLElement, element_: Element, focus_editor: () => void): BodyBox {
     const rich = create_rich_box(win, host);
-    // `setBaseAndExtent` never scrolls, so a motion would leave the caret out of view. The ranges of one key are set one after the other, so the scroll waits for the end of the key (a resolved promise: system modules have no `queueMicrotask`) and happens once, and only when the moving end of the selection is outside the view.
-    let scroll_due = false;
     const range = win.document.createRange();
-    const follow_caret = () => {
-        scroll_due = false;
-        const selection = win.getSelection();
-        const node = selection?.focusNode;
-        if (!node) return;
-        const at = selection!.focusOffset;
-        const size = (node as Text).data?.length ?? node.childNodes.length;
-        range.setStart(node, size > at ? at : Math.max(at - 1, 0));
-        range.setEnd(node, size > at ? at + 1 : at);
-        const { top, bottom, height } = range.getBoundingClientRect();
-        if (!height) return;
-        if (top < 0) win.scrollBy(0, top);
-        else if (bottom > win.innerHeight) win.scrollBy(0, bottom - win.innerHeight);
-    };
     const PLAIN_TEXT_EDITOR = 1;
     const shell_ = (win as unknown as { docShell: BodyShell }).docShell;
     const { editor } = shell_;
@@ -68,13 +51,9 @@ export function create_body_box(win: RichWindow, host: HTMLElement, element_: El
         shell_,
         range_: range,
         element_,
-        // The shared session's own caret scroll stays off: follow_caret already scrolls this box, also for the selections that do not go through the session.
-        reveal_: () => {},
         setSelectionRange: (start: number, end: number, direction?: string) => {
             focus_editor();
             rich.setSelectionRange(start, end, direction);
-            if (!scroll_due) void ignore_refusal(Promise.resolve().then(follow_caret));
-            scroll_due = true;
         },
         // Undo and redo are the editor's own commands, called directly: the key the rich box presses first does nothing in this editor, and `beginTransaction` breaks redo.
         exec: ((command, text) => {
