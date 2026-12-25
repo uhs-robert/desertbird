@@ -307,6 +307,7 @@ export async function start_app({ app, app_binary, work_dir, run_dir = work_dir,
         copy.on("error", fail).on("exit", (code) => (code === 0 ? done() : fail(new Error(`wl-copy ended with ${code}`))));
         copy.stdin.end(content);
       }),
+      clear: () => void execFileSync("wl-copy", ["--clear"], { env: session.env, timeout: 10000 }),
       // Offers several types at once, `{ type: content }`, as a browser does. Each answer waits `delay_ms`. Returns the types asked for so far.
       offer: (contents, { delay_ms = 0 } = {}) => new Promise((done, fail) => {
         const files = Object.entries(contents).map(([type, content], nth) => {
