@@ -16,7 +16,7 @@ export type TextBox = {
   setSelectionRange: (start: number, end: number, direction?: "forward" | "backward") => void;
   // The part of a text that can go into the box as typed text, for a box whose text has characters that stand for something else (an image in a rich box), and for a box that shares registers with one. In a block the rest keeps its columns. A box without it takes every text.
   writable_?: (text: string, in_block?: boolean) => string;
-  // Set on a box whose text has formats, which text typed over them would lose. An undo with no way back types no text into it.
+  // Set on a box whose text has formats, which text typed over them would lose. An undo with no way back does not type the wanted text into it, only what is missing of the text from before the key.
   rich_?: boolean;
   // Scrolls the caret at an index into view, on a box where the browser does not.
   reveal_?: (index: number) => void;
