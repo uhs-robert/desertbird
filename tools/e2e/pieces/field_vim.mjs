@@ -269,7 +269,94 @@ async function run_new_message_undo(instance, ctx) {
   await close_compose(instance);
 }
 
+const FAST_KEY_MS = 10;
+const FAST_TRIES = 3;
+const FAST_START = "hello world";
+const FAST_CASES = [
+  { keys: "xxxx", wanted: "o world" },
+  { keys: "Rabcdef", wanted: "abcdefworld" },
+  { keys: "cwhowdy", wanted: "howdy world" },
+];
+
+// Keys faster than an edit. While the clipboard is empty, Thunderbird waits about 55 ms for it in an edit of Subject or To, and the next key arrives in that wait. With text on the clipboard the wait is too short for these checks to fail without the queue of keys.
+async function run_fast_keys(instance, ctx) {
+  const { app, kind, check, close_compose, wait_for_state } = ctx;
+  const fields_now = async () => {
+    const reply = await instance.ask("compose_probe", 20000, { verb: "read", args: [] });
+    if (reply.error) throw new Error(reply.error);
+    return reply.answer;
+  };
+  const text_becomes = async (field, wanted) => {
+    const deadline = Date.now() + 3000;
+    let text = (await fields_now())[field].text;
+    while (text !== wanted && Date.now() < deadline) {
+      await sleep(100);
+      text = (await fields_now())[field].text;
+    }
+    return text;
+  };
+  const burst = (keys) => instance.press(["-d", String(FAST_KEY_MS), keys]);
+  const start_vim = async () => {
+    await instance.press(ESCAPE);
+    await instance.press(ALT_N);
+    await sleep(300);
+  };
+  const fill = async (field) => {
+    for (const key of [["d"], ["d"], ["i"], [FAST_START], ESCAPE, ["0"]]) {
+      await instance.press(key);
+      await sleep(200);
+    }
+    return text_becomes(field, FAST_START);
+  };
+  await wait_for_state(instance, mail_window_ready);
+  const opened = await instance.ask("begin_new", 20000, { isPlainText: true });
+  if (opened.error) throw new Error(opened.error);
+  await sleep(2000);
+  let types = "nothing";
+  try {
+    types = instance.clipboard.read("text/plain");
+  } catch {
+    // wl-paste fails on an empty clipboard.
+  }
+  check(app, kind, "the clipboard is empty, so an edit waits for it", types === "nothing", types);
+  for (const [field, letter] of [["subject", "s"], ["to", "t"]]) {
+    await instance.press(ESCAPE);
+    await instance.press(["g"]);
+    await instance.press([letter]);
+    await sleep(700);
+    await start_vim();
+    for (const { keys, wanted } of FAST_CASES) {
+      const seen = [];
+      for (let n = 0; n < FAST_TRIES; n++) {
+        const start = await fill(field);
+        if (start !== FAST_START) throw new Error(`${field} holds ${JSON.stringify(start)} before ${keys}`);
+        await burst(keys);
+        seen.push(await text_becomes(field, wanted));
+        await instance.press(ESCAPE);
+        await instance.press(ALT_N);
+        await sleep(300);
+      }
+      check(app, kind, `${field}: ${keys} typed fast takes effect once and in order, ${FAST_TRIES} times`, seen.every((text) => text === wanted), JSON.stringify(seen));
+    }
+    await instance.press(["d"]);
+    await instance.press(["d"]);
+  }
+  // The jump leaves the letters after it to the new field.
+  await instance.press(ESCAPE);
+  await instance.press(["g"]);
+  await instance.press(["s"]);
+  await sleep(700);
+  await start_vim();
+  await fill("subject");
+  await burst("xgtann");
+  const jumped = { to: await text_becomes("to", "ann"), subject: (await fields_now()).subject.text };
+  check(app, kind, "x g t and a name typed fast: x edits the subject and the whole name is in To", jumped.to === "ann" && jumped.subject === FAST_START.slice(1), JSON.stringify(jumped));
+  await close_compose(instance);
+  check(app, kind, "the app survived", instance.exited() === null);
+}
+
 export const pieces = [
   { kind: "field_vim", section: "main", run: (instance, ctx) => run_field_vim(instance, ctx, { escape: false }) },
+  { kind: "field_vim", section: "fast_keys", run: run_fast_keys },
   { kind: "field_vim_escape", section: "main", seeds: { desertbird_settings: { vim_on_escape: true } }, run: (instance, ctx) => run_field_vim(instance, ctx, { escape: true }) },
 ];
