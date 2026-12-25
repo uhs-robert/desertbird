@@ -2,10 +2,12 @@
 
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
+import { setFlagsFromString } from "node:v8";
 import { compose_tree, compose_window, setup } from "./support/compose_window.ts";
 import type { FakeCompose } from "./support/compose_window.ts";
 import { stub_copy_encoder } from "./support/fake_body.ts";
 import { key_event, settle, stop_clock } from "./support/macro_window.ts";
+import { create_field_vim } from "../src/chrome/field_vim.ts";
 import * as field_vim_macro from "../src/chrome/field_vim_macro.ts";
 import { keys_of } from "../src/chrome/macro_keys.ts";
 
@@ -125,6 +127,65 @@ test("keys that arrive in a macro replay come after it, and those of the first s
     assert.equal(subject.value, "GhIj");
 });
 
+test("a put that ends in the middle of a key does not end the turn of that key", async () => {
+    const compose = compose_window(1);
+    const window = compose.window as never;
+    const { subject } = compose.fields;
+    subject.value = "abc";
+    subject.setSelectionRange(0, 0);
+    compose.focus("subject");
+    const vim = create_field_vim<never>({ set_label() {}, replay() {}, focus_field() {} });
+    vim.enter(window, false);
+    vim.press(window, key_event("x"), false, []);
+    // The app settles promises when an event that came in the middle of a key is done. Node does it on request, outside a promise callback.
+    setFlagsFromString("--allow-natives-syntax");
+    const settle_promises = new Function("%PerformMicrotaskCheckpoint()") as () => void;
+    let waits: boolean | undefined;
+    await new Promise<void>((resolve, reject) => void setImmediate(() => {
+        try {
+            vim.take_turn(window, key_event("p"), () => {
+                vim.press(window, key_event("p"), false, []);
+                settle_promises();
+                assert.equal(subject.value, "bac");
+                waits = vim.take_turn(window, key_event("x"), () => {});
+            });
+            resolve();
+        } catch (error) {
+            reject(error as Error);
+        }
+    }));
+    assert.equal(waits, true);
+});
+
+test("Escape that arrives inside the first step of a macro stops the macro", async () => {
+    const { subject, queue, let_in, press, finish } = await open(undefined, "abcdefgh");
+    press("qaxxq");
+    await settle();
+    let_in("exec");
+    queue.push(() => void press("<Esc>"));
+    press("3@a");
+    await finish();
+    assert.equal(subject.value, "defgh");
+});
+
+test("Escape for an open address popup and a key outside the fields are Thunderbird's at once, also inside an edit", async () => {
+    const { compose, subject, queue, let_in, press, finish } = await open();
+    let_in("exec");
+    const cancelled: boolean[] = [];
+    queue.push(() => {
+        compose.fields.to.popupOpen = true;
+        compose.focus("to");
+        cancelled.push(compose.press("Escape").cancelled);
+        compose.focus("from");
+        cancelled.push(compose.press("ArrowDown").cancelled);
+        compose.focus("subject");
+    });
+    press("x");
+    await finish();
+    assert.deepEqual(cancelled, [false, false]);
+    assert.equal(subject.value, "ello world");
+});
+
 test("a macro records keys that arrived inside another one once and in order", async () => {
     const { subject, queue, let_in, press, finish } = await open(undefined, "abcdefghij");
     press("qa");
@@ -194,6 +255,35 @@ test("letters typed right after a jump go to the new field, from inside the edit
         end_runtime();
         end_runtime = () => {};
     }
+});
+
+test("a key that arrives while the letters after a jump go in comes after them, also inside the last one", async () => {
+    for (const inside_nth of [1, 3]) {
+        const { compose, queue, let_in, press, finish } = await open();
+        const { to } = compose.fields;
+        const own = to.exec;
+        let typed = 0;
+        to.exec = (command, text) => {
+            if (++typed === inside_nth) press("d");
+            return own(command, text);
+        };
+        let_in("exec");
+        queue.push(() => void press("gtabc"));
+        press("x");
+        await finish();
+        assert.equal(to.value, "abcd");
+        end_runtime();
+        end_runtime = () => {};
+    }
+});
+
+test("a Backspace among the letters after a jump takes the letter before it", async () => {
+    const { compose, queue, let_in, press, finish } = await open();
+    let_in("exec");
+    queue.push(() => void press("gtab<BS>c"));
+    press("x");
+    await finish();
+    assert.equal(compose.fields.to.value, "ac");
 });
 
 test("Escape in the middle of an edit leaves vim mode after it, and i then types", async () => {
