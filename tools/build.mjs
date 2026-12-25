@@ -56,7 +56,7 @@ const COMPOSE_MAX_BYTES = 512;
 const COMPOSE_CEILING_BYTES = 1024;
 
 // `experiment/composewin.js`, the key runtime of the compose windows. See docs/design.md, "Compose window bundle".
-const COMPOSEWIN_MAX_BYTES = 7168;
+const COMPOSEWIN_MAX_BYTES = 7680;
 const COMPOSEWIN_CEILING_BYTES = 9216;
 
 // `experiment/fieldvim.sys.mjs`, vim editing in the text fields of a compose window, which `composewin.js` loads on the first key that starts vim mode. See docs/design.md, "Field vim bundle".

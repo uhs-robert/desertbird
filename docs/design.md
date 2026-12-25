@@ -316,7 +316,7 @@ The build fails when a bundle passes its guard (`tools/build.mjs`). Each guard h
 | `experiment/folderpane.js` | 4608 | 7168 |
 | `experiment/zoom.js` | 2048 | 3072 |
 | `experiment/startpage.js` | 2560 | 4096 |
-| `experiment/composewin.js` | 7168 | 9216 |
+| `experiment/composewin.js` | 7680 | 9216 |
 | `experiment/fieldvim.sys.mjs` | 79360 | 86016 |
 | `experiment/fieldvim_block.sys.mjs` | 11776 | 17408 |
 | `experiment/fieldvim_macro.sys.mjs` | 21504 | 22528 |
@@ -523,6 +523,8 @@ After the reset in issue 248, in minified bytes: the `composewin.act` verb (issu
 Vim mode (the vim key, Escape with `vim_on_escape` and the routing of a key to the vim module) needed about 900 minified bytes in this bundle, and the guard stayed at 6656. Two changes made the room. The build gives `composewin.js` a stand-in entry (`plain_export` in `tools/build.mjs`) that sets the global by name, in place of the helper code esbuild writes for a bundle with exports, which cost about 430 bytes, and the runtime shed repeated code (one report function for the pending events, one refusal for `act`, one table for the editing keys). The routing clause is the admission rule's: the code decides what happens to a key. The engine, the session, the boxes and the host are in the on-demand module (see Field vim bundle).
 
 The body work then dropped the special case of the body (the module answers for the body as for a field), and the bundle built to 6597 bytes, 571 under the 7168 guard. Before that the routing of the body in VIM [I], the Escape fallback when the module does not load, the first Escape of a half-typed `g`, the `vim.enter` rule for insert mode and the whole prefix passed to the module built to 6638 bytes, 18 under the 6656 guard, which the key code of the body work needs more than, so the guard rose one 512-byte step to 7168 (clause: decides what happens to a key), 2048 under the 9216 ceiling.
+
+Dropping Thunderbird's setup step from a message that was open before DesertBird started (issue 350) took the build from 7151 to 7211 bytes, and the guard rose one 512-byte step to 7680. The clause is that the code runs before the first key: a later undo would already have lost the redo steps.
 
 ### Field vim bundle
 
