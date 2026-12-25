@@ -691,10 +691,10 @@ test("act in one window ends a half-typed sequence of another window, so that wi
 });
 
 test("the setup step of a new plain text message leaves its undo history once the editor is ready, and what the user typed or saved stays", async () => {
-    const window_with = (id: number, changes: number, text = "") => {
+    const window_with = (id: number, changes: number, text = "", savedFolderURI = "") => {
         const compose = compose_window(id);
         const editor = { canUndo: true, getModificationCount: () => changes, clears: 0, clearUndoRedo: () => void editor.clears++, document: { body: { textContent: text } } };
-        Object.assign(compose.window, { GetCurrentEditor: () => editor });
+        Object.assign(compose.window, { GetCurrentEditor: () => editor, gMsgCompose: { savedFolderURI } });
         return { compose, editor, run_timers: () => compose.timers.splice(0).forEach((timer) => timer()) };
     };
     const { done, listener } = await setup([]);
@@ -708,12 +708,33 @@ test("the setup step of a new plain text message leaves its undo history once th
             run_timers();
             assert.equal(editor.clears, clears);
         }
-        // Open before the add-on, with a draft saved.
-        const saved = window_with(6, 0);
-        Object.assign(saved.compose.window, { composeEditorReady: true });
-        listener()!.onLoadWindow(saved.compose.window);
-        saved.run_timers();
-        assert.equal(saved.editor.clears, 0);
+        // Open before the add-on. The counts of changes are the ones the real editor gives.
+        const drafts = "mailbox://nobody@Local%20Folders/Drafts";
+        for (const [name, clears, changes, text, folder] of [
+            ["untouched", 1, 0, "", ""],
+            ["typed in", 0, 3, "typed", ""],
+            ["emptied", 0, 7, "", ""],
+            ["emptied and saved", 0, 0, "", drafts],
+            ["saved, then the typing undone", 0, -1, "", drafts],
+            ["a draft with text, or a reply, typed in and saved", 0, 0, "typed over the quote", drafts],
+            ["a reply emptied", 0, 3, "", ""],
+            ["text from another add-on", 0, 3, "put in", ""],
+            ["text from another add-on that the count of changes misses", 0, 0, "put in", ""],
+        ] as const) {
+            const { compose, editor, run_timers } = window_with(6, changes, text, folder);
+            Object.assign(compose.window, { composeEditorReady: true });
+            listener()!.onLoadWindow(compose.window);
+            assert.equal(editor.clears, 0, "not before Thunderbird has made the step");
+            run_timers();
+            assert.equal(editor.clears, clears, name);
+        }
+        // An HTML message has no setup step, so an untouched one has nothing to undo.
+        const html = window_with(7, 0);
+        Object.assign(html.editor, { canUndo: false });
+        Object.assign(html.compose.window, { composeEditorReady: true });
+        listener()!.onLoadWindow(html.compose.window);
+        html.run_timers();
+        assert.equal(html.editor.clears, 0);
     } finally {
         done();
     }

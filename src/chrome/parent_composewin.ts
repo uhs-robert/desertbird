@@ -48,6 +48,8 @@ interface ComposeWindow extends MainWindow {
     showAndFocusAddressRow(row_id: string): void;
     goDoCommand(command: string): void;
     setTimeout(callback: () => void, ms: number): unknown;
+    composeEditorReady?: boolean;
+    gMsgCompose: { readonly savedFolderURI: string };
     GetCurrentEditor(): { readonly canUndo: boolean; getModificationCount(): number; clearUndoRedo(): void; readonly document: Document } | null;
 }
 
@@ -56,14 +58,16 @@ let runtime: ComposeRuntime | null = null;
 // The label look of the last install, drawn in the colors of the scheme Thunderbird shows.
 let label_args: (ComposewinInstallArgs & { font(window: ComposeWindow): void }) | null = null;
 
-// The undo history of a new plain text message starts with a step of Thunderbird's own setup. An undo of it changes no text but throws away every redo step, and with them what the user typed. A window whose editor is ready already is left alone: a saved draft counts no changes either, and its history is the user's.
+// The undo history of an empty plain text message starts with a step of Thunderbird's own setup. An undo of it changes no text but throws away every redo step, and with them what the user typed. Only an untouched message loses its history here: anything else in it is the user's. A save sets the count of changes back to 0, so a message emptied and then saved shows only by its folder.
 function drop_setup_step(window: ComposeWindow): void {
     const drop = () => {
         const editor = window.GetCurrentEditor();
-        if (editor?.canUndo && !editor.getModificationCount() && !editor.document.body.textContent) editor.clearUndoRedo();
+        if (editor?.canUndo && !editor.getModificationCount() && !window.gMsgCompose.savedFolderURI && !editor.document.body.textContent) editor.clearUndoRedo();
     };
-    // Thunderbird makes the step right after it sends the event. It sets the count of changes back there too, so text that another add-on put in during the event shows only in the body.
-    (window as unknown as EventTarget).addEventListener("compose-editor-ready", () => void window.setTimeout(drop, 0), { once: true });
+    // Thunderbird makes the step right after it sets the flag and sends the event, so both ways wait for a timer. It sets the count of changes back there too, so text that another add-on put in during the event shows only in the body.
+    const drop_later = () => void window.setTimeout(drop, 0);
+    if (window.composeEditorReady) drop_later();
+    else (window as unknown as EventTarget).addEventListener("compose-editor-ready", drop_later, { once: true });
 }
 
 function target_of(window: ComposeWindow): ComposeTarget {
