@@ -2,12 +2,9 @@
 //
 // The group walks the page's own history by the number of steps the replay took. An editor that merges edits, or a page that writes the value and so clears its history, does not fit that number, so the text decides: the walk looks for it on both sides, and a plain field that has no way to it gets the text typed in.
 
-import { edit_between, walk_history } from "./direct_adapter.ts";
-import type { TextBox } from "./direct_adapter.ts";
+import { edit_between, flipped, walk_history } from "./direct_adapter.ts";
+import type { Direction, TextBox } from "./direct_adapter.ts";
 import type { create_session, Group, KeptGroups, WalkGroup } from "./session.ts";
-
-type Direction = "undo" | "redo";
-const flipped = (way: Direction): Direction => (way === "undo" ? "redo" : "undo");
 
 export type ReplayUndoDeps<Field> = {
   focused_: () => Field | null;

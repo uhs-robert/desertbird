@@ -153,13 +153,14 @@ const has_own_history = (host: HTMLElement): boolean => !!host.closest(".ProseMi
 
 // The page's own undo or redo keeps a framework's history right, because the framework hears its key. So the key goes first. The browser's undo runs only on a bare host: an editor with its own history answers a key with nothing to undo by not taking it, and the browser's undo would then rewrite its DOM. An answer is true when the page took a step, also one that changed no text, such as a bold.
 // On a Mac the redo key is Cmd+Shift+Z, which Quill binds too.
+// With Shift the key is `Z`, as a keyboard sends it for Ctrl+Shift+Z. ProseMirror looks up a lowercase `z` without its Shift when there is nothing to redo, and undoes a step.
 // Quill 1 reads a key by `keyCode` alone.
 // Quill binds redo to Ctrl+Shift+Z and adds Ctrl+Y only on Windows, so a Ctrl+Y that changed nothing is followed by Ctrl+Shift+Z, also when a handler took it.
 function walk_history(win: RichWindow, host: HTMLElement, box: RichBox, command: "undo" | "redo"): boolean {
   const metaKey = /Mac/.test(win.navigator.platform);
   // Mod-z, Shift-Mod-z or Mod-y, the shortcuts a framework binds, as ProseMirror does. True when a handler took it.
   const press = (key: "z" | "y", shiftKey: boolean): boolean => {
-    const event = new win.KeyboardEvent("keydown", { key, code: `Key${key.toUpperCase()}`, keyCode: key === "z" ? 90 : 89, shiftKey, metaKey, ctrlKey: !metaKey, bubbles: true, cancelable: true, composed: true });
+    const event = new win.KeyboardEvent("keydown", { key: shiftKey ? "Z" : key, code: `Key${key.toUpperCase()}`, keyCode: key === "z" ? 90 : 89, shiftKey, metaKey, ctrlKey: !metaKey, bubbles: true, cancelable: true, composed: true });
     host.dispatchEvent(event);
     return event.defaultPrevented;
   };

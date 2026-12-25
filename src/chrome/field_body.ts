@@ -40,7 +40,7 @@ export type BodyBox = RichBox & { exec: Exec; readonly break_line_: (within_para
 export function row_boxes_of(box: object): BoxOf | undefined {
     if (!("range_" in box)) return undefined;
     const { edge_at_, range_, host_ } = box as BodyBox;
-    // `scrollLeft` is not taken off, as DesertFox does for its boxes: in a quirks-mode document, which a compose body is, the body reports the scroll of the window there, and its rectangle has moved by that already.
+    // `scrollLeft` is not taken off: in a quirks-mode document, which a compose body is, the body reports the scroll of the window there, and its rectangle has moved by that already.
     const origin = host_.getBoundingClientRect().left;
     return (from, to) => {
         const first = edge_at_(from);
