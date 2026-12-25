@@ -16,7 +16,7 @@ export function compose_tree(user: Parameters<typeof compile_tab_keymap>[1] = {}
     return { version: COMPILED_KEYMAP_VERSION, root };
 }
 
-export const LABEL = { vimOnEscape: false, labelLook: { badge: "font: 14px sans-serif;", classic: "font-family: sans-serif;", bracketed: false }, labelStyle: "classic" as const, labelColors: { dark: { normal: "#111111", visual: "#222222", insert: "#333333", resize: "#444444", on_badge: "#000000" }, light: { normal: "#aaaaaa", visual: "#bbbbbb", insert: "#cccccc", resize: "#dddddd", on_badge: "#ffffff" } } };
+export const LABEL = { vimOnEscape: false, vimWrappedRows: true, labelLook: { badge: "font: 14px sans-serif;", classic: "font-family: sans-serif;", bracketed: false }, labelStyle: "classic" as const, labelColors: { dark: { normal: "#111111", visual: "#222222", insert: "#333333", resize: "#444444", on_badge: "#000000" }, light: { normal: "#aaaaaa", visual: "#bbbbbb", insert: "#cccccc", resize: "#dddddd", on_badge: "#ffffff" } } };
 
 type Listener = (event: ComposeKeyEvent) => void;
 
@@ -180,7 +180,7 @@ export function compose_window(id: number, body_html?: string) {
 
 export type FakeCompose = ReturnType<typeof compose_window>;
 
-export async function setup(open: FakeCompose[] = [compose_window(1)], { tree = compose_tree(), allow_send = false, vim_on_escape = false } = {}) {
+export async function setup(open: FakeCompose[] = [compose_window(1)], { tree = compose_tree(), allow_send = false, vim_on_escape = false, vim_wrapped_rows = true } = {}) {
     const platform = stub_platform(open.map((each) => each.window));
     // `emitted` holds the finished commands and `reports` the pending-prefix events for the hud.
     const emitted: KeysEvent[] = [];
@@ -188,7 +188,7 @@ export async function setup(open: FakeCompose[] = [compose_window(1)], { tree = 
     const context = { extension: { desertbird_key_matcher_root: "desertbird-keys-1", windowManager: { getWrapper: (window: { id: number }) => ({ id: window.id }) }, messageManager: { convert: () => null }, baseURI: { resolve: (path: string) => `moz-extension://x/${path}` } } };
     const api = get_composewin_api(context as never).composewin;
     (api.onInvocation as unknown as { subscribe(listener: (event: KeysEvent) => void): void }).subscribe((event) => void (event.command === "pending" ? reports : emitted).push(event));
-    await api.install({ composeTree: tree as never, allowSend: allow_send, ...LABEL, vimOnEscape: vim_on_escape });
+    await api.install({ composeTree: tree as never, allowSend: allow_send, ...LABEL, vimOnEscape: vim_on_escape, vimWrappedRows: vim_wrapped_rows });
     const listener = () => platform.window_listeners.get("desertbird@uhs-robert/composewin");
     return { api, platform, emitted, reports, listener, done: () => (shutdown(), platform.restore()) };
 }

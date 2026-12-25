@@ -35,6 +35,7 @@ export function macro_window(text = "", { html, id = 1, vim }: { html?: string; 
             set_label: (_window, label) => labels.push(label === "normal" ? "normal" : (label as VimLabel).name),
             replay: (_window, event) => (replayed.push(event.key), void press_event(event)),
             focus_field: (_window, field) => jump_to(field),
+            wrapped_rows: () => true,
         });
     const jump_to = (field: ComposeField) => {
         if (field === "body") compose.window.focusMsgBody();

@@ -480,7 +480,7 @@ test("the label takes the mode color of the scheme the window shows, and a new i
         a.press("i");
         a.press("Escape");
         assert.match(a.label_css()!, /color: #111111;/);
-        await api.install({ composeTree: compose_tree() as never, allowSend: false, vimOnEscape: false, labelStyle: "badge", labelColors: LABEL.labelColors, labelLook: LABEL.labelLook });
+        await api.install({ composeTree: compose_tree() as never, allowSend: false, vimOnEscape: false, vimWrappedRows: true, labelStyle: "badge", labelColors: LABEL.labelColors, labelLook: LABEL.labelLook });
         assert.match(a.label_css()!, /background-color: #111111; color: #000000;/);
         assert.equal(a.label(), "NORMAL");
     } finally {

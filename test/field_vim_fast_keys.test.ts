@@ -134,7 +134,7 @@ test("a put that ends in the middle of a key does not end the turn of that key",
     subject.value = "abc";
     subject.setSelectionRange(0, 0);
     compose.focus("subject");
-    const vim = create_field_vim<never>({ set_label() {}, replay() {}, focus_field() {} });
+    const vim = create_field_vim<never>({ set_label() {}, replay() {}, focus_field() {}, wrapped_rows: () => true });
     vim.enter(window, false);
     vim.press(window, key_event("x"), false, []);
     // The app settles promises when an event that came in the middle of a key is done. Node does it on request, outside a promise callback.

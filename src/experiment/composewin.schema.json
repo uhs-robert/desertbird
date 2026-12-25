@@ -36,6 +36,10 @@
                 "type": "boolean",
                 "description": "Whether Escape from typing in a text field of the header starts vim mode. The `vim_on_escape` setting, off by default."
               },
+              "vimWrappedRows": {
+                "type": "boolean",
+                "description": "Whether j, k and the arrows of vim mode in the body move by wrapped screen row. The `vim_wrapped_rows` setting, on by default."
+              },
               "labelStyle": {
                 "type": "string",
                 "enum": [
