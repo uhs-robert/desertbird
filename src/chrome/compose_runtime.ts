@@ -50,8 +50,8 @@ export interface ComposeDeps<Window> {
 }
 
 export interface ComposeRuntime {
-    /** `allow_send` is the `compose_send` setting: while it is off the send key runs nothing. `vim_on_escape` is the setting of that name: while it is on, Escape from typing in a field starts vim mode. */
-    install(tree: { version: number; root: unknown }, allow_send: boolean, vim_on_escape: boolean): void;
+    /** `allow_send` is the `compose_send` setting: while it is off the send key runs nothing. `vim_on_escape` is the setting of that name: while it is on, Escape from typing in a field starts vim mode. `vim_wrapped_rows` is the setting of that name, which vim asks for at each key. */
+    install(tree: { version: number; root: unknown }, allow_send: boolean, vim_on_escape: boolean, vim_wrapped_rows: boolean): void;
     /** Runs a field jump or close in the hooked window of that id, as its key does. Throws when no such window is hooked or a jump names no field. */
     act(window_id: number, action: ComposeAction, field?: ComposeField): void;
     shutdown(): void;
@@ -91,6 +91,7 @@ export function create_compose_runtime<Window>(deps: ComposeDeps<Window>): Compo
     let told = "";
     let allow_send = false;
     let vim_on_escape = false;
+    let vim_wrapped_rows = false;
     let listening = false;
     // Loaded on the first key that starts vim mode.
     let vim: FieldVim<Window> | null = null;
@@ -147,7 +148,7 @@ export function create_compose_runtime<Window>(deps: ComposeDeps<Window>): Compo
     // `back` is the entry from typing.
     function enter_vim(window: Window, back: boolean): void {
         if (is_vim(modes.get(window))) return;
-        vim ??= deps.load_vim({ set_label: set_mode, replay: replay_key, focus_field: deps.focus_field });
+        vim ??= deps.load_vim({ set_label: set_mode, replay: replay_key, focus_field: deps.focus_field, wrapped_rows: () => vim_wrapped_rows });
         vim.enter(window, back);
     }
 
@@ -232,11 +233,12 @@ export function create_compose_runtime<Window>(deps: ComposeDeps<Window>): Compo
     }
 
     return {
-        install(tree, send, on_escape) {
+        install(tree, send, on_escape, wrapped_rows) {
             if (tree.version !== COMPILED_KEYMAP_VERSION) throw new Error(`keymap version ${tree.version}`);
             root = tree.root as ComposeNode;
             allow_send = send;
             vim_on_escape = on_escape;
+            vim_wrapped_rows = wrapped_rows;
             set_pending(sequence_window, null);
             // A change of the label look redraws the open windows.
             hooked.forEach((_, window) => deps.show_mode(window, modes.get(window)!));

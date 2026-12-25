@@ -52,6 +52,8 @@ export interface VimHost<Window> {
     replay(window: Window, event: VimKeyEvent): boolean | void;
     /** Moves the focus as a field jump does, and leaves the mode alone. */
     focus_field(window: Window, field: ComposeField): void;
+    /** The `vim_wrapped_rows` setting as it is now. */
+    wrapped_rows(): boolean;
 }
 
 export interface FieldVim<Window> {
@@ -341,7 +343,7 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
             accept_changed_: true,
             payloads_: payloads,
             row_boxes_: row_boxes_of,
-            wrapped_rows_: () => true,
+            wrapped_rows_: () => host.wrapped_rows(),
             // `insert` is the typing of the field itself. `normal` is the session ending vim, as when the focus has left every box it covers.
             set_mode_: (mode) => {
                 if (!entry.active) return;

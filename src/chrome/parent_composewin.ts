@@ -133,7 +133,7 @@ function ensure_runtime(context: ExtensionContext): ComposeRuntime {
 export function get_composewin_api(context: ExtensionContext) {
     return {
         composewin: {
-            install: guard("composewin.install", (args: ComposewinInstallArgs): void => ((label_args = { ...args, font: label_font_loader((context.extension as unknown as { baseURI: { resolve(path: string): string } }).baseURI) }), ensure_runtime(context).install(args.composeTree, args.allowSend, args.vimOnEscape))),
+            install: guard("composewin.install", (args: ComposewinInstallArgs): void => ((label_args = { ...args, font: label_font_loader((context.extension as unknown as { baseURI: { resolve(path: string): string } }).baseURI) }), ensure_runtime(context).install(args.composeTree, args.allowSend, args.vimOnEscape, args.vimWrappedRows))),
             // A window not yet hooked (no install yet, or still loading) throws like a closed one, so the caller answers a failure.
             act: guard("composewin.act", (args: ComposewinActArgs): void => ensure_runtime(context).act(args.windowId, args.action, args.field ?? undefined)),
             onInvocation: new (load_platform().ExtensionCommon.EventManager)({

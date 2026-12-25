@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LABEL, compose_tree, compose_window, setup } from "./support/compose_window.ts";
 import type { FakeCompose } from "./support/compose_window.ts";
-import { stub_copy_encoder } from "./support/fake_body.ts";
+import { stub_copy_encoder, wrap_rows } from "./support/fake_body.ts";
 
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 const taken = (event: { cancelled: boolean }) => event.cancelled;
@@ -206,6 +206,36 @@ test("the g motions over rows reach vim, not the compose keys, in a field and in
         await settle();
         assert.equal(body_text(b), "irstecond");
         assert.deepEqual([emitted, a.label(), b.label()], [[], "-- VIM [N] --", "-- VIM [N] --"]);
+    } finally {
+        done();
+    }
+});
+
+test("vim_wrapped_rows decides whether j goes by screen row or by line, and a change reaches an open window at its next key", async () => {
+    const a = body_window(1, "<div>abcdefghijklmnopqrstuvwxy</div><div>0123456789</div>");
+    wrap_rows(a.body!, 10);
+    const { api, done } = await setup([a], { vim_wrapped_rows: false });
+    const install = (vimWrappedRows: boolean) => api.install({ composeTree: compose_tree() as never, allowSend: false, ...LABEL, vimWrappedRows });
+    const caret = () => {
+        const { focusNode, focusOffset } = a.body!.window.getSelection()!;
+        return (focusNode as Text).data[focusOffset];
+    };
+    try {
+        a.body!.select(a.body!.document.body.firstChild!.firstChild!, 3);
+        a.press("n", alt_n);
+        a.press("j");
+        assert.equal(caret(), "3", "off: the next line");
+        a.press("k");
+        await install(true);
+        a.press("j");
+        assert.equal(caret(), "n", "on: the next row of the same line");
+        a.press("k");
+        await install(false);
+        a.press("j");
+        assert.equal(caret(), "3");
+        a.press("g");
+        a.press("k");
+        assert.equal(caret(), "x", "gk goes by row either way");
     } finally {
         done();
     }

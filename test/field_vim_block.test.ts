@@ -31,7 +31,7 @@ function open(html: string, { field = "body" as "body" | "subject", text = "", p
     const body = compose.body!;
     body.plain_text = plain_text;
     const labels: string[] = [];
-    const vim: FieldVim<never> = create_field_vim<never>({ set_label: (_window, label) => void labels.push(label === "normal" ? "normal" : (label as VimLabel).name), replay: (window, event) => void vim.press(window, event, false, []), focus_field() {} });
+    const vim: FieldVim<never> = create_field_vim<never>({ set_label: (_window, label) => void labels.push(label === "normal" ? "normal" : (label as VimLabel).name), replay: (window, event) => void vim.press(window, event, false, []), focus_field() {}, wrapped_rows: () => true });
     const window = compose.window as never;
     const { subject } = compose.fields;
     Object.assign(subject, { value: text });
