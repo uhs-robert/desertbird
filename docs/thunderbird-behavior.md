@@ -935,7 +935,9 @@ Measured on Betterbird and Thunderbird 153.7.0 ESR, with the same result. A plai
 - `window.composeEditorReady` turns true just before the event, in the same turn: a timer set as it turns true finds the step there.
 - `editor.clearUndoRedo()` at that timer, or later in an untouched message, removes the step and leaves the text, the count and the changed flags as they were. An undo at the bottom then answers false and keeps the redo steps, as in HTML compose.
 - An HTML message, a reply, an inline forward, a message opened with a body or a signature, and a draft or template with text start with no step.
-- Saving a draft sets the count of changes to 0 and keeps the undo history, so a count of 0 alone does not tell an untouched window. `gMsgCompose.savedFolderURI` does: it is empty in a new message and in a draft just opened, and a save or an autosave sets it before the count goes back to 0.
+- Saving a draft sets the count of changes to 0 and keeps the undo history, so a count of 0 alone does not tell an untouched window. `gMsgCompose.savedFolderURI` does: it is empty in a new message and in a draft just opened, and a save by hand sets it before the count goes back to 0.
+- An autosave does it the other way round: the count goes back to 0 as it starts, and the folder is set 5 to 7 ms later (local folder). In that moment of its first autosave, a message typed in and emptied looks untouched. If DesertBird starts just then, it clears the undo steps of that message. This is a known limit.
+- Undoing all typed text leaves the count above 0 in an unsaved message, so the redo steps there are safe: a typed character raises the count by at least 2, and an undo lowers it by 1. "Order" typed and one Ctrl+Z gives 10.
 
 ### What the e2e pieces measured on the real window
 
