@@ -93,7 +93,7 @@ async function run_field_vim_wrapped_rows(instance, ctx) {
   const before_dj = await body_now();
   await press_all(["g", "g", "d", "j"]);
   const after_dj = await body_now();
-  check(app, kind, "dj deletes two lines of the text, the whole long line included", !after_dj.includes("abcdefg"), JSON.stringify(after_dj.slice(0, 120)));
+  check(app, kind, "dj deletes exactly the first two lines of the text, the whole long line included", after_dj === before_dj.split("\n").slice(2).join("\n"), `before ${JSON.stringify(before_dj.slice(LONG_LINE.length - 16, LONG_LINE.length + 120))} after ${JSON.stringify(after_dj.slice(0, 120))}`);
   await press_all(["u"]);
   check(app, kind, "u brings both lines back", (await body_now()) === before_dj);
 
