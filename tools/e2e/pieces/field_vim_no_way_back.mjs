@@ -1,8 +1,8 @@
 // An undo in vim mode whose history never leads back to the wanted text. The body keeps its latest text and says so, and Subject and To get the wanted text typed in. A field that refuses the wanted text keeps its latest text and says so, as the body does.
 // Two things together make such an undo. The editor joins the two typed runs into one step, so the text between them never shows. And the redo steps are lost during the walk, so there is no way back either. The sections differ in what loses them:
-// - `body` is a real case with nothing staged: DesertBird starts (an install, an update) while a new plain text message is open. Thunderbird's own setup step is then still at the bottom of the history, and an undo of it drops every redo step.
-// - `body_html` is staged: a compose script fills the body whenever it is empty, as another add-on could. An HTML message has no setup step.
+// - `body` (plain text) and `body_html` are staged: a compose script fills the body whenever it is empty, as another add-on could.
 // - `fields` is staged: a listener in the window fills Subject and To whenever they are empty. Only an add-on with an Experiment can do that. No user input was found that does it.
+// `late_start` is the opposite, and nothing in it is staged: DesertBird starts while a new plain text message is open. Thunderbird's own setup step at the bottom of the history would drop the redo steps in the same way, so DesertBird has to remove it, and then the undo works.
 
 import { sleep, mail_window_ready } from "../predicates.mjs";
 
@@ -11,6 +11,7 @@ export const areas = ["compose"];
 const ESCAPE = ["-k", "Escape"];
 const SPACE = ["-k", "space"];
 const ALT_N = ["-M", "alt", "n", "-m", "alt"];
+const CTRL_R = ["-M", "ctrl", "r", "-m", "ctrl"];
 const REFILL = "0";
 const COULD_NOT_RETURN = "The undo went past the change and could not return";
 const NOTHING_TO_UNDO = "Nothing to undo";
@@ -104,11 +105,11 @@ async function open_before_desertbird({ probe, ask, reaches, vim_starts }) {
   await vim_starts();
 }
 
-async function open_with_refilled_body({ ask, vim_starts }) {
-  await ask("begin_new", { isPlainText: false });
+const open_with_refilled_body = (isPlainText) => async ({ ask, vim_starts }) => {
+  await ask("begin_new", { isPlainText });
   await vim_starts();
   await ask("refill_body_when_empty", { text: REFILL });
-}
+};
 
 const run_body = (open_message) => async (tools) => {
   const { press_all, place_holds, type_two_runs, jump } = tools;
@@ -124,6 +125,21 @@ const run_body = (open_message) => async (tools) => {
   await press_all(["u"]);
   await place_holds("body: u takes back the new typing alone", "body", { text: "Order xy" });
 };
+
+// The two typed runs are one step of the editor, so one u takes both, as in a message opened after DesertBird started.
+async function run_late_start(tools) {
+  const { press_all, place_holds, place_holds_without_message, type_two_runs, jump } = tools;
+  await open_before_desertbird(tools);
+  await place_holds("late start: the setup step is gone", "body", { text: "", can_undo: false });
+  await jump("m");
+  await type_two_runs("body");
+  await press_all(["u"]);
+  await place_holds_without_message("late start: u undoes, with no message", "body", { text: "" });
+  await press_all(["u"]);
+  await place_holds("late start: the second u has nothing to undo", "body", { text: "", status: NOTHING_TO_UNDO });
+  await press_all([CTRL_R]);
+  await place_holds("late start: Ctrl+R brings the text back", "body", { text: "Order xy" });
+}
 
 async function run_fields({ probe, ask, press_all, reaches, place_holds, place_holds_without_message, type_two_runs, jump, vim_starts }) {
   await ask("begin_new", { isPlainText: true });
@@ -154,7 +170,8 @@ async function run_fields({ probe, ask, press_all, reaches, place_holds, place_h
 // The profile of `field_vim`: no signature, so a new message starts empty.
 const no_way_back = { kind: "field_vim_no_way_back", profile_kind: "field_vim" };
 export const pieces = [
-  { ...no_way_back, section: "body", run: with_cleanup(run_body(open_before_desertbird)) },
-  { ...no_way_back, section: "body_html", run: with_cleanup(run_body(open_with_refilled_body)) },
+  { ...no_way_back, section: "body", run: with_cleanup(run_body(open_with_refilled_body(true))) },
+  { ...no_way_back, section: "body_html", run: with_cleanup(run_body(open_with_refilled_body(false))) },
+  { ...no_way_back, section: "late_start", run: with_cleanup(run_late_start) },
   { ...no_way_back, section: "fields", run: with_cleanup(run_fields) },
 ];
