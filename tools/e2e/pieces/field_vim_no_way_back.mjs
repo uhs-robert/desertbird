@@ -111,7 +111,7 @@ const open_with_refilled_body = (isPlainText) => async ({ ask, vim_starts }) => 
   await ask("refill_body_when_empty", { text: REFILL });
 };
 
-const run_body = (open_message) => async (tools) => {
+const run_body = (open_message, run_replace = async () => {}) => async (tools) => {
   const { press_all, place_holds, type_two_runs, jump } = tools;
   await open_message(tools);
   await jump("m");
@@ -124,7 +124,17 @@ const run_body = (open_message) => async (tools) => {
   await place_holds("body: typing goes on after the text", "body", { text: "Order xy!" });
   await press_all(["u"]);
   await place_holds("body: u takes back the new typing alone", "body", { text: "Order xy" });
+  await run_replace(tools);
 };
+
+// The body still refills. The editor makes one step of the two Enters, so the count of the run's keys is one more than its steps.
+async function replace_runs_in_html({ press_all, reaches, place_holds_without_message }) {
+  await reaches("the message to leave the status bar", (all) => all.status === "");
+  await press_all(["0", "R", "a", ["-k", "Return"], ["-k", "Return"], "b", ESCAPE]);
+  await place_holds_without_message("body: a Replace run with two Enters is typed", "body", { text: "abder xy" });
+  await press_all(["u"]);
+  await place_holds_without_message("body: u takes back the run and nothing before it", "body", { text: "Order xy" });
+}
 
 // The two typed runs are one step of the editor, so one u takes both, as in a message opened after DesertBird started.
 async function run_late_start(tools) {
@@ -164,6 +174,13 @@ async function run_fields({ probe, ask, press_all, reaches, place_holds, place_h
     await press_all(["u"]);
     await place_holds(`${place}: the second u keeps it too`, place, { text: "Later", caret: 0, status: NOTHING_TO_UNDO });
     await reaches("the message to leave the status bar", (all) => all.status === "");
+    await probe("restore");
+    await press_all(["d", "d"]);
+    await place_holds_without_message(`${place}: the field is empty for a Replace run`, place, { text: "" });
+    await probe("refill_field_when_empty", place, REFILL);
+    await press_all(["R", ..."Over", ESCAPE, "u"]);
+    await place_holds(`${place}: u of a Replace run keeps the latest text and says that it could not return`, place, { text: "Over", caret: 0, status: COULD_NOT_RETURN });
+    await reaches("the message to leave the status bar", (all) => all.status === "");
   }
 }
 
@@ -171,7 +188,7 @@ async function run_fields({ probe, ask, press_all, reaches, place_holds, place_h
 const no_way_back = { kind: "field_vim_no_way_back", profile_kind: "field_vim" };
 export const pieces = [
   { ...no_way_back, section: "body", run: with_cleanup(run_body(open_with_refilled_body(true))) },
-  { ...no_way_back, section: "body_html", run: with_cleanup(run_body(open_with_refilled_body(false))) },
+  { ...no_way_back, section: "body_html", run: with_cleanup(run_body(open_with_refilled_body(false), replace_runs_in_html)) },
   { ...no_way_back, section: "late_start", run: with_cleanup(run_late_start) },
   { ...no_way_back, section: "fields", run: with_cleanup(run_fields) },
 ];
