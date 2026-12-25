@@ -714,6 +714,60 @@ test("a count in the body whose last undo finds no way back brings the text from
     assert.match(compose.window.document.status.textContent, /Nothing to undo/);
 });
 
+test("u of a Replace run in a field that refuses the text from before it keeps the run, says so, and a second u keeps it too", async () => {
+    const { compose, vim, window, press, type } = start_in_body("<div>body</div>", 0, "hello");
+    compose.focus("subject");
+    vim.enter(window, false);
+    const { subject } = compose.fields;
+    type("Rab");
+    press("Escape");
+    await settle();
+    refuse_text(subject, "hello");
+    for (const message of [/could not return$/, /Nothing to undo/]) {
+        type("u");
+        await settle();
+        assert.equal(subject.value, "abllo");
+        assert.match(compose.window.document.status.textContent, message);
+    }
+});
+
+test("a Replace run that Backspace took back is one u, and the next u reaches the command before it", async () => {
+    const { compose, vim, window, press, type } = start_in_body("<div>body</div>", 0, "hello");
+    compose.focus("subject");
+    vim.enter(window, false);
+    const { subject } = compose.fields;
+    type("xRab");
+    for (const key of ["Backspace", "Backspace", "Escape"]) press(key);
+    await settle();
+    assert.equal(subject.value, "ello");
+    for (const text_after_u of ["ello", "hello"]) {
+        type("u");
+        await settle();
+        assert.equal(subject.value, text_after_u);
+    }
+});
+
+test("u of a Replace run stops at the text from before it where the editor makes one step of two Enters, and Ctrl+R brings the run back", async () => {
+    const { vim, window, body, press, type, text } = start_in_body("<div>hello</div>");
+    const { document } = body;
+    const run_in_body = document.execCommand.bind(document);
+    // The text between the two Enters never shows, so an undo or redo that lands on it goes one step further.
+    document.execCommand = (command, ui, inserted) => {
+        const ran = run_in_body(command, ui, inserted);
+        return ran && /do$/.test(command) && text() === "a\nllo" ? run_in_body(command, ui, inserted) : ran;
+    };
+    type("xRa");
+    for (const key of ["Enter", "Enter", "b", "Escape"]) press(key);
+    await settle();
+    assert.equal(text(), "a\n\nblo");
+    type("u");
+    await settle();
+    assert.equal(text(), "ello");
+    vim.press(window, { ...event("r"), ctrlKey: true }, false, []);
+    await settle();
+    assert.equal(text(), "a\n\nblo");
+});
+
 // Two blocks that wrap at ten columns: rows "abcdefghij", "klmnopqrst", "uvwxy", then "0123456789", "ABCDE".
 function start_wrapped(caret = 0) {
     const started = start_in_body("<div>abcdefghijklmnopqrstuvwxy</div><div>0123456789ABCDE</div>", caret);
