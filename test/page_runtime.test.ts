@@ -29,6 +29,8 @@ class FakeWindow {
     /** Whether the front tab shows a message whose body is a remote web page (a feed item's), where the situation reads `remote`. */
     remote_body = false;
     pushed_insert: boolean[] = [];
+    /** What `run_pane_key` does and answers. By default no command is a pane move. */
+    run_pane_key: (id: string) => boolean | null = () => null;
     /** The MailExtension id of the message the front tab shows, read through `message_ids_of`. */
     message_id = 42;
     loaded_listeners = new Set<(loads_web_page: boolean) => void>();
@@ -121,6 +123,7 @@ function setup(window_count = 1) {
             window.focus_listeners.add(listener);
             return () => void window.focus_listeners.delete(listener);
         },
+        run_pane_key: (window, id) => window.run_pane_key(id),
         window_id_of: (window) => 7 + windows.indexOf(window),
         now: () => time,
         emit: (event) => void events.push(event),
@@ -1733,4 +1736,72 @@ test("a feed item's summary that shows past the 1 s cap still keeps the wait for
         runtime.on_child_key(window, null);
         assert.equal(scrolls.length, replays ? 1 : 0, `MsgLoaded ${late_ms} ms after J`);
     }
+});
+
+/** The mail tab's reading pane, where `pane.focus` moves the focus to the thread list or the folder pane and every other pane move meets the end. */
+function reading_pane(user?: Parameters<typeof tree>[0]) {
+    const context = setup();
+    context.runtime.install(tree(user));
+    const window = context.windows[0]!;
+    window.situation = "pane";
+    const tries: string[] = [];
+    window.run_pane_key = (id) => {
+        if (!/^pane\.(focus|left|right|up|down)$/.test(id)) return null;
+        tries.push(id);
+        if (id !== "pane.focus") return false;
+        window.move_focus("pass");
+        return true;
+    };
+    return { ...context, window, tries };
+}
+
+test("g f in the reading pane moves the focus in its own handler, so the next j is left to the key runtime", () => {
+    const { window, tries, invocations, pending, scrolls } = reading_pane();
+    press(window, "g");
+    const result = press(window, "f");
+    assert.equal(result.cancelled && result.stopped, true);
+    const next = press(window, "j");
+    assert.deepEqual([next.cancelled, next.stopped, scrolls], [false, false, []]);
+    assert.deepEqual(tries, ["pane.focus"]);
+    assert.deepEqual(invocations(), []);
+    assert.deepEqual(pending().map((event) => (event as KeysPending).keys.join("")), ["g", ""], "the typed prefix ends once");
+});
+
+test("a key that arrives inside the focus call of a pane key in the reading pane does not act on the message", () => {
+    const { window, invocations, scrolls } = reading_pane();
+    const move = window.run_pane_key;
+    window.run_pane_key = (id) => {
+        const moved = move(id);
+        if (moved) press(window, "j");
+        return moved;
+    };
+    for (const key of ["g", "f"]) press(window, key);
+    assert.deepEqual([scrolls, invocations()], [[], []]);
+    window.move_focus("pane");
+    press(window, "j");
+    assert.deepEqual(scrolls.map(([id]) => id), ["message.scroll_down"], "back in the pane the keys work as before");
+});
+
+test("L at the last pane reaches the background once, marked as refused, and the next key stays in the message", () => {
+    const { window, tries, invocations, scrolls } = reading_pane();
+    press(window, "L");
+    press(window, "j");
+    assert.deepEqual(tries, ["pane.right"]);
+    assert.deepEqual(invocations(), [{ command: "pane.right", args: {}, count: 1, windowId: 7, messageIds: [42], refused: true }]);
+    assert.deepEqual(scrolls.map(([id]) => id), ["message.scroll_down"]);
+});
+
+test("a pane step behind a step the background runs goes to the background too, in order", () => {
+    const { window, tries, invocations } = reading_pane({ X: [{ id: "msg.flag" }, { id: "pane.focus", args: { pane: "threads" } }] });
+    press(window, "X");
+    assert.deepEqual(invocations().map((event) => event.command), ["msg.flag", "pane.focus"]);
+    assert.deepEqual([tries, window.situation], [[], "pane"]);
+});
+
+test("g f from the page actor's child moves the focus too", () => {
+    const { window, runtime, tries, invocations } = reading_pane();
+    window.situation = "remote";
+    const child_key = (key: string): ChildKey => ({ key, code: "", ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, target: null, preventDefault() {}, stopPropagation() {}, field: false, message: true });
+    for (const key of ["g", "f"]) runtime.on_child_key(window, child_key(key));
+    assert.deepEqual([tries, window.situation, invocations()], [["pane.focus"], "pass", []]);
 });

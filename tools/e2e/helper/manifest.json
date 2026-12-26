@@ -7,5 +7,8 @@
     "background": { "scripts": ["config.js", "background.js"], "persistent": true },
     "message_display_scripts": [{ "js": ["body_report.js"] }],
     "permissions": ["accountsFolders", "accountsRead", "clipboardRead", "management", "messagesRead", "messagesModify", "messagesMove", "messagesUpdate", "messagesTags", "messagesDelete", "messagesImport", "tabs", "compose", "compose.save", "addressBooks", "http://127.0.0.1/*"],
-    "experiment_apis": { "compose_probe": { "schema": "compose_probe.schema.json", "parent": { "scopes": ["addon_parent"], "paths": [["compose_probe"]], "script": "compose_probe.js" } } }
+    "experiment_apis": {
+        "app_pause": { "schema": "app_pause.schema.json", "parent": { "scopes": ["addon_parent"], "paths": [["app_pause"]], "script": "app_pause.js" } },
+        "compose_probe": { "schema": "compose_probe.schema.json", "parent": { "scopes": ["addon_parent"], "paths": [["compose_probe"]], "script": "compose_probe.js" } }
+    }
 }

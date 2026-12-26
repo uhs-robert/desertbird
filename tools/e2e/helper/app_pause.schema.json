@@ -1,0 +1,32 @@
+[
+  {
+    "namespace": "app_pause",
+    "description": "Test only. Pauses the app at a key of the mail window. The script loads when the first verb is called.",
+    "functions": [
+      {
+        "name": "pause_on_key",
+        "type": "function",
+        "async": true,
+        "description": "Blocks the app for this long inside the next press of the key in the mail window, so the keys typed meanwhile arrive back to back after it. It happens once.",
+        "parameters": [
+          { "name": "key", "type": "string" },
+          { "name": "wait_ms", "type": "integer", "minimum": 1, "maximum": 2000 }
+        ]
+      },
+      {
+        "name": "keys_handled",
+        "type": "function",
+        "async": true,
+        "description": "Answers the pausing key and each key after it, with the milliseconds from the pausing key to its handling, or null when no pause is staged.",
+        "parameters": []
+      },
+      {
+        "name": "restore",
+        "type": "function",
+        "async": true,
+        "description": "Takes the pause and the key listener off.",
+        "parameters": []
+      }
+    ]
+  }
+]

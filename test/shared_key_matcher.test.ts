@@ -3,6 +3,7 @@ import { afterEach, beforeEach, mock, test } from "node:test";
 import * as key_matcher from "../src/shared/key_matcher.ts";
 import { COMPILED_KEYMAP_VERSION } from "../vendor/desertfox/prefix_tree.ts";
 import type * as SharedKeyMatcher from "../src/chrome/shared_key_matcher.ts";
+import type * as SharedPaneFocus from "../src/chrome/shared_pane_focus.ts";
 import { add_on_load as stub_add_on_load, stub_platform } from "./chrome_stubs.ts";
 
 // Each bundle that loads the stand-in has its own copy of it, so each import here takes a URL of its own and gets a fresh module scope, as `keys.js` and `pages.js` do.
@@ -161,5 +162,30 @@ test("a failed load fails keys.install and pages.install with the reason and hoo
         pages_parent.shutdown();
     } finally {
         platform_stub.restore();
+    }
+});
+
+test("the pane focus module shares the root of the matcher: one root per load, gone with the add-on, and a fresh module after a reload", async () => {
+    const now = mock.method(Date, "now", () => 1000);
+    const pane_scope = async () => (await import(new URL(`../src/chrome/shared_pane_focus.ts?scope=${++scope_count}`, import.meta.url).href)) as typeof SharedPaneFocus;
+    try {
+        for (const time of [1000, 5000]) {
+            now.mock.mockImplementation(() => time);
+            platform.substitutions.length = platform.imports.length = 0;
+            const load = add_on_load();
+            const [app, pages, matcher] = [await pane_scope(), await pane_scope(), await bundle_scope()];
+            assert.throws(() => app.run_pane_key({} as never, "pane.left", {}), TypeError);
+            // `app.js` loads on its first call, which can come before or after the key bundles.
+            app.load_shared_pane_focus(load.context);
+            matcher.load_shared_key_matcher(load.context);
+            pages.load_shared_pane_focus(load.context);
+            pages.load_shared_pane_focus(load.context);
+            const root = `desertbird-keys-${time}`;
+            assert.deepEqual(platform.imports, ["pane_focus", "key_matcher", "pane_focus"].map((name) => `resource://${root}/experiment/${name}.sys.mjs`));
+            load.close();
+            assert.deepEqual(platform.substitutions, [[root, XPI_ROOT], [root, null]]);
+        }
+    } finally {
+        now.mock.restore();
     }
 });

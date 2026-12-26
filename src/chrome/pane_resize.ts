@@ -1,5 +1,6 @@
 // Moves the border of the focused pane in `about:3pane`, and puts the panes back to their default sizes. It reads where the panes and splitters sit on screen, so it needs no table per layout: a splitter belongs to a pane when it touches the pane on the axis of the move. A splitter is 5 pixels thick and takes 1 pixel of layout, so it overlaps the pane next to its own by 4 pixels, which the gap of up to 5 allows.
 
+import { PANE_IDS } from "./focus.ts";
 import type { PaneResizeDirection } from "../shared/protocol.ts";
 
 declare const Services: { xulStore: { removeValue(url: string, element: string, attribute: string): void } };
@@ -39,8 +40,6 @@ const STEP_PX = 24;
 // Where `PaneLayout` stores each splitter's width and height. The name on `paneLayout` is also the splitter's id.
 const STORE_URL = "chrome://messenger/content/messenger.xhtml";
 const STORE_IDS = { folderPaneSplitter: "folderPaneBox", messagePaneSplitter: "messagepaneboxwrapper" } as const;
-
-export const PANE_IDS = ["folderPane", "threadPane", "messagePane"];
 
 /**
  * Moves the border of the pane at index `pane` (0 folders, 1 threads, 2 message) by `steps` steps toward `direction`. A border is a splitter that touches the pane on the axis of the move and overlaps it on the other axis, whichever pane the splitter sizes. A pane with two borders moves the one after it.

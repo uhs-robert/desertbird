@@ -2,9 +2,11 @@
 
 import { app_verbs } from "./app_verbs.ts";
 import type { ExtensionContext } from "./platform.ts";
+import { load_shared_pane_focus } from "./shared_pane_focus.ts";
 import { view_verbs } from "./view_verbs.ts";
 
 export function get_app_api(context: ExtensionContext) {
+    load_shared_pane_focus(context);
     return { app: { ...view_verbs(context), ...app_verbs(context) } };
 }
 

@@ -7,14 +7,14 @@ declare const Services: { io: { getProtocolHandler(scheme: "resource"): { QueryI
 declare const Ci: { nsIResProtocolHandler: unknown };
 
 /** The Extension object of one add-on load. Every Experiment API of that load gets the same one. */
-interface LoadedExtension {
+export interface LoadedExtension {
     rootURI: unknown;
     callOnClose(closer: { close(): void }): void;
     desertbird_key_matcher_root?: string;
 }
 
 // Either bundle can load first, so the first one names the root and leaves the name on the Extension object for the other. The name is new each load: the module cache keys on the URL, so a reloaded add-on under the old name would get the old module. The page actor keeps a root of its own, which its `stop` drops, so stopping the actor never pulls the matcher away.
-function key_matcher_root(extension: LoadedExtension): string {
+export function key_matcher_root(extension: LoadedExtension): string {
     if (extension.desertbird_key_matcher_root) return extension.desertbird_key_matcher_root;
     const root = `desertbird-keys-${Date.now()}`;
     const resource = Services.io.getProtocolHandler("resource").QueryInterface(Ci.nsIResProtocolHandler);

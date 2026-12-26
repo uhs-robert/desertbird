@@ -3,8 +3,10 @@
 import { focused_pane, hints_done, in_reading_pane, in_text_field, is_typing, menu_takes_key, overlay_is_loading } from "./focus.ts";
 import { guard, load_platform, open_main_windows, tabmail_of } from "./platform.ts";
 import type { ExtensionContext, MainWindow } from "./platform.ts";
+import { run_pane_key } from "./pane_focus.ts";
 import { create_runtime } from "./runtime.ts";
 import { load_shared_key_matcher } from "./shared_key_matcher.ts";
+import { load_shared_pane_focus } from "./shared_pane_focus.ts";
 import { KEYS_MODE_ATTRIBUTE } from "../shared/protocol.ts";
 import type { KeysActArgs, KeysEvent, KeysInstallArgs } from "../shared/protocol.ts";
 import type { KeydownEvent, Runtime, WindowListener } from "./runtime.ts";
@@ -22,6 +24,7 @@ let runtime: Runtime | null = null;
 
 function ensure_runtime(context: ExtensionContext): Runtime {
     load_shared_key_matcher(context);
+    load_shared_pane_focus(context);
     const mail_extension_id_of = (header: unknown): number | null => context.extension.messageManager.convert(header, { skipFolder: true })?.id ?? null;
     // DesertBird's own toolbar popup holds the focus, so its page takes the key. Thunderbird marks a popup's browser with `webextension-view-type`, which the overlay and page tabs lack.
     const own_popup_has_focus = (window: MainWindow): boolean => {
@@ -80,6 +83,7 @@ function ensure_runtime(context: ExtensionContext): Runtime {
             return () => window.removeEventListener("blur", on_blur, true);
         },
         mark: (window, mode) => (window.document.documentElement as unknown as { setAttribute(name: string, value: string): void }).setAttribute(KEYS_MODE_ATTRIBUTE, mode),
+        run_pane_key,
         window_id_of: (window) => context.extension.windowManager.getWrapper(window)?.id ?? NO_WINDOW_ID,
         emit: (invocation) => {
             for (const listener of invocation_listeners) listener(invocation);

@@ -29,6 +29,8 @@ class FakeWindow implements KeyTarget {
     body_script_live = false;
     /** The focus sits in the overlay's browser and its page is not ready. */
     overlay_loading = false;
+    /** What `run_pane_key` does and answers. By default no command is a pane move. */
+    run_pane_key: (id: string) => boolean | null = () => null;
     /** The keys the open menu takes, or null with no menu open. */
     menu_keys: string[] | null = null;
     has_focus = true;
@@ -229,6 +231,7 @@ function setup(list_port_of?: (window: FakeWindow) => ListPort) {
             return () => void window.blur_listeners.delete(listener);
         },
         mark: (window, mode) => void (window.marked_mode = mode),
+        run_pane_key: (window, id) => window.run_pane_key(id),
         window_id_of: (window) => 7 + windows.indexOf(window),
         now: () => time,
         emit: (event) => void ("keys" in event ? pending.push(event) : "mode" in event ? (modes.push(event.mode), mode_windows.push(event.windowId)) : emitted.push(event)),
@@ -2524,4 +2527,107 @@ test("a hint pick in a hold keeps it: a key while the labels live is dropped, an
     press(window, "c");
     assert.deepEqual(commands_of(emitted), ["hint.window", "hint.window"]);
     assert.deepEqual(reports_of(pending), [";", "; held", "; held", "; held"]);
+});
+
+// `p` goes to the folder pane, `P` to a pane that is hidden. The other two are user bindings with several steps.
+const pane_tree = () => {
+    const base = tree();
+    const steps = (...ids: [string, "chrome" | "background"][]) => ({ kind: "leaf" as const, steps: ids.map(([id, runs_in]) => step(id, runs_in)) });
+    Object.assign(base.root.children, {
+        p: leaf("pane.left", "background"),
+        P: leaf("pane.focus", "background"),
+        a: steps(["pane.left", "background"], ["motion.down", "chrome"], ["msg.read", "background"]),
+        b: steps(["pane.resize", "background"], ["pane.left", "background"]),
+    });
+    return base;
+};
+
+/** A window whose folder pane takes the focus for `pane.left`, and whose `pane.focus` meets a hidden pane. `tries` counts the moves asked for. */
+function pane_window() {
+    const context = setup();
+    context.runtime.install(pane_tree());
+    const window = context.windows[0]!;
+    const tries: string[] = [];
+    window.run_pane_key = (id) => {
+        if (!id.startsWith("pane.") || id === "pane.resize") return null;
+        tries.push(id);
+        if (id === "pane.focus") return false;
+        window.folder = { rows: 5, selected: 1 };
+        return true;
+    };
+    return { ...context, window, tries };
+}
+
+test("a pane key moves the focus in its own handler, so the next key acts in the new pane and the background hears nothing", () => {
+    const { window, emitted, tries } = pane_window();
+    press(window, "p");
+    press(window, "j");
+    assert.equal(window.folder?.selected, 2);
+    assert.equal(window.selected, 0, "the thread list did not move");
+    assert.deepEqual(tries, ["pane.left"]);
+    assert.deepEqual(emitted, []);
+});
+
+test("a key that arrives inside the focus call of a pane key acts once, in the new pane and out of visual mode", () => {
+    const { window, emitted, modes } = pane_window();
+    press(window, "v");
+    const move = window.run_pane_key;
+    window.run_pane_key = (id) => {
+        const moved = move(id);
+        if (id === "pane.left") press(window, "j");
+        return moved;
+    };
+    press(window, "p");
+    assert.equal(window.folder?.selected, 2);
+    assert.deepEqual([window.selected, window.range], [0, null]);
+    assert.deepEqual(modes, ["visual", "normal"]);
+    press(window, "j");
+    assert.equal(window.folder?.selected, 3);
+    assert.deepEqual(emitted, []);
+});
+
+test("a pane key no pane answers reaches the background once, marked as refused, and the keys after it act where the focus stayed", () => {
+    const { window, emitted, tries } = pane_window();
+    press(window, "P");
+    press(window, "j");
+    assert.deepEqual(tries, ["pane.focus"]);
+    assert.deepEqual(emitted, [{ command: "pane.focus", args: {}, count: 1, windowId: 7, messageIds: [100], refused: true }]);
+    assert.equal(window.selected, 1);
+});
+
+test("a binding with several steps keeps their order: a pane step runs at once, unless a step before it went to the background", () => {
+    const { window, emitted, tries } = pane_window();
+    press(window, "b");
+    assert.deepEqual(commands_of(emitted), ["pane.resize", "pane.left"]);
+    assert.deepEqual([tries, window.folder, "refused" in emitted[1]!], [[], null, false]);
+    emitted.length = 0;
+    press(window, "a");
+    assert.equal(window.folder!.selected, 2, "the motion ran in the folder pane");
+    assert.deepEqual(commands_of(emitted), ["msg.read"]);
+});
+
+test("a count, a repeat and a held group each move the focus once per key", () => {
+    const { window, emitted, tries } = pane_window();
+    for (const key of ["3", "p", "."]) press(window, key);
+    assert.deepEqual(tries, ["pane.left", "pane.left"]);
+    const held = setup();
+    held.runtime.install(hold_tree());
+    const moves: string[] = [];
+    held.windows[0]!.run_pane_key = (id) => (moves.push(id), true);
+    for (const key of ["e", " ", "h", "h", "l"]) press(held.windows[0]!, key);
+    assert.deepEqual(moves, ["pane.left", "pane.left", "pane.right"]);
+    assert.deepEqual([...emitted, ...held.emitted], []);
+});
+
+test("a key inside the focus call of g e meets the thread list out of visual mode, so it selects its row alone", () => {
+    const { window } = pane_window();
+    window.folder = { rows: 5, selected: 1 };
+    press(window, "v");
+    window.run_pane_key = () => {
+        window.folder = null;
+        press(window, "j");
+        return true;
+    };
+    press(window, "p");
+    assert.deepEqual([window.selected, window.range], [1, null]);
 });

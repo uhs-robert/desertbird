@@ -58,6 +58,8 @@ export interface RuntimeDeps<Window extends KeyTarget> {
     on_window_blur(window: Window, listener: () => void): () => void;
     /** Marks the window with the mode its label shows, for the window handler, which sees the reading pane's keys before this runtime. */
     mark(window: Window, mode: ModeName): void;
+    /** Moves the focus for a pane command, inside the key's own handler: a move through the background would come after the next key. True when a pane took the focus, false when none did, and null when the command is no pane move or the front tab is not the mail tab. */
+    run_pane_key(window: Window, id: string, args: object | undefined): boolean | null;
     window_id_of(window: Window): number;
     /** How many hint picks have ended in the window. A change since a hold began means the labels came and went, so the hold ends. */
     hints_done_of(window: Window): number;
@@ -149,6 +151,8 @@ export function create_runtime<Window extends KeyTarget>(deps: RuntimeDeps<Windo
         if (id !== KEY_LIST) last = leaf.steps.some((step) => "repeatable" in step) ? null : { leaf, count };
         // Space toggles the current row, and the cursor stays. The Space that starts a pick on the one selected row keeps it, so the read message is the first one picked (the string compare asks whether the current row is the only selected row). It acts on the thread list only, so it does nothing while the folder pane has the focus.
         if (id === "select.toggle") return void (deps.folder_port_of(window) || port.selected_index() < 0 || ((picking || `${port.selected_rows()}` !== `${port.selected_index()}`) && port.toggle(port.selected_index()), (picking = true)));
+        // A pane step behind a step the background runs goes there too, or it would run first.
+        let left_for_background = false;
         for (const step of leaf.steps) {
             const step_count = count ?? step.invocation.count;
             if (step.runs_in === "background" && hold_commands.has(step.invocation.id)) {
@@ -164,13 +168,17 @@ export function create_runtime<Window extends KeyTarget>(deps: RuntimeDeps<Windo
                 const list_port = anchor >= 0 ? { ...port, select: (index: number) => void (port.select_rows([...new Set([...visual_base, ...range(index)])], index)) } : picking || port.selected_rows().length > 1 ? { ...port, select: port.move_cursor } : port;
                 run_motion(step.invocation.id, deps.folder_port_of(window) ?? list_port, step_count);
             } else if (step.runs_in === "background") {
+                // A command whose rows stay in the list keeps the mode and the pick, so a second command acts on the same rows. This comes before a pane move, whose focus call can let the next key in.
+                if (!("keeps_selection" in step)) visual_anchor = -1, picking = false;
                 // The selection is read here, inside the key's own handler, because the background answers later: by then a following `j` has moved the selection.
                 const args = (step.invocation.args ?? {}) as Record<string, JsonValue>;
-                deps.emit({ command: step.invocation.id, args, count: step_count ?? 1, windowId: deps.window_id_of(window), messageIds: port.selected_message_ids() });
+                const moved = left_for_background ? null : deps.run_pane_key(window, step.invocation.id, args);
+                if (!moved) {
+                    left_for_background = true;
+                    deps.emit({ command: step.invocation.id, args, count: step_count ?? 1, windowId: deps.window_id_of(window), messageIds: port.selected_message_ids(), ...(moved === false && { refused: true }) });
+                }
                 // The panel of the key list is not a typed prefix, so the next key reports the end of it.
                 if (step.invocation.id === KEY_LIST) was = 1;
-                // A command whose rows stay in the list keeps the mode and the pick, so a second command acts on the same rows.
-                if (!("keeps_selection" in step)) visual_anchor = -1, picking = false;
             }
         }
     }

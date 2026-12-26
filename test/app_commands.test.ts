@@ -24,7 +24,7 @@ function app_fake(command_enabled = true, pane_focused = true, page_offered = tr
     // Window 3 is a main window, window 8 a message window.
     const windows = { get: async (window_id: number) => ({ type: window_id === 8 ? "messageDisplay" : "normal" }), getAll: async () => [{ id: 3 }], update: async (window_id: number) => void calls.push(`focus ${window_id}`) };
     const api = { app, notifications, windows } as unknown as RouterApi;
-    const run = (command: string, args: Record<string, unknown> = {}, window_id = 3) => create_router(registry, api).run({ command, args: args as never, count: 1, windowId: window_id, messageIds: [] });
+    const run = (command: string, args: Record<string, unknown> = {}, window_id = 3, refused?: true) => create_router(registry, api).run({ command, args: args as never, count: 1, windowId: window_id, messageIds: [], ...(refused && { refused }) });
     return { run, calls };
 }
 
@@ -114,6 +114,13 @@ test("pane.focus on a hidden pane or an empty message pane is refused with a mes
     const fake = app_fake(true, false);
     await fake.run("pane.focus", { pane: "folders" });
     assert.deepEqual(fake.calls, ["paneFocus folders", "notify That pane is hidden or shows neither a message nor the start page."]);
+});
+
+test("a pane key the chrome already refused only reports: the background never moves the focus behind it", async () => {
+    const fake = app_fake();
+    await fake.run("pane.focus", { pane: "folders" }, 3, true);
+    for (const id of ["pane.left", "pane.right", "pane.down", "pane.up"]) await fake.run(id, {}, 3, true);
+    assert.deepEqual(fake.calls, ["notify That pane is hidden or shows neither a message nor the start page."]);
 });
 
 test("folder.collapse collapses in the folder pane and focuses the folder pane from any other", async () => {

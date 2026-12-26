@@ -60,8 +60,8 @@ const BANNED_IN_PARENT: [string, RegExp][] = [
     // Chrome code holds no HTML string. `field_body.ts` hands the markup of Gecko's copy encoder to the editor's paste or the clipboard unread, the one exception (docs/design.md, "Field vim bundle").
     ["innerHTML", /innerHTML/],
     ["ChromeUtils.import", /ChromeUtils\.import\(/],
-    // Six computed urls are allowed: the page actor's parent, the shared key matcher and the compose window's vim module, each under a `resource://` root named from a fixed prefix and the load time, the hint module beside the actor's child, and the block mode and the macros beside the vim module.
-    ["importESModule with a computed url", /importESModule\(\s*(?!`resource:\/\/\$\{root\}\/experiment\/(page_actor_parent|key_matcher|fieldvim)\.sys\.mjs`|new URL\("(page_hints_child|fieldvim_block|fieldvim_macro)\.sys\.mjs", import\.meta\.url\)\.href\))[^"'\s]/],
+    // Seven computed urls are allowed: the page actor's parent, the shared key matcher, the shared pane focus module and the compose window's vim module, each under a `resource://` root named from a fixed prefix and the load time, the hint module beside the actor's child, and the block mode and the macros beside the vim module.
+    ["importESModule with a computed url", /importESModule\(\s*(?!`resource:\/\/\$\{root\}\/experiment\/(page_actor_parent|key_matcher|pane_focus|fieldvim)\.sys\.mjs`|new URL\("(page_hints_child|fieldvim_block|fieldvim_macro)\.sys\.mjs", import\.meta\.url\)\.href\))[^"'\s]/],
 ];
 
 let out_dir = "";
@@ -358,6 +358,20 @@ for (const [name, change, message] of [
 test("the actor's key child never bundles the hint pick, the labels or the targets", () => {
     assert.deepEqual(bytes_by_input("page_actor_child").filter((input) => /hint_/.test(input)), []);
     assert.match(readFileSync(join(out_dir, "experiment/page_actor_child.sys.mjs"), "utf8"), /importESModule\(new URL\("page_hints_child\.sys\.mjs", import\.meta\.url\)\.href\)/);
+});
+
+test("the shared pane focus module is an ES module within its guard, and keys.js, pages.js and app.js load it by URL and hold no copy", () => {
+    const file = "experiment/pane_focus.sys.mjs";
+    const source = readFileSync(join(out_dir, file), "utf8");
+    assert.match(source, /^export \{\s*move_pane_focus,\s*run_pane_key\s*\};/m);
+    for (const input of bytes_by_input("pane_focus")) assert.match(input, /^src\/chrome\/(pane_focus|focus|view|platform|overlay_id)\.ts$|^src\/shared\/protocol\.ts$/);
+    for (const [banned, pattern] of BANNED_IN_PARENT) assert.ok(!pattern.test(source), `${file} contains ${banned}`);
+    assert.ok(minified_size(file) <= number_of("PANE_FOCUS_MAX_BYTES"), `${file} is ${minified_size(file)} minified bytes, over ${number_of("PANE_FOCUS_MAX_BYTES")}`);
+    assert.ok(execFileSync("unzip", ["-Z1", join(out_dir, "desertbird.xpi")], { encoding: "utf8" }).split("\n").includes(file));
+    for (const name of ["keys", "pages", "app"]) {
+        assert.ok(!bytes_by_input(`parent_${name}`).includes("src/chrome/pane_focus.ts"), `${name}.js holds the pane moves`);
+        assert.match(sources[name]!, /importESModule\(`resource:\/\/\$\{root\}\/experiment\/pane_focus\.sys\.mjs`\)/, `${name}.js loads the shared module`);
+    }
 });
 
 // The matcher files that `experiment/key_matcher.sys.mjs` holds. A copy in a bundle that loads the module would count twice.

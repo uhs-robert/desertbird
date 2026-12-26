@@ -37,8 +37,9 @@ async function in_mail_panes<T>(call: () => Promise<T>): Promise<T> {
     }
 }
 
+// A key moves the focus itself (`src/chrome/pane_focus.ts`), so these handlers move it for the command line, the bridge and other handlers. For a key no pane answered they only report: a second try here could move the focus back after a later key moved it on.
 export async function focus_pane(scope: AppScope, args: CheckedArgs): Promise<void> {
-    if (!(await in_mail_panes(() => scope.api.app.paneFocus({ windowId: scope.window_id, pane: args["pane"] as Pane })))) throw new RuntimeRefusal("That pane is hidden or shows neither a message nor the start page.");
+    if (scope.refused || !(await in_mail_panes(() => scope.api.app.paneFocus({ windowId: scope.window_id, pane: args["pane"] as Pane })))) throw new RuntimeRefusal("That pane is hidden or shows neither a message nor the start page.");
 }
 
 export async function resize_pane(scope: AppScope, args: CheckedArgs): Promise<void> {
@@ -47,7 +48,7 @@ export async function resize_pane(scope: AppScope, args: CheckedArgs): Promise<v
 }
 
 // Past the end the focus just stays, with no toast: the key does nothing, as at the end of a list.
-export const focus_pane_beside = (side: "left" | "right" | "up" | "down") => async (scope: AppScope): Promise<void> => void (await in_mail_panes(() => scope.api.app.paneFocus({ windowId: scope.window_id, pane: side })));
+export const focus_pane_beside = (side: "left" | "right" | "up" | "down") => async (scope: AppScope): Promise<void> => void (scope.refused || (await in_mail_panes(() => scope.api.app.paneFocus({ windowId: scope.window_id, pane: side }))));
 
 // A message window only: in the mail tab the list steps with `] u` and the thread keys. The Experiment answers false for a window with no message list (an .eml) and at the first or last message, and never wraps.
 export async function step_message(scope: HandlerScope<AppHandlerApi & MainWindowApi>, args: CheckedArgs): Promise<void> {

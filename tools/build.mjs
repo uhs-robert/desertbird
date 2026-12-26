@@ -28,11 +28,11 @@ const PARENT_MAX_BYTES = 14336;
 const PARENT_CEILING_BYTES = 21504;
 
 // `experiment/keys.js`, the key runtime that loads at startup. A verb module may not enter it (test/build.test.ts), so it stays near its measured size.
-const KEYS_MAX_BYTES = 11776;
+const KEYS_MAX_BYTES = 12288;
 const KEYS_CEILING_BYTES = 17408;
 
-// `experiment/app.js`, loaded on the first thread list, pane focus or app call.
-const APP_MAX_BYTES = 8704;
+// `experiment/app.js`, loaded on the first thread list, pane or app call.
+const APP_MAX_BYTES = 8192;
 const APP_CEILING_BYTES = 11264;
 
 // `experiment/folderpane.js`, loaded on the first folder pane call.
@@ -86,6 +86,10 @@ const PAGE_KEYS_CEILING_BYTES = 12288;
 // `experiment/key_matcher.sys.mjs`, the one copy of the key matcher that `keys.js` and `pages.js` load at startup.
 const KEY_MATCHER_MAX_BYTES = 3584;
 const KEY_MATCHER_CEILING_BYTES = 6144;
+
+// `experiment/pane_focus.sys.mjs`, the one copy of the pane moves that `keys.js`, `pages.js` and `app.js` load.
+const PANE_FOCUS_MAX_BYTES = 2048;
+const PANE_FOCUS_CEILING_BYTES = 3072;
 
 // `content/key_matcher.js`, the one copy of the key matcher that `page_keys.js` reads from the global it sets.
 const CONTENT_KEY_MATCHER_MAX_BYTES = 4096;
@@ -171,7 +175,7 @@ const plain_export_entry = (parent) => ({
     sourcefile: `src/chrome/${parent.name}_entry.ts`,
 });
 
-// The ES modules the chrome loads by URL: the actor halves, which the actor system finds by class name, and their hint module, the compose window's vim module and its block mode, and the shared key matcher. They build with no IIFE and no footer.
+// The ES modules the chrome loads by URL: the actor halves, which the actor system finds by class name, and their hint module, the compose window's vim module and its block mode, the shared key matcher and the shared pane moves. They build with no IIFE and no footer.
 const ACTORS = [
     { name: "page_actor_child", entry: "src/chrome/page_actor_child.ts", max_bytes: ACTOR_CHILD_MAX_BYTES },
     { name: "page_actor_parent", entry: "src/chrome/page_actor_parent.ts", max_bytes: ACTOR_PARENT_MAX_BYTES },
@@ -181,6 +185,7 @@ const ACTORS = [
     { name: "fieldvim_block", entry: "src/chrome/field_vim_block.ts", max_bytes: FIELDVIM_BLOCK_MAX_BYTES },
     { name: "fieldvim_macro", entry: "src/chrome/field_vim_macro.ts", max_bytes: FIELDVIM_MACRO_MAX_BYTES },
     { name: "key_matcher", entry: "src/shared/key_matcher.ts", max_bytes: KEY_MATCHER_MAX_BYTES },
+    { name: "pane_focus", entry: "src/chrome/pane_focus.ts", max_bytes: PANE_FOCUS_MAX_BYTES },
 ];
 
 // The bundles that run keys take the matcher from one shared copy and not from a copy of their own: their imports of the matcher files resolve to a stand-in. `keys.js` and `pages.js` get the stand-in that loads `experiment/key_matcher.sys.mjs`. `page_keys.js` gets the one that reads the global of `content/key_matcher.js`.
@@ -192,6 +197,14 @@ const shared_key_matcher_plugin = (stand_in) => ({
         plugin_build.onResolve({ filter: SHARED_KEY_MATCHER_FILES }, () => ({ path: join(root, stand_in) }));
     },
 });
+// The bundles that move the pane focus share one copy of that code too, `experiment/pane_focus.sys.mjs`.
+const SHARED_PANE_FOCUS_PARENTS = new Set(["keys", "pages", "app"]);
+const PANE_FOCUS_SWAP = {
+    name: "shared-pane-focus",
+    setup(plugin_build) {
+        plugin_build.onResolve({ filter: /\/pane_focus\.ts$/ }, () => ({ path: join(root, "src/chrome/shared_pane_focus.ts") }));
+    },
+};
 const PARENT_MATCHER_SWAP = shared_key_matcher_plugin("src/chrome/shared_key_matcher.ts");
 const CONTENT_MATCHER_SWAP = shared_key_matcher_plugin("src/content/shared_key_matcher.ts");
 
@@ -220,7 +233,7 @@ const background = await build({ ...shared_options, entryPoints: ["src/backgroun
 const parent_sizes = [];
 for (const parent of PARENTS) {
     const outfile = join(out_dir, "experiment", `${parent.name}.js`);
-    const options = { ...shared_options, ...(parent.plain_export ? { stdin: plain_export_entry(parent) } : { entryPoints: [parent.entry], globalName: parent.global_name }), outfile, footer: { js: parent.footer }, plugins: SHARED_KEY_MATCHER_PARENTS.has(parent.name) ? [PARENT_MATCHER_SWAP] : [] };
+    const options = { ...shared_options, ...(parent.plain_export ? { stdin: plain_export_entry(parent) } : { entryPoints: [parent.entry], globalName: parent.global_name }), outfile, footer: { js: parent.footer }, plugins: [...(SHARED_KEY_MATCHER_PARENTS.has(parent.name) ? [PARENT_MATCHER_SWAP] : []), ...(SHARED_PANE_FOCUS_PARENTS.has(parent.name) ? [PANE_FOCUS_SWAP] : [])] };
     const result = await build(options);
     writeFileSync(join(out_dir, "meta", `parent_${parent.name}.json`), JSON.stringify(result.metafile));
     copyFileSync(join(root, "src", "experiment", `${parent.name}.schema.json`), join(out_dir, "experiment", `${parent.name}.schema.json`));

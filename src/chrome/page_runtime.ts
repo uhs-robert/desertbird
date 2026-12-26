@@ -34,6 +34,8 @@ export interface PageDeps<Window> {
     blur_focused(window: Window): void;
     /** The page actor, once it runs. */
     child(): ChildPort | null;
+    /** Moves the focus for a pane command, inside the key's own handler: a move through the background would come after the next key. True when a pane took the focus, false when none did, and null when the command is no pane move or the front tab is not the mail tab. */
+    run_pane_key(window: Window, id: string, args: object | undefined): boolean | null;
     window_id_of(window: Window): number;
     /** How many hint picks have ended in the window. A change since a hold began means the labels came and went, so the hold ends. */
     hints_done_of(window: Window): number;
@@ -251,24 +253,32 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
             if (situation === "remote" && steps.some((step) => step.runs_in !== "background" || step.invocation.args || step.invocation.id !== CLOSE_TAB)) return;
             // The whole leaf is barred, so a binding that moves and then steps does not run half.
             if (from_child && steps.some((step) => BARRED_FROM_PAGE.includes(step.invocation.id))) return;
+            // A pane step behind a step the background runs goes there too, or it would run first.
+            let left_for_background = false;
             for (const step of steps) {
+                const { id } = step.invocation;
                 const count = result.count ?? step.invocation.count;
-                if (step.invocation.id === "mode.insert") set_insert(window, true);
-                else if (step.invocation.id === "mode.escape") (escaped = event, (escaped_in_field = in_text_field));
-                else if (step.runs_in !== "background") deps.scroll(window, step.invocation.id, count);
-                else if (step.invocation.id === KEY_LIST) {
+                if (id === "mode.insert") set_insert(window, true);
+                else if (id === "mode.escape") (escaped = event, (escaped_in_field = in_text_field));
+                else if (step.runs_in !== "background") deps.scroll(window, id, count);
+                else if (id === KEY_LIST) {
                     // The background cannot tell which tree this tab runs, so the event names it.
                     key_list_shown = true;
                     deps.emit({ command: "pending", keys: [], windowId: deps.window_id_of(window), source, root: true });
                 } else {
-                    if (hold_commands.has(step.invocation.id)) {
+                    if (hold_commands.has(id)) {
                         hold_until = deps.now() + HOLD_MS;
-                        hints_done_at_hold = step.invocation.id.startsWith("hint.") ? deps.hints_done_of(window) : null;
+                        hints_done_at_hold = id.startsWith("hint.") ? deps.hints_done_of(window) : null;
                         // The command line takes the keys from here, so a hold must not wait behind it. A hint pick keeps the hold: its labels take the keys, and the group is back when they end.
                         if (hints_done_at_hold === null) (active.reset(), (held_open = false), end_key_list(window));
                     }
-                    if (LOADS_ANOTHER_MESSAGE.includes(step.invocation.id) && situation === "message") open_load_wait(window, !!from_child);
-                    deps.emit({ command: step.invocation.id, args: (step.invocation.args ?? {}) as Record<string, JsonValue>, count: count ?? 1, windowId: deps.window_id_of(window), messageIds: situation === "message" ? deps.message_ids_of(window) : [] });
+                    if (LOADS_ANOTHER_MESSAGE.includes(id) && situation === "message") open_load_wait(window, !!from_child);
+                    const args = (step.invocation.args ?? {}) as Record<string, JsonValue>;
+                    const moved = left_for_background ? null : deps.run_pane_key(window, id, args);
+                    if (!moved) {
+                        left_for_background = true;
+                        deps.emit({ command: id, args, count: count ?? 1, windowId: deps.window_id_of(window), messageIds: situation === "message" ? deps.message_ids_of(window) : [], ...(moved === false && { refused: true }) });
+                    }
                 }
             }
         }

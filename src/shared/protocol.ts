@@ -121,6 +121,8 @@ export interface KeysInvocation {
     windowId: number;
     /** The MailExtension ids of the messages selected when the key was pressed. The command acts on these, not on what is selected when it arrives. */
     messageIds: number[];
+    /** The key already tried this pane move and no pane took the focus. The background then only reports it: a second try would come after the keys that followed. */
+    refused?: true;
 }
 
 /** The other thing `keys.onInvocation` carries: the keys typed so far in a half-typed sequence, counts left out. No keys means no sequence is pending. It rides the invocation event to keep the key runtime small. */

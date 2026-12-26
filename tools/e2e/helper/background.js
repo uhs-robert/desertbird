@@ -497,9 +497,9 @@ async function poll_forever() {
         const folder = flat_folders((await browser.accounts.list(true)).flatMap((account) => account.folders ?? [])).find((candidate) => candidate.path === command.args.path);
         await browser.folders.update(folder, { isFavorite: true });
         await post({ seq: command.seq, favorite: folder.path });
-      } else if (command.name === "compose_probe") {
+      } else if (command.name === "compose_probe" || command.name === "app_pause") {
         const { verb, args = [] } = command.args;
-        await post({ seq: command.seq, answer: await browser.compose_probe[verb](...args) });
+        await post({ seq: command.seq, answer: await browser[command.name][verb](...args) });
       } else if (command.name === "begin_new") {
         await post({ seq: command.seq, tab_id: (await browser.compose.beginNew(undefined, command.args)).id });
       } else if (command.name === "refill_body_when_empty") {

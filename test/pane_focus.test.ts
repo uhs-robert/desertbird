@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { app_verbs } from "../src/chrome/app_verbs.ts";
+import { run_pane_key } from "../src/chrome/pane_focus.ts";
 import { START_PAGE_PATH } from "../src/shared/protocol.ts";
 import type { Pane } from "../src/shared/protocol.ts";
 import { stub_platform } from "./chrome_stubs.ts";
@@ -198,4 +199,28 @@ test("two panes below tie within the slack, and the nearer one wins past it", as
         assert.equal(mail.focused(), expected, `folder pane top ${folder_top}`);
         restore();
     }
+});
+
+test("a key's pane command moves the focus before it returns, and each id names its direction", () => {
+    const mail = mail_window();
+    const steps: [string, object | undefined, Pane][] = [
+        ["pane.focus", { pane: "folders" }, "folders"],
+        ["pane.right", undefined, "threads"],
+        ["pane.focus", { pane: "message" }, "message"],
+        ["pane.left", {}, "threads"],
+    ];
+    for (const [id, args, pane] of steps) {
+        assert.equal(run_pane_key(mail.window as never, id, args), true, id);
+        assert.equal(mail.focused(), pane, id);
+    }
+});
+
+test("a key's pane command with no pane to take the focus answers false, and one with nothing to try answers null", () => {
+    const hidden = mail_window({ folder_pane: false, shows_message: false });
+    for (const [id, args] of [["pane.focus", { pane: "folders" }], ["pane.focus", { pane: "message" }], ["pane.focus", { pane: "nowhere" }], ["pane.left", {}], ["pane.right", {}]] as const) assert.equal(run_pane_key(hidden.window as never, id, args), false, id);
+    for (const id of ["pane.resize", "pane.toggle", "folder.open", "msg.archive"]) assert.equal(run_pane_key(hidden.window as never, id, { pane: "threads" }), null, id);
+    assert.equal(hidden.focused(), "threads");
+    const other_tab = { document: { getElementById: () => ({ currentTabInfo: { mode: { name: "mailMessageTab" } } }) } };
+    const message_window = { document: { getElementById: () => null } };
+    for (const window of [other_tab, message_window]) assert.equal(run_pane_key(window as never, "pane.focus", { pane: "threads" }), null);
 });
