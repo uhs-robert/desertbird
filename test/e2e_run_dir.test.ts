@@ -17,8 +17,8 @@ function listen_on(path: string) {
   return new Promise<net.Server>((done) => { const server = net.createServer(); open_servers.push(server); server.listen(path, () => done(server)); });
 }
 
-async function in_tmp(body: (root: string) => void | Promise<void>) {
-  const root = mkdtempSync(join(tmpdir(), "e2e-run-dir-test-"));
+async function in_tmp(body: (root: string) => void | Promise<void>, parent = tmpdir()) {
+  const root = mkdtempSync(join(parent, "e2e-run-dir-test-"));
   try {
     await body(root);
   } finally {
@@ -410,4 +410,5 @@ test("a symlinked home under a reused E2E_DIR is refused before the editor host 
   assert.notEqual(run.status, 0);
   assert.match(run.stderr, /refusing to start an app/);
   assert.deepEqual(readdirSync(outside), [], "nothing was written through the link");
-}));
+// Under /tmp, because run.mjs refuses an E2E_DIR that a long TMPDIR would put over the socket limit.
+}, "/tmp"));

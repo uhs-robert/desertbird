@@ -5,9 +5,13 @@
 // - a dir named by E2E_DIR is never removed, only unlocked, because the owner chose it and may hold other files there;
 // - the process sweeps (sweep_dead_sessions, sweep_orphan_compositors) live in sweep.mjs, which `just e2e` runs under its lock.
 import { linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir, userInfo } from "node:os";
+import { homedir, userInfo } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
+// Where run dirs are made and swept. Not the temp dir: the sockets sit deep in a run dir, and a long TMPDIR, such as an agent session's, puts them over the limit.
+export const RUN_ROOT = "/tmp";
+// The longest Unix socket path that libwayland and the bridge host take.
+export const SOCKET_PATH_MAX = 107;
 const LOCK_FILE = "run.lock";
 const TAKEOVER_GUARD = "run.lock.takeover";
 // A takeover finishes in microseconds, so a guard this old belongs to a process that died inside it.
@@ -60,6 +64,22 @@ function real_path(path) {
 
 // Every path under a work dir that an app start writes or removes. start_app and the run loop check them all before the first write.
 export const start_paths_of = (work_dir) => [work_dir, ...["profile", "out", "home", "runtime"].map((name) => join(work_dir, name))];
+
+// The sockets of the piece `<app>/<kind>/<section>`, relative to the run dir. Only the bridge kinds start the DesertFox bridge host.
+export function socket_paths_of(piece_id) {
+  const runtime_dir = join(piece_id, "runtime");
+  const paths = [join(runtime_dir, "wayland-0")];
+  if (piece_id.split("/")[1].startsWith("bridge")) paths.push(join(runtime_dir, "desertbird", "bridge.sock"));
+  return paths;
+}
+
+// Refused up front, because past the limit labwc or the bridge fails later with an error that does not name the length.
+function refuse_long_dir(dir, piece_ids) {
+  for (const path of piece_ids.flatMap(socket_paths_of)) {
+    const bytes = Buffer.byteLength(join(dir, path));
+    if (bytes > SOCKET_PATH_MAX) throw new Error(`E2E_DIR ${dir} is too long: the socket ${join(dir, path)} would be ${bytes} bytes and a Unix socket path holds ${SOCKET_PATH_MAX}`);
+  }
+}
 
 // The homes the guards protect. os.homedir() reads $HOME, which a sandbox or a caller can point anywhere, so the passwd entry counts too.
 export function real_homes() {
@@ -159,11 +179,12 @@ export function assert_start_paths({ run_dir, paths, real_home }) {
 }
 
 // The work dir of this run. E2E_DIR names one (kept as the owner's own dir, and refused while a live run holds it). Otherwise a fresh mkdtemp dir, which cleanup removes after a success.
-export function open_run_dir({ env = process.env, tmp_root = tmpdir(), real_home } = {}) {
+export function open_run_dir({ env = process.env, tmp_root = RUN_ROOT, real_home, piece_ids = [] } = {}) {
   const named = env.E2E_DIR !== undefined && env.E2E_DIR !== "";
   const dir = named ? resolve(env.E2E_DIR) : mkdtempSync(join(tmp_root, "desertbird-e2e-"));
   if (named) {
     refuse_dangerous_dir(dir, real_home);
+    refuse_long_dir(dir, piece_ids);
     mkdirSync(dir, { recursive: true });
   }
   let release;

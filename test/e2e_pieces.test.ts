@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { mock, test } from "node:test";
 
@@ -127,12 +127,32 @@ test("every piece of a full run gets a dir of its own, apart from every other pi
   }
 });
 
-// A Unix socket path ends at 108 bytes. The longest piece name under a default run dir in /tmp must leave room for that.
-// A fixed /tmp, not tmpdir(): `just test` points TMPDIR at a longer scratch dir, and this test pins the piece layout, not the caller's TMPDIR.
-test("the longest private Wayland socket path stays under 100 bytes", () => {
-  const run_dir = join("/tmp", "desertbird-e2e-XXXXXX");
-  const longest = Math.max(...APPS.flatMap((app) => pieces.map((piece) => join(run_dir, app, piece.kind, piece.section, "runtime", "wayland-1").length)));
-  assert.ok(longest < 100, `${longest} bytes`);
+// The bridge pieces have the longest socket paths, and a new piece with a long name fails here before labwc or the bridge host fails on it.
+test("every socket path of every piece fits the limit in a default run dir", () => {
+  const { RUN_ROOT, SOCKET_PATH_MAX, socket_paths_of } = run_dir_module;
+  for (const app of APPS) {
+    for (const piece of pieces) {
+      const paths: string[] = socket_paths_of(`${app}/${piece.name}`);
+      assert.equal(paths.some((path) => path.endsWith("bridge.sock")), (piece as { file?: string }).file!.startsWith("bridge."), piece.name);
+      for (const path of paths) {
+        const full_path = join(RUN_ROOT, "desertbird-e2e-XXXXXX", path);
+        assert.ok(Buffer.byteLength(full_path) <= SOCKET_PATH_MAX, `${full_path} is ${Buffer.byteLength(full_path)} bytes`);
+      }
+    }
+  }
+});
+
+test("a run dir is made in RUN_ROOT whatever TMPDIR says, and a named one too long for the sockets is refused", () => {
+  const { RUN_ROOT, open_run_dir } = run_dir_module;
+  const run = open_run_dir({ env: {}, real_home: "/nonexistent-home" });
+  try {
+    assert.equal(dirname(run.dir), RUN_ROOT);
+  } finally {
+    run.close(true);
+  }
+  const long_dir = join(RUN_ROOT, "d".repeat(80));
+  assert.throws(() => open_run_dir({ env: { E2E_DIR: long_dir }, real_home: "/nonexistent-home", piece_ids: ["thunderbird/bridge/run"] }), /too long.*107/);
+  assert.ok(!existsSync(long_dir));
 });
 
 // Two equal apps would give two workers one piece id and one profile dir. The runner refuses them before it opens a run dir or starts anything.

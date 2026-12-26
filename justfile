@@ -10,12 +10,13 @@ build: install_deps
 docs-gen: install_deps
     npm run --silent docs:gen
 
-# Lint, typecheck and run the unit tests (`npm run check`) in a scratch TMPDIR, under a memory cap and a time limit when systemd is available.
+# Lint, typecheck and run the unit tests (`npm run check`) in a scratch TMPDIR under /tmp, under a memory cap and a time limit when systemd is available.
 test: install_deps
     #!/usr/bin/env bash
     set -euo pipefail
     # Each run owns one scratch dir, so a concurrent run in another session is never touched. It becomes TMPDIR for every test process. A run killed by SIGKILL skips the trap below, so the sweep removes such dirs once they are old.
-    scratch_parent="${TMPDIR:-/tmp}"
+    # Under /tmp whatever TMPDIR says: tests make Unix sockets in it, and a socket path holds only about 100 bytes.
+    scratch_parent=/tmp
     find "$scratch_parent" -maxdepth 1 -type d -name 'desertbird-test-run.*' -mmin +30 -exec rm -rf {} + 2>/dev/null || true
     run_dir=$(mktemp -d "$scratch_parent/desertbird-test-run.XXXXXX")
     trap 'rm -rf "$run_dir"' EXIT
@@ -179,6 +180,6 @@ e2e_flakes_locked n *args: install_deps
     if ! [[ "$deadline_s" =~ ^[1-9][0-9]*$ ]]; then deadline_s=7080; fi
     exec just e2e_in_scope $((n * (deadline_s + 120) + 600)) npm run --silent e2e:flakes -- "$n" "$@"
 
-# Kill the apps of dead e2e runs now, without starting a run. `just e2e` does this before each run. Only apps started with a -profile or -C path in a desertbird-e2e-* dir of the temp dir are matched, and a run that holds its lock is left alone.
+# Kill the apps of dead e2e runs now, without starting a run. `just e2e` does this before each run. Only apps started with a -profile or -C path in a desertbird-e2e-* dir of /tmp are matched, and a run that holds its lock is left alone.
 e2e-sweep:
     node tools/e2e/sweep.mjs

@@ -3,7 +3,7 @@
 // With no --xpi it only proves the setup: each app starts in a fresh profile and one screenshot is taken.
 // The run is a list of pieces (see registry.mjs), each on a fresh profile. E2E_KINDS, E2E_ONLY and E2E_SCALE choose them.
 // E2E_SHARDS above 1 runs the pieces on that many forked workers (coordinator.mjs). Otherwise this process runs them one after another.
-// Scratch files go to $E2E_DIR, or to a fresh desertbird-e2e-* folder under the temp dir that is removed after a pass unless E2E_KEEP=1. Thunderbird comes from tools/measure/fetch_thunderbird.sh. Betterbird is /usr/bin/betterbird.
+// Scratch files go to $E2E_DIR, or to a fresh desertbird-e2e-* folder under /tmp that is removed after a pass unless E2E_KEEP=1. Thunderbird comes from tools/measure/fetch_thunderbird.sh. Betterbird is /usr/bin/betterbird.
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { install_lifecycle, start_app } from "./harness.mjs";
@@ -66,7 +66,7 @@ if (print_deadline) {
 }
 
 let run_dir;
-try { run_dir = open_run_dir(); } catch (error) { console.error(`e2e: ${error.message}`); process.exit(1); }
+try { run_dir = open_run_dir({ piece_ids: apps.flatMap((app) => pieces.map((piece) => piece_id(app, piece))) }); } catch (error) { console.error(`e2e: ${error.message}`); process.exit(1); }
 const e2e_dir = run_dir.dir;
 console.log(`e2e: work dir ${e2e_dir}`);
 const timings_path = resolve(default_timings_path(repo_dir));
