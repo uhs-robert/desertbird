@@ -139,7 +139,11 @@ export async function start_app({ app, app_binary, work_dir, run_dir = work_dir,
     pending = { name, seq: wanted, args };
     for (let waited = 0; waited < timeout_ms; waited += 100) {
       const reply = existsSync(join(out_dir, "state_state.json")) ? JSON.parse(readFileSync(join(out_dir, "state_state.json"), "utf8")) : null;
-      if (reply?.seq === wanted) return reply;
+      if (reply?.seq === wanted) {
+        // An error reply holds no state, and a wait that read it as one would crash or pass wrongly. Other commands hand their error to the caller.
+        if (name === "state" && reply.error) throw new Error(`the helper add-on could not read the state: ${reply.error}`);
+        return reply;
+      }
       await sleep(100);
     }
     throw new Error(`the helper add-on did not answer ${name}`);

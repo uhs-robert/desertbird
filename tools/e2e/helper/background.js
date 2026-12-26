@@ -47,10 +47,23 @@ async function close_first_run_help() {
   first_run_wait_done = true;
 }
 
+// A window or tab can close between two of the reads below, and the read that names it is then refused. The whole state is read again, so an answer never mixes two moments. So no read here turns a refusal into an empty value.
+const STATE_ATTEMPTS = 3;
 async function collect() {
   await close_first_run_help();
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await collect_once();
+    } catch (error) {
+      if (attempt >= STATE_ATTEMPTS) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+}
+
+async function collect_once() {
   const state = { time: Date.now(), first_run_help_seen };
-  const [mail_tab] = await browser.mailTabs.query({ active: true, currentWindow: true }).catch(() => []);
+  const [mail_tab] = await browser.mailTabs.query({ active: true, currentWindow: true });
   state.mail_tab = mail_tab ? { id: mail_tab.id, folder: mail_tab.displayedFolder?.path ?? null, message_pane_visible: mail_tab.messagePaneVisible, folder_pane_visible: mail_tab.folderPaneVisible, sort_type: mail_tab.sortType, sort_order: mail_tab.sortOrder } : null;
   state.selected = mail_tab ? (await all_messages(await browser.mailTabs.getSelectedMessages(mail_tab.id))).map(describe_message) : [];
   // Thunderbird never fires MsgLoaded for a feed item that loads its web page, so getDisplayedMessages would wait forever.
@@ -65,7 +78,7 @@ async function collect() {
   for (const window of windows) {
     const entry = { id: window.id, type: window.type, focused: window.focused, tabs: [] };
     for (const tab of window.tabs ?? []) {
-      const detail = window.type === "messageCompose" ? await browser.compose.getComposeDetails(tab.id).catch(() => null) : null;
+      const detail = window.type === "messageCompose" ? await browser.compose.getComposeDetails(tab.id) : null;
       entry.tabs.push({ raw: tab, id: tab.id, index: tab.index, active: tab.active, type: tab.type, title: tab.title, identity_id: detail?.identityId ?? null, subject: detail?.subject ?? null, body: detail?.plainTextBody ?? detail?.body ?? null, is_plain: detail?.isPlainText ?? null, to: detail?.to ?? null, cc: detail?.cc ?? null, bcc: detail?.bcc ?? null, html: detail?.body ?? null, related_message_id: detail?.relatedMessageId ?? null });
     }
     state.windows.push(entry);

@@ -77,7 +77,8 @@ async function run_event_prompt(instance, ctx, first) {
   for (const key of ["g", "p", "l"]) await instance.press([key]);
   await sleep(2000);
   await instance.press(CTRL("i"));
-  await wait_for_state(instance, event_tab_shows(editing, "New Event"));
+  // The tab opens as "New Event: New Event" and takes this title once its form is loaded and the title field is selected. A wait for the first title can miss it, and the form cannot take text yet.
+  await wait_for_state(instance, event_tab_shows(editing, "New Event: "));
   await sleep(1500);
   await instance.press(["Base edit"]);
   state = await wait_for_state(instance, event_tab_shows(editing, "Base edit"));
