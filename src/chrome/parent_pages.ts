@@ -6,7 +6,9 @@ import { blur_text_field, focus_chain, hints_done, overlay_is_loading } from "./
 import { run_scroll, scroll_axis_of, scroll_focus, scroll_target } from "./page_actions.ts";
 import type { ScrollDocument, ScrollNode } from "./page_actions.ts";
 import { create_page_runtime } from "./page_runtime.ts";
+import { run_pane_key } from "./pane_focus.ts";
 import { load_shared_key_matcher } from "./shared_key_matcher.ts";
+import { load_shared_pane_focus } from "./shared_pane_focus.ts";
 import type { PageRuntime } from "./page_runtime.ts";
 import { MAIN_WINDOW_TYPE, MESSAGE_WINDOW_TYPE, guard, load_platform, open_label_windows, open_windows, tabmail_of, window_kind_of } from "./platform.ts";
 import type { ExtensionContext, MainWindow } from "./platform.ts";
@@ -144,6 +146,7 @@ function scroll_in(window: PagesWindow, id: string, count: number | undefined): 
 
 function ensure_runtime(context: ExtensionContext): PageRuntime {
     load_shared_key_matcher(context);
+    load_shared_pane_focus(context);
     runtime ??= create_page_runtime<PagesWindow>({
         register_window_listener(listener: WindowListener<PagesWindow>) {
             load_platform().ExtensionSupport.registerWindowListener(WINDOW_LISTENER_ID, {
@@ -195,6 +198,7 @@ function ensure_runtime(context: ExtensionContext): PageRuntime {
         hints_done_of: (window) => hints_done(window.document),
         hint_hold_ends_at: (window) => Number(window.document.documentElement?.getAttribute?.(HINTS_HOLD_ATTRIBUTE)),
         now: () => Date.now(),
+        run_pane_key,
         window_id_of: (window) => context.extension.windowManager.getWrapper(window)?.id ?? NO_WINDOW_ID,
         emit: (invocation) => {
             for (const listener of invocation_listeners) listener(invocation);

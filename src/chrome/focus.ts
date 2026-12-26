@@ -67,6 +67,9 @@ const READING_PANE_IDS = new Set(["messageBrowser", "messagepane"]);
 // The start page loads in the message pane's `#webBrowser`, a remote browser the walk cannot enter, so its URL is the mark. The page runs `page_keys.js`, so it takes its own keys as a message body does.
 export const is_start_page = (node: FocusNode): boolean => node.id === "webBrowser" && node.currentURI?.spec.endsWith(START_PAGE_PATH) === true;
 
+/** The boxes of the panes in `about:3pane`, in the order `focused_pane` counts them. */
+export const PANE_IDS = ["folderPane", "threadPane", "messagePane"];
+
 /** The pane that holds the focus, as its place on screen: 0 the folder pane, 1 the thread list, 2 the reading pane. The start page counts as the reading pane. Anything else in the mail tab, such as a column header, counts as the thread list. Plain numbers and not named constants, because each name costs bytes in the size-guarded parent bundle. The outermost pane element wins, so an element of the mail itself with the id `folderTree` stays in the reading pane. */
 export function focused_pane(document: FocusDocument): number {
     const id = focus_chain(document).find((node) => node.id === "folderTree" || READING_PANE_IDS.has(node.id ?? "") || is_start_page(node))?.id;

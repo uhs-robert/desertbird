@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { EXPERIMENT_VERBS, KEYS_ACT_IDS, OVERLAY_SURFACES, PAGES_ACT_IDS } from "../src/shared/protocol.ts";
-import { stub_platform } from "./chrome_stubs.ts";
+import { add_on_load, stub_platform } from "./chrome_stubs.ts";
 
 interface SchemaNode {
     type?: string;
@@ -38,7 +38,7 @@ const function_parameters = (): { path: string; node: SchemaNode }[] =>
 
 test("the schema functions and events equal the parent exports", async () => {
     const platform = stub_platform();
-    const context = { extension: { windowManager: { getWrapper: () => null }, messageManager: { convert: () => null } } };
+    const context = { extension: { ...add_on_load(), windowManager: { getWrapper: () => null }, messageManager: { convert: () => null } } };
     const keys_parent = await import("../src/chrome/parent_keys.ts");
     const overlay_parent = await import("../src/chrome/parent_overlay.ts");
     const hints_parent = await import("../src/chrome/parent_hints.ts");

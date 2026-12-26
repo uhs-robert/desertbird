@@ -31,7 +31,7 @@ export async function close_menu(instance) {
 }
 
 export async function run_context_menu_mail_tab(instance, ctx) {
-  const { app, kind, check, note, shot, first_selected } = ctx;
+  const { app, kind, check, note, shot, first_selected, wait_for_state } = ctx;
   // Focus is in the thread list after open_inbox. The cursor row is the selected one here.
   let result = await press_context_key(instance, ctx, "context_thread", "thread list after , m: the thread context menu is open at the cursor row");
   check(app, kind, ", m in the thread list opens a menu", result.opened, `window differs by ${result.share.toFixed(4)}`);
@@ -96,7 +96,7 @@ export async function run_context_menu_mail_tab(instance, ctx) {
   // An empty list: the key does nothing, shows nothing and breaks nothing. Trash is empty in the fixture.
   for (const key of ["g", "f"]) await instance.press([key]);
   await instance.press(["j"]);
-  await sleep(1500);
+  await wait_for_state(instance, { what: "j right behind g f to open the Trash", until: (current) => current.mail_tab?.folder === "/Trash", show: (current) => `folder ${current.mail_tab?.folder}`, timeout_ms: 10000 });
   for (const key of ["g", "e"]) await instance.press([key]);
   await sleep(600);
   const empty = await press_context_key(instance, ctx, "context_empty_list", "the empty Trash list after , m: no menu opens");

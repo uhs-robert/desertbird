@@ -117,6 +117,10 @@
                 "items": {
                   "type": "integer"
                 }
+              },
+              "refused": {
+                "type": "boolean",
+                "description": "The key tried this pane move and no pane took the focus, so the background only reports it."
               }
             }
           }

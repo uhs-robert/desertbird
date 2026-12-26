@@ -1,13 +1,14 @@
 // The `app` verbs that move the focus between panes, run a Thunderbird command and open a fixed page. Each table below is the whole set a verb can reach: the schema enum names the keys, and no caller passes a function name or an address.
 
-import { focused_pane, is_start_page } from "./focus.ts";
-import type { FocusNode } from "./focus.ts";
+import { focused_pane } from "./focus.ts";
 import type { MainWindow, ExtensionContext } from "./platform.ts";
 import { guard, open_label_windows, open_main_windows, open_windows, tabmail_of } from "./platform.ts";
-import { move_border, PANE_IDS, reset_sizes } from "./pane_resize.ts";
+import { move_pane_focus } from "./pane_focus.ts";
+import type { FocusPane } from "./pane_focus.ts";
+import { move_border, reset_sizes } from "./pane_resize.ts";
 import type { ResizePane } from "./pane_resize.ts";
 import { mail_pane_of } from "./view.ts";
-import type { FolderTreeLike, ThreadVerbPane } from "./view.ts";
+import type { ThreadVerbPane } from "./view.ts";
 import type { AppCloseWindowArgs, AppCommandArgs, AppCommandName, AppOpenPageArgs, AppPaneFocusArgs, AppPaneResizeArgs } from "../shared/protocol.ts";
 
 interface Controller {
@@ -40,16 +41,10 @@ interface ClosingWindow extends MainWindow {
     CustomEvent: new (type: string, init: { bubbles: boolean; cancelable: boolean }) => unknown;
 }
 
-interface MessageBodyBrowser {
-    focus(): void;
-}
-
 /** The members of `about:3pane` these verbs read. Its main window is `browsingContext.topChromeWindow`. */
-interface AppPane extends ThreadVerbPane, ResizePane {
-    folderTree: FolderTreeLike;
-    webBrowser: FocusNode & { focus(): void; hidden?: boolean };
-    messageBrowser: { hidden?: boolean; contentWindow?: { gMessage?: object | null; getMessagePaneBrowser?(): MessageBodyBrowser } | null };
-    paneLayout: ResizePane["paneLayout"] & { folderPaneVisible: boolean; messagePaneVisible: boolean };
+interface AppPane extends ThreadVerbPane, ResizePane, Pick<FocusPane, "folderTree" | "webBrowser" | "messageBrowser"> {
+    document: ResizePane["document"];
+    paneLayout: ResizePane["paneLayout"] & FocusPane["paneLayout"];
     browsingContext: { topChromeWindow: AppWindow };
 }
 
@@ -108,40 +103,6 @@ const PAGES = {
     support: (window: AppWindow) => window.openContentTab("about:support"),
 };
 
-// The panes in their order on screen, which `focused_pane` counts by, each giving the element to focus. A pane gives none where keys would reach nothing: a collapsed pane hides its focus, and a message pane that shows no message (none selected, a thread summary) has nothing for the reading keys.
-const PANES = [
-    (pane: AppPane) => pane.paneLayout.folderPaneVisible && pane.folderTree,
-    (pane: AppPane) => pane.threadTree.table?.body,
-    (pane: AppPane) => {
-        const about_message = pane.messageBrowser.contentWindow;
-        return pane.paneLayout.messagePaneVisible && (is_start_page(pane.webBrowser) && !pane.webBrowser.hidden ? pane.webBrowser : !pane.messageBrowser.hidden && about_message?.gMessage && about_message.getMessagePaneBrowser?.());
-    },
-];
-
-const PANE_NAMES = ["folders", "threads", "message"];
-
-// The splitter between two panes lies in their gap, as in `pane_resize.ts`.
-const SPLITTER_SLACK_PX = 6;
-
-// Up and down go by the boxes on screen, since Betterbird's six layouts put the panes in no one order: the pane nearest past the focused pane's edge that overlaps it on the cross axis. Panes whose edges lie within the slack of each other tie, and the longer overlap wins.
-function pane_toward(about_3pane: AppPane, focused: number, direction: "up" | "down") {
-    const down = direction === "down";
-    const [lo, hi, across_lo, across_hi] = down ? (["top", "bottom", "left", "right"] as const) : (["bottom", "top", "left", "right"] as const);
-    const box_of = (index: number) => about_3pane.document.getElementById(PANE_IDS[index]!)?.getBoundingClientRect();
-    const from = box_of(focused);
-    if (!from) return false;
-    const candidates = PANES.flatMap((element_of, index) => {
-        const box = box_of(index);
-        const element = index !== focused && box && element_of(about_3pane);
-        if (!element) return [];
-        const gap = down ? box[lo] - from[hi] : from[hi] - box[lo];
-        const overlap = Math.min(box[across_hi], from[across_hi]) - Math.max(box[across_lo], from[across_lo]);
-        return gap >= -SPLITTER_SLACK_PX && overlap > 0 ? [{ element, gap, overlap }] : [];
-    });
-    const nearest = Math.min(...candidates.map((each) => each.gap));
-    return candidates.filter((each) => each.gap - nearest < SPLITTER_SLACK_PX).sort((a, b) => b.overlap - a.overlap)[0]?.element ?? false;
-}
-
 // A save prompt is a window of its own, since Thunderbird's chrome code asks with no parent tab.
 const PROMPT_URLS = ["chrome://global/content/commonDialog.xhtml", "chrome://global/content/selectDialog.xhtml"];
 const prompt_open = () => Array.from(Services.wm.getEnumerator(null)).some((window) => PROMPT_URLS.includes(window.location.href));
@@ -164,14 +125,7 @@ async function closed_after_prompts(window: ClosingWindow): Promise<boolean> {
 export function app_verbs(context: ExtensionContext) {
     const pane_of = (window_id: number) => mail_pane_of(context, window_id) as AppPane;
     return {
-        paneFocus: guard("app.paneFocus", ({ windowId, pane }: AppPaneFocusArgs): boolean => {
-            const about_3pane = pane_of(windowId);
-            const focused = focused_pane(about_3pane.browsingContext.topChromeWindow.document);
-            // Past either end the index finds no pane, so the focus stays.
-            const element = pane === "up" || pane === "down" ? pane_toward(about_3pane, focused, pane) : PANES[pane === "left" ? focused - 1 : pane === "right" ? focused + 1 : PANE_NAMES.indexOf(pane)]?.(about_3pane);
-            element && element.focus?.();
-            return !!element;
-        }),
+        paneFocus: guard("app.paneFocus", ({ windowId, pane }: AppPaneFocusArgs): boolean => move_pane_focus(pane_of(windowId), pane)),
         paneResize: guard("app.paneResize", ({ windowId, direction, steps }: AppPaneResizeArgs): boolean => {
             const about_3pane = pane_of(windowId);
             const pane = focused_pane(about_3pane.browsingContext.topChromeWindow.document);

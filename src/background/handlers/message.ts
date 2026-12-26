@@ -66,6 +66,8 @@ export interface HandlerScope<Api = MessageApi> {
     message_ids: number[];
     /** The count typed before the key, 1 when none. A command reads it only when its definition says `count: "repeat"`. */
     count: number;
+    /** The key already tried this pane move and no pane took the focus (`KeysInvocation.refused`). */
+    refused?: true | undefined;
 }
 
 /** What archive and delete need: the undo log, and the thread list rows a count reaches. */
