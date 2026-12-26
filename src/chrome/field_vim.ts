@@ -361,7 +361,6 @@ export function create_field_vim<Window extends VimWindow>(host: VimHost<Window>
                 return entry.block ? undefined : Promise.resolve({ ok: false, message: "Visual block mode did not load" });
             },
             indent: () => ({ width: 2, expand: true }),
-            kept_groups_: (text) => entry.macros?.kept_groups(text),
             // A run waits for its own puts.
             hold_keys_: (until) => void (entry.macros?.is_running() || hold(window, entry, until)),
             drop_held_: () => {},

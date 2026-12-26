@@ -6,7 +6,7 @@ import { appended } from "../../vendor/desertfox/vim_edit/registers.ts";
 import type { Register, VimState } from "../../vendor/desertfox/vim_edit/index.ts";
 import { storage_name } from "../../vendor/desertfox/register_names.ts";
 import type { Exec, TextBox } from "../../vendor/desertfox/vim_session/direct_adapter.ts";
-import type { KeptGroups, create_session } from "../../vendor/desertfox/vim_session/session.ts";
+import type { create_session } from "../../vendor/desertfox/vim_session/session.ts";
 import { CLICK_KEY, create_insert_record } from "../../vendor/desertfox/vim_session/vim_insert_record.ts";
 import { create_insert_press } from "../../vendor/desertfox/vim_session/vim_insert_replay.ts";
 import { create_vim_macro } from "../../vendor/desertfox/vim_session/vim_macro.ts";
@@ -65,8 +65,6 @@ export interface Macros extends Pick<ReturnType<typeof create_vim_macro>, "key_r
     on_event(event: Event): void;
     /** A field jump of the compose keys while a macro records: it stays in vim mode, ready to type. False while none records, and then the jump is not done. */
     jump(field: unknown): boolean;
-    /** The undo groups that the runs left for the focused field while it shows `text`, handed out once. */
-    kept_groups(text: string | undefined): KeptGroups | undefined;
     /** Does what a typed key does to the field, with an edit or a caret move of its own and no event. False when it had no effect. */
     press_key(token: string): boolean;
     /** Ends what goes on in another place than `place`. */
@@ -595,7 +593,6 @@ export function create_macros(host: MacroHost): Macros {
             settle_mode(false);
             return is_there;
         },
-        kept_groups: undo.take_,
         jump(field) {
             const letter = moves.letter_of_field(field);
             if (!recording || !letter) return false;

@@ -18,10 +18,18 @@ export type TextBox = {
   writable_?: (text: string, in_block?: boolean) => string;
   // Set on a box whose text has formats, which text typed over them would lose. An undo with no way back does not type the wanted text into it, only what is missing of the text from before the key.
   rich_?: boolean;
+  // The markup of a box with formats, which an undo step can change and leave the text as it is.
+  readonly form_?: string;
+  // Set where the page's editor keeps a history of its own, whose steps can hold any number of edits.
+  own_history_?: boolean;
+  // Grows with each edit in another box that shares the browser's undo history with this one. Firefox keeps one for all contenteditable boxes of a page.
+  readonly turn_?: number;
   // Scrolls the caret at an index into view, on a box where the browser does not.
   reveal_?: (index: number) => void;
   // The reason for an edit the box did not take, for the toast. Set by the box's own edit command.
   refusal_?: string;
+  // Set by the last undo when the browser broke it off, so its history leads nowhere from here.
+  undo_broke_off_?: boolean;
   // How many undo steps the edits of a refused command take at the least, so the walk back need not read the text before each of them. Set with `refusal_`, and 0 where that is not certain. The box sets it to 0 too when an undo step was not the browser's own.
   sure_steps_?: number;
   // How many cuts the last command landed in the page, each one undo step or more. 0 where that is not certain: a page with a history of its own, or an edit that was not landed cut by cut.

@@ -1,4 +1,4 @@
-// A message body for the tests of the body adapter: a jsdom document with the editing commands the vim host uses, written the way Gecko's editor acts on the cases the tests cover. jsdom has no `execCommand`. Each command is one undo step, as measured on Thunderbird, and an undo selects nothing.
+// A message body for the tests of the body adapter: a jsdom document with the editing commands the vim host uses, written the way Gecko's editor acts on the cases the tests cover. jsdom has no `execCommand`. Each command is one undo step, as measured on Thunderbird, and an undo leaves a caret.
 
 import { JSDOM } from "jsdom";
 import * as field_vim_block from "../../src/chrome/field_vim_block.ts";
@@ -255,7 +255,7 @@ export function fake_body(html: string): FakeBody {
                     if (was === undefined) return false;
                     to.push(doc.body.innerHTML);
                     doc.body.innerHTML = was;
-                    selection().removeAllRanges();
+                    selection().collapse(doc.body, 0);
                     return true;
                 }
                 if (!at) return false;

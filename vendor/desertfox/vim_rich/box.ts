@@ -15,6 +15,8 @@ export type RichBox = {
   // True when the last `setSelectionRange` found no DOM point, so the selection is not where the edit was meant to land.
   readonly stale_: boolean;
   readonly host_: HTMLElement;
+  // True when the DOM of the host changed since the text was last read or this was last asked.
+  changed_: () => boolean;
   // The DOM point of a flat index, for drawing a part of the text. Undefined when it has none.
   edge_at_: (index: number) => DomPoint | undefined;
   // Scrolls the caret at a flat index into view (see `TextBox`).
@@ -22,8 +24,16 @@ export type RichBox = {
   // `writable_text`, which keeps the placeholder of an image or a chip out of every text the session writes (see `TextBox`).
   writable_: (text: string, in_block?: boolean) => string;
   readonly rich_: true;
+  // The markup of the host, and whether an editor keeps the history (see `TextBox`).
+  readonly form_: string;
+  own_history_: boolean;
+  // Counts the edits in the other boxes of the page (see `TextBox`). `count_edit_` takes each input event in this one.
+  readonly turn_: number;
+  count_edit_: () => void;
   // Why the last command was refused before it changed anything, or "" (see `TextBox`).
   refusal_?: string;
+  // The browser broke off its last undo (see `TextBox`).
+  undo_broke_off_?: boolean;
   // How many steps of the browser's undo a command that stopped halfway takes at the least (see `TextBox`).
   sure_steps_?: number;
   // How many cuts the last command landed, each one undo step or more, and 0 where that is not certain (see `TextBox`).
@@ -32,19 +42,47 @@ export type RichBox = {
 
 export type RichCommand = "insertText" | "delete" | "undo" | "redo";
 
-const execute = (win: RichWindow, command: string, text?: string): boolean => win.document.execCommand(command, false, text);
+const TEXT_CHANGES = { subtree: true, childList: true, characterData: true };
+
+type LexicalEditor = { update: (change: unknown, options: unknown) => void };
+declare const exportFunction: (run: () => void, target: unknown) => unknown;
+declare const cloneInto: (value: unknown, target: unknown) => unknown;
+
+// Lexical takes an edit into its state at once and draws it in a microtask, after this code. An empty update marked `discrete` makes it draw now. True where the page then shows a change, and false in any other editor.
+const draw_nothing = (_win: RichWindow): boolean => false;
+let draw_if_lexical = draw_nothing;
+const lexical_draw_in = (host: HTMLElement, box: RichBox) => (win: RichWindow): boolean => {
+  const editor = (host as unknown as { wrappedJSObject?: { __lexicalEditor?: LexicalEditor } }).wrappedJSObject?.__lexicalEditor;
+  try {
+    editor?.update(exportFunction(() => {}, win), cloneInto({ discrete: true }, win));
+  } catch {
+    // A listener of the page threw. The edit is drawn all the same.
+  }
+  return !!editor && box.changed_();
+};
+
+// Lexical cancels the event of each edit it takes, and `delete` and `insertParagraph` then answer false. So does an edit that it refuses, which changes nothing.
+const execute = (win: RichWindow, command: string, text?: string): boolean => {
+  const answer = win.document.execCommand(command, false, text);
+  return draw_if_lexical(win) || answer;
+};
 
 const select = (win: RichWindow, from: DomPoint, to: DomPoint): void => win.getSelection()?.setBaseAndExtent(from.node, from.offset, to.node, to.offset);
+
+// The input events in all contenteditable boxes of the page, with or without vim mode.
+let edits = 0;
 
 export function create_rich_box(win: RichWindow, host: HTMLElement): RichBox {
   let model: RichText | undefined;
   // A mutation record read here, not in the observer's callback, so a text read right after an edit sees the edit.
   const observer = new win.MutationObserver(() => (model = undefined));
-  observer.observe(host, { subtree: true, childList: true, characterData: true });
+  observer.observe(host, TEXT_CHANGES);
   let stale = false;
   let cuts_landed = 0;
+  let own_edits = 0;
+  const changed = (): boolean => observer.takeRecords().length > 0 && !(model = undefined);
   const current = (): RichText => {
-    if (observer.takeRecords().length) model = undefined;
+    changed();
     return (model ??= build_rich_text(win, host));
   };
   // The page can move the selection by itself after an edit, so it is read at each access.
@@ -70,9 +108,9 @@ export function create_rich_box(win: RichWindow, host: HTMLElement): RichBox {
       return focus < anchor ? "backward" : "forward";
     },
     maxLength: -1,
-    // An editor with a history of its own takes its steps as it likes, so no count of cuts holds there. Read when a group is recorded, not at each edit.
+    // An editor with a history of its own takes its steps as it likes, so no count of cuts holds there. Read when a command is recorded, not at each edit.
     get landed_cuts_() {
-      return has_own_history(host) ? 0 : cuts_landed;
+      return this.own_history_ ? 0 : cuts_landed;
     },
     set landed_cuts_(count) {
       cuts_landed = count;
@@ -85,10 +123,24 @@ export function create_rich_box(win: RichWindow, host: HTMLElement): RichBox {
       return stale;
     },
     host_: host,
+    changed_: changed,
     edge_at_: (index) => current().edge_at_(index),
     reveal_: (index) => reveal(win, host, current(), index),
     writable_: writable_text,
     rich_: true,
+    // An editor that is not on the list shows it when it takes the first undo key.
+    own_history_: has_own_history(host),
+    count_edit_() {
+      edits++;
+      own_edits++;
+      this.undo_broke_off_ = false;
+    },
+    get turn_() {
+      return edits - own_edits;
+    },
+    get form_() {
+      return host.innerHTML;
+    },
     setSelectionRange: (start, end, direction) => {
       const first = current().edge_at_(start);
       const last = current().edge_at_(end);
@@ -148,31 +200,57 @@ function reveal(win: RichWindow, host: HTMLElement, { text, edge_at_ }: RichText
   if (page_x || page_y) win.scrollBy({ left: page_x, top: page_y, behavior: "instant" });
 }
 
-// The roots of editors that keep their own history and bind it to a key. A short list, not every editor: an editor that takes its history from the browser's own undo (Slate) is left off, and so is one with no marker here. The browser's undo would run their DOM back, and they record that as one more edit.
-const has_own_history = (host: HTMLElement): boolean => !!host.closest(".ProseMirror,[data-lexical-editor],.ql-editor,.DraftEditor-root");
+// ProseMirror and Quill are known to draw before an undo or redo key returns.
+const DRAWS_AT_ONCE = ".ProseMirror,.ql-editor";
 
-// The page's own undo or redo keeps a framework's history right, because the framework hears its key. So the key goes first. The browser's undo runs only on a bare host: an editor with its own history answers a key with nothing to undo by not taking it, and the browser's undo would then rewrite its DOM. An answer is true when the page took a step, also one that changed no text, such as a bold.
+// The roots of editors that keep their own history and bind it to a key. A short list, not every editor: an editor that takes its history from the browser's own undo (Slate) is left off, and so is one with no marker here. The browser's undo would run their DOM back, and they record that as one more edit.
+const has_own_history = (host: HTMLElement): boolean => !!host.closest(`${DRAWS_AT_ONCE},[data-lexical-editor],.DraftEditor-root`);
+
+// The page's own undo or redo keeps a framework's history right, because the framework hears its key. So the key goes first. The browser's undo runs only on a bare host: an editor with its own history answers a key with nothing to undo by not taking it, and the browser's undo would then rewrite its DOM. An answer is true when the page took a step, also one that only formats, such as a bold. Where an editor may draw after the key, a key it took counts as a step.
 // On a Mac the redo key is Cmd+Shift+Z, which Quill binds too.
 // With Shift the key is `Z`, as a keyboard sends it for Ctrl+Shift+Z. ProseMirror looks up a lowercase `z` without its Shift when there is nothing to redo, and undoes a step.
 // Quill 1 reads a key by `keyCode` alone.
-// Quill binds redo to Ctrl+Shift+Z and adds Ctrl+Y only on Windows, so a Ctrl+Y that changed nothing is followed by Ctrl+Shift+Z, also when a handler took it.
+// A redo tries Ctrl+Y first, because a handler that does not look at Shift would undo on Ctrl+Shift+Z. That one follows only where Ctrl+Y changed nothing, or a redone bold would take the next step with it.
+// Quill binds Ctrl+Shift+Z everywhere and Ctrl+Y only on Windows, so it gets that key alone. A page that changes itself on every key could otherwise pass for a redo by Ctrl+Y.
 function walk_history(win: RichWindow, host: HTMLElement, box: RichBox, command: "undo" | "redo"): boolean {
   const metaKey = /Mac/.test(win.navigator.platform);
-  // Mod-z, Shift-Mod-z or Mod-y, the shortcuts a framework binds, as ProseMirror does. True when a handler took it.
-  const press = (key: "z" | "y", shiftKey: boolean): boolean => {
+  // A taken key is no proof of a step, since Quill takes it at the end of its history too, and neither is the text, which a bold leaves alone. So the DOM has to say it, attributes included, which is where an editor can keep a format such as an alignment.
+  const watcher = new win.MutationObserver(() => {});
+  watcher.observe(host, { ...TEXT_CHANGES, attributes: true });
+  // Undefined until a handler takes a key.
+  let changed: boolean | undefined;
+  // Mod-z, Shift-Mod-z or Mod-y, the shortcuts a framework binds, as ProseMirror does.
+  const press = (key: "z" | "y", shiftKey: boolean): void => {
     const event = new win.KeyboardEvent("keydown", { key: shiftKey ? "Z" : key, code: `Key${key.toUpperCase()}`, keyCode: key === "z" ? 90 : 89, shiftKey, metaKey, ctrlKey: !metaKey, bubbles: true, cancelable: true, composed: true });
     host.dispatchEvent(event);
-    return event.defaultPrevented;
+    draw_if_lexical(win);
+    // Taken after each key, so what the page changes on a key that no handler took is not credited to the next one.
+    const records = watcher.takeRecords();
+    // The attributes of the host itself (a class for the focus, a state of the page) are no part of the text and its formats.
+    if (event.defaultPrevented) changed ||= records.some(({ type, target }) => type !== "attributes" || target !== host);
   };
   const redo = command === "redo";
-  const has_redo_key = redo && !metaKey;
+  const has_redo_key = redo && !metaKey && !host.closest(".ql-editor");
   // Only a redo needs the text. Reading a long one at each step of an undo takes seconds.
   const before = has_redo_key && box.value;
-  let taken = has_redo_key && press("y", false);
-  if (!has_redo_key || box.value === before) taken = press("z", redo) || taken;
+  if (has_redo_key) press("y", false);
+  if (!has_redo_key || (!changed && box.value === before)) press("z", redo);
+  watcher.disconnect();
+  if (changed === undefined) {
+    if (has_own_history(host)) return false;
+    // With the spell checker on, Firefox can break off its undo of a new row: the rows are one again, but the step stays in its history, no input event comes and no selection is left. Taken again, it would put the text in twice.
+    if (!redo) box.undo_broke_off_ = true;
+    watcher.observe(host, TEXT_CHANGES);
+    const took = execute(win, command);
+    if (!redo && (!watcher.takeRecords().length || win.getSelection()?.rangeCount)) box.undo_broke_off_ = false;
+    watcher.disconnect();
+    return took && !box.undo_broke_off_;
+  }
   // An editor that takes the key walks a history of its own, where one step can be several edits.
-  if (taken) box.sure_steps_ = 0;
-  return taken || (!has_own_history(host) && execute(win, command));
+  box.sure_steps_ = 0;
+  box.own_history_ = true;
+  // Any other editor, listed as having its own history or not, may draw later and show no change yet for a real step.
+  return changed || !host.closest(DRAWS_AT_ONCE);
 }
 
 // A change of the text from `start` to `end`, small enough for one selection.
@@ -280,10 +358,22 @@ const GUARD = "\u2060";
 
 const MAX_JOIN_MS = 1500;
 
-// One engine edit is one `delete`, or the cuts between the old text and the new. The page's undo takes a step or more per cut, and the session walks them as one group. A placeholder that no cut could go around is left out of the typed text.
+// One engine edit is one `delete`, or the cuts between the old text and the new. The page's undo takes a step or more per cut, and the session walks them as one command. A placeholder that no cut could go around is left out of the typed text.
 export function run_command(win: RichWindow, host: HTMLElement, box: RichBox, command: RichCommand, text = ""): boolean {
+  draw_if_lexical = lexical_draw_in(host, box);
+  try {
+    return run_in_host(win, host, box, command, text);
+  } finally {
+    // It holds the host, which the page can remove.
+    draw_if_lexical = draw_nothing;
+  }
+}
+
+function run_in_host(win: RichWindow, host: HTMLElement, box: RichBox, command: RichCommand, text: string): boolean {
   // Cleared first, so a reason from an earlier command never reaches the adapter's check of this one.
   box.refusal_ = "";
+  // The page can put an editor on the host after the box was made.
+  box.own_history_ ||= has_own_history(host);
   if (/do$/.test(command)) return walk_history(win, host, box, command as "undo" | "redo");
   box.sure_steps_ = 0;
   box.landed_cuts_ = 0;

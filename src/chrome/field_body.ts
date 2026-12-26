@@ -76,7 +76,8 @@ export function create_body_box(win: RichWindow, host: HTMLElement, element_: El
         // Undo and redo are the editor's own commands, called directly: the key the rich box presses first does nothing in this editor, and `beginTransaction` breaks redo.
         exec: ((command, text) => {
             focus_editor();
-            return /do$/.test(command) ? win.document.execCommand(command) : run_command(win, host, box, command, text);
+            if (command === "undo") return undo();
+            return command === "redo" ? win.document.execCommand(command) : run_command(win, host, box, command, text);
         }) as Exec,
         // What a typed Enter and Shift+Enter do in the body, each as one undo step (measured, `docs/thunderbird-behavior.md`, "Enter in the body").
         break_line_: (within_paragraph: boolean) => {
@@ -92,6 +93,19 @@ export function create_body_box(win: RichWindow, host: HTMLElement, element_: El
             return true;
         },
     });
+    // With the spell checker on, the editor can break off its undo of a new row: the rows are one again, but the step stays, no input event comes and no selection is left (DesertFox #1679).
+    // A copy of the detection in `walk_history` of the vendored box, which sends a key press first, and a macro run must not dispatch one. DesertFox may export it; call that instead then.
+    function undo(): boolean {
+        box.undo_broke_off_ = true;
+        const watcher = new win.MutationObserver(() => {});
+        watcher.observe(host, { subtree: true, childList: true, characterData: true });
+        const took = win.document.execCommand("undo");
+        if (!watcher.takeRecords().length || win.getSelection()?.rangeCount) box.undo_broke_off_ = false;
+        watcher.disconnect();
+        return took && !box.undo_broke_off_;
+    }
+    // Every undo but a broken-off one says so in an input event. `count_edit_` would clear the mark too, but it counts edits against the histories of the bodies in the other compose windows, which share nothing with this one.
+    host.addEventListener("input", () => (box.undo_broke_off_ = false), true);
     return box;
 }
 
