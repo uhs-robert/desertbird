@@ -47,7 +47,7 @@ async function close_first_run_help() {
   first_run_wait_done = true;
 }
 
-// A window or tab can close between two of the reads below, and the read that names it is then refused. The whole state is read again, so an answer never mixes two moments. So no read here turns a refusal into an empty value.
+// A window or tab can close between two of the reads below, and the read that names it is then refused. The whole state is then read again, so a refused read is never answered as part of a state. So no read here turns a refusal into an empty value.
 const STATE_ATTEMPTS = 3;
 async function collect() {
   await close_first_run_help();
