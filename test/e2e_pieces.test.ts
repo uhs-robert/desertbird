@@ -91,6 +91,7 @@ const committed_weights: Record<string, number> = JSON.parse(readFileSync(join(i
 const APPS = ["thunderbird", "betterbird"];
 const { DEFAULT_PIECE_DEADLINE_S, parse_piece_id } = await import(join(import.meta.dirname, "..", "tools", "e2e", "shards.mjs"));
 const run_dir_module = await import(join(import.meta.dirname, "..", "tools", "e2e", "run_dir.mjs"));
+const { reference_strips } = await import(join(import.meta.dirname, "..", "tools", "e2e", "pieces", "_mode_label.mjs"));
 
 test("every weight names a real <app>/<kind>/<section>, and every piece of a full run has one", () => {
   const ids = APPS.flatMap((app) => pieces.map((piece) => `${app}/${piece.name}`));
@@ -134,6 +135,8 @@ test("every socket path of every piece fits the limit in a default run dir", () 
     for (const piece of pieces) {
       const paths: string[] = socket_paths_of(`${app}/${piece.name}`);
       assert.equal(paths.some((path) => path.endsWith("bridge.sock")), (piece as { file?: string }).file!.startsWith("bridge."), piece.name);
+      const starts_reference_app = (piece as { before_start?: unknown }).before_start === reference_strips;
+      assert.equal(paths.includes(join(app, piece.name, "reference", "runtime", "wayland-0")), starts_reference_app, piece.name);
       for (const path of paths) {
         const full_path = join(RUN_ROOT, "desertbird-e2e-XXXXXX", path);
         assert.ok(Buffer.byteLength(full_path) <= SOCKET_PATH_MAX, `${full_path} is ${Buffer.byteLength(full_path)} bytes`);
