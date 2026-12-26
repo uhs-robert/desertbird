@@ -65,11 +65,13 @@ function real_path(path) {
 // Every path under a work dir that an app start writes or removes. start_app and the run loop check them all before the first write.
 export const start_paths_of = (work_dir) => [work_dir, ...["profile", "out", "home", "runtime"].map((name) => join(work_dir, name))];
 
-// The sockets of the piece `<app>/<kind>/<section>`, relative to the run dir. Only the bridge kinds start the DesertFox bridge host.
+// The sockets of the piece `<app>/<kind>/<section>`, relative to the run dir. Only the bridge kinds start the DesertFox bridge host, and only the `mode_label_*` kinds start a second, `reference` app.
 export function socket_paths_of(piece_id) {
+  const kind = piece_id.split("/")[1];
   const runtime_dir = join(piece_id, "runtime");
   const paths = [join(runtime_dir, "wayland-0")];
-  if (piece_id.split("/")[1].startsWith("bridge")) paths.push(join(runtime_dir, "desertbird", "bridge.sock"));
+  if (kind.startsWith("bridge")) paths.push(join(runtime_dir, "desertbird", "bridge.sock"));
+  if (kind.startsWith("mode_label_")) paths.push(join(piece_id, "reference", "runtime", "wayland-0"));
   return paths;
 }
 
