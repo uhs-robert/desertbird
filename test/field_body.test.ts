@@ -82,6 +82,31 @@ test("undo and redo go straight to the document's commands and restore the text"
     assert.equal(box.value, "world");
 });
 
+// What Gecko's editor does to the body in one `undo`, with the spell checker on or off.
+const BROKEN_OFF_UNDO = [
+    { name: "joins the rows and leaves no selection", changes: true, selects: false, broke_off: true },
+    { name: "changes the text and leaves a caret", changes: true, selects: true, broke_off: false },
+    { name: "changes nothing that shows and leaves no selection", changes: false, selects: false, broke_off: false },
+];
+
+for (const { name, changes, selects, broke_off } of BROKEN_OFF_UNDO) {
+    test(`an undo that ${name} is ${broke_off ? "" : "not "}taken for broken off`, () => {
+        const { box, body, host } = open("<div>a</div><div>b</div>");
+        body.document.execCommand = (() => {
+            if (changes) host.replaceChildren(Object.assign(body.document.createElement("div"), { textContent: "ab" }));
+            const selection = body.window.getSelection()!;
+            if (selects) selection.collapse(host, 0);
+            else selection.removeAllRanges();
+            return true;
+        }) as Document["execCommand"];
+        assert.equal(box.exec("undo"), !broke_off);
+        assert.equal(box.undo_broke_off_, broke_off);
+        // A later step says that it went through, and the session must not read the old mark then.
+        host.dispatchEvent(new body.window.Event("input"));
+        assert.equal(box.undo_broke_off_, false);
+    });
+}
+
 test("a text that changes from outside is read again, the caret reads from the editor's own selection, and the quote phantom is found again", () => {
     const { box, body, host } = open("<div>hello</div>");
     body.select(host.firstChild!.firstChild!, 3);

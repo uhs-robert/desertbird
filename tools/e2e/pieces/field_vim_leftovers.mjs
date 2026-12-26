@@ -1,4 +1,4 @@
-// Two body edits of the field vim whose saved draft once drifted from the editor: Replace mode at the edge of a bold or link run, and a delete from the last quote row into the blank row below it. The shared vim code is covered in DesertFox; these pieces cover what only the compose editor shows: its markup and the draft saved from it.
+// Body edits of the field vim that once went wrong only in the compose editor. Two left a saved draft that drifted from the editor: Replace mode at the edge of a bold or link run, and a delete from the last quote row into the blank row below it. The third is the undo of a counted Replace with a line break (#357), where Gecko's editor takes several steps for one edit and, with the spell checker on, can break its undo off. The shared vim code is covered in DesertFox; these pieces cover what only the compose editor shows: its markup, its undo and the draft saved from it.
 import { LONG_PIECE_DEADLINE_S } from "../registry.mjs";
 import { sleep, compose_tab } from "../predicates.mjs";
 import { compare_draft, draft_view, html_shape } from "./_field_vim_draft.mjs";
@@ -8,7 +8,7 @@ export const areas = ["compose"];
 
 const ESCAPE = ["-k", "Escape"];
 const ALT_N = ["-M", "alt", "n", "-m", "alt"];
-const NAMED_KEYS = { "<Esc>": ESCAPE, "<BS>": ["-k", "BackSpace"], "<Space>": ["-k", "space"] };
+const NAMED_KEYS = { "<Esc>": ESCAPE, "<BS>": ["-k", "BackSpace"], "<Space>": ["-k", "space"], "<CR>": ["-k", "Return"], "<C-r>": ["-M", "ctrl", "r", "-m", "ctrl"], "<C-v>": ["-M", "ctrl", "v", "-m", "ctrl"] };
 const as_json = JSON.stringify;
 
 async function type_keys(instance, keys) {
@@ -113,7 +113,84 @@ async function run_delete_from_last_quote_row(instance, ctx) {
   check(app, kind, "the app survived", instance.exited() === null);
 }
 
+// Over a row of four letters or fewer the run leaves nothing of the row, and that is where the editor's undo breaks off.
+const COUNTED_RUN = "gg03Ra<CR>b<Esc>";
+const KEPT_ROW = "<p>keep <u>me</u></p>";
+// [name, first row of an HTML body, keys before the run, [keys, the markup they must leave]]. "set" is the body as given, "start" is it after the keys before the run.
+const COUNTED_HTML = [
+  // The second u and Ctrl+R have nothing left to take: the text was put back after the editor broke its undo off, which it does with the spell checker on only.
+  ["a bold row that the run uses up", "<p><b>xyzw</b></p>", "", [["u", "start"], ["u", "start"], ["<C-r>", "start"]]],
+  ["a row whose letters the run types again", "<p>ab</p>", "", [["u", "start"], ["u", "start"]]],
+  ["2u on a used-up row", "<p>xyzw</p>", "", [["2u", "start"]]],
+  ["5u on a used-up row", "<p>xyzw</p>", "", [["5u", "start"]]],
+  ["a formatted row with an edit below the run", "<p><b>one</b> two <i>three</i></p>", "Gx", [["u", "start"], ["<C-r>", "run"], ["u", "start"], ["u", "set"]]],
+];
+// The same steps for a plain text body, on a row typed above the quote.
+const COUNTED_PLAIN = [["a typed row", "one<Space>two"], ["a typed row that the run uses up", "xy"]];
+const PLAIN_STEPS = [["u", "start"], ["<C-r>", "run"], ["u", "start"], ["u", "set"]];
+
+async function check_counted(instance, ctx, { name, before_keys, steps, view }) {
+  const { app, kind, check } = ctx;
+  const seen = { set: await view() };
+  await type_keys(instance, before_keys);
+  seen.start = await view();
+  await type_keys(instance, COUNTED_RUN);
+  seen.run = await view();
+  check(app, kind, `${name}: the run changed the body`, seen.run !== seen.start, seen.run);
+  for (const [keys, wanted] of steps) {
+    await type_keys(instance, keys);
+    const got = await view();
+    check(app, kind, `${name}: ${keys} gives the body "${wanted}"`, got === seen[wanted], `${got} | wanted ${seen[wanted]}`);
+  }
+}
+
+const NATIVE_PASTES = "native pastes";
+
+// What Ctrl+V pastes while typing is no command of vim, and a counted u must not take more of it back than asked.
+async function check_pasted(instance, ctx) {
+  const { app, kind, check } = ctx;
+  await instance.clipboard.set("text/plain", "one\ntwo");
+  // Vim starts in the body with the Escape that ends typing, so the first Escape here leaves vim for the pastes.
+  await type_keys(instance, "gg0<Esc>i<C-v><C-v><C-v><Esc>");
+  const rows = async () => as_json(html_shape((await tab_now(instance)).html).text);
+  for (const [keys, wanted] of [["2u", ["one", "twoxyzw", "keep me"]], ["<C-r>", ["one", "twoone", "twoxyzw", "keep me"]]]) {
+    await type_keys(instance, keys);
+    const got = await rows();
+    check(app, kind, `native pastes: ${keys} leaves the pastes it did not ask for`, got === as_json(wanted), got);
+  }
+}
+
+async function run_counted(instance, ctx, { is_html }) {
+  const { app, kind, check, close_compose } = ctx;
+  const cases = is_html ? [...COUNTED_HTML, [NATIVE_PASTES, "<p>xyzw</p>"]] : COUNTED_PLAIN;
+  let first = true;
+  for (const [name, row, before_keys, steps] of cases) {
+    try {
+      const { state } = await open_reply(instance, ctx, { first });
+      first = false;
+      await sleep(1000);
+      if (is_html) await instance.ask("compose_set_html", 20000, { body: compose_tab(state).html.replace(/(<body[^>]*>)[\s\S]*(<\/body>)/i, `$1${row}${KEPT_ROW}$2`) });
+      await sleep(1500);
+      await instance.press(ESCAPE);
+      await sleep(500);
+      // The plain kind leaves `vim_on_escape` off.
+      if (!is_html) await instance.press(ALT_N);
+      await sleep(500);
+      if (name === NATIVE_PASTES) await check_pasted(instance, ctx);
+      else if (is_html) await check_counted(instance, ctx, { name, before_keys, steps, view: async () => start_of((await tab_now(instance)).html) });
+      else await check_counted(instance, ctx, { name, before_keys: `ggO${row}<Esc>0`, steps: PLAIN_STEPS, view: async () => as_json(rows_of((await tab_now(instance)).body)) });
+    } catch (error) {
+      check(app, kind, `${name}: the scenario ran`, false, String(error?.stack ?? error).slice(0, 300));
+    }
+    await close_compose(instance).catch(() => {});
+    await sleep(1000);
+  }
+  check(app, kind, "the app survived", instance.exited() === null);
+}
+
 export const pieces = [
   { kind: "field_vim_leftovers_html", section: "replace", profile_kind: "field_vim_body_html", seeds: { desertbird_settings: { vim_on_escape: true } }, deadline_s: LONG_PIECE_DEADLINE_S, run: run_replace_at_edge },
+  { kind: "field_vim_leftovers_html", section: "counted", profile_kind: "field_vim_body_html", seeds: { desertbird_settings: { vim_on_escape: true } }, deadline_s: LONG_PIECE_DEADLINE_S, run: (instance, ctx) => run_counted(instance, ctx, { is_html: true }) },
+  { kind: "field_vim_leftovers_txt", section: "counted", profile_kind: "field_vim_body_txt", deadline_s: LONG_PIECE_DEADLINE_S, run: (instance, ctx) => run_counted(instance, ctx, { is_html: false }) },
   { kind: "field_vim_leftovers_txt", section: "delete", profile_kind: "field_vim_body_txt", deadline_s: LONG_PIECE_DEADLINE_S, run: run_delete_from_last_quote_row },
 ];

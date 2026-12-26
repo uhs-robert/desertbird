@@ -57,7 +57,7 @@ const BANNED_IN_PARENT: [string, RegExp][] = [
     ["Components.utils", /Components\.utils/],
     ["loadSubScript", /loadSubScript/],
     ["compileScript", /compileScript/],
-    // Chrome code holds no HTML string. `field_body.ts` hands the markup of Gecko's copy encoder to the editor's paste or the clipboard unread, the one exception (docs/design.md, "Field vim bundle").
+    // Chrome code holds no HTML string. `field_body.ts` hands the markup of Gecko's copy encoder to the editor's paste or the clipboard unread, and the field vim test excepts one read (docs/design.md, "Field vim bundle").
     ["innerHTML", /innerHTML/],
     ["ChromeUtils.import", /ChromeUtils\.import\(/],
     // Seven computed urls are allowed: the page actor's parent, the shared key matcher, the shared pane focus module and the compose window's vim module, each under a `resource://` root named from a fixed prefix and the load time, the hint module beside the actor's child, and the block mode and the macros beside the vim module.
@@ -288,6 +288,16 @@ test("the hint module of the actor's child is an ES module that exports start, h
 // The vim module of the compose window: the vendored engine and session, the box adapters and the host. Nothing of the registry or the background.
 const FIELDVIM_ALLOWED_INPUTS = [/^src\/chrome\/(field_vim|field_boxes|field_body|field_clipboard)\.ts$/, /^vendor\/desertfox\/vim_rich\/(box|text)\.ts$/, /^src\/shared\/swallow\.ts$/, /^vendor\/desertfox\/(text_motion|text_object|register_names)\.ts$/, /^vendor\/desertfox\/keys\/token\.ts$/, /^vendor\/desertfox\/vim_(edit|session)\/[a-z_]+\.ts$/];
 
+// The one innerHTML read of the rich box, in its `form_` getter, which the undo history only compares. The pattern takes the whole getter, so a read elsewhere, or anything else done there, still fails the ban.
+const FORM_GETTER = /get form_\(\) \{\s*return host\.innerHTML;\s*\}/;
+
+test("the innerHTML ban excepts the compare-only form_ getter and no other use", () => {
+    const getter = "get form_() {\n      return host.innerHTML;\n    }";
+    const [, ban] = BANNED_IN_PARENT.find(([name]) => name === "innerHTML")!;
+    assert.doesNotMatch(getter.replace(FORM_GETTER, ""), ban);
+    for (const use of ["return host.innerHTML;", "host.innerHTML = markup;", getter.replace("innerHTML;", "innerHTML = markup;"), getter.replace("form_", "markup_"), `${getter}\n${getter}`]) assert.match(use.replace(FORM_GETTER, ""), ban, use);
+});
+
 test("the field vim module is an ES module that exports create_field_vim, holds only allowlisted code, uses no banned API, stays within its guard and ceiling, and composewin.js loads it by URL and holds none of it", () => {
     const file = "experiment/fieldvim.sys.mjs";
     const source = readFileSync(join(out_dir, file), "utf8");
@@ -295,8 +305,10 @@ test("the field vim module is an ES module that exports create_field_vim, holds 
     assert.doesNotMatch(source, /^\(\(\) => \{/m);
     for (const input of bytes_by_input("fieldvim")) assert.ok(FIELDVIM_ALLOWED_INPUTS.some((allowed) => allowed.test(input)), `${input} is not allowed in ${file}`);
     assert.deepEqual(bytes_by_input("fieldvim").filter((input) => /registry|^src\/background\//.test(input)), []);
-    for (const [banned, pattern] of BANNED_IN_PARENT) assert.ok(!pattern.test(source), `${file} contains ${banned}`);
-    assert.equal(number_of("FIELDVIM_MAX_BYTES"), 79872);
+    assert.match(source, FORM_GETTER);
+    const rest = source.replace(FORM_GETTER, "");
+    for (const [banned, pattern] of BANNED_IN_PARENT) assert.ok(!pattern.test(rest), `${file} contains ${banned}`);
+    assert.equal(number_of("FIELDVIM_MAX_BYTES"), 84992);
     assert.equal(number_of("FIELDVIM_CEILING_BYTES"), 86016);
     assert.ok(minified_size(file) <= number_of("FIELDVIM_MAX_BYTES"), `${file} is ${minified_size(file)} minified bytes, over ${number_of("FIELDVIM_MAX_BYTES")}`);
     assert.ok(execFileSync("unzip", ["-Z1", join(out_dir, "desertbird.xpi")], { encoding: "utf8" }).split("\n").includes(file));
@@ -322,7 +334,7 @@ test("the block mode of the vim module is an ES module of its own, within its gu
 });
 
 // The notation, the recorder and the runner, with the helpers of the engine that the typing of a run needs. The session and the boxes stay in the vim module.
-const FIELDVIM_MACRO_ALLOWED_INPUTS = [/^src\/chrome\/(field_vim_macro|macro_keys|field_moves)\.ts$/, /^src\/shared\/swallow\.ts$/, /^vendor\/desertfox\/vim_session\/(vim_macro|vim_insert_record|vim_insert_replay|vim_replay_undo|direct_adapter|own_edit)\.ts$/, /^vendor\/desertfox\/vim_edit\/[a-z_]+\.ts$/, /^vendor\/desertfox\/(register_names|text_motion|text_object)\.ts$/];
+const FIELDVIM_MACRO_ALLOWED_INPUTS = [/^src\/chrome\/(field_vim_macro|macro_keys|field_moves)\.ts$/, /^src\/shared\/swallow\.ts$/, /^vendor\/desertfox\/vim_session\/(vim_macro|vim_insert_record|vim_insert_replay|vim_replay_undo|direct_adapter|own_edit|vim_history)\.ts$/, /^vendor\/desertfox\/vim_edit\/[a-z_]+\.ts$/, /^vendor\/desertfox\/(register_names|text_motion|text_object)\.ts$/];
 
 test("the macros of the vim module are an ES module of their own, within their guard, which the vim module loads by URL and holds no copy of", () => {
     const file = "experiment/fieldvim_macro.sys.mjs";

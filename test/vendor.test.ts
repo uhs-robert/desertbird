@@ -21,7 +21,7 @@ import { adapt } from "../src/chrome/field_boxes.ts";
 import { fake_body } from "./support/fake_body.ts";
 import { fake_input } from "./support/compose_window.ts";
 // Nothing else imports the vim code yet, so these put it under tsc.
-import "../vendor/desertfox/vim_session/session.ts";
+import { create_session } from "../vendor/desertfox/vim_session/session.ts";
 import "../vendor/desertfox/vim_session/payload.ts";
 import "../vendor/desertfox/vim_session/vim_macro.ts";
 import "../vendor/desertfox/vim_session/vim_insert_record.ts";
@@ -145,20 +145,35 @@ test("only the body box is rich to the undo of a macro, though the header inputs
     assert.equal(of(body.editor).rich_, true);
 });
 
-// The history below takes no step, as where typing into a header cleared it.
-test("the undo of a macro puts the text back into a box with no history, unless the box is rich", () => {
+// The page below refuses every edit and takes no undo step, as where typing into a header cleared its history.
+test("an undo with no way back types the wanted text into a box, unless the box is rich", async () => {
     for (const rich_ of [undefined, true]) {
-        const field = {};
-        const box = { value: "before", writable_: (text: string) => text, rich_, setSelectionRange: () => {} };
-        const undo = create_replay_undo({ focused_: () => field, as_box_: () => box as unknown as TextBox, is_secret_: () => false, session_: () => ({ groups_at_: () => [], end_replay_: () => {} }) });
+        const field = {} as Element;
+        const box = { value: "before", selectionStart: 0, selectionEnd: 0, readOnly: false, maxLength: -1, localName: "input", writable_: (text: string) => text, rich_, setSelectionRange: () => {} };
+        const typed: string[] = [];
+        const session = create_session<Element>({
+            focused_: () => field,
+            as_box_: () => box as unknown as TextBox,
+            is_secret_: () => false,
+            show_toast_: () => {},
+            set_mode_: () => {},
+            set_part_: () => {},
+            block: () => undefined,
+            load_block_: () => undefined,
+            indent: () => ({ width: 2, expand: true }),
+            exec: (command) => (/do$/.test(command) || typed.push(command), false),
+            hold_keys_: () => {},
+            drop_held_: () => {},
+            read_register_: () => Promise.resolve(undefined),
+            write_registers_: () => {},
+        });
+        const undo = create_replay_undo<Element>({ focused_: () => field, as_box_: () => box as unknown as TextBox, is_secret_: () => false, session_: () => session });
         undo.begin_();
         undo.before_edit_();
         box.value = "before and after";
+        undo.count_("insertText");
         undo.end_();
-        const group = undo.take_(box.value)!.undo_[0]!;
-        assert.ok(typeof group === "object" && group.walk_);
-        const landed: string[] = [];
-        group.walk_(box as unknown as TextBox, "undo", () => false, (_target, edit) => (landed.push(edit.insert), { ok: true }), [group]);
-        assert.equal(landed.length, rich_ ? 0 : 1, `rich_ ${rich_}`);
+        await session.run(["u"], undefined, undefined);
+        assert.equal(typed.length > 0, !rich_, `rich_ ${rich_}`);
     }
 });
