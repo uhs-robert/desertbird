@@ -93,7 +93,8 @@ async function run_panes_fast(instance, ctx) {
   // A refusal changes no state, so only the wrong outcome could end this wait early.
   const marked = await wait_for_state(instance, { what: "m R to mark a folder read", until: (state) => unread_in(state, NEXT_FOLDER).length === 0 || unread_in(state, FOLDER).length === 0, timeout_ms: 2000, soft: true });
   const left = unread_in(marked, NEXT_FOLDER);
-  check(app, kind, "mRgfj from the threads: m R never marks the folder j opened", next_unread.length > 0 && left.length === next_unread.length, `unread there ${next_unread.length} then ${left.length}, unread in ${FOLDER} ${unread_in(marked, FOLDER).length}`);
+  check(app, kind, "mRgfj from the threads: m R never marks the folder j opened", next_unread.length > 0 && left.length === next_unread.length, `unread there ${next_unread.length} then ${left.length}`);
+  check(app, kind, "mRgfj from the threads: m R is refused, so its own folder stays unread too", unread_in(marked, FOLDER).length > 0, `unread in ${FOLDER} ${unread_in(marked, FOLDER)}`);
   await start_in("threads");
   await instance.press(["mR"]);
   const read_all = await wait_for_state(instance, { what: "m R with no pause to mark its folder read", until: (state) => unread_in(state, FOLDER).length === 0, soft: true });

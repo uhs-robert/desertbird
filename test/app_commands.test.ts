@@ -243,3 +243,13 @@ test("a pane key outside the mail tab is refused with a note, for a named pane a
         assert.ok(fake.calls.includes("notify No mail panes here."), command);
     }
 });
+
+test("a border key hands its pane to the resize, and a resize with no key hands none", async () => {
+    const resizes: object[] = [];
+    const api = { app: { paneResize: async (args: object) => (resizes.push(args), true) } } as unknown as RouterApi;
+    const resize = (position: { keyPane?: number }) => create_router(registry, api).run({ command: "pane.resize", args: { direction: "left" }, count: 2, windowId: 3, messageIds: [], ...position });
+    // 0 is the folder pane, which a truth test would drop.
+    for (const position of [{ keyPane: 0 }, { keyPane: 2 }, {}]) await resize(position);
+    const asked = { windowId: 3, direction: "left", steps: 2 };
+    assert.deepEqual(resizes, [{ ...asked, pane: 0 }, { ...asked, pane: 2 }, asked]);
+});

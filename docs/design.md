@@ -443,6 +443,7 @@ A pane key (`g f`, `g e`, `e m`, `H`, `L`, `, e`, the other `e` keys and Alt+h a
   | the sort and filter keys | the mail tab | After `g f j` they apply to the new folder |
   | `b m l`, `b m d` | the rows and the mail tab | After `g f j` they filter the new folder, by its current row |
   | `g C` | the selection | After `g f j` it opens another conversation or refuses |
+  | `g m` | the account of the shown folder | After `g f j` into another account it fetches that account's mail |
   | `g i`, `g t`, `g d`, `g s` | the account of the shown folder | After `g f j` into another account they open that account's folder |
   | the same, Ctrl+O, Ctrl+I, `] j`, `[ j` and `'` with a slot | nothing, but they focus the thread list at their end | A `g f` behind them loses the focus again |
   | `q` in the mail tab | nothing, but it focuses the thread list | A `g f` behind it loses the focus again |
