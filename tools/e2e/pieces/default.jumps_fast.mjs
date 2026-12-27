@@ -117,13 +117,25 @@ async function run_jumps_fast(instance, ctx) {
   await instance.press(["-d", "40", "gi", "-k", "Escape", "-k", "j"]);
   await lands_on("g i Escape j: the folder opens, and the j behind Escape waits for it", { folder: "/Inbox", row: NEXT_ROW });
 
-  // The first j in a list with no row selected takes the first row, and Thunderbird can select a row by itself, so only the place counts.
+  // Neither folder has a selected message to come back to on its first display. The first j in a list with no row selected takes the first row, and Thunderbird can select a row by itself, so only the place counts.
   for (const [slot, { path }] of Object.entries(MARKS)) {
     await start_in("folders");
     await type(`'${slot}j`);
     const first = await wait_for_state(instance, { what: `'${slot}j to select a message of ${path}`, until: (state) => state.mail_tab?.folder === path && first_selected(state) !== null, show: (state) => JSON.stringify(read(state)), soft: true, timeout_ms: 6000 });
     check(app, kind, `'${slot}j on the first display of ${path}: j selects a message there`, first.mail_tab?.folder === path && first.listed.includes(first_selected(first)), JSON.stringify({ ...read(first), listed: first.listed }));
     await start_row_stayed(`'${slot}j`);
+  }
+
+  // A search fills the virtual folder, and Thunderbird selects the message that was selected there only when the search has found it. A j before that takes the first row.
+  const saved = MARKS.s.path;
+  await instance.press(["'s"]);
+  await wait_for_state(instance, { what: `${saved} to list its messages`, until: (state) => state.mail_tab?.folder === saved && state.listed.length > 2 });
+  await instance.press(["ggj"]);
+  const { listed } = await wait_for_state(instance, { what: `the second message of ${saved} to be selected`, until: (state) => state.listed.length > 2 && first_selected(state) === state.listed[1], show: (state) => JSON.stringify({ ...read(state), listed: state.listed }) });
+  for (const [index, gap_ms] of [2, 80].entries()) {
+    await start_in("folders");
+    await type("'sj", gap_ms);
+    await lands_on(`'sj at ${gap_ms} ms per key: j selects the message after the one selected in ${saved} before`, { folder: saved, row: listed[2 + index] });
   }
 
   // A feed item's web page runs in another process, and leaving it moves the focus.

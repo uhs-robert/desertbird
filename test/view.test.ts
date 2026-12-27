@@ -805,12 +805,14 @@ test("the list filter survives a restart of the background page through session 
 });
 
 /** An `about:3pane` whose list fills later. `load` fires `allMessagesLoaded` and `time_out` ends the wait. */
-function loading_pane(state: Partial<Pick<ListLoadPane, "gDBView" | "gFolder">> & { loaded?: boolean } = {}) {
+function loading_pane(state: Partial<Pick<ListLoadPane, "gDBView" | "gFolder" | "gViewWrapper" | "threadTree">> & { loaded?: boolean } = {}) {
     const listeners = new Set<() => void>();
     let timer: (() => void) | null = null;
     const pane: ListLoadPane = {
         gDBView: null,
         gFolder: {},
+        gViewWrapper: { searching: false },
+        threadTree: { currentIndex: -1 },
         dbViewWrapperListener: { allMessagesLoaded: state.loaded ?? false },
         addEventListener: (_type, listener) => void listeners.add(listener),
         removeEventListener: (_type, listener) => void listeners.delete(listener),
@@ -843,4 +845,21 @@ test("list_ready waits for the load of a folder with no view or no rows yet, and
     time_out();
     assert.equal(await ready, false);
     assert.equal(listeners.size, 0);
+});
+
+test("while a search fills the list, list_ready waits for a selected row or the end of the search", async () => {
+    const searching = { gViewWrapper: { searching: true }, gDBView: { rowCount: 3 } };
+    assert.equal(await list_ready(loading_pane({ ...searching, threadTree: { currentIndex: 0 } }).pane), true, "the saved message is selected");
+    const unselected = loading_pane(searching);
+    let answer: boolean | undefined;
+    const ready = list_ready(unselected.pane).then((value) => (answer = value));
+    await new Promise(setImmediate);
+    assert.equal(answer, undefined, "rows alone do not count");
+    unselected.load();
+    await ready;
+    assert.equal(answer, true, "the search ended with no row selected");
+    const endless = loading_pane(searching);
+    const gives_up = list_ready(endless.pane);
+    endless.time_out();
+    assert.equal(await gives_up, false);
 });
