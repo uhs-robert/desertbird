@@ -17,10 +17,10 @@ export type ThreadScope = HandlerScope<ThreadViewApi>;
 // A backward or forward search for a thread root reads the list in blocks of this many rows.
 const BLOCK = 50;
 
-/** Whether the folder pane had the focus and took the fold. A script that fails to load counts as not taking it, so the thread list keys still work. */
+/** Whether the folder pane took the fold: the key was typed there, or without a key it has the focus. A script that fails to load counts as not taking it, so the thread list keys still work. */
 async function folded_in_folder_pane(scope: ThreadScope, open: boolean, extent: "row" | "all" | "parent"): Promise<boolean> {
     try {
-        return (await scope.api.folderpane?.fold({ windowId: scope.window_id, open, extent })) === true;
+        return (await scope.api.folderpane?.fold({ windowId: scope.window_id, open, extent, ...(scope.key_pane !== undefined && { pane: scope.key_pane }) })) === true;
     } catch (error) {
         console.error("folderpane.fold failed", error);
         return false;

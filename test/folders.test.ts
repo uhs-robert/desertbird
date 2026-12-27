@@ -208,6 +208,17 @@ test("the slot reaches the handler as an argument and the validator rejects a sl
     }
 });
 
+test("mark.set stores nothing when another folder is shown than at the key press, and stores the same one", async () => {
+    const storage: Record<string, unknown> = {};
+    const { api, calls } = fake_api({ folders: FOLDERS, displayed: FOLDERS[5] as MailFolder, storage });
+    await create_router(registry, api).run({ ...invoke("mark.set", { slot: "a" }), keyPane: 1, keyFolderId: FOLDERS[0]!.id });
+    assert.deepEqual(notifications(calls), ["Another folder was shown before the command ran, so the mark was not set."]);
+    assert.equal(calls.some((call) => call.startsWith("storage.set")), false);
+    await create_router(registry, api).run({ ...invoke("mark.set", { slot: "a" }), keyPane: 1, keyFolderId: FOLDERS[5]!.id });
+    assert.equal(notifications(calls).length, 1);
+    assert.equal(calls.some((call) => call.startsWith("storage.set")), true);
+});
+
 test("mark.set with no folder displayed refuses", async () => {
     const { api, calls } = fake_api({ folders: FOLDERS });
     await run(api, "mark.set", { slot: "a" });

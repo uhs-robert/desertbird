@@ -156,6 +156,13 @@
               "steps": {
                 "type": "integer",
                 "minimum": 1
+              },
+              "pane": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2,
+                "optional": true,
+                "description": "The pane a key was typed in: 0 folders, 1 threads, 2 message. Left out, it is the focused pane."
               }
             }
           }

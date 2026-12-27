@@ -1,5 +1,6 @@
 import { RuntimeRefusal } from "../../../vendor/desertfox/command.ts";
 import type { CheckedArgs } from "../../../vendor/desertfox/command.ts";
+import { require_folder_of_key } from "./displayed_folder.ts";
 import { active_mail_tab, find_folder, show_folder_and_focus_threads } from "./folder_open.ts";
 import type { FolderFocusScope, FolderScope } from "./folder_open.ts";
 import { modify_folder_state } from "./folder_state.ts";
@@ -9,6 +10,7 @@ export async function set_mark(scope: FolderScope, args: CheckedArgs): Promise<v
     const slot = String(args.slot);
     const folder = (await active_mail_tab(scope)).displayedFolder;
     if (!folder) throw new RuntimeRefusal("No folder is displayed.");
+    require_folder_of_key(scope.key_folder_id, folder, "the mark was not set");
     await modify_folder_state(scope.api, async (state) => ({ state: { ...state, marks: { ...state.marks, [slot]: { account_id: folder.accountId, path: folder.path } } }, result: undefined }));
 }
 

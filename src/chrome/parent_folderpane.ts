@@ -89,9 +89,10 @@ export function get_folderpane_api(context: ExtensionContext) {
     const has_focus = (pane: FolderPane) => focused_pane(pane.browsingContext.topChromeWindow.document) === 0;
     return {
         folderpane: {
-            fold: guard("folderpane.fold", ({ windowId, open, extent }: FolderpaneFoldArgs): boolean => {
+            fold: guard("folderpane.fold", ({ windowId, open, extent, pane: key_pane }: FolderpaneFoldArgs): boolean => {
                 const pane = pane_of(windowId);
-                const in_folder_pane = has_focus(pane);
+                // The schema hands an argument the caller left out in as null.
+                const in_folder_pane = key_pane == null ? has_focus(pane) : key_pane === 0;
                 if (in_folder_pane) fold_folders(pane.folderTree, { open, extent });
                 return in_folder_pane;
             }),

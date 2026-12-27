@@ -7,7 +7,7 @@
         "name": "fold",
         "type": "function",
         "async": true,
-        "description": "Opens or closes the selected folder row (row), every folder row (all), or closes the selected folder or else its parent and selects that (parent). Answers false, with nothing done, unless the folder pane has the focus.",
+        "description": "Opens or closes the selected folder row (row), every folder row (all), or closes the selected folder or else its parent and selects that (parent). Answers false, with nothing done, unless the folder pane has the focus or pane names it.",
         "parameters": [
           {
             "name": "args",
@@ -15,7 +15,8 @@
             "properties": {
               "windowId": { "type": "integer" },
               "open": { "type": "boolean" },
-              "extent": { "type": "string", "enum": ["row", "all", "parent"] }
+              "extent": { "type": "string", "enum": ["row", "all", "parent"] },
+              "pane": { "type": "integer", "minimum": 0, "maximum": 2, "optional": true, "description": "The pane a key was typed in: 0 folders, 1 threads, 2 message. Left out, it is the focused pane." }
             }
           }
         ]

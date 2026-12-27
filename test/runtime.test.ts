@@ -9,7 +9,7 @@ import { mark_steps } from "../src/background/config/keymap.ts";
 import { create_list_port } from "../src/chrome/view.ts";
 import type { About3PaneLike, ListPort } from "../src/chrome/view.ts";
 import { COMPILED_KEYMAP_VERSION } from "../src/shared/protocol.ts";
-import type { KeysInvocation, KeysMode, KeysPending } from "../src/shared/protocol.ts";
+import type { KeyPosition, KeysInvocation, KeysMode, KeysPending } from "../src/shared/protocol.ts";
 import { StubExtensionError, add_on_load, stub_platform } from "./chrome_stubs.ts";
 
 class FakeWindow implements KeyTarget {
@@ -31,6 +31,8 @@ class FakeWindow implements KeyTarget {
     overlay_loading = false;
     /** What `run_pane_key` does and answers. By default no command is a pane move. */
     run_pane_key: (id: string) => boolean | null = () => null;
+    /** What `key_position` answers, read at each call. By default the fake names no pane and no folder. */
+    key_position: () => KeyPosition = () => ({});
     /** The keys the open menu takes, or null with no menu open. */
     menu_keys: string[] | null = null;
     has_focus = true;
@@ -232,6 +234,7 @@ function setup(list_port_of?: (window: FakeWindow) => ListPort) {
         },
         mark: (window, mode) => void (window.marked_mode = mode),
         run_pane_key: (window, id) => window.run_pane_key(id),
+        key_position: (window) => window.key_position(),
         window_id_of: (window) => 7 + windows.indexOf(window),
         now: () => time,
         emit: (event) => void ("keys" in event ? pending.push(event) : "mode" in event ? (modes.push(event.mode), mode_windows.push(event.windowId)) : emitted.push(event)),
@@ -2630,4 +2633,47 @@ test("a key inside the focus call of g e meets the thread list out of visual mod
     };
     press(window, "p");
     assert.deepEqual([window.selected, window.range], [1, null]);
+});
+
+const position_of = (event: KeysInvocation | undefined) => [event?.keyPane, event?.keyFolderId];
+
+test("a background key carries the pane and the folder of its own key press, whatever the keys behind it change", () => {
+    const { window, emitted } = pane_window();
+    let folder = "a1://Inbox";
+    window.key_position = () => ({ keyPane: window.folder ? 0 : 1, keyFolderId: folder });
+    // `r` and `p` arrive back to back, as after a pause. The background would read the folder pane.
+    press(window, "r");
+    press(window, "p");
+    folder = "a1://Trash";
+    press(window, "r");
+    assert.deepEqual(emitted.map(position_of), [[1, "a1://Inbox"], [0, "a1://Trash"]]);
+});
+
+test("a repeat, a count and a held group carry the position of the key that runs them, not of the first run", () => {
+    const { window, emitted } = pane_window();
+    window.key_position = () => ({ keyPane: window.folder ? 0 : 1, keyFolderId: "" });
+    for (const key of ["3", "r"]) press(window, key);
+    window.folder = { rows: 5, selected: 1 };
+    press(window, ".");
+    assert.deepEqual(emitted.map((event) => [event.count, ...position_of(event)]), [[3, 1, ""], [3, 0, ""]]);
+});
+
+test("the steps of a binding: a step behind an inline pane move carries the new pane, and one behind a background step carries none", () => {
+    const { window, emitted } = pane_window();
+    window.key_position = () => ({ keyPane: window.folder ? 0 : 1, keyFolderId: "f" });
+    press(window, "a");
+    press(window, "b");
+    assert.deepEqual(emitted.map((event) => [event.command, ...position_of(event)]), [["msg.read", 0, "f"], ["pane.resize", 0, "f"], ["pane.left", undefined, undefined]]);
+});
+
+test("a refused pane key keeps its mark beside the position, and resize mode sends the pane of each key", () => {
+    const { window, emitted } = pane_window();
+    let keyPane = 1;
+    window.key_position = () => ({ keyPane });
+    press(window, "P");
+    assert.deepEqual([emitted[0]?.refused, emitted[0]?.keyPane], [true, 1]);
+    for (const key of ["e", "r", "l"]) press(window, key);
+    keyPane = 2;
+    press(window, "l");
+    assert.deepEqual(emitted.slice(1).map((event) => [event.command, event.keyPane]), [["pane.resize", 1], ["pane.resize", 2]]);
 });

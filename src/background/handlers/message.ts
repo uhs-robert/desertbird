@@ -68,6 +68,9 @@ export interface HandlerScope<Api = MessageApi> {
     count: number;
     /** The key already tried this pane move and no pane took the focus (`KeysInvocation.refused`). */
     refused?: true | undefined;
+    /** The focused pane and the shown folder at the key press (`KeyPosition`). Undefined when no key of the mail tab started the command, which then reads the live state. */
+    key_pane?: number | undefined;
+    key_folder_id?: string | undefined;
 }
 
 /** What archive and delete need: the undo log, and the thread list rows a count reaches. */

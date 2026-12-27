@@ -113,8 +113,16 @@ export interface KeysInstallArgs {
     holdCommands: string[];
 }
 
+/** Where a key was typed, read in its own handler. The background runs the command later, and a pane key or a folder change may have come in between. Both are left out where no key was typed in the mail tab (the command line, the bridge, another tab), and for a step behind one the background runs, which acts on what that step leaves. The command then reads the live state. */
+export interface KeyPosition {
+    /** The focused pane: 0 the folder pane, 1 the thread list, 2 the reading pane. */
+    keyPane?: number;
+    /** The MailExtension id of the shown folder, empty when none was shown. */
+    keyFolderId?: string;
+}
+
 /** Payload of the `keys.onInvocation` event: a background leaf fired in a window. */
-export interface KeysInvocation {
+export interface KeysInvocation extends KeyPosition {
     command: string;
     args: Record<string, JsonValue>;
     count: number;
@@ -430,11 +438,12 @@ export interface AppViewScrollArgs {
     position: "center" | "top" | "bottom";
 }
 
-/** Folds the folder tree. The answer is false, with nothing done, unless the folder pane has the focus. `row` opens or closes the selected folder. `all` opens or closes every folder. `parent` ignores `open`: it closes the selected folder if it is open, else closes its parent and selects that. */
+/** Folds the folder tree. The answer is false, with nothing done, unless the folder pane has the focus, or `pane` (the pane a key was typed in, as in `KeyPosition`) names it. `row` opens or closes the selected folder. `all` opens or closes every folder. `parent` ignores `open`: it closes the selected folder if it is open, else closes its parent and selects that. */
 export interface FolderpaneFoldArgs {
     windowId: number;
     open: boolean;
     extent: "row" | "all" | "parent";
+    pane?: number;
 }
 
 export interface FolderpaneFocusedArgs {
@@ -571,11 +580,12 @@ export interface AppPaneFocusArgs {
 export const PANE_RESIZE_DIRECTIONS = ["left", "right", "up", "down", "reset"] as const;
 export type PaneResizeDirection = (typeof PANE_RESIZE_DIRECTIONS)[number];
 
-/** `steps` is how many steps of 24 CSS pixels the border moves. The answer is false, changing nothing, when the focused pane has no border on that axis, is collapsed, or the folder pane has no splitter in this view. A move that stops at the size limit answers true. */
+/** `steps` is how many steps of 24 CSS pixels the border moves. `pane` is the pane a key was typed in (as in `KeyPosition`), and left out it is the focused one. The answer is false, changing nothing, when the focused pane has no border on that axis, is collapsed, or the folder pane has no splitter in this view. A move that stops at the size limit answers true. */
 export interface AppPaneResizeArgs {
     windowId: number;
     direction: PaneResizeDirection;
     steps: number;
+    pane?: number;
 }
 
 /** The Thunderbird commands the Experiment runs, one name each. The two fetch names run on the controller of the top window, and the rest on the controller of the page that shows the message. The answer is false when Thunderbird has the command disabled. For the four step commands it is also false when the view has no message to step to, because Thunderbird stays put (next, previous) or wraps (next unread) there and does not say so. */

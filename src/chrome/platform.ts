@@ -30,6 +30,8 @@ export interface ExtensionContext {
         windowManager: { getWrapper(window: MainWindow): { id: number } | null };
         /** Present with the `messagesRead` permission. `convert` builds the whole MailExtension header of a message, `skipFolder` drops its folder part. */
         messageManager: { convert(header: unknown, options: { skipFolder: true }): { id: number } | null };
+        /** Present with the `accountsRead` permission, which the manifest asks for. `convert` builds the MailExtension folder, null for no folder. */
+        folderManager?: { convert(folder: unknown): { id: string } | null };
     };
 }
 

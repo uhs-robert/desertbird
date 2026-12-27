@@ -4,10 +4,10 @@ import { PANE_IDS, focused_pane, is_start_page } from "./focus.ts";
 import type { FocusNode } from "./focus.ts";
 import type { ResizePane } from "./pane_resize.ts";
 import { tabmail_of } from "./platform.ts";
-import type { MainWindow } from "./platform.ts";
+import type { ExtensionContext, MainWindow } from "./platform.ts";
 import { front_about_3pane } from "./view.ts";
 import type { About3PaneLike, FolderTreeLike } from "./view.ts";
-import type { AppPaneFocusArgs } from "../shared/protocol.ts";
+import type { AppPaneFocusArgs, KeyPosition } from "../shared/protocol.ts";
 
 /** The members of `about:3pane` a pane move reads. Its main window is `browsingContext.topChromeWindow`. */
 export interface FocusPane extends About3PaneLike {
@@ -17,6 +17,8 @@ export interface FocusPane extends About3PaneLike {
     paneLayout: { folderPaneVisible: boolean; messagePaneVisible: boolean };
     document: ResizePane["document"];
     browsingContext: { topChromeWindow: MainWindow };
+    /** The shown folder, null when none or several are selected. */
+    gFolder?: object | null;
 }
 
 // The panes in their order on screen, which `focused_pane` counts by, each giving the element to focus. A pane gives none where keys would reach nothing: a collapsed pane hides its focus, and a message pane that shows no message (none selected, a thread summary) has nothing for the reading keys.
@@ -62,9 +64,24 @@ export function move_pane_focus(about_3pane: FocusPane, pane: AppPaneFocusArgs["
     return !!element;
 }
 
-/** Runs a pane command for a key and answers whether a pane took the focus. Null means there was nothing to try: the command is no pane move, or the front tab is not the mail tab. */
-export function run_pane_key(window: MainWindow, id: string, args: object | undefined): boolean | null {
-    const pane = id === "pane.focus" ? (args as AppPaneFocusArgs | undefined)?.pane : (/^pane\.(left|right|up|down)$/.exec(id)?.[1] as AppPaneFocusArgs["pane"] | undefined);
-    const about_3pane = pane && front_about_3pane<FocusPane>(tabmail_of(window));
-    return about_3pane ? move_pane_focus(about_3pane, pane) : null;
+/** Runs a pane command for a key and answers whether a pane took the focus. Null means there was nothing to try: the command is no pane move, its args are not the ones it takes (the background's check reports those), or the front tab is not the mail tab. */
+export function run_pane_key(window: MainWindow, id: string, args: { pane?: unknown } = {}): boolean | null {
+    const side = /^pane\.(left|right|up|down)$/.exec(id)?.[1];
+    const valid = Object.keys(args).length === (side ? 0 : 1) && (side || (id === "pane.focus" && PANE_NAMES.includes(args.pane as string)));
+    const about_3pane = valid && front_about_3pane<FocusPane>(tabmail_of(window));
+    return about_3pane ? move_pane_focus(about_3pane, (side ?? args.pane) as AppPaneFocusArgs["pane"]) : null;
+}
+
+/** The focused pane and the shown folder of the mail tab in front, for the event of a key. Empty when another tab or a message window has the key. */
+export function key_position(window: MainWindow, extension: ExtensionContext["extension"]): KeyPosition {
+    const about_3pane = front_about_3pane<FocusPane>(tabmail_of(window));
+    if (!about_3pane) return {};
+    const keyPane = focused_pane(window.document);
+    try {
+        // The same conversion as in `mailTabs.query`, so the ids compare equal for unified folders and saved searches too.
+        return { keyPane, keyFolderId: extension.folderManager!.convert(about_3pane.gFolder)?.id ?? "" };
+    } catch {
+        // A folder whose account is gone has no id. Every key reads this, so it must not throw.
+        return { keyPane };
+    }
 }

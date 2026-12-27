@@ -154,13 +154,13 @@ function verbs(window: unknown) {
     const removed: string[] = [];
     (globalThis as unknown as { Services: object }).Services = { ...(globalThis as unknown as { Services: object }).Services, xulStore: { removeValue: (url: string, element: string, attribute: string) => removed.push(`${url} ${element} ${attribute}`) } };
     const app = app_verbs({ extension: { windowManager: { getWrapper: () => ({ id: 1 }) }, messageManager: { convert: () => null } } });
-    return { resize: (direction: PaneResizeDirection, steps = 1) => app.paneResize({ windowId: 1, direction, steps }), removed, restore: platform.restore };
+    return { resize: (direction: PaneResizeDirection, steps = 1, pane?: number) => app.paneResize({ windowId: 1, direction, steps, pane: pane as number }), removed, restore: platform.restore };
 }
 
-async function press(options: Options, direction: PaneResizeDirection, steps = 1) {
+async function press(options: Options, direction: PaneResizeDirection, steps = 1, pane?: number) {
     const mail = mail_window(options);
     const { resize, removed, restore } = verbs(mail.window);
-    const answer = await resize(direction, steps);
+    const answer = await resize(direction, steps, pane);
     restore();
     // A move sets a size, reads what the grid gave, and sets that. The last write of each property is the stored size.
     const sizes = [...new Map(mail.sizes.map((entry) => [entry.split(" ").slice(0, 2).join(" "), entry])).values()];
@@ -277,4 +277,10 @@ test("reset with a pane collapsed still only clears values", async () => {
     const result = await press({ collapsed: "messagePane" }, "reset");
     assert.equal(result.answer, true);
     assert.deepEqual(result.events, []);
+});
+
+test("a border key moves the border of the pane it was typed in, not of the pane focused since", async () => {
+    // Up and down move a border in the thread list and none in the folder pane.
+    assert.equal((await press({ layout: "classic", focus: "threads" }, "down", 1, 0)).answer, false);
+    assert.deepEqual((await press({ layout: "classic", focus: "folders" }, "down", 1, 1)).sizes, (await press({ layout: "classic", focus: "threads" }, "down")).sizes);
 });

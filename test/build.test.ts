@@ -363,7 +363,7 @@ test("the actor's key child never bundles the hint pick, the labels or the targe
 test("the shared pane focus module is an ES module within its guard, and keys.js, pages.js and app.js load it by URL and hold no copy", () => {
     const file = "experiment/pane_focus.sys.mjs";
     const source = readFileSync(join(out_dir, file), "utf8");
-    assert.match(source, /^export \{\s*move_pane_focus,\s*run_pane_key\s*\};/m);
+    assert.match(source, /^export \{\s*key_position,\s*move_pane_focus,\s*run_pane_key\s*\};/m);
     for (const input of bytes_by_input("pane_focus")) assert.match(input, /^src\/chrome\/(pane_focus|focus|view|platform|overlay_id)\.ts$|^src\/shared\/protocol\.ts$/);
     for (const [banned, pattern] of BANNED_IN_PARENT) assert.ok(!pattern.test(source), `${file} contains ${banned}`);
     assert.ok(minified_size(file) <= number_of("PANE_FOCUS_MAX_BYTES"), `${file} is ${minified_size(file)} minified bytes, over ${number_of("PANE_FOCUS_MAX_BYTES")}`);

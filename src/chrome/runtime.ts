@@ -1,6 +1,6 @@
 // Key handling in the main mail window. It holds no Thunderbird global: the parent hands in a `RuntimeDeps`, so node tests drive every path with fakes.
 
-import type { JsonValue, KeysEvent, ModeName, PaneResizeDirection } from "../shared/protocol.ts";
+import type { JsonValue, KeyPosition, KeysEvent, ModeName, PaneResizeDirection } from "../shared/protocol.ts";
 import type { TreeLeaf } from "../../vendor/desertfox/prefix_tree.ts";
 import { event_to_token } from "../../vendor/desertfox/keys/token.ts";
 import type { KeyEventLike } from "../../vendor/desertfox/keys/token.ts";
@@ -60,6 +60,8 @@ export interface RuntimeDeps<Window extends KeyTarget> {
     mark(window: Window, mode: ModeName): void;
     /** Moves the focus for a pane command, inside the key's own handler: a move through the background would come after the next key. True when a pane took the focus, false when none did, and null when the command is no pane move or the front tab is not the mail tab. */
     run_pane_key(window: Window, id: string, args: object | undefined): boolean | null;
+    /** The focused pane and the shown folder, for the event of a key. Empty when the front tab is not the mail tab. */
+    key_position(window: Window): KeyPosition;
     window_id_of(window: Window): number;
     /** How many hint picks have ended in the window. A change since a hold began means the labels came and went, so the hold ends. */
     hints_done_of(window: Window): number;
@@ -172,10 +174,12 @@ export function create_runtime<Window extends KeyTarget>(deps: RuntimeDeps<Windo
                 if (!("keeps_selection" in step)) visual_anchor = -1, picking = false;
                 // The selection is read here, inside the key's own handler, because the background answers later: by then a following `j` has moved the selection.
                 const args = (step.invocation.args ?? {}) as Record<string, JsonValue>;
+                // Read before the focus moves. A step behind one the background runs acts on what that step leaves, so it carries none.
+                const position = left_for_background ? null : deps.key_position(window);
                 const moved = left_for_background ? null : deps.run_pane_key(window, step.invocation.id, args);
                 if (!moved) {
                     left_for_background = true;
-                    deps.emit({ command: step.invocation.id, args, count: step_count ?? 1, windowId: deps.window_id_of(window), messageIds: port.selected_message_ids(), ...(moved === false && { refused: true }) });
+                    deps.emit({ command: step.invocation.id, args, count: step_count ?? 1, windowId: deps.window_id_of(window), messageIds: port.selected_message_ids(), ...position, ...(moved === false && { refused: true }) });
                 }
                 // The panel of the key list is not a typed prefix, so the next key reports the end of it.
                 if (step.invocation.id === KEY_LIST) was = 1;
@@ -220,7 +224,7 @@ export function create_runtime<Window extends KeyTarget>(deps: RuntimeDeps<Windo
                 if (resize_count < 100000) resize_count = resize_count * 10 + Number(token);
             }
             else if (direction) {
-                deps.emit({ command: "pane.resize", args: { direction }, count: resize_count || 1, windowId: deps.window_id_of(window), messageIds: [] });
+                deps.emit({ command: "pane.resize", args: { direction }, count: resize_count || 1, windowId: deps.window_id_of(window), messageIds: [], ...deps.key_position(window) });
                 resize_count = 0;
             } else if (!is_plain_printable(token)) {
                 // A chord prefix typed in the mode must not complete after it.

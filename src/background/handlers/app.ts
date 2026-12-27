@@ -44,7 +44,7 @@ export async function focus_pane(scope: AppScope, args: CheckedArgs): Promise<vo
 
 export async function resize_pane(scope: AppScope, args: CheckedArgs): Promise<void> {
     const direction = args["direction"] as PaneResizeDirection;
-    if (!(await in_mail_panes(() => scope.api.app.paneResize({ windowId: scope.window_id, direction, steps: scope.count })))) throw new RuntimeRefusal(direction === "up" || direction === "down" ? "Nothing to resize in that direction here." : "Nothing to resize in that direction here, or the pane is hidden.");
+    if (!(await in_mail_panes(() => scope.api.app.paneResize({ windowId: scope.window_id, direction, steps: scope.count, ...(scope.key_pane !== undefined && { pane: scope.key_pane }) })))) throw new RuntimeRefusal(direction === "up" || direction === "down" ? "Nothing to resize in that direction here." : "Nothing to resize in that direction here, or the pane is hidden.");
 }
 
 // Past the end the focus just stays, with no toast: the key does nothing, as at the end of a list.
