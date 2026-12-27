@@ -297,3 +297,29 @@ test("one u takes back a run in the body whose undo the editor breaks off", asyn
     assert.equal(markup(window), start);
     assert.equal(window.last_message(), "Nothing to undo");
 });
+
+test("the text typed after a broken-off undo stays in the body though its markup is not the old one", async () => {
+    const window = window_with("subject", "<p><b>xy</b>zw</p><p>keep</p>", "body");
+    const { document } = window.body!;
+    const run_in_body = document.execCommand.bind(document);
+    let broken = false;
+    // As above, but the row that is left has one bold run, so the typed text cannot get the old formats back.
+    document.execCommand = (command, ui, text) => {
+        if (command !== "undo") return command === "redo" && broken ? false : run_in_body(command, ui, text);
+        const took = run_in_body(command, ui, text);
+        if (took && document.body.textContent === "xyzwkeep") {
+            broken = true;
+            document.body.innerHTML = "<p><b>a</b></p><p>keep</p>";
+            window.body!.window.getSelection()!.removeAllRanges();
+        }
+        return took;
+    };
+    await run(window, "3Ra<CR>b<Esc>");
+    await window.type("u");
+    assert.ok(broken);
+    assert.equal(document.body.textContent, "xyzwkeep");
+    assert.match(window.last_message(), /could not return$/);
+    await window.type("u");
+    assert.equal(document.body.textContent, "xyzwkeep");
+    assert.equal(window.last_message(), "Nothing to undo");
+});
