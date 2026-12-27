@@ -111,6 +111,8 @@ export interface KeysInstallArgs {
     settings: MatcherSettings;
     /** Ids of the commands that take the keyboard away from the list (they open the overlay). The runtime holds plain keys after one fires, until the focus moves. */
     holdCommands: string[];
+    /** Ids of the commands that open a folder (see `opens_folder`). The runtime holds the keys behind one until `commandSettled`, and then runs them on the new folder. */
+    jumpCommands: string[];
 }
 
 /** Where a key was typed, read in its own handler. The background runs the command later, and a pane key or a folder change may have come in between. Both are left out where no key was typed in the mail tab (the command line, the bridge, another tab), and for a step behind one the background runs, which acts on what that step leaves. The command then reads the live state. */
@@ -131,6 +133,8 @@ export interface KeysInvocation extends KeyPosition {
     messageIds: number[];
     /** The key already tried this pane move and no pane took the focus. The background then only reports it: a second try would come after the keys that followed. */
     refused?: true;
+    /** The key runtime holds the keys behind this command until `keys.commandSettled` comes with this number. */
+    waitId?: number;
 }
 
 /** The other thing `keys.onInvocation` carries: the keys typed so far in a half-typed sequence, counts left out. No keys means no sequence is pending. It rides the invocation event to keep the key runtime small. */
@@ -244,14 +248,14 @@ export interface OverlayClosed {
 
 /** The Experiment namespaces and their verbs. A new verb needs a reason in the commit message. */
 export const EXPERIMENT_VERBS = {
-    keys: { functions: ["install", "act"], events: ["onInvocation"] },
+    keys: { functions: ["install", "act", "commandSettled"], events: ["onInvocation"] },
     overlay: { functions: ["mount", "unmount", "setModeLabel", "resize", "releaseStartPage"], events: ["onClosed"] },
     hints: { functions: ["pick"], events: ["onDone"] },
     pages: { functions: ["install", "waitForLoad", "find", "act"], events: ["onInvocation"] },
     // Loaded on first use, so the folder pane verbs stay out of the key script, which loads at startup.
     folderpane: { functions: ["fold", "focused", "viewRowCount", "viewFindRow", "indexFolder"], events: [] },
     // Loaded on first use, so the thread list, pane focus and app verbs stay out of the key script.
-    app: { functions: ["viewRows", "viewThread", "viewAllThreads", "viewScroll", "paneFocus", "paneResize", "appCommand", "appOpenPage", "appCloseWindow"], events: [] },
+    app: { functions: ["viewRows", "viewThread", "viewAllThreads", "viewScroll", "paneFocus", "paneResize", "appCommand", "appOpenPage", "appCloseWindow", "listReady"], events: [] },
     // Loaded on first use, like `folderpane`. Opens the native context menu of what the focus is on.
     context: { functions: ["open"], events: [] },
     // Loaded on first use, like `folderpane`.
@@ -268,6 +272,9 @@ export const EXPERIMENT_VERBS = {
     menukeys: { functions: ["install"], events: [] },
 } as const;
 
+/** Whether the command, run with these args, opens a folder. `] u` and `] U` are one command, and only the second leaves the shown folder. */
+export const opens_folder = (jump_commands: readonly string[], { command, args }: Pick<KeysInvocation, "command" | "args">): boolean => jump_commands.includes(command) && (command !== "step.unread" || args.scope === "all_folders");
+
 /** The motion and selection commands the bridge may start in the mail tab of a main window, each the id of a command the key runtime runs from its own table. The schema enum of `keys.act` lists the same ids. */
 export const KEYS_ACT_IDS = ["motion.down", "motion.up", "motion.top", "motion.bottom", "visual.toggle", "select.toggle"] as const;
 
@@ -277,11 +284,19 @@ export interface KeysActArgs {
     id: (typeof KEYS_ACT_IDS)[number];
 }
 
+/** Ends the wait of the keys held behind a command. `ok` is false when the command failed or took too long. */
+export interface KeysCommandSettledArgs {
+    waitId: number;
+    ok: boolean;
+}
+
 /** Call and event shapes as the background sees them on `browser.keys`. */
 export interface KeysApi {
     install(args: KeysInstallArgs): Promise<void>;
     /** Answers nothing. Rejects when no hooked window has that id, its front tab is not the mail tab with a thread list, the folder pane or the reading pane has the focus, or insert or resize mode is active. */
     act(args: KeysActArgs): Promise<void>;
+    /** Runs the keys held behind the command, or drops them when `ok` is false. True when it dropped keys. A number no hold waits for is ignored. */
+    commandSettled(args: KeysCommandSettledArgs): Promise<boolean>;
     onInvocation: { addListener(listener: (event: KeysEvent) => void): void; removeListener(listener: (event: KeysEvent) => void): void };
 }
 
@@ -298,6 +313,8 @@ export interface AppApi {
     appOpenPage(args: AppOpenPageArgs): Promise<boolean>;
     /** True when the window closed. False when it stayed open after its save prompts: Cancel was chosen, or the app hid the window instead. */
     appCloseWindow(args: AppCloseWindowArgs): Promise<boolean>;
+    /** Resolves true once the thread list of the shown folder can take a key, and false when that takes over 2 seconds. */
+    listReady(args: AppListReadyArgs): Promise<boolean>;
 }
 
 /** Installs the page keymap: the keys of the tabs that are not the mail tab. */
@@ -607,6 +624,10 @@ export interface AppOpenPageArgs {
 }
 
 /** A main window or a message window, closed as its own close button does. */
+export interface AppListReadyArgs {
+    windowId: number;
+}
+
 export interface AppCloseWindowArgs {
     windowId: number;
 }

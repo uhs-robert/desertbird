@@ -248,6 +248,23 @@
             }
           }
         ]
+      },
+      {
+        "name": "listReady",
+        "type": "function",
+        "async": true,
+        "description": "Waits until the thread list of the shown folder can take a key: it has rows, or it is empty and done loading. Answers false when that takes over 2 seconds.",
+        "parameters": [
+          {
+            "name": "args",
+            "type": "object",
+            "properties": {
+              "windowId": {
+                "type": "integer"
+              }
+            }
+          }
+        ]
       }
     ]
   }

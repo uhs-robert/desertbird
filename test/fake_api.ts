@@ -197,6 +197,7 @@ export function fake_api(options: FakeOptions = {}): { api: RouterApi; calls: st
                 : {
                       install: async () => {},
                       act: async () => {},
+                      commandSettled: async () => false,
                       onInvocation: { addListener: () => {}, removeListener: () => {} },
                   },
         app:
@@ -210,6 +211,7 @@ export function fake_api(options: FakeOptions = {}): { api: RouterApi; calls: st
                       paneFocus: async () => true,
                       paneResize: async () => true,
                       appCommand: async () => true,
+                      listReady: async () => true,
                       appOpenPage: async () => true,
                       appCloseWindow: async () => true,
                   },

@@ -431,10 +431,10 @@ test("the parent removes the window listener on shutdown and every verb rethrows
     const context = { extension: { ...add_on_load(), windowManager: { getWrapper: () => ({ id: 1 }) }, messageManager: { convert: () => null } } };
     const keys = keys_parent.get_keys_api(context).keys;
 
-    await assert.rejects(keys.install({ tree: { version: 0 as never, root: {} }, settings: {}, holdCommands: [] }), (error) => error instanceof StubExtensionError && /^keys\.install: keymap version 0/.test(error.message));
+    await assert.rejects(keys.install({ tree: { version: 0 as never, root: {} }, settings: {}, holdCommands: [], jumpCommands: [] }), (error) => error instanceof StubExtensionError && /^keys\.install: keymap version 0/.test(error.message));
 
-    await keys.install({ tree: tree(), settings: {}, holdCommands: [] });
-    await keys.install({ tree: tree(), settings: {}, holdCommands: [] });
+    await keys.install({ tree: tree(), settings: {}, holdCommands: [], jumpCommands: [] });
+    await keys.install({ tree: tree(), settings: {}, holdCommands: [], jumpCommands: [] });
     assert.equal(platform.register_calls, 1);
     assert.equal(platform.window_listeners.size, 1);
     assert.equal(window.listeners.size, 1);
@@ -712,7 +712,7 @@ test("the parent listens for TabSelect on each window and stops on shutdown", as
     const window = new FakeWindow();
     const platform = stub_platform([window]);
     const keys_parent = await import("../src/chrome/parent_keys.ts");
-    await keys_parent.get_keys_api({ extension: { ...add_on_load(), windowManager: { getWrapper: () => ({ id: 1 }) }, messageManager: { convert: () => null } } }).keys.install({ tree: tree(), settings: {}, holdCommands: [] });
+    await keys_parent.get_keys_api({ extension: { ...add_on_load(), windowManager: { getWrapper: () => ({ id: 1 }) }, messageManager: { convert: () => null } } }).keys.install({ tree: tree(), settings: {}, holdCommands: [], jumpCommands: [] });
     assert.equal(window.tab_listeners.size, 1);
     assert.equal(window.blur_listeners.size, 1);
     keys_parent.shutdown();
@@ -731,7 +731,7 @@ test("the parent resets on a blur only when the window lost focus, not when focu
     const keys = keys_parent.get_keys_api({ extension: { ...add_on_load(), windowManager: { getWrapper: () => ({ id: 1 }) }, messageManager: { convert: () => null } } }).keys;
     const emitted: KeysInvocation[] = [];
     (keys.onInvocation as unknown as { subscribe(listener: (invocation: KeysInvocation) => void): void }).subscribe((invocation) => void ("keys" in invocation || emitted.push(invocation)));
-    await keys.install({ tree: tree(), settings: {}, holdCommands: [] });
+    await keys.install({ tree: tree(), settings: {}, holdCommands: [], jumpCommands: [] });
     press(window, "3");
     window.blur(false);
     press(window, "x");
@@ -759,7 +759,7 @@ async function popup_parent(base_url: string | undefined) {
     const keys = keys_parent.get_keys_api({ extension: { ...add_on_load(), ...(base_url === undefined ? {} : { baseURL: base_url }), windowManager: { getWrapper: () => ({ id: 1 }) }, messageManager: { convert: () => null } } }).keys;
     const emitted: KeysInvocation[] = [];
     (keys.onInvocation as unknown as { subscribe(listener: (invocation: KeysInvocation) => void): void }).subscribe((invocation) => void ("keys" in invocation || emitted.push(invocation)));
-    await keys.install({ tree: tree(), settings: {}, holdCommands: [] });
+    await keys.install({ tree: tree(), settings: {}, holdCommands: [], jumpCommands: [] });
     const cancelled = (active: unknown, key = "j") => {
         focused.active = active;
         return press(window, key, { target: active }).cancelled;
@@ -2676,4 +2676,374 @@ test("a refused pane key keeps its mark beside the position, and resize mode sen
     keyPane = 2;
     press(window, "l");
     assert.deepEqual(emitted.slice(1).map((event) => [event.command, event.keyPane]), [["pane.resize", 1], ["pane.resize", 2]]);
+});
+
+// A keymap with folder jumps (`g i`, `g t`, `<C-o>`, `U`), an unread step inside the folder (`u`) and pane moves. `folder.open` stands for every jump.
+const jump_tree = () => {
+    const jump = tree();
+    const children = jump.root.children as Record<string, unknown>;
+    const with_args = (id: string, args: object) => ({ kind: "leaf", steps: [{ ...step(id, "background"), invocation: { id, args } }] });
+    children["g"] = { kind: "branch", children: { i: with_args("folder.open", { special: "inbox" }), t: with_args("folder.open", { special: "trash" }), f: leaf("pane.left", "background"), m: leaf("pane.focus", "background"), "<C-x>": leaf("msg.read", "background") } };
+    children["<C-o>"] = leaf("jump.back", "background");
+    children["<C-d>"] = leaf("motion.bottom", "chrome");
+    children["U"] = with_args("step.unread", { direction: "next", scope: "all_folders" });
+    children["u"] = with_args("step.unread", { direction: "next", scope: "folder" });
+    children["B"] = { kind: "leaf", steps: [step("jump.back", "background"), step("folder.open", "background")] };
+    return jump;
+};
+const JUMPS = ["folder.open", "mark.jump", "jump.back", "jump.forward", "step.unread"];
+
+/** A window with the jump keymap. `opens` moves the fake to the new folder, with row 5 selected, as the background does before it settles a jump. */
+function jump_window() {
+    const context = setup();
+    context.runtime.install(jump_tree(), ["cmdline.open", "hint.window"], JUMPS);
+    const window = context.windows[0]!;
+    let folder = "old";
+    window.key_position = () => ({ keyPane: window.folder ? 0 : 1, keyFolderId: folder });
+    const type = (...keys: string[]) => keys.map((key) => press(window, key));
+    const opens = (name = "new") => void ((folder = name), (window.view = {}), (window.folder = null), (window.selected = 5));
+    const settle = (ok = true, event = context.emitted.at(-1)) => context.runtime.settled(event!.waitId!, ok);
+    return { ...context, window, type, opens, settle };
+}
+
+test("keys typed behind a folder jump wait for it, then run in order on the new folder", () => {
+    const { window, emitted, type, opens, settle } = jump_window();
+    type("g", "i");
+    assert.equal(emitted[0]?.waitId, 1);
+    assert.ok(type("j", "j", "d", "d").every((each) => each.cancelled && each.stopped));
+    assert.deepEqual([window.selected, emitted.length], [0, 1], "nothing ran on the old folder");
+    opens();
+    assert.equal(settle(), false);
+    assert.equal(window.selected, 7);
+    assert.deepEqual(emitted.slice(1).map((event) => [event.command, event.messageIds, event.keyFolderId, event.keyPane]), [["msg.delete", [107], "new", 1]]);
+});
+
+test("a jump typed in the folder pane: the keys behind it move in the list the jump focuses", () => {
+    const { window, type, opens, settle } = jump_window();
+    window.folder = { rows: 5, selected: 1 };
+    const pane = window.folder;
+    type("g", "i", "j");
+    assert.equal(pane.selected, 1);
+    opens();
+    settle();
+    assert.deepEqual([pane.selected, window.selected], [1, 6]);
+});
+
+test("every jump holds, and an unread step inside the folder does not", () => {
+    for (const keys of [["g", "i"], ["U"]]) {
+        const { emitted, type } = jump_window();
+        type(...keys);
+        assert.equal(emitted[0]?.waitId, 1, keys.join());
+    }
+    const { window, emitted } = jump_window();
+    press(window, "o", { ctrlKey: true });
+    assert.equal(emitted[0]?.waitId, 1);
+    const plain = jump_window();
+    plain.type("u", "j");
+    assert.deepEqual([plain.emitted[0]?.waitId, plain.window.selected], [undefined, 1]);
+});
+
+test("a second jump inside the held keys waits in turn, and keeps the keys behind it in order", () => {
+    const { window, emitted, type, opens, settle } = jump_window();
+    type("g", "i", "j", "g", "t", "j", "x");
+    opens("inbox");
+    settle();
+    assert.deepEqual(emitted.map((event) => [event.command, event.waitId]), [["folder.open", 1], ["folder.open", 2]]);
+    assert.equal(window.selected, 6, "only the j before the second jump ran");
+    type("k");
+    opens("trash");
+    settle();
+    assert.equal(emitted.at(-1)?.command, "msg.archive");
+    assert.deepEqual([emitted.at(-1)?.keyFolderId, emitted.at(-1)?.messageIds, window.selected], ["trash", [106], 6]);
+    settle();
+    assert.equal(window.selected, 5, "the k typed during the second jump ran last");
+});
+
+test("an answer for an old number neither ends nor drops a newer hold, and a second answer changes nothing", () => {
+    const { window, emitted, type, opens, settle, runtime } = jump_window();
+    type("g", "i", "g", "t", "j");
+    opens("inbox");
+    settle();
+    for (const ok of [true, false]) assert.equal(runtime.settled(1, ok), false);
+    assert.equal(runtime.settled(99, false), false);
+    assert.deepEqual([window.selected, emitted.length], [5, 2], "the j still waits");
+    opens("trash");
+    settle();
+    settle();
+    assert.equal(window.selected, 6, "the j ran once");
+});
+
+test("an answer that comes after the hold gave up does not touch the next hold", () => {
+    const { window, emitted, type, opens, settle, runtime, advance } = jump_window();
+    type("g", "i", "j");
+    advance(6000);
+    type("j");
+    advance(300);
+    type("g", "t", "j");
+    assert.equal(emitted.length, 2);
+    assert.equal(runtime.settled(1, false), false);
+    assert.equal(runtime.settled(1, true), false);
+    assert.equal(window.selected, 0);
+    opens();
+    settle();
+    assert.equal(window.selected, 6);
+});
+
+test("the replay sends one background command at a time, and the next key reads what it left", () => {
+    const { window, emitted, type, opens, settle } = jump_window();
+    type("g", "i", "u", "d", "d", "j");
+    opens();
+    settle();
+    assert.deepEqual(emitted.slice(1).map((event) => event.command), ["step.unread"]);
+    window.selected = 8;
+    settle();
+    assert.deepEqual(emitted.slice(2).map((event) => [event.command, event.messageIds]), [["msg.delete", [108]]]);
+    assert.equal(window.selected, 8);
+    settle();
+    assert.equal(window.selected, 9);
+    type("u");
+    assert.equal(emitted.at(-1)?.waitId, undefined, "typed after the hold, a command waits for nothing");
+});
+
+test("a command that fails in the replay drops the keys behind it", () => {
+    const { window, emitted, type, opens, settle, advance } = jump_window();
+    type("g", "i", "u", "d", "d");
+    opens();
+    settle();
+    assert.equal(settle(false), true);
+    assert.equal(emitted.length, 2, "no delete");
+    advance(300);
+    type("j");
+    assert.equal(window.selected, 6, "the hold is over");
+});
+
+test("a jump that fails drops its keys, with those that arrive right behind the answer, and later keys run", () => {
+    const { window, emitted, type, settle, advance } = jump_window();
+    type("g", "i", "j", "j");
+    assert.equal(settle(false), true);
+    assert.equal(type("d")[0]!.cancelled, true);
+    type("d");
+    advance(300);
+    type("j");
+    assert.deepEqual([window.selected, emitted.length], [1, 1]);
+});
+
+test("a failed jump with nothing held reports no dropped keys", () => {
+    const { type, settle } = jump_window();
+    type("g", "i");
+    assert.equal(settle(false), false);
+});
+
+test("a key that arrives inside the focus call of a replayed pane key goes to the end of the queue", () => {
+    const { window, emitted, type, opens, settle } = jump_window();
+    window.run_pane_key = (id) => {
+        if (id !== "pane.left") return null;
+        window.folder = { rows: 9, selected: 2 };
+        type("x");
+        return true;
+    };
+    type("g", "i", "g", "f", "j", "j");
+    opens();
+    settle();
+    assert.equal(window.folder?.selected, 4);
+    assert.deepEqual(emitted.slice(1).map((event) => [event.command, event.keyPane]), [["msg.archive", 0]]);
+    assert.equal(window.selected, 5, "the list stayed");
+});
+
+test("a replayed key that moves the focus into the message drops the keys behind it", () => {
+    const { window, emitted, type, opens, settle } = jump_window();
+    window.run_pane_key = (id) => id === "pane.focus" && (window.move_focus(true), true);
+    type("g", "i", "g", "m", "j", "i", "x");
+    opens();
+    settle();
+    assert.deepEqual([window.selected, emitted.length], [5, 1]);
+    window.move_focus(false);
+    type("j");
+    assert.equal(window.selected, 6, "no insert mode and no hold");
+});
+
+test("the hold keeps 16 keys and drops the newest", () => {
+    const { window, type, opens, settle } = jump_window();
+    window.rows = 100;
+    type("g", "i", ...Array.from({ length: 20 }, () => "j"));
+    opens();
+    settle();
+    assert.equal(window.selected, 5 + 16);
+});
+
+test("Escape drops the held keys, and keys typed after it still wait for the folder", () => {
+    const { window, emitted, type, opens, settle } = jump_window();
+    type("g", "i", "x");
+    assert.equal(type("Escape")[0]!.cancelled, true);
+    type("j");
+    assert.equal(window.selected, 0);
+    opens();
+    settle();
+    assert.deepEqual([window.selected, emitted.length], [6, 1]);
+});
+
+test("Escape while the replay waits for a command drops the rest", () => {
+    const { window, emitted, type, opens, settle } = jump_window();
+    type("g", "i", "u", "x");
+    opens();
+    settle();
+    type("Escape");
+    settle();
+    assert.deepEqual([emitted.length, window.selected], [2, 5]);
+});
+
+test("a tab change, a window blur and a move into the message drop the held keys, and the hold goes on until the jump is done", () => {
+    for (const leave of [(window: FakeWindow) => window.select_tab(), (window: FakeWindow) => window.blur(), (window: FakeWindow) => (window.move_focus(true), window.move_focus(false))]) {
+        const { window, emitted, type, opens, settle } = jump_window();
+        type("g", "i", "x");
+        leave(window);
+        type("j");
+        assert.equal(window.selected, 0, "the old list is still up");
+        opens();
+        settle();
+        assert.deepEqual([window.selected, emitted.length], [6, 1]);
+        type("j");
+        assert.equal(window.selected, 7);
+    }
+});
+
+test("a key in a text field, a menu or the message passes and drops the held keys", () => {
+    const field = jump_window();
+    field.type("g", "i", "x");
+    assert.equal(press(field.window, "a", { target: { localName: "input" } }).cancelled, false);
+    field.settle();
+    assert.equal(field.emitted.length, 1);
+    const menu = jump_window();
+    menu.type("g", "i", "x");
+    menu.window.menu_keys = ["a"];
+    assert.equal(menu.type("a")[0]!.cancelled, false);
+    menu.window.menu_keys = null;
+    menu.settle();
+    assert.equal(menu.emitted.length, 1);
+    const message = jump_window();
+    message.type("g", "i", "x");
+    message.window.in_reading_pane = true;
+    message.type("x");
+    message.window.in_reading_pane = false;
+    message.settle();
+    assert.equal(message.emitted.length, 1);
+});
+
+test("the keys Thunderbird would run on the old list are ignored, with modifiers too, and other free chords pass", () => {
+    const { window, emitted, type, opens, settle } = jump_window();
+    type("g", "i");
+    for (const key of ["ArrowDown", "ArrowUp", "PageUp", "PageDown", "Home", "End", "Enter", "Delete"]) for (const modifier of [{}, { shiftKey: true }, { ctrlKey: true }]) assert.equal(press(window, key, modifier).cancelled, true, key);
+    for (const key of ["k", "q"]) assert.equal(press(window, key, { ctrlKey: true }).cancelled, false, key);
+    for (const key of ["F6", "Tab"]) assert.equal(type(key)[0]!.cancelled, false, key);
+    opens();
+    settle();
+    assert.deepEqual([window.selected, emitted.length], [5, 1]);
+    assert.equal(type("Delete")[0]!.cancelled, false, "Thunderbird has it back");
+});
+
+test("bound chords, a chord inside a sequence, Space and Backspace wait too", () => {
+    const { window, emitted, type, opens, settle } = jump_window();
+    type("g", "i");
+    assert.equal(press(window, "d", { ctrlKey: true }).cancelled, true);
+    assert.equal(window.selected, 0);
+    type(" ", "g", "Backspace");
+    type("g");
+    assert.equal(press(window, "x", { ctrlKey: true }).cancelled, true);
+    opens();
+    settle();
+    assert.equal(window.selected, 9);
+    assert.deepEqual(emitted.slice(1).map((event) => event.command), ["msg.read"]);
+    settle();
+});
+
+test("a held key that opens the command line keeps the hold of the command line", () => {
+    const { window, emitted, type, opens, settle, advance } = jump_window();
+    type("g", "i", ":", "j", "x");
+    opens();
+    settle();
+    assert.deepEqual(emitted.slice(1).map((event) => [event.command, event.waitId]), [["cmdline.open", undefined]]);
+    assert.equal(window.selected, 5);
+    advance(1600);
+    type("j");
+    assert.equal(window.selected, 6);
+});
+
+test("with no answer for 5 s the hold gives up: the keys typed in the backlog never run, and later keys do", () => {
+    const { window, emitted, type, advance } = jump_window();
+    type("g", "i", "x");
+    advance(5000);
+    type("j");
+    assert.equal(window.selected, 0);
+    advance(250);
+    type("j");
+    assert.deepEqual([window.selected, emitted.length], [1, 1]);
+});
+
+test("after a pause past the limit, a key that comes before the answer still runs on the new folder", () => {
+    const { window, type, opens, settle, advance } = jump_window();
+    type("g", "i");
+    advance(6000);
+    type("j");
+    opens();
+    settle();
+    assert.equal(window.selected, 6);
+});
+
+test("a binding with two jumps waits for both, and a failure of one drops the keys", () => {
+    const { window, emitted, type, opens, runtime } = jump_window();
+    type("B", "j");
+    assert.deepEqual(emitted.map((event) => event.waitId), [1, 2]);
+    opens();
+    runtime.settled(2, true);
+    assert.equal(window.selected, 5);
+    runtime.settled(1, true);
+    assert.equal(window.selected, 6);
+    type("B", "j");
+    assert.equal(runtime.settled(3, false), true);
+    type("j");
+    opens();
+    runtime.settled(4, true);
+    assert.equal(window.selected, 6, "the j typed before the failure is gone, the one after it ran");
+});
+
+test("a closed window and a shutdown end the hold", () => {
+    const closed = jump_window();
+    closed.type("g", "i", "x");
+    closed.unload(closed.window);
+    assert.equal(closed.settle(), false);
+    assert.equal(closed.emitted.length, 1);
+    const stopped = jump_window();
+    stopped.type("g", "i", "x");
+    stopped.runtime.shutdown();
+    assert.equal(stopped.settle(), false);
+    stopped.runtime.install(jump_tree(), [], JUMPS);
+    stopped.type("j");
+    assert.deepEqual([stopped.window.selected, stopped.emitted.length], [1, 1]);
+});
+
+test("a throw in a replayed key ends the hold, so the keyboard lives on", () => {
+    const { window, type, opens, settle } = jump_window();
+    type("g", "i", "j", "x");
+    opens();
+    window.on_select = () => {
+        throw new Error("the view is gone");
+    };
+    assert.throws(() => settle(), /view is gone/);
+    window.on_select = () => {};
+    const { selected } = window;
+    type("j");
+    assert.equal(window.selected, selected + 1);
+});
+
+test("a hold in one window leaves the keys of another alone", () => {
+    const { window, windows, type, opens, settle, load } = jump_window();
+    const other = new FakeWindow();
+    windows.push(other);
+    load(other);
+    type("g", "i", "j");
+    press(other, "j");
+    assert.deepEqual([other.selected, window.selected], [1, 0]);
+    opens();
+    settle();
+    assert.equal(window.selected, 6);
 });

@@ -14,7 +14,8 @@ import type { MailTab } from "../src/background/handlers/view.ts";
 import { APPLIED_FILTERS_STORAGE_KEY } from "../src/shared/protocol.ts";
 import type { RouterApi } from "../src/background/router.ts";
 import { tab_kind } from "../src/chrome/view.ts";
-import { read_rows, scroll_row } from "../src/chrome/view_verbs.ts";
+import { list_ready, read_rows, scroll_row } from "../src/chrome/view_verbs.ts";
+import type { ListLoadPane } from "../src/chrome/view_verbs.ts";
 
 const INBOX = { id: "f-inbox", accountId: "a1", path: "/Inbox" };
 const ok = (id: string, args: Record<string, unknown>) => check_args(registry.get(id)!, args).ok;
@@ -801,4 +802,45 @@ test("the list filter survives a restart of the background page through session 
     await fake.run("filter.set", { state: "unread" });
     keep_filters(undefined);
     assert.deepEqual(fake.steps.slice(2), ['setQuickFilter {"unread":true}', `filter.set ${JSON.stringify(DEV_LIST)}`]);
+});
+
+/** An `about:3pane` whose list fills later. `load` fires `allMessagesLoaded` and `time_out` ends the wait. */
+function loading_pane(state: Partial<Pick<ListLoadPane, "gDBView" | "gFolder">> & { loaded?: boolean } = {}) {
+    const listeners = new Set<() => void>();
+    let timer: (() => void) | null = null;
+    const pane: ListLoadPane = {
+        gDBView: null,
+        gFolder: {},
+        dbViewWrapperListener: { allMessagesLoaded: state.loaded ?? false },
+        addEventListener: (_type, listener) => void listeners.add(listener),
+        removeEventListener: (_type, listener) => void listeners.delete(listener),
+        setTimeout: (run) => (timer = run),
+        clearTimeout: () => void (timer = null),
+        ...state,
+    };
+    return { pane, listeners, load: () => [...listeners].forEach((listener) => listener()), time_out: () => timer!(), waits: () => timer !== null };
+}
+
+test("list_ready answers at once with rows, an empty loaded list, an account row or no folder", async () => {
+    for (const state of [{ gDBView: { rowCount: 3 } }, { gDBView: { rowCount: 0 }, loaded: true }, { gFolder: { isServer: true } }, { gFolder: null }]) {
+        const { pane, listeners, waits } = loading_pane(state);
+        assert.equal(await list_ready(pane), true, JSON.stringify(state));
+        assert.deepEqual([listeners.size, waits()], [0, false]);
+    }
+});
+
+test("list_ready waits for the load of a folder with no view or no rows yet, and gives up after its limit", async () => {
+    for (const gDBView of [null, { rowCount: 0 }]) {
+        const { pane, listeners, load, waits } = loading_pane({ gDBView });
+        const ready = list_ready(pane);
+        assert.equal(listeners.size, 1);
+        load();
+        assert.equal(await ready, true);
+        assert.deepEqual([listeners.size, waits()], [0, false]);
+    }
+    const { pane, listeners, time_out } = loading_pane();
+    const ready = list_ready(pane);
+    time_out();
+    assert.equal(await ready, false);
+    assert.equal(listeners.size, 0);
 });
