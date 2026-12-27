@@ -34,6 +34,10 @@ export interface ListLoadPane {
     gDBView: { rowCount: number } | null;
     /** The shown folder. An account row (`isServer`) shows no list. */
     gFolder?: { isServer?: boolean } | null;
+    /** `searching` while a search still fills the list: a virtual or unified folder, or any folder under a quick filter. Null on an account row. */
+    gViewWrapper?: { searching: boolean } | null;
+    /** `currentIndex` is -1 with no row selected. A new view starts with none, so the old folder's row never shows here. */
+    threadTree: { currentIndex: number };
     dbViewWrapperListener: { allMessagesLoaded: boolean };
     addEventListener(type: "allMessagesLoaded", listener: () => void): void;
     removeEventListener(type: "allMessagesLoaded", listener: () => void): void;
@@ -41,11 +45,12 @@ export interface ListLoadPane {
     clearTimeout(timer: unknown): void;
 }
 
-/** Resolves once a key can act on the list: it has rows, or it is empty and done loading. The first display of a folder and a virtual folder fill the list later. */
+/** Resolves once a key can act on the list: it has rows, or it is empty and done loading. The first display of a folder and a virtual folder fill the list later. While a search fills it, rows are not enough: Thunderbird selects the saved message only when it is among the first rows, or else at the end of the search, and `j` before that would start from the top. */
 export function list_ready(about_3pane: ListLoadPane): Promise<boolean> {
     const { gFolder: folder } = about_3pane;
+    const takes_keys = about_3pane.gViewWrapper?.searching ? about_3pane.threadTree.currentIndex >= 0 : about_3pane.gDBView?.rowCount;
     // Thunderbird never reports a load for an account row or with no folder shown.
-    if (!folder || folder.isServer || about_3pane.gDBView?.rowCount || about_3pane.dbViewWrapperListener.allMessagesLoaded) return Promise.resolve(true);
+    if (!folder || folder.isServer || takes_keys || about_3pane.dbViewWrapperListener.allMessagesLoaded) return Promise.resolve(true);
     return new Promise((resolve) => {
         const end = (ready: boolean) => {
             about_3pane.removeEventListener("allMessagesLoaded", on_loaded);
