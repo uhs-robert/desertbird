@@ -105,13 +105,14 @@ async function run_jumps_fast(instance, ctx) {
   check(app, kind, "gigfj: g f moves to the folder pane after the jump, and j opens the folder below the Inbox", below.folder === "/Trash", JSON.stringify(below));
   check(app, kind, "gigfj: the focus stays in the folder pane", (await pause("focused_pane")) === "folders");
 
-  // The jump stays in the Inbox, so only the message about dropped keys changes the strip. The same keys with nothing behind them prove that the strip shows no more than that.
+  // The jump stays in the Inbox, so only the message about dropped keys changes the strip. Such a jump ends within a few milliseconds, so a pause at i makes the keys behind it arrive before its end. The same keys with nothing behind them prove that the strip shows no more than that.
   for (const [keys, says_dropped] of [["giem", false], ["giemj", true]]) {
     await select(INBOX_ROW);
     await wait_message_loaded(instance, INBOX_ROW);
     await instance.press(["ge"]);
     await focus_reaches("threads");
-    const strip = await toast_cycle(instance, `${app}_${keys}`, ["-d", "40", keys], [], { expect_toast: says_dropped });
+    await pause("pause_on_key", "i", 500);
+    const strip = await toast_cycle(instance, `${app}_${keys}`, ["-d", "2", keys], [], { expect_toast: says_dropped }).finally(() => pause("restore"));
     check(app, kind, `${keys}: the focus is in the message, and ${says_dropped ? "the message about dropped keys shows and goes" : "no message shows"}`, strip.shown === says_dropped && (!says_dropped || strip.gone) && (await pause("focused_pane")) === "body", JSON.stringify({ shown: strip.shown, gone: strip.gone }));
     check(app, kind, `${keys}: the selection stays`, first_selected(strip.state) === INBOX_ROW, `selected ${first_selected(strip.state)}`);
   }
