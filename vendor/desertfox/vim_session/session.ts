@@ -292,6 +292,8 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
     const lost = (goal: string): Outcome | undefined => {
       walking = undefined;
       strayed ||= focused_box() !== target;
+      // Read before any typing, which clears the mark.
+      const broke_off = target.undo_broke_off_;
       if (!strayed && !deps.is_secret_(target)) {
         // A secret field can have none, and gets here only when the focus left it.
         const history = histories.get(key)!;
@@ -310,12 +312,13 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
           return DONE;
         }
       }
-      histories.delete(key);
       // The page can move the focus while it refuses the text, and a second try would type into the other field.
       strayed ||= focused_box() !== target;
+      // After a broken-off undo the text can be back with other markup. The floor then stays, or a later `u` would take the broken step again. A box that lost the focus keeps no history.
+      if (strayed || !broke_off || target.value !== goal) histories.delete(key);
       if (strayed) return { ok: false, message: `The focus left the field during the ${kind}` };
       let is_changed = false;
-      if (!deps.is_secret_(target)) {
+      if (!deps.is_secret_(target) && !(broke_off && target.value === goal)) {
         // The steps of a count that went well cannot be redone now, so the text from before the key goes back, not the one the failed step began at.
         type_in(target, text_before_key, key);
         // Typing it left the page nothing to redo, and an editor that takes such a redo for an undo would take the text out again.

@@ -125,15 +125,22 @@ const COUNTED_HTML = [
   ["5u on a used-up row", "<p>xyzw</p>", "", [["5u", "start"]]],
   ["a formatted row with an edit below the run", "<p><b>one</b> two <i>three</i></p>", "Gx", [["u", "start"], ["<C-r>", "run"], ["u", "start"], ["u", "set"]]],
 ];
+// [name, first row, the rest of the body, keys after the run]: a first row with no paragraph around it, as with paragraph mode off and in some replies. Where the editor breaks its undo off there, the text comes back but not the markup: every key leaves the row in a paragraph of its own (https://github.com/uhs-robert/desertfox/issues/1682).
+const COUNTED_BARE = [
+  ["a bare bold row that the run uses up", "<b>xyzw</b>", "<br>keep <u>me</u>", ["u", "u", "<C-r>"]],
+  ["2u on a bare used-up row before a paragraph", "xyzw", KEPT_ROW, ["2u", "u"]],
+  ["a bare row whose letters the run types again", "ab", "<br>keep <u>me</u>", ["u", "u"]],
+];
 // The same steps for a plain text body, on a row typed above the quote.
 const COUNTED_PLAIN = [["a typed row", "one<Space>two"], ["a typed row that the run uses up", "xy"]];
 const PLAIN_STEPS = [["u", "start"], ["<C-r>", "run"], ["u", "start"], ["u", "set"]];
 
-async function check_counted(instance, ctx, { name, before_keys, steps, view }) {
+async function check_counted(instance, ctx, { name, before_keys, steps, view, bare_row }) {
   const { app, kind, check } = ctx;
   const seen = { set: await view() };
   await type_keys(instance, before_keys);
   seen.start = await view();
+  if (bare_row) seen.wrapped = seen.start.replace(`${bare_row}<br>`, bare_row).replace(bare_row, `<p>${bare_row}</p>`);
   await type_keys(instance, COUNTED_RUN);
   seen.run = await view();
   check(app, kind, `${name}: the run changed the body`, seen.run !== seen.start, seen.run);
@@ -162,14 +169,16 @@ async function check_pasted(instance, ctx) {
 
 async function run_counted(instance, ctx, { is_html }) {
   const { app, kind, check, close_compose } = ctx;
-  const cases = is_html ? [...COUNTED_HTML, [NATIVE_PASTES, "<p>xyzw</p>"]] : COUNTED_PLAIN;
+  const bare = COUNTED_BARE.map(([name, first_row, rest, keys]) => [name, first_row + rest, "", keys.map((key) => [key, "wrapped"]), first_row]);
+  const in_paragraphs = COUNTED_HTML.map(([name, row, before_keys, steps]) => [name, row + KEPT_ROW, before_keys, steps]);
+  const cases = is_html ? [...in_paragraphs, ...bare, [NATIVE_PASTES, `<p>xyzw</p>${KEPT_ROW}`]] : COUNTED_PLAIN;
   let first = true;
-  for (const [name, row, before_keys, steps] of cases) {
+  for (const [name, row, before_keys, steps, bare_row] of cases) {
     try {
       const { state } = await open_reply(instance, ctx, { first });
       first = false;
       await sleep(1000);
-      if (is_html) await instance.ask("compose_set_html", 20000, { body: compose_tab(state).html.replace(/(<body[^>]*>)[\s\S]*(<\/body>)/i, `$1${row}${KEPT_ROW}$2`) });
+      if (is_html) await instance.ask("compose_set_html", 20000, { body: compose_tab(state).html.replace(/(<body[^>]*>)[\s\S]*(<\/body>)/i, `$1${row}$2`) });
       await sleep(1500);
       await instance.press(ESCAPE);
       await sleep(500);
@@ -177,7 +186,7 @@ async function run_counted(instance, ctx, { is_html }) {
       if (!is_html) await instance.press(ALT_N);
       await sleep(500);
       if (name === NATIVE_PASTES) await check_pasted(instance, ctx);
-      else if (is_html) await check_counted(instance, ctx, { name, before_keys, steps, view: async () => start_of((await tab_now(instance)).html) });
+      else if (is_html) await check_counted(instance, ctx, { name, before_keys, steps, bare_row, view: async () => start_of((await tab_now(instance)).html) });
       else await check_counted(instance, ctx, { name, before_keys: `ggO${row}<Esc>0`, steps: PLAIN_STEPS, view: async () => as_json(rows_of((await tab_now(instance)).body)) });
     } catch (error) {
       check(app, kind, `${name}: the scenario ran`, false, String(error?.stack ?? error).slice(0, 300));
