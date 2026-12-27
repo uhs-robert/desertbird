@@ -2857,7 +2857,7 @@ test("a replayed key that moves the focus into the message drops the keys behind
     window.run_pane_key = (id) => id === "pane.focus" && (window.move_focus(true), true);
     type("g", "i", "g", "m", "j", "i", "x");
     opens();
-    settle();
+    assert.equal(settle(), true, "the background says that keys were dropped");
     assert.deepEqual([window.selected, emitted.length], [5, 1]);
     window.move_focus(false);
     type("j");
