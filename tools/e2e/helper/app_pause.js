@@ -27,6 +27,13 @@ function pause_on_key(key, wait_ms) {
   pause = staged;
 }
 
+// The pane that holds the focus, by the ids on the way from the window down to the focused element.
+function focused_pane() {
+  const ids = [];
+  for (let node = Services.wm.getMostRecentWindow("mail:3pane").document.activeElement; node; node = node.contentDocument?.activeElement) ids.push(node.id);
+  return ids.includes("folderTree") ? "folders" : ids.includes("messagepane") ? "body" : "threads";
+}
+
 this.app_pause = class extends ExtensionCommon.ExtensionAPI {
   onShutdown() {
     restore();
@@ -40,6 +47,9 @@ this.app_pause = class extends ExtensionCommon.ExtensionAPI {
         },
         async keys_handled() {
           return pause?.keys ?? null;
+        },
+        async focused_pane() {
+          return focused_pane();
         },
         async restore() {
           restore();

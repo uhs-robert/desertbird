@@ -1,6 +1,6 @@
 import { RuntimeRefusal } from "../../../vendor/desertfox/command.ts";
 import type { CheckedArgs } from "../../../vendor/desertfox/command.ts";
-import { displayed_folder } from "./displayed_folder.ts";
+import { displayed_folder, require_folder_of_key } from "./displayed_folder.ts";
 import type { DisplayedFolderApi } from "./displayed_folder.ts";
 import { require_messages } from "./each_message.ts";
 import { counted_messages } from "./message.ts";
@@ -35,6 +35,7 @@ export const toggle_junk = (scope: StateScope): Promise<void> => set_state(scope
 // The displayed folder, not the selection: the command marks the whole folder, and needs no selected message.
 export async function read_all(scope: HandlerScope<ReadAllApi>): Promise<void> {
     const folder = await displayed_folder(scope.api, scope.window_id);
+    require_folder_of_key(scope.key_folder_id, folder, "nothing was marked read");
     // The API marks every message of the source folders of a saved search read, with no undo, not only the ones the search shows. A unified folder is virtual too and marks correctly.
     if (folder.isVirtual === true && folder.isUnified !== true) throw new RuntimeRefusal("Mark folder read does not work in a saved search, since it would mark every message in the folders it searches. Open the folder itself and try again.");
     await scope.api.folders.markAsRead(folder.id);

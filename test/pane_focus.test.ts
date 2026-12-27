@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { check_args } from "../vendor/desertfox/registry/check_args.ts";
+import { registry } from "../src/background/commands/index.ts";
 import { app_verbs } from "../src/chrome/app_verbs.ts";
-import { run_pane_key } from "../src/chrome/pane_focus.ts";
+import { key_position, run_pane_key } from "../src/chrome/pane_focus.ts";
 import { START_PAGE_PATH } from "../src/shared/protocol.ts";
 import type { Pane } from "../src/shared/protocol.ts";
 import { stub_platform } from "./chrome_stubs.ts";
@@ -217,10 +219,35 @@ test("a key's pane command moves the focus before it returns, and each id names 
 
 test("a key's pane command with no pane to take the focus answers false, and one with nothing to try answers null", () => {
     const hidden = mail_window({ folder_pane: false, shows_message: false });
-    for (const [id, args] of [["pane.focus", { pane: "folders" }], ["pane.focus", { pane: "message" }], ["pane.focus", { pane: "nowhere" }], ["pane.left", {}], ["pane.right", {}]] as const) assert.equal(run_pane_key(hidden.window as never, id, args), false, id);
+    for (const [id, args] of [["pane.focus", { pane: "folders" }], ["pane.focus", { pane: "message" }], ["pane.left", {}], ["pane.right", {}]] as const) assert.equal(run_pane_key(hidden.window as never, id, args), false, id);
     for (const id of ["pane.resize", "pane.toggle", "folder.open", "msg.archive"]) assert.equal(run_pane_key(hidden.window as never, id, { pane: "threads" }), null, id);
     assert.equal(hidden.focused(), "threads");
     const other_tab = { document: { getElementById: () => ({ currentTabInfo: { mode: { name: "mailMessageTab" } } }) } };
     const message_window = { document: { getElementById: () => null } };
     for (const window of [other_tab, message_window]) assert.equal(run_pane_key(window as never, "pane.focus", { pane: "threads" }), null);
+});
+
+test("a key's pane command with invalid args moves nothing and answers null, so the background's check reports it", () => {
+    const mail = mail_window();
+    const window = mail.window as never;
+    for (const [id, args] of [["pane.focus", { pane: "left" }], ["pane.focus", {}], ["pane.focus", undefined], ["pane.focus", { pane: "folders", extra: 1 }], ["pane.left", { pane: "folders" }]] as const) {
+        assert.equal(run_pane_key(window, id, args as object), null, `${id} ${JSON.stringify(args)}`);
+        assert.equal(check_args(registry.get(id)!, args).ok, false, `${id} ${JSON.stringify(args)}`);
+    }
+    assert.equal(mail.focused(), "threads");
+});
+
+test("a key's position is the focused pane and the id of the shown folder, empty with none, and nothing outside the mail tab", () => {
+    const extension = { folderManager: { convert: (folder: { id: string } | null | undefined) => folder ?? null } } as never;
+    const mail = mail_window();
+    for (const [index, pane] of (["folders", "threads", "message"] as const).entries()) {
+        mail.set_focus(pane);
+        assert.deepEqual(key_position(mail.window as never, extension), { keyPane: index, keyFolderId: "" });
+    }
+    const about_3pane = mail.window.document.getElementById().currentTabInfo.chromeBrowser.contentWindow;
+    Object.assign(about_3pane, { gFolder: { id: "unified://Inbox" } });
+    assert.deepEqual(key_position(mail.window as never, extension), { keyPane: 2, keyFolderId: "unified://Inbox" });
+    const throwing = { folderManager: { convert: () => { throw new Error("no account"); } } } as never;
+    assert.deepEqual(key_position(mail.window as never, throwing), { keyPane: 2 }, "a folder with no account does not break the key");
+    for (const tab of [{ currentTabInfo: { mode: { name: "mailMessageTab" }, chromeBrowser: { contentWindow: about_3pane } } }, null]) assert.deepEqual(key_position({ document: { ...mail.window.document, getElementById: () => tab } } as never, extension), {});
 });

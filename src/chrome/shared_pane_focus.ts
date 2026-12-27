@@ -15,3 +15,4 @@ export function load_shared_pane_focus(context: { extension: unknown }): void {
 
 export const move_pane_focus: typeof PaneFocus.move_pane_focus = (about_3pane, pane) => pane_focus.move_pane_focus(about_3pane, pane);
 export const run_pane_key: typeof PaneFocus.run_pane_key = (window, id, args) => pane_focus.run_pane_key(window, id, args);
+export const key_position: typeof PaneFocus.key_position = (window, extension) => pane_focus.key_position(window, extension);

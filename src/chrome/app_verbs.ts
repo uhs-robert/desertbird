@@ -126,10 +126,9 @@ export function app_verbs(context: ExtensionContext) {
     const pane_of = (window_id: number) => mail_pane_of(context, window_id) as AppPane;
     return {
         paneFocus: guard("app.paneFocus", ({ windowId, pane }: AppPaneFocusArgs): boolean => move_pane_focus(pane_of(windowId), pane)),
-        paneResize: guard("app.paneResize", ({ windowId, direction, steps }: AppPaneResizeArgs): boolean => {
+        paneResize: guard("app.paneResize", ({ windowId, direction, steps, pane }: AppPaneResizeArgs): boolean => {
             const about_3pane = pane_of(windowId);
-            const pane = focused_pane(about_3pane.browsingContext.topChromeWindow.document);
-            return direction === "reset" ? reset_sizes(about_3pane) : move_border(about_3pane, pane, direction, steps);
+            return direction === "reset" ? reset_sizes(about_3pane) : move_border(about_3pane, pane ?? focused_pane(about_3pane.browsingContext.topChromeWindow.document), direction, steps);
         }),
         appCommand: guard("app.appCommand", ({ windowId, name }: AppCommandArgs): boolean => {
             const motion = COMMAND_MOTIONS[name];

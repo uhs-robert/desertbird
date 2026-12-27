@@ -122,6 +122,17 @@ test("extent row opens and closes the selected folder only", async () => {
     restore();
 });
 
+test("a fold follows the pane its key was typed in, not the focus, and null reads the focus", async () => {
+    for (const [focused, pane, folds] of [[false, 0, true], [true, 1, false], [true, 2, false], [true, null, true], [false, null, false]] as const) {
+        const fake = folder_tree(SHAPE);
+        const { fold, restore } = api_for(new Map([[1, window_with(fake.tree, focused)]]));
+        // The schema hands a left-out argument in as null.
+        assert.equal(await fold({ windowId: 1, open: false, extent: "all", pane: pane as number }), folds, `focused ${focused}, pane ${pane}`);
+        assert.equal(fake.open_state() !== "Account Inbox Work Home Sent Local Trash", folds);
+        restore();
+    }
+});
+
 test("outside the folder pane every extent answers false and changes nothing", async () => {
     const fake = folder_tree(SHAPE);
     const { fold, restore } = api_for(new Map([[1, window_with(fake.tree, false)]]));

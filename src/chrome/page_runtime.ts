@@ -1,6 +1,6 @@
 // Key handling in the tabs of the main window that are not the mail tab, in the mail tab's reading pane and in a message window. It holds no Thunderbird global: the parent hands in a `PageDeps`, so node tests drive every path with fakes.
 
-import type { JsonValue, KeysEvent } from "../shared/protocol.ts";
+import type { JsonValue, KeyPosition, KeysEvent } from "../shared/protocol.ts";
 import { event_to_token } from "../../vendor/desertfox/keys/token.ts";
 import { NORMAL_MODE, is_plain_printable, matcher_for_tree, report_of } from "../shared/keymap_tree.ts";
 import { hint_key_sequences, is_typed_character } from "../shared/hint_hold.ts";
@@ -36,6 +36,8 @@ export interface PageDeps<Window> {
     child(): ChildPort | null;
     /** Moves the focus for a pane command, inside the key's own handler: a move through the background would come after the next key. True when a pane took the focus, false when none did, and null when the command is no pane move or the front tab is not the mail tab. */
     run_pane_key(window: Window, id: string, args: object | undefined): boolean | null;
+    /** The focused pane and the shown folder, for the event of a key. Empty when the front tab is not the mail tab. */
+    key_position(window: Window): KeyPosition;
     window_id_of(window: Window): number;
     /** How many hint picks have ended in the window. A change since a hold began means the labels came and went, so the hold ends. */
     hints_done_of(window: Window): number;
@@ -163,10 +165,13 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
 
     function replay(window: Window, keys: { key: string; repeat: boolean; child: boolean }[] = []): void {
         // The waiting keys are plain or named keys with no modifier, so a stand-in with the same `key` gives the same token. Nothing dispatches it, so its cancel calls do nothing, and no bubble listener sees it: a waiting Escape that leaves insert mode ends it here. It was cancelled, so no Thunderbird handler used it.
+        const { keyPane } = deps.key_position(window);
         for (const { key, repeat, child } of keys) {
             const stand_in: KeydownEvent = { key, repeat, code: "", ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, target: null, preventDefault() {}, stopPropagation() {} };
             on_keydown(window, stand_in, child ? "message" : undefined, true);
             if (escaped === stand_in) set_insert(window, false);
+            // A pane move left the message. The keys behind it were typed for the other pane, and a replay can only run them in the message.
+            if (deps.key_position(window).keyPane !== keyPane) return;
         }
     }
 
@@ -274,10 +279,12 @@ export function create_page_runtime<Window>(deps: PageDeps<Window>): PageRuntime
                     }
                     if (LOADS_ANOTHER_MESSAGE.includes(id) && situation === "message") open_load_wait(window, !!from_child);
                     const args = (step.invocation.args ?? {}) as Record<string, JsonValue>;
+                    // Read before the focus moves. A step behind one the background runs acts on what that step leaves, so it carries none.
+                    const position = left_for_background ? null : deps.key_position(window);
                     const moved = left_for_background ? null : deps.run_pane_key(window, id, args);
                     if (!moved) {
                         left_for_background = true;
-                        deps.emit({ command: id, args, count: count ?? 1, windowId: deps.window_id_of(window), messageIds: situation === "message" ? deps.message_ids_of(window) : [], ...(moved === false && { refused: true }) });
+                        deps.emit({ command: id, args, count: count ?? 1, windowId: deps.window_id_of(window), messageIds: situation === "message" ? deps.message_ids_of(window) : [], ...position, ...(moved === false && { refused: true }) });
                     }
                 }
             }

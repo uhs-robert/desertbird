@@ -76,7 +76,7 @@ const MENUKEYS_MAX_BYTES = 3072;
 const MENUKEYS_CEILING_BYTES = 5120;
 
 // `experiment/pages.js`, the key runtime of the tabs that are not the mail tab.
-const PAGES_MAX_BYTES = 17920;
+const PAGES_MAX_BYTES = 18432;
 const PAGES_CEILING_BYTES = 18432;
 
 // `content/page_keys.js`, the message key script that runs on the own pages (the help site).
@@ -88,7 +88,7 @@ const KEY_MATCHER_MAX_BYTES = 3584;
 const KEY_MATCHER_CEILING_BYTES = 6144;
 
 // `experiment/pane_focus.sys.mjs`, the one copy of the pane moves that `keys.js`, `pages.js` and `app.js` load.
-const PANE_FOCUS_MAX_BYTES = 2048;
+const PANE_FOCUS_MAX_BYTES = 2560;
 const PANE_FOCUS_CEILING_BYTES = 3072;
 
 // `content/key_matcher.js`, the one copy of the key matcher that `page_keys.js` reads from the global it sets.

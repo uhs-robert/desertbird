@@ -19,8 +19,8 @@ function list_fake(spec: (number | "+")[], current: number, count = 1, ids?: num
         viewScroll: async ({ row, position }: { row: number; position: string }) => void calls.push(`viewScroll ${row} ${position}`),
     };
     const folderpane = {
-        fold: async ({ open, extent }: { open: boolean; extent: string }) => {
-            calls.push(`fold ${extent} ${open}`);
+        fold: async ({ open, extent, pane }: { open: boolean; extent: string; pane?: number }) => {
+            calls.push(`fold ${extent} ${open}${pane === undefined ? "" : ` pane ${pane}`}`);
             if (fold_fails) throw new Error("the folder script did not load");
             return in_folder_pane;
         },
@@ -31,7 +31,7 @@ function list_fake(spec: (number | "+")[], current: number, count = 1, ids?: num
     };
     const notifications = { create: async (_id: string, notification: { message: string }) => (calls.push(`notify ${notification.message}`), "n1") };
     const api = { app, folderpane, mailTabs, notifications } as unknown as RouterApi;
-    const run = (command: string, args: Record<string, unknown> = {}) => create_router(registry, api).run({ command, args: args as never, count, windowId: 3, messageIds: [] });
+    const run = (command: string, args: Record<string, unknown> = {}, keyPane?: number) => create_router(registry, api).run({ command, args: args as never, count, windowId: 3, messageIds: [], ...(keyPane !== undefined && { keyPane }) });
     return { run, calls: () => calls.filter((call) => !call.startsWith("viewRows") && !call.startsWith("fold ")), all: calls };
 }
 
@@ -205,4 +205,13 @@ test("<C-d> and <C-u> move ten rows, stay inside the list and keep the end", asy
     const stay = list_fake(depths, 24);
     await stay.run("view.half_page", { direction: "next" });
     assert.deepEqual(stay.calls(), []);
+});
+
+test("h, l, z M and z R hand the pane of their key to the fold, so a pane key behind them cannot change it", async () => {
+    const fake = list_fake([0, 1, 0], 0, 1, undefined, true);
+    await fake.run("motion.left", {}, 0);
+    await fake.run("motion.right", {}, 1);
+    await fake.run("thread.fold_all", { open: false }, 0);
+    await fake.run("thread.fold_all", { open: true }, 2);
+    assert.deepEqual(fake.all, ["fold parent false pane 0", "fold row true pane 1", "fold all false pane 0", "fold all true pane 2"]);
 });

@@ -295,3 +295,26 @@ test("a count on msg.read refuses in a closed thread and with no list, and marks
     assert.match(notifications(no_list.calls)[0] ?? "", /only in the thread list/);
     for (const refused of [closed, no_list]) assert.deepEqual(updates(refused.calls), []);
 });
+
+test("folder.read_all marks nothing when another folder is shown than at the key press, in every kind of folder", async () => {
+    const shown = { id: "a1://Inbox", accountId: "a1", path: "/Inbox" };
+    // The last is a key typed with no folder shown.
+    for (const key_folder of ["a1://Trash", "unified://Inbox", ""]) {
+        const { api, calls } = fake_api({ displayed: shown });
+        await create_router(registry, api).run({ ...invoke("folder.read_all"), keyPane: 1, keyFolderId: key_folder });
+        assert.equal(calls.some((call) => call.startsWith("folders.markAsRead")), false, key_folder);
+        assert.deepEqual(notifications(calls), ["notify Another folder was shown before the command ran, so nothing was marked read."]);
+    }
+    for (const folder of [shown, { id: "unified://Inbox", accountId: "", path: "/unified/Inbox", isVirtual: true, isUnified: true }]) {
+        const { api, calls } = fake_api({ displayed: folder });
+        await create_router(registry, api).run({ ...invoke("folder.read_all"), keyPane: 1, keyFolderId: folder.id });
+        assert.ok(calls.includes(`folders.markAsRead ${folder.id}`));
+    }
+});
+
+test("folder.read_all says no folder is displayed when the tab answers null, as Thunderbird does with none or several selected", async () => {
+    const { api, calls } = fake_api();
+    api.mailTabs.query = (async () => [{ id: 1, displayedFolder: null }]) as never;
+    await create_router(registry, api).run({ ...invoke("folder.read_all"), keyPane: 0, keyFolderId: "" });
+    assert.deepEqual(notifications(calls), ["notify No folder is displayed."]);
+});

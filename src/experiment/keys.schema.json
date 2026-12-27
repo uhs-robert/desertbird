@@ -121,6 +121,14 @@
               "refused": {
                 "type": "boolean",
                 "description": "The key tried this pane move and no pane took the focus, so the background only reports it."
+              },
+              "keyPane": {
+                "type": "integer",
+                "description": "The pane the key was typed in: 0 folders, 1 threads, 2 message. Left out when the front tab is not the mail tab."
+              },
+              "keyFolderId": {
+                "type": "string",
+                "description": "The MailExtension id of the folder shown at the key press, empty when none was. Left out when the front tab is not the mail tab."
               }
             }
           }

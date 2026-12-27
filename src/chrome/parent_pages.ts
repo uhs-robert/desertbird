@@ -6,7 +6,7 @@ import { blur_text_field, focus_chain, hints_done, overlay_is_loading } from "./
 import { run_scroll, scroll_axis_of, scroll_focus, scroll_target } from "./page_actions.ts";
 import type { ScrollDocument, ScrollNode } from "./page_actions.ts";
 import { create_page_runtime } from "./page_runtime.ts";
-import { run_pane_key } from "./pane_focus.ts";
+import { key_position, run_pane_key } from "./pane_focus.ts";
 import { load_shared_key_matcher } from "./shared_key_matcher.ts";
 import { load_shared_pane_focus } from "./shared_pane_focus.ts";
 import type { PageRuntime } from "./page_runtime.ts";
@@ -199,6 +199,7 @@ function ensure_runtime(context: ExtensionContext): PageRuntime {
         hint_hold_ends_at: (window) => Number(window.document.documentElement?.getAttribute?.(HINTS_HOLD_ATTRIBUTE)),
         now: () => Date.now(),
         run_pane_key,
+        key_position: (window) => key_position(window, context.extension),
         window_id_of: (window) => context.extension.windowManager.getWrapper(window)?.id ?? NO_WINDOW_ID,
         emit: (invocation) => {
             for (const listener of invocation_listeners) listener(invocation);

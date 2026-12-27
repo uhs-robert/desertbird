@@ -1,7 +1,7 @@
 [
   {
     "namespace": "app_pause",
-    "description": "Test only. Pauses the app at a key of the mail window. The script loads when the first verb is called.",
+    "description": "Test only. Pauses the app at a key of the mail window, and names the focused pane. The script loads when the first verb is called.",
     "functions": [
       {
         "name": "pause_on_key",
@@ -18,6 +18,13 @@
         "type": "function",
         "async": true,
         "description": "Answers the pausing key and each key after it, with the milliseconds from the pausing key to its handling, or null when no pause is staged.",
+        "parameters": []
+      },
+      {
+        "name": "focused_pane",
+        "type": "function",
+        "async": true,
+        "description": "Answers the pane of the mail tab that has the focus: folders, threads or body.",
         "parameters": []
       },
       {

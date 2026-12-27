@@ -6,7 +6,7 @@ import type { KeydownEvent, KeyTarget, WindowListener } from "../src/chrome/runt
 import type { Situation } from "../src/chrome/readable_focus.ts";
 import { compile_tab_keymap, compile_typing_keymap, page_message_tree } from "../src/background/commands/tab_keymaps.ts";
 import { COMPILED_KEYMAP_VERSION } from "../src/shared/protocol.ts";
-import type { KeysEvent, KeysInvocation, KeysPending } from "../src/shared/protocol.ts";
+import type { KeysEvent, KeyPosition, KeysInvocation, KeysPending } from "../src/shared/protocol.ts";
 
 class FakeWindow {
     key_listeners = new Set<(event: KeydownEvent) => void>();
@@ -31,6 +31,8 @@ class FakeWindow {
     pushed_insert: boolean[] = [];
     /** What `run_pane_key` does and answers. By default no command is a pane move. */
     run_pane_key: (id: string) => boolean | null = () => null;
+    /** What `key_position` answers, read at each call. By default the fake names no pane and no folder. */
+    key_position: () => KeyPosition = () => ({});
     /** The MailExtension id of the message the front tab shows, read through `message_ids_of`. */
     message_id = 42;
     loaded_listeners = new Set<(loads_web_page: boolean) => void>();
@@ -124,6 +126,7 @@ function setup(window_count = 1) {
             return () => void window.focus_listeners.delete(listener);
         },
         run_pane_key: (window, id) => window.run_pane_key(id),
+        key_position: (window) => window.key_position(),
         window_id_of: (window) => 7 + windows.indexOf(window),
         now: () => time,
         emit: (event) => void events.push(event),
@@ -1804,4 +1807,43 @@ test("g f from the page actor's child moves the focus too", () => {
     const child_key = (key: string): ChildKey => ({ key, code: "", ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, target: null, preventDefault() {}, stopPropagation() {}, field: false, message: true });
     for (const key of ["g", "f"]) runtime.on_child_key(window, child_key(key));
     assert.deepEqual([tries, window.situation, invocations()], [["pane.focus"], "pass", []]);
+});
+
+const pane_number = (window: FakeWindow) => (window.situation === "pane" ? 2 : 1);
+
+test("a background key of the reading pane carries the pane and the folder of its key press", () => {
+    const { window, invocations } = reading_pane();
+    window.key_position = () => ({ keyPane: pane_number(window), keyFolderId: "a1://Inbox" });
+    for (const key of ["m", "s"]) press(window, key);
+    assert.deepEqual(invocations().map((event) => [event.command, event.keyPane, event.keyFolderId]), [["msg.flag", 2, "a1://Inbox"]]);
+});
+
+test("a message tab's keys carry no pane and no folder", () => {
+    const { windows, runtime, invocations } = setup();
+    runtime.install(tree());
+    windows[0]!.situation = "message";
+    for (const key of ["m", "s"]) press(windows[0]!, key);
+    assert.deepEqual(invocations(), [{ command: "msg.flag", args: {}, count: 1, windowId: 7, messageIds: [42] }]);
+});
+
+test("a g e j in the reading pane: the replay stops once the pane move has left the message, so j scrolls nothing", () => {
+    const { window, scrolls, tries, invocations } = reading_pane();
+    window.key_position = () => ({ keyPane: pane_number(window) });
+    for (const key of ["a", "g", "e", "j", "m", "s"]) press(window, key);
+    window.show_message();
+    assert.deepEqual([tries, window.situation, scrolls], [["pane.focus"], "pass", []]);
+    assert.deepEqual(invocations().map((event) => event.command), ["msg.archive"], "m s behind the move stars nothing");
+});
+
+test("a replayed pane key that leaves the focus in the message keeps the keys behind it", () => {
+    const { window, scrolls, tries } = reading_pane();
+    window.key_position = () => ({ keyPane: pane_number(window) });
+    for (const key of ["a", "L", "j"]) press(window, key);
+    window.show_message();
+    assert.deepEqual([tries, scrolls.map(([id]) => id)], [["pane.right"], ["message.scroll_down"]]);
+    // `e m` in the message focuses the message again.
+    window.run_pane_key = (id) => id === "pane.focus" || null;
+    for (const key of ["a", "e", "m", "j"]) press(window, key);
+    window.show_message();
+    assert.equal(scrolls.length, 2);
 });
