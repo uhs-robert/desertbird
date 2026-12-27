@@ -231,6 +231,9 @@ const SHOTS_PREFS = {
 export const OLD_START_PAGE_PREFS = { "mailnews.start_page.url": "about:blank", "mailnews.start_page.enabled": false };
 const SHOTS_FOLDERS = ["Archives", "Sent", "Drafts"];
 
+// Thunderbird's own list of virtual folders. The add-on API makes none.
+const VIRTUAL_FOLDERS = ["version=1", "uri=mailbox://nobody@Local%20Folders/Saved", "scope=mailbox://nobody@Local%20Folders/Views", "terms=AND (subject,contains,Views)", "searchOnline=false", ""].join("\n");
+
 // The feed piece's items: each loads its web page (`Content-Base`) from the piece's local server.
 const feed_text = (port) => Array.from({ length: 40 }, (_, index) => index + 1).map((n) => [`From feed${n}@fixture.invalid ${new Date(Date.UTC(2026, 1, 1, 0, n)).toUTCString()}`, "X-Mozilla-Status: 0040", "X-Mozilla-Status2: 00000000", `Message-ID: <feed-${n}@fixture.invalid>`, `Date: ${new Date(Date.UTC(2026, 1, 1, 0, n)).toUTCString().replace("GMT", "+0000")}`, "From: Feed <feed@fixture.invalid>", `Subject: Feed item ${n}`, "MIME-Version: 1.0", "Content-Transfer-Encoding: 8bit", `Content-Base: http://127.0.0.1:${port}/page?item=${n}&log=${port}`, `Content-Description: feed-message="RSS_2.0"; feed-url="http://127.0.0.1:${port}/feed.xml"`, "Content-Type: text/html; charset=UTF-8", "", `<p>Summary of feed item ${n}.</p>`, ""].join("\n") + "\n").join("");
 
@@ -241,6 +244,7 @@ const feed_text = (port) => Array.from({ length: 40 }, (_, index) => index + 1).
 // kind "bridge_attachments" adds the Attachments folder of attachments_fixture.mjs (about 70 MB) for the bridge/attachments piece.
 // kind "bridge_links" adds the Links folder of links_fixture.mjs and lets mail load remote content. The bridge/links piece starts its server first and passes the port in E2E_LINKS_PORT.
 // kind "feed" adds the RSS account Feeds, whose Fixture folder holds 40 items, and shows a feed item's web page, not its summary. The feed piece starts its server first and passes the port in E2E_FEED_PORT.
+// kind "jumps" is the default plus the feed account of kind "feed" and the virtual folder Saved, which finds the Views messages.
 export function build_profile(profile_dir, { kind = "default" } = {}) {
   rmSync(profile_dir, { recursive: true, force: true });
   mkdirSync(join(profile_dir, "extensions"), { recursive: true });
@@ -272,7 +276,7 @@ export function build_profile(profile_dir, { kind = "default" } = {}) {
     writeFileSync(join(mail_dir, "Inbox"), mail_account_inbox());
   }
   let feed_prefs = {};
-  if (kind === "feed") {
+  if (kind === "feed" || kind === "jumps") {
     const port = process.env.E2E_FEED_PORT;
     const feeds_dir = join(profile_dir, "Mail", "Feeds");
     mkdirSync(feeds_dir, { recursive: true });
@@ -280,6 +284,7 @@ export function build_profile(profile_dir, { kind = "default" } = {}) {
     writeFileSync(join(feeds_dir, "feeds.json"), JSON.stringify([{ url: `http://127.0.0.1:${port}/feed.xml`, title: "Fixture feed", destFolder: "mailbox://nobody@Feeds/Fixture", quickMode: false, lastUpdated: 0 }]));
     feed_prefs = { "mail.accountmanager.accounts": "account1,account3", "mail.account.account3.server": "server3", "mail.server.server3.type": "rss", "mail.server.server3.hostname": "Feeds", "mail.server.server3.userName": "nobody", "mail.server.server3.name": "Feeds", "mail.server.server3.storeContractID": "@mozilla.org/msgstore/berkeleystore;1", "mail.server.server3.directory": feeds_dir, "mail.server.server3.check_new_mail": false, "rss.show.summary": 0 };
   }
+  if (kind === "jumps") writeFileSync(join(profile_dir, "virtualFolders.dat"), VIRTUAL_FOLDERS);
   const quick_reply_prefs = kind === "quick_reply_plain" || kind === "compose_editor" || kind === "field_vim_body_txt" || kind === "field_vim_long_txt" ? QUICK_REPLY_SIGNATURE : kind === "field_vim_body_html" || kind === "field_vim_long_html" || kind === "quick_reply_html" || kind === "compose_editor_html" || kind === "bridge_draft_html" || kind === "bridge_compose_set" ? { ...QUICK_REPLY_SIGNATURE, "mail.identity.id1.compose_html": true } : kind === "compose_editor_html_top" || kind === "quick_reply_html_top" || kind === "bridge_draft_html_top" ? { ...QUICK_REPLY_SIGNATURE, ...REPLY_ON_TOP } : {};
   const identity_prefs = kind === "reply_no_identity" || kind === "mail_account" ? {} : { ...IDENTITY_PREFS, ...quick_reply_prefs };
   const mail_prefs = kind === "mail_account" ? { ...MAIL_ACCOUNT_PREFS, "mail.server.server2.directory": mail_dir } : {};

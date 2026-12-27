@@ -10,7 +10,7 @@
         "description": "Blocks the app for this long inside the next press of the key in the mail window, so the keys typed meanwhile arrive back to back after it. It happens once.",
         "parameters": [
           { "name": "key", "type": "string" },
-          { "name": "wait_ms", "type": "integer", "minimum": 1, "maximum": 2000 }
+          { "name": "wait_ms", "type": "integer", "minimum": 1, "maximum": 8000 }
         ]
       },
       {

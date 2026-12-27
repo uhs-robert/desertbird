@@ -23,8 +23,11 @@ const describe_message = (message) => ({
 // into maps a folder path to its Message-IDs. flags maps a Message-ID to what the keys m, s, a and 1 would change, plus junk.
 async function folder_contents(folders, into, flags) {
   for (const folder of folders) {
+    // `messages.list` refuses a virtual folder. Its messages count in their own folders.
+    if (folder.isVirtual) continue;
     const messages = await all_messages(await browser.messages.list(folder.id));
-    into[folder.path] = messages.map((message) => message.headerMessageId);
+    // Two accounts can each have a /Trash.
+    into[folder.path] = [...(into[folder.path] ?? []), ...messages.map((message) => message.headerMessageId)];
     for (const message of messages) flags[message.headerMessageId] = { read: message.read, flagged: message.flagged, junk: message.junk, tags: message.tags };
     await folder_contents(folder.subFolders ?? [], into, flags);
   }
@@ -238,6 +241,7 @@ async function clipboard_text(set_to) {
 // So the lookup shows each folder in the mail tab first, then walks the folders like state does.
 async function find_message(header_id, folders, mail_tab_id) {
   for (const folder of folders) {
+    if (folder.isVirtual) continue;
     await browser.mailTabs.update(mail_tab_id, { displayedFolder: folder }).catch(() => {});
     await new Promise((resolve) => setTimeout(resolve, 1200));
     const found = (await all_messages(await browser.messages.list(folder.id))).find((message) => message.headerMessageId === header_id);
