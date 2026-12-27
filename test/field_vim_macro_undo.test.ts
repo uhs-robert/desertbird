@@ -270,3 +270,30 @@ test("an undo of a run in a field that refuses the old text keeps the text", asy
     assert.equal(window.subject.value, "e two three");
     assert.match(window.last_message(), /could not return$/);
 });
+
+test("one u takes back a run in the body whose undo the editor breaks off", async () => {
+    const window = window_with("subject", "<p>xyzw</p><p>keep</p>", "body");
+    const { document } = window.body!;
+    const start = markup(window);
+    const run_in_body = document.execCommand.bind(document);
+    let broken = false;
+    // The undo that would show the first text stops short, as Gecko's does with the spell checker on: the rows are one again, no selection is left, no input event comes, and there is nothing to redo.
+    document.execCommand = (command, ui, text) => {
+        if (command !== "undo") return command === "redo" && broken ? false : run_in_body(command, ui, text);
+        const took = run_in_body(command, ui, text);
+        if (took && document.body.innerHTML === start) {
+            broken = true;
+            document.body.innerHTML = "<p>a</p><p>keep</p>";
+            window.body!.window.getSelection()!.removeAllRanges();
+        }
+        return took;
+    };
+    await run(window, "3Ra<CR>b<Esc>");
+    await window.type("u");
+    assert.ok(broken);
+    assert.equal(markup(window), start);
+    assert.equal(window.last_message() ?? "", "");
+    await window.type("u");
+    assert.equal(markup(window), start);
+    assert.equal(window.last_message(), "Nothing to undo");
+});

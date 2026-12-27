@@ -113,7 +113,7 @@ async function run_delete_from_last_quote_row(instance, ctx) {
   check(app, kind, "the app survived", instance.exited() === null);
 }
 
-// Over a row of four letters or fewer the run leaves nothing of the row, and that is where the editor's undo breaks off.
+// The run types over six characters, so it uses up a row of six or fewer. The editor's undo breaks off on some of those rows.
 const COUNTED_RUN = "gg03Ra<CR>b<Esc>";
 const KEPT_ROW = "<p>keep <u>me</u></p>";
 // [name, first row of an HTML body, keys before the run, [keys, the markup they must leave]]. "set" is the body as given, "start" is it after the keys before the run.
