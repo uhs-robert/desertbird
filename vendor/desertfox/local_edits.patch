@@ -255,12 +255,12 @@ diff --git a/vendor/desertfox/vim_session/session.ts b/vendor/desertfox/vim_sess
    // Types in the text the page left no way to, as one edit over what differs, so the formats around it stay. The step below it is that edit, so `u` stops there.
    // `key` is the field of the box, which the page can take the focus from while the text goes in.
    // An image or a chip cannot be typed. Its placeholder stays in the edit for each one the page still shows there, so the box edits around it, and the ones past that number are left out.
-@@ -320,7 +313,7 @@
-       strayed ||= focused_box() !== target;
+@@ -325,7 +318,7 @@
+       if (strayed || !broke_off || target.value !== goal) histories.delete(key);
        if (strayed) return { ok: false, message: `The focus left the field during the ${kind}` };
        let is_changed = false;
 -      if (!deps.is_secret_(target) && !shows_own_form(target, goal)) {
-+      if (!deps.is_secret_(target)) {
++      if (!deps.is_secret_(target) && !(broke_off && target.value === goal)) {
          // The steps of a count that went well cannot be redone now, so the text from before the key goes back, not the one the failed step began at.
          type_in(target, text_before_key, key);
          // Typing it left the page nothing to redo, and an editor that takes such a redo for an undo would take the text out again.

@@ -94,7 +94,7 @@ export function create_body_box(win: RichWindow, host: HTMLElement, element_: El
         },
     });
     // With the spell checker on, the editor can break off its undo of a new row: the rows are one again, but the step stays, no input event comes and no selection is left (DesertFox #1679).
-    // A copy of the detection in `walk_history` of the vendored box, which sends a key press first, and a macro run must not dispatch one. DesertFox may export it; call that instead then.
+    // A copy of the detection in `walk_history` of the vendored box, which sends a key press first, and a macro run must not dispatch one. DesertFox does not export its own, so this one stays; compare the two at each pin move.
     function undo(): boolean {
         box.undo_broke_off_ = true;
         const watcher = new win.MutationObserver(() => {});
