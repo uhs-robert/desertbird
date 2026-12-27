@@ -36,6 +36,14 @@
                   "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
                 }
               },
+              "jumpCommands": {
+                "type": "array",
+                "description": "Ids of the commands that open a folder. The keys typed after one wait for `commandSettled` and then run on the new folder.",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+                }
+              },
               "settings": {
                 "type": "object",
                 "description": "The settings the key matcher reads. It reads none today.",
@@ -68,6 +76,26 @@
                   "visual.toggle",
                   "select.toggle"
                 ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "commandSettled",
+        "type": "function",
+        "async": true,
+        "description": "Ends the wait of the keys held behind the command with this number: they run, or they are dropped when `ok` is false. Answers true when keys were dropped. A number no hold waits for changes nothing.",
+        "parameters": [
+          {
+            "name": "args",
+            "type": "object",
+            "properties": {
+              "waitId": {
+                "type": "integer"
+              },
+              "ok": {
+                "type": "boolean"
               }
             }
           }
@@ -117,6 +145,10 @@
                 "items": {
                   "type": "integer"
                 }
+              },
+              "waitId": {
+                "type": "integer",
+                "description": "The key runtime holds the keys behind this command until `commandSettled` is called with this number. Left out when none wait."
               },
               "refused": {
                 "type": "boolean",

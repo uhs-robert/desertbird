@@ -1,10 +1,10 @@
 // Background entry. Compiles the default keymap once, keeps it in storage and hands it to the Experiment on every start.
 
-import { COMPILED_KEYMAP_VERSION, KEYMAP_STORAGE_KEY, SEARCH_HISTORY_STORAGE_KEY } from "../shared/protocol.ts";
+import { COMPILED_KEYMAP_VERSION, KEYMAP_STORAGE_KEY, SEARCH_HISTORY_STORAGE_KEY, opens_folder } from "../shared/protocol.ts";
 import type { KeyTrees } from "./cmdline/completion.ts";
 import type { TreeBranch } from "../../vendor/desertfox/prefix_tree.ts";
 import type { AppApi, ComposewinApi, HintsApi, HudChanged, KeymapTree, KeysApi, KeysEvent, MenukeysApi, OverlayApi, OverlayStartPageApi, PagesApi } from "../shared/protocol.ts";
-import { KEEPS_SELECTION_IDS, UNREPEATABLE_IDS, hold_command_ids, registry } from "./commands/index.ts";
+import { KEEPS_SELECTION_IDS, UNREPEATABLE_IDS, hold_command_ids, jump_command_ids, registry } from "./commands/index.ts";
 import { COMPOSE_COMMANDS, compile_tab_keymap, compile_typing_keymap, bound_message_commands, keymap_of, menu_key_table, page_message_tree } from "./commands/tab_keymaps.ts";
 import { record_activation, tab_choices } from "./handlers/tabs.ts";
 import type { TabsApi } from "./handlers/tabs.ts";
@@ -40,6 +40,7 @@ import { notify_refusal, notify_result } from "./notify.ts";
 import { create_new_mail_notifier } from "./new_mail_notify.ts";
 import type { NewMailApi } from "./new_mail_notify.ts";
 import { create_router } from "./router.ts";
+import { create_key_waits } from "./key_waits.ts";
 import { fire_followup, open_followup_anchor, past_start_grace } from "./handlers/followup.ts";
 import type { FollowupOpenApi } from "./handlers/followup.ts";
 import { wake_snoozed } from "./handlers/snooze.ts";
@@ -163,6 +164,7 @@ declare const messenger: Messenger;
 
 // The commands after which the key runtime holds plain keys. The registry says so through `needs`, so the runtime learns "these take the keyboard" and no command name.
 const HOLD_COMMANDS = hold_command_ids();
+const JUMP_COMMANDS = jump_command_ids();
 
 async function hash_of(value: unknown): Promise<string> {
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(value)));
@@ -231,7 +233,7 @@ async function install_keymap(): Promise<void> {
     } catch (error) {
         console.error("desertbird: the menu keys did not install:", error);
     }
-    await keys.install({ tree, settings: {}, holdCommands: HOLD_COMMANDS });
+    await keys.install({ tree, settings: {}, holdCommands: HOLD_COMMANDS, jumpCommands: JUMP_COMMANDS });
     await messenger.pages?.install({ pageTree: page_tree, messageTree: page_message_tree(message_tree), windowTree: page_message_tree(window_tree), typingTree: typing_tree, holdCommands: HOLD_COMMANDS, messageScrollStepPx: message_scroll_step_px });
     await messenger.composewin?.install({ composeTree: compose_tree, allowSend: allow_send, vimOnEscape: vim_on_escape, vimWrappedRows: vim_wrapped_rows, labelStyle: label_style, labelColors: label_colors, labelLook: label_look });
     installed_tree_json = tree_json;
@@ -528,11 +530,20 @@ external_editor.resume().catch(console.error);
 // Top level, so each page start registers the listeners again.
 create_new_mail_notifier(messenger, async () => (await config_store.read()).settings.notify_new_mail).register();
 
+const key_waits = create_key_waits({
+    run: (invocation) => router.run(invocation),
+    opens_folder: (invocation) => opens_folder(JUMP_COMMANDS, invocation),
+    list_ready: async (windowId) => (await messenger.app?.listReady({ windowId })) === true,
+    settled: async (args) => (await messenger.keys?.commandSettled(args)) === true,
+    say_keys_dropped: (window_id) => void notify_refusal({ ...messenger, toasts: hud }, "That took too long, so the keys typed after it were dropped.", window_id).catch(console.error),
+    timers: { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) },
+});
+
 // The key runtime of the mail tab and the one of the other tabs report through the same event shape.
 const on_key_event = (event: KeysEvent) => {
     if ("mode" in event) hud.on_keys_event(event).then(() => bridge.mode_changed(), console.error);
     else if ("keys" in event) hud.on_keys_event(event).catch(console.error);
-    else router.run(event).catch(console.error);
+    else key_waits.run(event).catch(console.error);
 };
 messenger.keys?.onInvocation.addListener(on_key_event);
 messenger.pages?.onInvocation.addListener(on_key_event);

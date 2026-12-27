@@ -4,7 +4,7 @@ import { guard } from "./platform.ts";
 import type { ExtensionContext } from "./platform.ts";
 import { mail_pane_of } from "./view.ts";
 import type { MessageIdOf, ThreadVerbPane, RowsThreadTree } from "./view.ts";
-import type { AppViewAllThreadsArgs, AppViewRowsArgs, AppViewRowsResult, AppViewScrollArgs, AppViewThreadArgs } from "../shared/protocol.ts";
+import type { AppListReadyArgs, AppViewAllThreadsArgs, AppViewRowsArgs, AppViewRowsResult, AppViewScrollArgs, AppViewThreadArgs } from "../shared/protocol.ts";
 
 export function read_rows(about_3pane: ThreadVerbPane, first: number, last: number, message_id_of: MessageIdOf): AppViewRowsResult {
     const view = about_3pane.gDBView;
@@ -27,6 +27,37 @@ export function scroll_row(tree: RowsThreadTree, row: number, position: AppViewS
     tree.scrollBy({ top: -(tree.table?.header?.clientHeight ?? 0) * HEADER_SHARE[position], behavior: "instant" });
 }
 
+const LIST_WAIT_MS = 2000;
+
+/** The members of `about:3pane` that tell whether the list has loaded. */
+export interface ListLoadPane {
+    gDBView: { rowCount: number } | null;
+    /** The shown folder. An account row (`isServer`) shows no list. */
+    gFolder?: { isServer?: boolean } | null;
+    dbViewWrapperListener: { allMessagesLoaded: boolean };
+    addEventListener(type: "allMessagesLoaded", listener: () => void): void;
+    removeEventListener(type: "allMessagesLoaded", listener: () => void): void;
+    setTimeout(run: () => void, ms: number): unknown;
+    clearTimeout(timer: unknown): void;
+}
+
+/** Resolves once a key can act on the list: it has rows, or it is empty and done loading. The first display of a folder and a virtual folder fill the list later. */
+export function list_ready(about_3pane: ListLoadPane): Promise<boolean> {
+    const { gFolder: folder } = about_3pane;
+    // Thunderbird never reports a load for an account row or with no folder shown.
+    if (!folder || folder.isServer || about_3pane.gDBView?.rowCount || about_3pane.dbViewWrapperListener.allMessagesLoaded) return Promise.resolve(true);
+    return new Promise((resolve) => {
+        const end = (ready: boolean) => {
+            about_3pane.removeEventListener("allMessagesLoaded", on_loaded);
+            about_3pane.clearTimeout(timer);
+            resolve(ready);
+        };
+        const on_loaded = () => end(true);
+        const timer = about_3pane.setTimeout(() => end(false), LIST_WAIT_MS);
+        about_3pane.addEventListener("allMessagesLoaded", on_loaded);
+    });
+}
+
 /** The thread verbs: each names a window by id and acts on its front mail tab. */
 export function view_verbs(context: ExtensionContext) {
     const about_3pane_of = (window_id: number) => mail_pane_of(context, window_id);
@@ -34,6 +65,7 @@ export function view_verbs(context: ExtensionContext) {
         viewRows: guard("app.viewRows", ({ windowId, first, last }: AppViewRowsArgs) => read_rows(about_3pane_of(windowId), first, last, (header) => context.extension.messageManager.convert(header, { skipFolder: true })?.id ?? null)),
         viewThread: guard("app.viewThread", ({ windowId, row, open }: AppViewThreadArgs): void => about_3pane_of(windowId).threadTree[open ? "expandRowAtIndex" : "collapseRowAtIndex"](row)),
         viewAllThreads: guard("app.viewAllThreads", ({ windowId, open }: AppViewAllThreadsArgs): void => about_3pane_of(windowId).commandController.doCommand(open ? "cmd_expandAllThreads" : "cmd_collapseAllThreads")),
+        listReady: guard("app.listReady", ({ windowId }: AppListReadyArgs) => list_ready(about_3pane_of(windowId) as unknown as ListLoadPane)),
         viewScroll: guard("app.viewScroll", ({ windowId, row, position }: AppViewScrollArgs): void => scroll_row(about_3pane_of(windowId).threadTree, row, position)),
     };
 }
