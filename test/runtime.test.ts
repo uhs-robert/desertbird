@@ -2678,7 +2678,7 @@ test("a refused pane key keeps its mark beside the position, and resize mode sen
     assert.deepEqual(emitted.slice(1).map((event) => [event.command, event.keyPane]), [["pane.resize", 1], ["pane.resize", 2]]);
 });
 
-// A keymap with folder jumps (`g i`, `g t`, `<C-o>`, `U`), an unread step inside the folder (`u`) and pane moves. `folder.open` stands for every jump.
+// A keymap with folder jumps (`g i`, `g t`, `<C-o>`, `U`, `] o`, `] j`), an unread step inside the folder (`u`), pane moves, and `a`, which archives alone and also ends `] a`. `folder.open` stands for every jump.
 const jump_tree = () => {
     const jump = tree();
     const children = jump.root.children as Record<string, unknown>;
@@ -2688,6 +2688,8 @@ const jump_tree = () => {
     children["<C-d>"] = leaf("motion.bottom", "chrome");
     children["U"] = with_args("step.unread", { direction: "next", scope: "all_folders" });
     children["u"] = with_args("step.unread", { direction: "next", scope: "folder" });
+    children["a"] = leaf("msg.archive", "background");
+    children["]"] = { kind: "branch", hold: true, children: { a: leaf("attachment.next", "background"), o: leaf("jump.forward", "background"), j: leaf("jump.forward", "background") } };
     children["B"] = { kind: "leaf", steps: [step("jump.back", "background"), step("folder.open", "background")] };
     return jump;
 };
@@ -3046,4 +3048,165 @@ test("a hold in one window leaves the keys of another alone", () => {
     opens();
     settle();
     assert.equal(window.selected, 6);
+});
+
+test("a sequence that begins in the drop of a failed jump ends in it, however late its last key comes", () => {
+    const { window, emitted, pending, type, settle, advance } = jump_window();
+    type("g", "i");
+    settle(false);
+    advance(150);
+    type("]");
+    advance(150);
+    assert.equal(type("a")[0]!.cancelled, true);
+    assert.equal(emitted.length, 1, "neither ] a nor a ran");
+    assert.deepEqual(pending.at(-1)?.keys, [], "the panel of the keys that may follow closes");
+    type("a", "j");
+    assert.deepEqual([emitted.slice(1).map((event) => event.command), window.selected], [["msg.archive"], 1], "the next keys run");
+});
+
+test("a sequence whose first key was held at the time limit ends in the drop, past the 250 ms too", () => {
+    const { emitted, type, settle, advance } = jump_window();
+    type("g", "i");
+    advance(1950);
+    type("j", "]");
+    advance(50);
+    assert.equal(settle(false), true);
+    advance(310);
+    type("a");
+    assert.equal(emitted.length, 1);
+    type("a");
+    assert.equal(emitted.at(-1)?.command, "msg.archive");
+});
+
+test("a whole sequence inside the drop leaves the next key alone", () => {
+    const { emitted, type, settle, advance } = jump_window();
+    type("g", "i", "]", "a");
+    settle(false);
+    advance(300);
+    type("a");
+    assert.deepEqual(emitted.slice(1).map((event) => event.command), ["msg.archive"]);
+});
+
+test("a command refused in the replay drops the sequence behind it whole, held or typed later", () => {
+    for (const held of [["]", "a"], ["]"]]) {
+        const { window, emitted, type, opens, settle, advance } = jump_window();
+        type("g", "i", "u", ...held);
+        opens();
+        settle();
+        assert.equal(settle(false), true);
+        advance(300);
+        if (held.length === 1) type("a");
+        assert.deepEqual(emitted.map((event) => event.command), ["folder.open", "step.unread"], held.join());
+        type("j");
+        assert.equal(window.selected, 6);
+    }
+});
+
+test("a count that begins in the drop does not reach a later key", () => {
+    const { window, type, settle, advance } = jump_window();
+    type("g", "i", "3");
+    settle(false);
+    advance(300);
+    type("j");
+    assert.equal(window.selected, 0);
+    type("j");
+    assert.equal(window.selected, 1);
+});
+
+test("a dropped sequence ends by the rules of the matcher: Escape, a key that breaks it, and Backspace", () => {
+    const cut = (...keys: string[]) => {
+        const context = jump_window();
+        context.type("g", "i", "]");
+        context.settle(false);
+        context.advance(300);
+        context.type(...keys);
+        return [context.emitted.slice(1).map((event) => event.command), context.window.selected];
+    };
+    assert.deepEqual(cut("Escape", "a"), [["msg.archive"], 0]);
+    assert.deepEqual(cut("k", "j"), [[], 1], "k breaks it and runs on its own");
+    assert.deepEqual(cut("Backspace", "a"), [["msg.archive"], 0]);
+    assert.deepEqual(cut("g", "f", "x"), [["pane.left", "msg.archive"], 0], "another sequence begins outside the drop");
+    assert.deepEqual(cut(" ", "a", "a", "Escape", "a"), [["msg.archive"], 0], "a group held open from the drop runs nothing until it ends");
+});
+
+test("a group held open before the jump keeps running its keys after a failed one", () => {
+    const { emitted, type, settle, advance } = jump_window();
+    type("]", " ", "o", "a");
+    settle(false);
+    advance(300);
+    type("a");
+    assert.deepEqual(emitted.map((event) => event.command), ["jump.forward", "attachment.next"]);
+});
+
+test("a sequence cut when the hold gives up without an answer ends in the drop", () => {
+    const { emitted, type, advance } = jump_window();
+    type("g", "i");
+    advance(5000);
+    type("]");
+    advance(250);
+    type("a");
+    assert.equal(emitted.length, 1);
+});
+
+test("a sequence cut by the 16 key limit does not run its second half", () => {
+    const { emitted, type, opens, settle } = jump_window();
+    type("g", "i", ...Array.from({ length: 16 }, () => "j"), "]");
+    opens();
+    settle();
+    type("a");
+    assert.equal(emitted.length, 1);
+});
+
+test("Escape during the hold ends a group held open, and the keys behind it still wait for the jump", () => {
+    const { window, emitted, pending, type, opens, settle } = jump_window();
+    type("]", " ", "o");
+    assert.deepEqual(pending.at(-1)?.keys, ["]"]);
+    type("j", "Escape");
+    assert.deepEqual(pending.at(-1)?.keys, []);
+    type("j");
+    assert.equal(window.selected, 0);
+    opens();
+    settle();
+    assert.deepEqual([emitted.length, window.selected], [1, 6], "j moves the selection and is not the j of the group");
+});
+
+test("Escape and Enter during the hold leave resize mode, and the jump goes on", () => {
+    for (const leave of ["Escape", "Enter"]) {
+        const { window, emitted, modes, type, opens, settle } = jump_window();
+        type("e", "r");
+        press(window, "o", { ctrlKey: true });
+        type("j");
+        assert.equal(type(leave)[0]!.cancelled, true);
+        assert.deepEqual(modes, ["resize", "normal"], leave);
+        type("j");
+        assert.equal(window.selected, 0);
+        opens();
+        settle();
+        assert.deepEqual([emitted.map((event) => event.command), window.selected], [["jump.back"], 6], leave);
+    }
+});
+
+test("keys dropped in resize mode begin no sequence", () => {
+    const { window, emitted, pending, type, settle, advance } = jump_window();
+    type("e", "r");
+    press(window, "o", { ctrlKey: true });
+    type("]", "h");
+    const reports = pending.length;
+    settle(false);
+    advance(300);
+    type("l");
+    assert.deepEqual([emitted.at(-1)?.command, emitted.length, pending.length], ["pane.resize", 2, reports]);
+});
+
+test("a replayed i begins insert mode, drops the keys behind it and says so", () => {
+    const { window, emitted, modes, type, opens, settle } = jump_window();
+    type("g", "i", "j", "i", "x", "j");
+    opens();
+    assert.equal(settle(), true);
+    assert.deepEqual([window.selected, emitted.length, modes], [6, 1, ["insert"]]);
+    assert.equal(type("x")[0]!.cancelled, false, "a key typed later goes to Thunderbird");
+    const alone = jump_window();
+    alone.type("g", "i", "i");
+    alone.opens();
+    assert.equal(alone.settle(), false, "nothing was dropped");
 });

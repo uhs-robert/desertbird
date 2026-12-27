@@ -535,7 +535,8 @@ const key_waits = create_key_waits({
     opens_folder: (invocation) => opens_folder(JUMP_COMMANDS, invocation),
     list_ready: async (windowId) => (await messenger.app?.listReady({ windowId })) === true,
     settled: async (args) => (await messenger.keys?.commandSettled(args)) === true,
-    say_keys_dropped: (window_id) => void notify_refusal({ ...messenger, toasts: hud }, "That took too long, so the keys typed after it were dropped.", window_id).catch(console.error),
+    say_keys_dropped: (window_id) => void notify_refusal({ ...messenger, toasts: hud }, "Some keys typed ahead were dropped.", window_id).catch(console.error),
+    now: () => performance.now(),
     timers: { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) },
 });
 
