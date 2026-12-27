@@ -238,8 +238,11 @@ export function create_runtime<Window extends KeyTarget>(deps: RuntimeDeps<Windo
                     dropped = true;
                 } else {
                     const { event, drop } = held_keys.shift()!;
+                    const keys_left = held_keys.length;
                     if (drop) drop_key(window, event);
                     else (on_keydown(window, event, true), tell_mode(window));
+                    // The focus listener empties the queue inside the call of a key that moves the focus into the message.
+                    if (keys_left && !held_keys.length) dropped = true;
                 }
             }
         } finally {

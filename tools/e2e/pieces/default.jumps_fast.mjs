@@ -43,7 +43,7 @@ function stop_feed_server() {
 }
 
 async function run_jumps_fast(instance, ctx) {
-  const { app, kind, check, note, shot, show_folder, wait_for, wait_for_state } = ctx;
+  const { app, kind, check, note, shot, show_folder, toast_cycle, wait_for, wait_for_state, wait_message_loaded } = ctx;
   const pause = async (verb, ...args) => {
     const reply = await instance.ask("app_pause", 20000, { verb, args });
     if (reply.error) throw new Error(`${verb}: ${reply.error}`);
@@ -104,6 +104,17 @@ async function run_jumps_fast(instance, ctx) {
   const below = read(await wait_for_state(instance, { what: "j to open the folder below the Inbox", until: (state) => state.mail_tab?.folder === "/Trash", show: (state) => JSON.stringify(read(state)), soft: true }));
   check(app, kind, "gigfj: g f moves to the folder pane after the jump, and j opens the folder below the Inbox", below.folder === "/Trash", JSON.stringify(below));
   check(app, kind, "gigfj: the focus stays in the folder pane", (await pause("focused_pane")) === "folders");
+
+  // The jump stays in the Inbox, so only the message about dropped keys changes the strip. The same keys with nothing behind them prove that the strip shows no more than that.
+  for (const [keys, says_dropped] of [["giem", false], ["giemj", true]]) {
+    await select(INBOX_ROW);
+    await wait_message_loaded(instance, INBOX_ROW);
+    await instance.press(["ge"]);
+    await focus_reaches("threads");
+    const strip = await toast_cycle(instance, `${app}_${keys}`, ["-d", "40", keys], [], { expect_toast: says_dropped });
+    check(app, kind, `${keys}: the focus is in the message, and ${says_dropped ? "the message about dropped keys shows and goes" : "no message shows"}`, strip.shown === says_dropped && (!says_dropped || strip.gone) && (await pause("focused_pane")) === "body", JSON.stringify({ shown: strip.shown, gone: strip.gone }));
+    check(app, kind, `${keys}: the selection stays`, first_selected(strip.state) === INBOX_ROW, `selected ${first_selected(strip.state)}`);
+  }
 
   await start_in("threads");
   await type(`'${NO_MARK}jj`);
