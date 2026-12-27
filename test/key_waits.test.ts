@@ -17,6 +17,7 @@ function setup({ dropped = true } = {}) {
     const log: string[] = [];
     const ran = deferred();
     const listed = deferred();
+    let time = 50_000;
     let limit: { run: () => void; ms: number } | null = null;
     const waits = create_key_waits({
         run: (invocation) => (log.push(`run ${invocation.command}`), ran.promise),
@@ -24,15 +25,16 @@ function setup({ dropped = true } = {}) {
         list_ready: (window_id) => (log.push(`list ${window_id}`), listed.promise),
         settled: async ({ waitId, ok }) => (log.push(`settled ${waitId} ${ok}`), dropped),
         say_keys_dropped: (window_id) => void log.push(`say ${window_id}`),
+        now: () => time,
         timers: { set: (run, ms) => (limit = { run, ms }), clear: () => void (limit = null) },
     });
-    return { log, waits, ran, listed, limit: () => limit, late: () => limit!.run() };
+    return { log, waits, ran, listed, limit: () => limit, late: () => limit?.run(), advance: (ms: number) => void (time += ms) };
 }
 
 const invocation = (command: string, waitId?: number): KeysInvocation => ({ command, args: {}, count: 1, windowId: 7, messageIds: [], ...(waitId !== undefined && { waitId }) });
 
 test("a folder jump settles once the command ran and the list is ready", async () => {
-    const { log, waits, ran, listed, limit } = setup();
+    const { log, waits, ran, listed, limit } = setup({ dropped: false });
     const done = waits.run(invocation("folder.open", 3));
     assert.equal(limit()?.ms, COMMAND_WAIT_MS);
     ran.resolve(true);
@@ -45,7 +47,7 @@ test("a folder jump settles once the command ran and the list is ready", async (
 });
 
 test("another command settles as soon as it ran, and a command no key waits for settles nothing", async () => {
-    const waited = setup();
+    const waited = setup({ dropped: false });
     waited.ran.resolve(true);
     await waited.waits.run(invocation("msg.delete", 4));
     assert.deepEqual(waited.log, ["run msg.delete", "settled 4 true"]);
@@ -91,6 +93,31 @@ test("the time limit settles once, says so, and the late end of the command chan
     ran.reject(new Error("too late"));
     await new Promise(setImmediate);
     assert.equal(log.filter((line) => line.startsWith("settled")).length, 1);
+});
+
+test("after a pause, an end that is handled before the overdue timer is late all the same, for a jump and for a replayed command", async () => {
+    for (const [command, elapsed_ms, answers] of [
+        ["folder.open", COMMAND_WAIT_MS, ["settled 8 false", "say 7"]],
+        ["folder.open", COMMAND_WAIT_MS - 1, ["settled 8 true"]],
+        ["msg.delete", COMMAND_WAIT_MS + 500, ["settled 8 false", "say 7"]],
+    ] as const) {
+        const { log, waits, ran, listed, late, advance } = setup({ dropped: elapsed_ms >= COMMAND_WAIT_MS });
+        const done = waits.run(invocation(command, 8));
+        advance(elapsed_ms);
+        ran.resolve(true);
+        listed.resolve(true);
+        await new Promise(setImmediate);
+        late();
+        await done;
+        assert.deepEqual(log.filter((line) => /^(settled|say)/.test(line)), answers, `${command} after ${elapsed_ms} ms`);
+    }
+});
+
+test("a command that ran says so when the keys behind it were dropped", async () => {
+    const { log, waits, ran } = setup();
+    ran.resolve(true);
+    await waits.run(invocation("msg.delete", 4));
+    assert.deepEqual(log, ["run msg.delete", "settled 4 true", "say 7"]);
 });
 
 test("the time limit says nothing when no key was dropped", async () => {

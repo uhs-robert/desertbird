@@ -73,7 +73,7 @@ export interface RuntimeDeps<Window extends KeyTarget> {
 
 export interface Runtime {
     install(tree: { version: number; root: unknown }, hold_commands?: readonly string[], jump_commands?: readonly string[]): void;
-    /** The background is done with the command it got under this `waitId`. The keys held behind it run, or with `ok` false they are dropped. True when keys were dropped. A number no hold waits for changes nothing. */
+    /** The background is done with the command it got under this `waitId`. The keys held behind it run, or with `ok` false they are dropped. True when keys were dropped, also by a replayed key that took the keyboard elsewhere. A number no hold waits for changes nothing. */
     settled(wait_id: number, ok: boolean): boolean;
     /** Runs one motion or selection command in the thread list of the hooked window with that id, as its key does. Otherwise nothing runs and it answers a fixed code: `window` when no hooked window has the id or its front tab is not the mail tab with a list, `focus` when the folder pane or the reading pane has the focus, `mode` when insert or resize mode is active in it. */
     act(window_id: number, id: string): true | "window" | "focus" | "mode";
@@ -117,7 +117,8 @@ export function create_runtime<Window extends KeyTarget>(deps: RuntimeDeps<Windo
 
     // The hold behind a folder jump: the window it is in, or null, and the keys typed there since. It ends when the background is done with the jump and with each command the replay sends it.
     let jump_window: Window | null = null;
-    let held_keys: KeydownEvent[] = [];
+    // A key past the limit is kept with `drop`, so the matcher still meets it in its place.
+    let held_keys: { event: KeydownEvent; drop: boolean }[] = [];
     // The `waitId` of each command still running. A set, because a binding with several steps can send more than one.
     const waits = new Set<number>();
     let last_wait_id = 0;
@@ -127,6 +128,9 @@ export function create_runtime<Window extends KeyTarget>(deps: RuntimeDeps<Windo
     let replaying = false;
     const drop_held_keys = (window: Window) => void (jump_window === window && (held_keys = []));
     const end_jump_hold = () => void ((jump_window = null), (held_keys = []), waits.clear());
+
+    // The sequence under way began with a dropped key, so the keys that go on with it are dropped too, however late they come. Otherwise a drop between the two keys of `] a` would leave `a`, which archives.
+    let began_in_drop = false;
 
     // How many keys the last report held. Plain keys then report nothing, and an end is reported once.
     let was = 0;
@@ -186,35 +190,63 @@ export function create_runtime<Window extends KeyTarget>(deps: RuntimeDeps<Windo
         deps.emit(invocation);
     }
 
+    /** Feeds the matcher and reports the prefix. `runs` is false when the key was dropped or goes on with a sequence that began in a drop. */
+    function feed_matcher(window: Window, event: KeydownEvent, token: string, drop = false) {
+        if (sequence_window !== window) matcher!.reset();
+        sequence_window = window;
+        const result = matcher!.feed(NORMAL_MODE, token, event.repeat);
+        const { keys, held_ } = result as { keys?: string[]; held_?: string[] };
+        // The one key of its sequence is this key. A Backspace can leave one key as well, and so does a leaf run in a group hold.
+        const begins_sequence = keys?.length === 1 && keys[0] === token && !held_;
+        if (begins_sequence) began_in_drop = drop;
+        pend(window, report_of(result));
+        return { result, runs: !drop && !began_in_drop };
+    }
+
+    // The keys of resize mode are no sequence.
+    const drop_key = (window: Window, event: KeydownEvent) => void (resize_window || feed_matcher(window, event, event_to_token(event)!, true));
+    const drop_through_matcher = (window: Window) => held_keys.splice(0).map(({ event }) => drop_key(window, event)).length > 0;
+
     /** Whether the hold decided about the key, so it goes no further here. */
     function hold_key(window: Window, event: KeydownEvent, token: string): boolean {
         if (jump_window !== window) return false;
         if (!replaying && wait_ends_at <= deps.now()) {
-            if (in_backlog) return end_jump_hold(), false;
+            if (in_backlog) return drop_through_matcher(window), end_jump_hold(), false;
             end_wait_in(BACKLOG_MS, true);
         }
-        if (token === "<Escape>") held_keys = [];
+        // Escape ends a half-typed sequence, and both keys end resize mode, as they do with no jump under way.
+        if (token === "<Escape>" || (resize_window && token === "<Enter>")) (held_keys = []), (resize_window = null), matcher!.reset(), pend(window);
         else if (is_plain_printable(token) || keymap_tokens.has(token)) {
             // With no command left to wait for, the hold only drops what a failed one left behind.
-            if ((waits.size || replaying) && held_keys.length < MAX_HELD_KEYS) held_keys.push(event);
+            if (waits.size || replaying) held_keys.push({ event, drop: held_keys.length >= MAX_HELD_KEYS });
+            else drop_key(window, event);
         } else if (!LIST_KEYS.test(event.key)) return true;
         swallow(event);
         return true;
     }
 
-    function replay_held_keys(window: Window): void {
-        if (replaying) return;
+    /** Runs the held keys up to the next command to wait for. True when it dropped the rest. */
+    function replay_held_keys(window: Window): boolean {
+        if (replaying) return false;
         replaying = true;
+        let dropped = false;
         try {
             while (!waits.size && held_keys.length) {
-                // A pane key moved the focus into the message, whose keys belong to the `pages` bundle.
-                if (deps.in_reading_pane(window)) held_keys = [];
-                else (on_keydown(window, held_keys.shift()!, true), tell_mode(window));
+                // A replayed key moved the focus into the message, whose keys belong to the `pages` bundle, or began insert mode, whose keys belong to Thunderbird. A cancelled key cannot be handed to either.
+                if (insert_window || deps.in_reading_pane(window)) {
+                    held_keys = [];
+                    dropped = true;
+                } else {
+                    const { event, drop } = held_keys.shift()!;
+                    if (drop) drop_key(window, event);
+                    else (on_keydown(window, event, true), tell_mode(window));
+                }
             }
         } finally {
             replaying = false;
             if (!waits.size) end_jump_hold();
         }
+        return dropped;
     }
 
     function run_leaf(leaf: TreeLeaf, port: ListPort, window: Window, count?: number): void | null {
@@ -339,16 +371,13 @@ export function create_runtime<Window extends KeyTarget>(deps: RuntimeDeps<Windo
             swallow(event);
             return;
         }
-        if (sequence_window !== window) matcher.reset();
-        sequence_window = window;
-        const result = matcher.feed(NORMAL_MODE, token, event.repeat);
         // A leaf run in a hold reports its group before it runs, so a leaf that ends the sequence ends the panel after.
-        pend(window, report_of(result));
+        const { result, runs } = feed_matcher(window, event, token);
         // The Space that ended a hold is spent, so it picks no row.
         if (result.kind_ === "no_match" && !is_plain_printable(token) && !result.ended_) return;
         // Thunderbird binds single keys such as `j` and `a`, so the key stops here whether or not it matched.
         swallow(event);
-        if (result.kind_ === "match") run_leaf(result.leaf, port, window, result.count);
+        if (result.kind_ === "match" && runs) run_leaf(result.leaf, port, window, result.count);
         list_seen = list_view(port);
     }
 
@@ -413,9 +442,9 @@ export function create_runtime<Window extends KeyTarget>(deps: RuntimeDeps<Windo
         },
         settled(wait_id, ok) {
             if (!waits.delete(wait_id)) return false;
-            const dropped = ok ? 0 : held_keys.splice(0).length;
-            if (!waits.size) (ok ? replay_held_keys(jump_window!) : end_wait_in(BACKLOG_MS, true));
-            return dropped > 0;
+            if (ok) return !waits.size && replay_held_keys(jump_window!);
+            if (!waits.size) end_wait_in(BACKLOG_MS, true);
+            return drop_through_matcher(jump_window!);
         },
         act(window_id, id) {
             const window = [...hooked.keys()].find((each) => deps.window_id_of(each) === window_id);

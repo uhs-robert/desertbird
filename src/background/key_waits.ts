@@ -13,6 +13,8 @@ export interface KeyWaitDeps {
     list_ready(window_id: number): Promise<boolean>;
     settled(args: KeysCommandSettledArgs): Promise<boolean>;
     say_keys_dropped(window_id: number): void;
+    /** Milliseconds of a clock that never steps back. */
+    now(): number;
     timers: { set(run: () => void, ms: number): unknown; clear(handle: unknown): void };
 }
 
@@ -28,16 +30,19 @@ export function create_key_waits(deps: KeyWaitDeps) {
         async run(invocation: KeysInvocation): Promise<void> {
             const { waitId, windowId } = invocation;
             if (waitId === undefined) return void (await deps.run(invocation));
+            const started_at = deps.now();
             let timer: unknown;
             const time_limit = new Promise<"late">((resolve) => (timer = deps.timers.set(() => resolve("late"), COMMAND_WAIT_MS)));
             let outcome: boolean | "late" = false;
             try {
                 outcome = await Promise.race([finish(invocation), time_limit]);
+                // After a pause of the app, the end of the command can be handled before the overdue timer.
+                if (deps.now() - started_at >= COMMAND_WAIT_MS) outcome = "late";
             } finally {
                 deps.timers.clear(timer);
                 const dropped = await deps.settled({ waitId, ok: outcome === true });
                 // A failed command has its own message.
-                if (outcome === "late" && dropped) deps.say_keys_dropped(windowId);
+                if (outcome !== false && dropped) deps.say_keys_dropped(windowId);
             }
         },
     };

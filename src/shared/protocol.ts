@@ -623,11 +623,11 @@ export interface AppOpenPageArgs {
     page: (typeof APP_PAGES)[number];
 }
 
-/** A main window or a message window, closed as its own close button does. */
 export interface AppListReadyArgs {
     windowId: number;
 }
 
+/** A main window or a message window, closed as its own close button does. */
 export interface AppCloseWindowArgs {
     windowId: number;
 }
