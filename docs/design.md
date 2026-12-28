@@ -325,7 +325,7 @@ The build fails when a bundle passes its guard (`tools/build.mjs`). Each guard h
 | `experiment/fieldvim_macro.sys.mjs` | 21504 | 22528 |
 | `experiment/filter.js` | 3072 | 5120 |
 | `experiment/draftwin.js` | 7168 | 9216 |
-| `experiment/sendwin.js` | 8704 | 13312 |
+| `experiment/sendwin.js` | 9216 | 13312 |
 | `experiment/menukeys.js` | 3072 | 5120 |
 | `experiment/context.js` | 3072 | 5120 |
 | `experiment/context_actor_child.sys.mjs` | 1024 | 2048 |
@@ -670,7 +670,7 @@ Its guard is 21504 bytes and its ceiling 22528, from a first size of 14439 bytes
 
 ### Send window bundle
 
-`experiment/sendwin.js` is the Experiment API `sendwin`, loaded on the first `mail send`. No key waits on it, so it is an on-demand bundle, and it is apart from `draftwin.js` so that the path that saves a draft cannot send. Its first measured size was 8640 minified bytes, so the guard is 8704 and the ceiling 13312.
+`experiment/sendwin.js` is the Experiment API `sendwin`, loaded on the first `mail send`. No key waits on it, so it is an on-demand bundle, and it is apart from `draftwin.js` so that the path that saves a draft cannot send. Its first measured size was 8640 minified bytes, so the guard was 8704 and the ceiling is 13312. The gate that lets the user send from the window after an add-on stop raised the guard to 9216.
 
 - Why Thunderbird's Draft window: only it keeps the thread, the attachments and the options of a draft, files the Sent copy, marks the original as replied and removes the draft. `compose.sendMessage` would need the `compose.send` permission and shows a window.
 - Which window is hidden: `OpenComposeWindow` returns nothing, so the new window is recognized as it loads, by its type and the draft it names, before it is drawn. A second window with the same draft in that moment could be the user's, so both are shown and nothing is sent. A window that comes after 10 s is not taken. The progress window is hidden when its opener is our window.

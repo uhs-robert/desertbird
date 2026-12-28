@@ -124,7 +124,7 @@ const DRAFTWIN_MAX_BYTES = 7168;
 const DRAFTWIN_CEILING_BYTES = 9216;
 
 // `experiment/sendwin.js`, the hidden compose window that sends a saved draft for the bridge, loaded on the first send. See docs/design.md, "Send window bundle".
-const SENDWIN_MAX_BYTES = 8704;
+const SENDWIN_MAX_BYTES = 9216;
 const SENDWIN_CEILING_BYTES = 13312;
 
 // Reads this file for every `*_MAX_BYTES` const, so a new guard without a `*_CEILING_BYTES` fails the build.
