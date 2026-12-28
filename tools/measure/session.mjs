@@ -40,8 +40,9 @@ export async function start_session(work_dir, { block_openers = false } = {}) {
   writeFileSync(join(labwc_config, "rc.xml"), "<labwc_config/>\n");
   const groups = [];
   const path = block_openers ? `${write_opener_stubs(work_dir)}:${process.env.PATH}` : process.env.PATH;
-  const base_env = { PATH: path, XDG_RUNTIME_DIR: runtime_dir, HOME: join(work_dir, "home"), DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent", LANG: "C.UTF-8" };
-  mkdirSync(base_env.HOME, { recursive: true });
+  // In a shared temp dir, a second app deletes the message file of an app that is sending (docs/thunderbird-behavior.md, "Hidden send window").
+  const base_env = { PATH: path, XDG_RUNTIME_DIR: runtime_dir, HOME: join(work_dir, "home"), TMPDIR: join(work_dir, "tmp"), DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent", LANG: "C.UTF-8" };
+  for (const dir of [base_env.HOME, base_env.TMPDIR]) mkdirSync(dir, { recursive: true });
 
   function start_child(argv, env, log_name) {
     const log = join(work_dir, log_name);
