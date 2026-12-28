@@ -4,7 +4,7 @@
 
 import { guard } from "./platform.ts";
 import type { ExtensionContext, MainWindow } from "./platform.ts";
-import type { DraftSaveResult, DraftwinOpenArgs, OpenedDraft } from "../shared/protocol.ts";
+import type { DraftSaveResult, DraftwinOpenArgs, DraftwinSave, OpenedDraft } from "../shared/protocol.ts";
 
 const COMPOSE_WINDOW_URL = "chrome://messenger/content/messengercompose/messengercompose.xhtml";
 const COMMON_DIALOG_URL = "chrome://global/content/commonDialog.xhtml";
@@ -246,7 +246,7 @@ function watch_save(window: DraftWindow) {
     const ended = new Promise<void>((resolve) => (mark_ended = resolve));
     const saved_ids = new Set<string>();
     let has_ended = false;
-    let reached_folder = false;
+    let arrived_id: string | undefined;
     let send_failed = false;
     let copy_failed = false;
     let last_copy_failed = false;
@@ -277,19 +277,29 @@ function watch_save(window: DraftWindow) {
         onGetDraftFolderURI: (message_id: string) => void saved_ids.add(message_id.replace(/^<|>$/g, "")),
         onStopSending: (_message_id: string, code: number) => void (send_failed ||= !Components.isSuccessCode(code)),
     };
-    const folder_listener = { msgAdded: (header: MessageHeader) => void (reached_folder ||= saved_ids.has(header.messageId)) };
+    const folder_listener = {
+        msgAdded: (header: MessageHeader) => {
+            if (saved_ids.has(header.messageId)) arrived_id = header.messageId;
+        },
+    };
     status.observe(window.document.getElementById("statusText"), { childList: true });
     Services.obs.addObserver(ended_observer, SAVE_ENDED);
     window.gMsgCompose.addMsgSendListener(send_listener);
     mfn.addListener(folder_listener, mfn.msgAdded);
+    const outcome = (): DraftSaveResult => {
+        read_status(status.takeRecords());
+        if (arrived_id !== undefined) return "saved";
+        if (!has_ended || send_failed || last_copy_failed) return "failed";
+        return copy_failed ? "unknown" : "saved";
+    };
     return {
         ended,
         /** After a failed copy only the message in the folder proves a save: on Thunderbird 153 ESR a Retry reports success and saves nothing. With no sign either way the draft counts as saved: an IMAP folder can report it late, and calling that a failure would invite a second draft. */
-        result(): DraftSaveResult {
-            read_status(status.takeRecords());
-            if (reached_folder) return "saved";
-            if (!has_ended || send_failed || last_copy_failed) return "failed";
-            return copy_failed ? "unknown" : "saved";
+        result(): DraftwinSave {
+            const result = outcome();
+            // A late folder has announced the Message-ID of the copy but not shown it yet.
+            const message_id = arrived_id ?? [...saved_ids].at(-1);
+            return result === "saved" && message_id !== undefined ? { result, messageId: message_id } : { result };
         },
         stop(): void {
             status.disconnect();
@@ -304,7 +314,7 @@ function watch_save(window: DraftWindow) {
  * Saves the hidden window to Drafts in Thunderbird's automatic save mode, the one that opens no progress window. A rejection means that no save started. Once one started the answer is a result, `unknown` when a draft may exist.
  * `GenericSendMessage` can also send, so the mode is written out here and never comes from a caller.
  */
-async function save(): Promise<DraftSaveResult> {
+async function save(): Promise<DraftwinSave> {
     const draft = hidden;
     if (!draft || draft.saving) throw new Error("no hidden draft is ready to save");
     const { window } = draft;
@@ -320,13 +330,13 @@ async function save(): Promise<DraftSaveResult> {
                 // The call can also come back, or throw, before it got as far as a save, and then no end is ever reported.
                 const end_if_started = () => (window.gSaveOperationInProgress ? watched.ended : undefined);
                 await Promise.race([window.GenericSendMessage(Ci["nsIMsgCompDeliverMode"].AutoSaveAsDraft).then(end_if_started, end_if_started), draft.closed]);
-                return owned_now() === draft ? watched.result() : "unknown";
+                return owned_now() === draft ? watched.result() : { result: "unknown" };
             } finally {
                 watched.stop();
             }
         } catch {
             // Also for a `stop` that throws: a rejection would say that no save started.
-            return "unknown";
+            return { result: "unknown" };
         }
     } finally {
         draft.saving = false;

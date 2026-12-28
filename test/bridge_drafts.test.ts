@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { JSDOM } from "jsdom";
-import { DRAFT_REFUSALS, SAVE_TIMEOUT_MS, create_bridge_drafts } from "../src/background/bridge/drafts.ts";
-import type { DraftSettings, DraftsApi } from "../src/background/bridge/drafts.ts";
+import { DRAFT_REFUSALS, SAVE_TIMEOUT_MS, VERSION_TIMEOUT_MS, create_bridge_drafts } from "../src/background/bridge/drafts.ts";
+import type { DraftSettings, DraftVersion, DraftsApi, SavedDraft } from "../src/background/bridge/drafts.ts";
 import { create_compose_markdown } from "../src/background/compose_markdown.ts";
 import type { MarkdownGlobals } from "../src/background/compose_markdown.ts";
 import { SETTING_DEFAULTS } from "../src/background/config/settings.ts";
@@ -46,8 +46,10 @@ interface HiddenWindow {
     body_held?: Held;
 }
 
-function drafts_under_test(options: { settings?: Partial<DraftSettings>; save_fails?: boolean; begin_fails?: boolean; tab?: { id?: number; windowId?: number }; remove_fails?: boolean; identities_fail?: boolean; hung_saves?: number; hung_second_save?: boolean; html?: boolean; reply_html?: string; plain_tail?: string; details_fail?: "get" | "set"; focused?: { id?: number; focused?: boolean }; auto?: Partial<Recipients>; reply_recipients?: Partial<Recipients>; on_save?: (recipients: Recipients, save: number) => void; saved_read_fails?: boolean; hidden?: HiddenWindow } = {}) {
+function drafts_under_test(options: { settings?: Partial<DraftSettings>; save_fails?: boolean; begin_fails?: boolean; tab?: { id?: number; windowId?: number }; remove_fails?: boolean; identities_fail?: boolean; hung_saves?: number; hung_second_save?: boolean; html?: boolean; reply_html?: string; plain_tail?: string; details_fail?: "get" | "set"; focused?: { id?: number; focused?: boolean }; auto?: Partial<Recipients>; reply_recipients?: Partial<Recipients>; on_save?: (recipients: Recipients, save: number) => void; saved_read_fails?: boolean; hidden?: HiddenWindow; saved_version?: (saved: SavedDraft) => Promise<DraftVersion | undefined> } = {}) {
     const calls: Call[] = [];
+    // Apart from `calls`, which tests read as the list of window and compose calls.
+    const version_lookups: SavedDraft[] = [];
     const timers = fake_timers();
     let hung_saves = options.hung_saves ?? 0;
     // What the address fields of the open window hold, as a read gives it: an identity's own Cc and Bcc from the start, and whatever `on_save` turns into a recipient.
@@ -97,7 +99,7 @@ function drafts_under_test(options: { settings?: Partial<DraftSettings>; save_fa
                 }
                 saves++;
                 options.on_save?.(recipients, saves);
-                return { mode: "draft", messages: [{ id: 99, subject: "secret" }] };
+                return { mode: "draft", messages: [{ id: 98 + saves, subject: "secret" }] };
             },
             // Present on the stub so a call to it would be seen. The drafts must never reach it.
             sendMessage: async (...args: unknown[]) => (calls.push(["compose.sendMessage", ...args]), {}),
@@ -132,13 +134,13 @@ function drafts_under_test(options: { settings?: Partial<DraftSettings>; save_fa
                 saves++;
                 options.on_save?.(recipients, saves);
             }
-            return answer;
+            return answer === "saved" ? { result: answer, messageId: `save-${saves}@example.org` } : { result: answer };
         },
         close: async () => void calls.push(["draftwin.close"]),
     };
-    const drafts = create_bridge_drafts({ api: api as unknown as DraftsApi, draftwin: options.hidden && draftwin, read_settings: async () => settings, markdown: markdown_under_test(), timers });
+    const drafts = create_bridge_drafts({ api: api as unknown as DraftsApi, draftwin: options.hidden && draftwin, read_settings: async () => settings, markdown: markdown_under_test(), timers, saved_version: async (saved) => (version_lookups.push(saved), options.saved_version?.(saved)) });
     const compose_calls = () => calls.filter(([name]) => name.startsWith("compose."));
-    return { draft: (request: Record<string, unknown>) => drafts.draft({ verb: "draft", request_id: 1, ...request }), in_progress: drafts.in_progress, takes_focus: drafts.takes_focus, calls, compose_calls, settings, timers };
+    return { draft: (request: Record<string, unknown>) => drafts.draft({ verb: "draft", request_id: 1, ...request }), in_progress: drafts.in_progress, takes_focus: drafts.takes_focus, calls, compose_calls, version_lookups, settings, timers };
 }
 
 const GOOD = { to: ["ann@example.org"], subject: "Bug report", body: "Steps\n1. open" };
@@ -293,7 +295,7 @@ test("nothing is ever sent: the stub send stays uncalled, the module never names
     await draft(GOOD);
     await draft({ ...GOOD, to: [], reply_to_id: 42 });
     assert.ok(!calls.some(([name]) => name === "compose.sendMessage"));
-    for (const file of ["background/bridge/drafts.ts", "chrome/parent_draftwin.ts"]) assert.doesNotMatch(readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8"), /sendMessage|sendLater|sendNow/, file);
+    for (const file of ["background/bridge/drafts.ts", "background/bridge/draft_read.ts", "chrome/parent_draftwin.ts"]) assert.doesNotMatch(readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8"), /sendMessage|sendLater|sendNow/, file);
     const manifest = JSON.parse(readFileSync(new URL("../src/manifest.json", import.meta.url), "utf8")) as { permissions: string[] };
     assert.ok(manifest.permissions.includes("compose.save"));
     assert.ok(!manifest.permissions.includes("compose.send"), "compose.send would let the add-on send mail");
@@ -799,4 +801,43 @@ test("the two windows share one 30 s, and only the visible one counts as taking 
     assert.deepEqual(await answer, DRAFT_REFUSALS.timed_out);
     assert.equal(count_of(calls, "windows.remove"), 0, "the visible window stays for the user");
     assert.deepEqual([in_progress(), takes_focus()], [false, false]);
+});
+
+const VERSION = { id: 500, revision: "0".repeat(32) };
+
+test("a saved draft is answered with its id and revision, from the Message-ID of a hidden save and the id of a visible one", async () => {
+    for (const [hidden, saved] of [[{}, { message_id: "save-1@example.org" }], [undefined, { id: 99 }]] as const) {
+        const { draft, version_lookups } = drafts_under_test({ ...(hidden && { hidden }), saved_version: async () => VERSION });
+        assert.deepEqual(await draft(GOOD), { ok: true, ...VERSION });
+        assert.deepEqual(version_lookups, [saved]);
+    }
+});
+
+test("after a recipient correction the version is that of the second save", async () => {
+    for (const [hidden, saved] of [[{}, { message_id: "save-2@example.org" }], [undefined, { id: 100 }]] as const) {
+        const { draft, version_lookups } = drafts_under_test({ ...(hidden && { hidden }), on_save: (recipients, save) => void (save === 1 && recipients.to.push("typed@example.org")), saved_version: async () => VERSION });
+        assert.deepEqual(await draft(GOOD), { ok: true, ...VERSION });
+        assert.deepEqual(version_lookups, [saved]);
+    }
+});
+
+test("a draft that cannot be found yet, or whose lookup fails, is still ok with no id and no revision", async () => {
+    for (const saved_version of [async () => undefined, async () => Promise.reject(new Error("me@work.example"))]) {
+        const { draft } = drafts_under_test({ hidden: {}, saved_version });
+        assert.deepEqual(await draft(GOOD), { ok: true });
+    }
+});
+
+test("a lookup that never ends is given up, and the draft is still ok", async () => {
+    const { draft, timers } = drafts_under_test({ hidden: {}, saved_version: () => new Promise(() => {}) });
+    const answer = draft(GOOD);
+    await settle();
+    timers.advance(VERSION_TIMEOUT_MS);
+    assert.deepEqual(await answer, { ok: true });
+});
+
+test("a refused save asks for no version", async () => {
+    const { draft, version_lookups } = drafts_under_test({ hidden: { saves: ["failed"] } });
+    assert.deepEqual(await draft(GOOD), DRAFT_REFUSALS.not_saved);
+    assert.deepEqual(version_lookups, []);
 });

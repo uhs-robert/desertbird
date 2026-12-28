@@ -35,6 +35,7 @@ function bridge_under_test(options: { setting?: boolean; run?: (text: string) =>
             if (request["subject"] === "throws") throw new Error("Re: secret subject");
             return { ok: true, drafted: request["subject"] };
         },
+        draft_show: async (request) => ({ ok: true, shown: request["id"] }),
         compose_set: async (request) => {
             if (request["revision"] === "throws") throw new Error("Re: secret subject");
             return { ok: true, revision_seen: request["revision"] };
@@ -311,6 +312,16 @@ test("a draft frame goes to the drafts with its fields, and a throw answers fixe
         { ok: true, drafted: "Hello", verb: "reply", request_id: 5 },
         { ok: false, message: "the command failed", verb: "reply", request_id: 6 },
     ]);
+});
+
+test("a draft_show frame goes to the draft read with its fields", async () => {
+    const { bridge, last, ready } = bridge_under_test();
+    await bridge.start();
+    await ready();
+    last().posted.length = 0;
+    last().host_says({ verb: "draft_show", request_id: 9, id: 42 });
+    await settle();
+    assert.deepEqual(last().posted, [{ ok: true, shown: 42, verb: "reply", request_id: 9 }]);
 });
 
 test("a compose_set frame goes to the replace with its fields, and a throw answers fixed text", async () => {

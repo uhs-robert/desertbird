@@ -15,6 +15,7 @@ The add-on's end of the native bridge host. A program outside Thunderbird, such 
 | `message_links.ts` | The scan behind `links`, `pictures` and `linked_documents`: parses the HTML of a message and sorts its links and pictures. It loads nothing |
 | `reads.ts` | The eight read frames, each behind its own settings: `folders`, `messages`, `message`, `linked_document`, `attachments`, `attachment` (answered by `attachment_file.ts`), `contacts` and `compose` (answered by `compose_read.ts`). It cleans every string a sender controls and refuses an encrypted body |
 | `confirm.ts` | The y or n prompt a write waits on: `request_confirm` resolves `yes`, `no`, `timeout` or `busy`. One request at a time, in memory only. It mounts the command line surface in the last focused main window, and only that page's `confirm.answer` with the prompt's token counts |
+| `draft_read.ts` | The `draft_show` read frame behind `bridge_allow_send`, the revision of a saved draft and the blockers that rule one out, and the lookup of the version a `draft` frame saved. It never sends |
 | `drafts.ts` | The `draft` frame behind `bridge_allow_drafts`: checks every field, picks the identity, saves it to Drafts through the hidden compose window of the `draftwin` Experiment, or through a visible one where that does not work, and checks the recipients it was saved with. It never sends. `in_progress` tells `run.ts` that an open compose window may be a draft's own, and `takes_focus` tells `focus_record.ts` that a visible one may hold the focus |
 | `acts.ts` | The `act` frame behind `bridge_allow_actions`: archive, trash or move, after a yes on the confirm prompt unless `bridge_confirm_actions` lets the request run without one, through the same handlers as the keys, so `u` reverses it. It never deletes |
 | `port.ts` | The port: connect while `bridge` is on, the `ready` handshake, the backoff, the answers to `list`, `run` and `state`, and the `mode` frames |
@@ -79,7 +80,7 @@ A `commands` row has `id` and `label`, and `name`, `aliases`, `intent`, `params`
 
 ## Reads
 
-Each read needs `bridge` and the settings in the table, all off by default. The add-on reads the settings from storage at each request, never the host.
+A saved draft has a read of its own, under Draft review. Each read needs `bridge` and the settings in the table, all off by default. The add-on reads the settings from storage at each request, never the host.
 
 | Frame | Request fields | Setting | Reply |
 | --- | --- | --- | --- |
@@ -141,7 +142,7 @@ A `draft` frame needs `bridge` and `bridge_allow_drafts`, both off by default an
 
 ```json
 { "verb": "draft", "request_id": 5, "to": ["ann@example.org"], "cc": [], "subject": "...", "body": "...", "from": "me@example.org", "reply_to_id": 42, "format": "markdown" }
-{ "verb": "reply", "request_id": 5, "ok": true }
+{ "verb": "reply", "request_id": 5, "ok": true, "id": 1840, "revision": "0123456789abcdef0123456789abcdef" }
 { "verb": "reply", "request_id": 5, "ok": false, "message": "bad address" }
 ```
 
@@ -158,7 +159,7 @@ A `draft` frame needs `bridge` and `bridge_allow_drafts`, both off by default an
 - Each address is a bare `local@domain` with a dotted domain. A display name, a comma or a group is `bad address`, so one entry never carries more recipients past the cap.
 - Any other field is refused, Bcc and attachments among them.
 - Every check runs before the first compose call. Each refusal is a fixed text and never echoes the request.
-- The reply is `ok` or a refusal. It never carries the draft, its id or any mail data.
+- The reply is `ok` or a refusal. An `ok` carries the `id` and `revision` of the saved draft (see Draft review) and never the draft itself. Both are left out when the saved message cannot be found yet, as a late IMAP folder can cause, or cannot be read within 5 s. The draft is saved all the same.
 - The add-on never sends. It has no send call and holds no `compose.send` permission. `test/bridge_drafts.test.ts` checks both.
 - Saving needs the `compose.save` permission. Thunderbird has no other way to save a draft that it builds itself (threading, identity, Drafts folder). It is a required permission, so it is always granted.
 - Thunderbird saves only from a compose window. The `draftwin` Experiment (`src/chrome/parent_draftwin.ts`) opens one that is never shown, `drafts.ts` fills it through the compose API, and `draftwin` saves it with no progress window. So the focus never moves and no key the user types reaches the draft. The window closes on every path.
@@ -175,6 +176,21 @@ A `draft` frame needs `bridge` and `bridge_allow_drafts`, both off by default an
 | `timed out` | Nothing. After a visible window: perhaps a draft, and the window is still open |
 | `the save did not finish in time, so a draft may exist: check Drafts before trying again` | Perhaps a draft |
 | `a draft was saved but its recipients could not be confirmed, so check it in Drafts and delete it if they are wrong` | A draft, perhaps with wrong recipients |
+
+## Draft review
+
+A `draft_show` frame reads one saved draft as it has to be seen before it is sent. It needs `bridge`, `bridge_allow_send`, `bridge_share_headers` and `bridge_share_bodies`, read from storage before the read and again before the reply. It sends nothing.
+
+```json
+{ "verb": "draft_show", "request_id": 7, "id": 1840 }
+{ "verb": "reply", "request_id": 7, "ok": true, "draft": { "id": 1840, "revision": "0123456789abcdef0123456789abcdef", "from": "Robin <me@example.org>", "to": ["dana@example.org"], "cc": [], "bcc": [], "reply_to": [], "subject": "...", "attachments": [{ "name": "agenda.pdf", "size": 49152 }], "body": "...", "truncated": false, "untrusted": true } }
+```
+
+- `revision` is the first 32 hex characters of a SHA-256 over the raw message without its `X-Mozilla-Status`, `X-Mozilla-Status2` and `X-Mozilla-Keys` lines, which Thunderbird rewrites when a message in a local folder is read, flagged or tagged.
+- `blocker` is there when the draft cannot be sent: it is not in a Drafts folder, is encrypted or signed, has no recipient or more than 20, has a recipient (Reply-To included) that is not a bare address with a dotted domain, such as a mailing list, has a newsgroup, more than 10 attachments, no subject, or a sender that matches no identity.
+- A message outside a Drafts folder and an encrypted draft give their blocker with every other field empty.
+- Each string loses its control and format characters. A sender name that holds address punctuation is quoted. The body is cut at 64 KiB of UTF-8 and the address lists at 100 entries, and `truncated` says so.
+- The refusals: `draft review is off, set bridge_allow_send, bridge_share_headers and bridge_share_bodies to true`, `no such message`, `the draft could not be read` and `the request has a missing or bad field`.
 
 ## Compose set
 
