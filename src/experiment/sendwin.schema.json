@@ -1,0 +1,54 @@
+[
+  {
+    "namespace": "sendwin",
+    "description": "The one compose window that sends a saved draft for the bridge. It stays hidden unless the user is needed. The script loads when the first verb is called.",
+    "functions": [
+      {
+        "name": "check",
+        "type": "function",
+        "async": true,
+        "description": "Answers why the draft cannot be sent now, or null. Opens nothing.",
+        "parameters": [
+          {
+            "name": "args",
+            "type": "object",
+            "properties": {
+              "messageId": { "type": "integer", "minimum": 1 },
+              "identityId": { "type": "string", "pattern": "^id[0-9]+$" }
+            }
+          }
+        ]
+      },
+      {
+        "name": "open",
+        "type": "function",
+        "async": true,
+        "description": "Opens the draft in the hidden window and answers its tab once its editor is ready. Rejects when that failed, and nothing was sent.",
+        "parameters": [
+          {
+            "name": "args",
+            "type": "object",
+            "properties": {
+              "messageId": { "type": "integer", "minimum": 1 },
+              "identityId": { "type": "string", "pattern": "^id[0-9]+$" }
+            }
+          }
+        ]
+      },
+      {
+        "name": "send",
+        "type": "function",
+        "async": true,
+        "description": "Sends the open draft once and answers how it ended. The window shows when the end is unknown or a dialog needs the user.",
+        "parameters": []
+      },
+      {
+        "name": "close",
+        "type": "function",
+        "async": true,
+        "description": "Closes the window of a draft that was not sent, with no prompt. Does nothing while a send is under way or when none is open.",
+        "parameters": []
+      }
+    ]
+  }
+]

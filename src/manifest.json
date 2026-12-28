@@ -111,6 +111,14 @@
                 "script": "experiment/draftwin.js"
             }
         },
+        "sendwin": {
+            "schema": "experiment/sendwin.schema.json",
+            "parent": {
+                "scopes": ["addon_parent"],
+                "paths": [["sendwin"]],
+                "script": "experiment/sendwin.js"
+            }
+        },
         "context": {
             "schema": "experiment/context.schema.json",
             "parent": {

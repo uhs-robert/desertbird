@@ -375,10 +375,12 @@ function start_confirm(prompt: ConfirmPrompt): void {
     document.body.classList.add("confirming");
     input.blur();
     window.focus();
+    let prompt_box: HTMLElement | undefined;
     show_confirm(prompt, {
         create: (tag) => document.createElement(tag),
         // The prompt wears the panel's class, so it takes the panel's colors and the theme reaches it.
         show: (box) => {
+            prompt_box = box;
             box.classList.add("desertfox-cmdline");
             document.body.append(box);
             card_watch.observe(box);
@@ -386,6 +388,11 @@ function start_confirm(prompt: ConfirmPrompt): void {
         on_key: (listener) => window.addEventListener("keydown", listener, true),
         now_ms: () => performance.now(),
         send_answer: (answer) => send<ConfirmAnswerResult>({ type: "confirm.answer", windowId: window_id, token: prompt.token, answer }),
+        is_whole: () => prompt_box !== undefined && prompt_box.offsetHeight <= window.innerHeight,
+        on_resize: (listener) => {
+            window.addEventListener("resize", listener);
+            if (prompt_box) new ResizeObserver(listener).observe(prompt_box);
+        },
         close: close_line,
     });
     mark_ready();

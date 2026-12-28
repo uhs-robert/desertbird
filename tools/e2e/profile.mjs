@@ -7,6 +7,7 @@ import { write_fixtures } from "../measure/fixtures.mjs";
 import { write_attachments_folder } from "./attachments_fixture.mjs";
 import { write_links_folder } from "./links_fixture.mjs";
 import { write_hostile_folder, write_reading_folder } from "./reading_fixture.mjs";
+import { SEND_PREFS, write_send_drafts } from "./send_fixture.mjs";
 import { SHOTS_USER, shots_inbox_text, shots_receipts_text } from "./shots_fixture.mjs";
 
 const IDENTITY_PREFS = {
@@ -189,8 +190,9 @@ const smtp_prefs_of = (port) => ({
   "mail.smtpserver.smtp1.type": "smtp",
   "mail.smtpserver.smtp1.hostname": "127.0.0.1",
   "mail.smtpserver.smtp1.port": Number(port),
-  "mail.smtpserver.smtp1.authMethod": 1,
-  "mail.smtpserver.smtp1.try_ssl": 0,
+  "mail.smtpserver.smtp1.authMethod": process.env.E2E_SMTP_AUTH ? 3 : 1,
+  "mail.smtpserver.smtp1.username": process.env.E2E_SMTP_AUTH ?? "",
+  "mail.smtpserver.smtp1.try_ssl": process.env.E2E_SMTP_TLS ? 3 : 0,
   "mail.identity.id1.smtpServer": "smtp1",
   "mail.warn_on_send_accel_key": false,
 });
@@ -259,6 +261,7 @@ export function build_profile(profile_dir, { kind = "default" } = {}) {
   write_reading_folder(folder_dir);
   if (kind === "field_vim_body_html") write_hostile_folder(folder_dir);
   if (kind === "bridge_attachments") write_attachments_folder(folder_dir);
+  if (kind === "bridge_send") write_send_drafts(folder_dir);
   if (kind === "bridge_links") write_links_folder(folder_dir, process.env.E2E_LINKS_PORT);
   // The bulk folders only slow startup here. The Inbox keeps its collapsed threads.
   if (!scale) for (const entry of readdirSync(folder_dir)) if (/^Bulk\d+$/.test(entry)) rmSync(join(folder_dir, entry));
@@ -271,6 +274,7 @@ export function build_profile(profile_dir, { kind = "default" } = {}) {
     writeFileSync(join(profile_dir, "xulstore.json"), JSON.stringify({ "chrome://messenger/content/messenger.xhtml": { messagepaneboxwrapper: { height: "300" } } }));
   }
   const mail_dir = join(profile_dir, "Mail", "pop.invalid");
+  if (kind === "bridge_send") mkdirSync(mail_dir, { recursive: true });
   if (kind === "mail_account") {
     mkdirSync(mail_dir, { recursive: true });
     writeFileSync(join(mail_dir, "Inbox"), mail_account_inbox());
@@ -285,7 +289,7 @@ export function build_profile(profile_dir, { kind = "default" } = {}) {
     feed_prefs = { "mail.accountmanager.accounts": "account1,account3", "mail.account.account3.server": "server3", "mail.server.server3.type": "rss", "mail.server.server3.hostname": "Feeds", "mail.server.server3.userName": "nobody", "mail.server.server3.name": "Feeds", "mail.server.server3.storeContractID": "@mozilla.org/msgstore/berkeleystore;1", "mail.server.server3.directory": feeds_dir, "mail.server.server3.check_new_mail": false, "rss.show.summary": 0 };
   }
   if (kind === "jumps") writeFileSync(join(profile_dir, "virtualFolders.dat"), VIRTUAL_FOLDERS);
-  const quick_reply_prefs = kind === "quick_reply_plain" || kind === "compose_editor" || kind === "field_vim_body_txt" || kind === "field_vim_long_txt" ? QUICK_REPLY_SIGNATURE : kind === "field_vim_body_html" || kind === "field_vim_long_html" || kind === "quick_reply_html" || kind === "compose_editor_html" || kind === "bridge_draft_html" || kind === "bridge_compose_set" ? { ...QUICK_REPLY_SIGNATURE, "mail.identity.id1.compose_html": true } : kind === "compose_editor_html_top" || kind === "quick_reply_html_top" || kind === "bridge_draft_html_top" ? { ...QUICK_REPLY_SIGNATURE, ...REPLY_ON_TOP } : {};
+  const quick_reply_prefs = kind === "quick_reply_plain" || kind === "compose_editor" || kind === "field_vim_body_txt" || kind === "field_vim_long_txt" ? QUICK_REPLY_SIGNATURE : kind === "field_vim_body_html" || kind === "field_vim_long_html" || kind === "quick_reply_html" || kind === "compose_editor_html" || kind === "bridge_draft_html" || kind === "bridge_compose_set" || kind === "bridge_send" ? { ...QUICK_REPLY_SIGNATURE, "mail.identity.id1.compose_html": true } : kind === "compose_editor_html_top" || kind === "quick_reply_html_top" || kind === "bridge_draft_html_top" ? { ...QUICK_REPLY_SIGNATURE, ...REPLY_ON_TOP } : {};
   const identity_prefs = kind === "reply_no_identity" || kind === "mail_account" ? {} : { ...IDENTITY_PREFS, ...quick_reply_prefs };
   const mail_prefs = kind === "mail_account" ? { ...MAIL_ACCOUNT_PREFS, "mail.server.server2.directory": mail_dir } : {};
   // Kinds "message_remote" and "bridge_links" let mail load remote content. The others keep the default, which blocks it.
@@ -299,10 +303,12 @@ export function build_profile(profile_dir, { kind = "default" } = {}) {
   const layout_prefs = kind === "panes_vertical" ? { "mail.pane_config.dynamic": 2 } : {};
   const shots_prefs = kind === "shots" ? SHOTS_PREFS : {};
   const event_tab_prefs = kind === "windows" ? EVENT_TAB_PREFS : {};
-  const prefs = { ...BASE_PREFS, ...(kind === "owner" ? {} : E2E_ONLY_PREFS), ...event_tab_prefs, ...identity_prefs, ...owner_prefs, ...start_page_prefs, ...mail_prefs, ...remote_prefs, ...feed_prefs, ...header_prefs, ...shots_prefs, ...layout_prefs, ...(process.env.E2E_SMTP_PORT ? smtp_prefs_of(process.env.E2E_SMTP_PORT) : {}), ...THEME_PREFS[process.env.E2E_THEME ?? ""], ...(process.env.E2E_CONSOLE ? CONSOLE_PREFS : {}), "mail.server.server1.directory": folder_dir };
+  // Spell check before a send is on, so a send that opened its window would hang there.
+  const send_prefs = kind === "bridge_send" ? { ...SEND_PREFS, "mail.SpellCheckBeforeSend": true, "mail.server.server2.directory": mail_dir } : {};
+  const prefs = { ...BASE_PREFS, ...(kind === "owner" ? {} : E2E_ONLY_PREFS), ...event_tab_prefs, ...identity_prefs, ...owner_prefs, ...start_page_prefs, ...mail_prefs, ...remote_prefs, ...feed_prefs, ...header_prefs, ...shots_prefs, ...layout_prefs, ...send_prefs, ...(process.env.E2E_SMTP_PORT ? smtp_prefs_of(process.env.E2E_SMTP_PORT) : {}), ...THEME_PREFS[process.env.E2E_THEME ?? ""], ...(process.env.E2E_CONSOLE ? CONSOLE_PREFS : {}), "mail.server.server1.directory": folder_dir };
   writeFileSync(join(profile_dir, "user.js"), Object.entries(prefs).map(([name, value]) => `user_pref(${JSON.stringify(name)}, ${JSON.stringify(value)});`).join("\n") + "\n");
   // nativeMessaging is an optional permission that the Settings page asks for with a prompt, and a headless run has no one to allow it. The app keeps granted optional permissions in the profile's extension-preferences.json. The editor kinds and the bridge kind need the grant for the native host.
-  if (kind.startsWith("compose_editor") || kind === "bridge" || kind === "bridge_attachments" || kind === "bridge_links" || kind.startsWith("bridge_draft_html") || kind === "bridge_compose_set") writeFileSync(join(profile_dir, "extension-preferences.json"), JSON.stringify({ "desertbird@uhs-robert": { permissions: ["nativeMessaging"], origins: [] } }));
+  if (kind.startsWith("compose_editor") || kind === "bridge" || kind === "bridge_attachments" || kind === "bridge_links" || kind.startsWith("bridge_draft_html") || kind === "bridge_compose_set" || kind === "bridge_send") writeFileSync(join(profile_dir, "extension-preferences.json"), JSON.stringify({ "desertbird@uhs-robert": { permissions: ["nativeMessaging"], origins: [] } }));
   if (kind !== "owner") {
     mkdirSync(join(profile_dir, "chrome"), { recursive: true });
     writeFileSync(join(profile_dir, "chrome", "userChrome.css"), E2E_ONLY_USER_CHROME);

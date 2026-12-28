@@ -290,7 +290,7 @@ test("the focus is not raised when no Thunderbird window had it", async () => {
     assert.ok(!calls.some(([name]) => name === "windows.update"));
 });
 
-test("nothing is ever sent: the stub send stays uncalled, the module never names it, and the add-on holds no send permission", async () => {
+test("nothing is ever sent: the stub send stays uncalled, the draft path never names it, and the add-on holds no send permission", async () => {
     const { draft, calls } = drafts_under_test();
     await draft(GOOD);
     await draft({ ...GOOD, to: [], reply_to_id: 42 });

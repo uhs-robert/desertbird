@@ -311,3 +311,15 @@ test("formatting tags left open are never copied into later paragraphs, so hosti
     assert.ok(performance.now() - started < 5_000);
     assert.ok(given[0]!.length < 2 * hostile.length, `${given[0]!.length}`);
 });
+
+test("the review tells what the draft asks of Thunderbird and which identity sends it", async () => {
+    const options_with = async (info: string | undefined) => (await read_under_test({ headers: { "x-mozilla-draft-info": info === undefined ? undefined : [info] } }).reader.review(ID))!.options;
+    assert.deepEqual(await options_with("internal/draft; vcard=1; receipt=2; DSN=1; uuencode=0; attachmentreminder=1; deliveryformat=4"), { return_receipt: true, delivery_status: true, vcard: true, attachment_reminder: true });
+    const none = { return_receipt: false, delivery_status: false, vcard: false, attachment_reminder: false };
+    assert.deepEqual(await options_with("internal/draft; vcard=0; receipt=0; DSN=0; uuencode=0; attachmentreminder=0; deliveryformat=1"), none);
+    assert.deepEqual(await options_with(undefined), none);
+    const identity_with = async (headers: Draft["headers"]) => (await read_under_test({ headers: headers! }).reader.review(ID))!.identity_id;
+    assert.equal(await identity_with({}), "id1");
+    assert.equal(await identity_with({ "x-identity-key": undefined, from: ["ME@example.org"] }), "id1");
+    assert.equal(await identity_with({ "x-identity-key": ["id9"], from: ["eve@example.org"] }), undefined);
+});

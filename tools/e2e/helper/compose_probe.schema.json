@@ -42,6 +42,20 @@
         "parameters": []
       },
       {
+        "name": "open_draft",
+        "type": "function",
+        "async": true,
+        "description": "Opens the draft with this Message-ID in Local Folders in a compose window, as Thunderbird's Edit Draft button does.",
+        "parameters": [{ "name": "message_id", "type": "string" }]
+      },
+      {
+        "name": "security_flags",
+        "type": "function",
+        "async": true,
+        "description": "Answers whether the newest compose window signs and encrypts what it sends.",
+        "parameters": []
+      },
+      {
         "name": "restore",
         "type": "function",
         "async": true,

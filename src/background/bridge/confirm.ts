@@ -2,13 +2,21 @@
 
 import { ignore_refusal } from "../../shared/swallow.ts";
 import { CONFIRM_KEY_GRACE_MS } from "../../shared/protocol.ts";
-import type { ConfirmAction, ConfirmAnswerRequest, ConfirmAnswerResult, ConfirmPrompt, OverlayApi } from "../../shared/protocol.ts";
+import type { ActPrompt, ConfirmAction, ConfirmAnswerRequest, ConfirmAnswerResult, ConfirmPrompt, OverlayApi } from "../../shared/protocol.ts";
 import type { Timers } from "../hud/toasts.ts";
-import { clean_line, cut_to_chars } from "./reads.ts";
+import { clean_line, clean_uncut_line, cut_to_chars } from "./reads.ts";
 
 export type ConfirmResult = "yes" | "no" | "timeout" | "busy";
 
-export interface ConfirmRequest {
+/** `lines` is everything the person approves. None is cut or left out here. */
+export interface SendConfirmRequest {
+    action: "send";
+    lines: string[];
+}
+
+export type ConfirmRequest = ActConfirmRequest | SendConfirmRequest;
+
+export interface ActConfirmRequest {
     action: ConfirmAction;
     count: number;
     items: { subject: string; from: string }[];
@@ -63,8 +71,10 @@ interface Pending {
 
 const fit_line = (text: string | undefined): string => cut_to_chars(clean_line(text), MAX_CONFIRM_LINE_CHARS).text;
 
+const prompt_of = (token: string, request: ConfirmRequest): ConfirmPrompt => (request.action === "send" ? { token, action: "send", lines: request.lines.map(clean_uncut_line) } : act_prompt_of(token, request));
+
 // Only the subject and the sender of each item are copied, so whatever else a caller passes never reaches the prompt or the page.
-function prompt_of(token: string, request: ConfirmRequest): ConfirmPrompt {
+function act_prompt_of(token: string, request: ActConfirmRequest): ActPrompt {
     const items = request.items.slice(0, MAX_CONFIRM_ITEMS).map((item) => ({ subject: fit_line(item.subject), from: fit_line(item.from) }));
     const folder = request.target_folder_name === undefined ? {} : { target_folder_name: fit_line(request.target_folder_name) };
     return { token, action: request.action, count: request.count, items, more: Math.max(0, request.count - items.length), ...folder };
@@ -73,7 +83,9 @@ function prompt_of(token: string, request: ConfirmRequest): ConfirmPrompt {
 const is_item = (item: unknown): boolean => typeof item === "object" && item !== null && typeof (item as { subject?: unknown }).subject === "string" && typeof (item as { from?: unknown }).from === "string";
 
 // The headline count and the list must agree, so a list longer than the count is refused too.
-const is_valid_request = (request: ConfirmRequest): boolean => typeof request === "object" && request !== null && ACTIONS.includes(request.action) && Number.isInteger(request.count) && request.count > 0 && Array.isArray(request.items) && request.items.length <= request.count && request.items.every(is_item);
+const is_valid_act = (request: ActConfirmRequest): boolean => ACTIONS.includes(request.action) && Number.isInteger(request.count) && request.count > 0 && Array.isArray(request.items) && request.items.length <= request.count && request.items.every(is_item);
+
+const is_valid_request = (request: ConfirmRequest): boolean => typeof request === "object" && request !== null && (request.action === "send" ? Array.isArray(request.lines) && request.lines.length > 0 && request.lines.every((line) => typeof line === "string" && line !== "") : is_valid_act(request));
 
 function read_answer(message: Partial<Record<string, unknown>>): ConfirmAnswerRequest | undefined {
     const { windowId: window_id, token, answer } = message;

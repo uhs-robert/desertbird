@@ -1,9 +1,9 @@
 // The confirm prompt mode of the command line page. The background picks it in its answer to `cmdline.hello`. The page then draws the prompt as plain text, shows no input line and sends one answer: `y` is yes, `n` and Escape are no, and every other key does nothing.
 
 import { CONFIRM_KEY_GRACE_MS } from "../shared/protocol.ts";
-import type { ConfirmAnswerResult, ConfirmPrompt } from "../shared/protocol.ts";
+import type { ActPrompt, ConfirmAnswerResult, ConfirmPrompt } from "../shared/protocol.ts";
 
-const ACTION_VERBS: Record<ConfirmPrompt["action"], string> = { archive: "Archive", trash: "Move to Trash", move: "Move" };
+const ACTION_VERBS: Record<ActPrompt["action"], string> = { archive: "Archive", trash: "Move to Trash", move: "Move" };
 
 export interface ConfirmLines {
     source: string;
@@ -13,11 +13,16 @@ export interface ConfirmLines {
     keys: string;
 }
 
+const SOURCE = "Requested by a program outside Thunderbird";
+/** Takes the place of the keys while a send prompt cannot be approved. */
+export const TOO_SMALL = "Window too small to show every line, n or Escape no";
+
 export function confirm_lines(prompt: ConfirmPrompt): ConfirmLines {
+    if (prompt.action === "send") return { source: SOURCE, headline: "Send this message?", items: prompt.lines, keys: "y send, n or Escape no" };
     const noun = prompt.count === 1 ? "message" : "messages";
     const target = prompt.target_folder_name === undefined ? "" : ` to ${prompt.target_folder_name}`;
     return {
-        source: "Requested by a program outside Thunderbird",
+        source: SOURCE,
         headline: `${ACTION_VERBS[prompt.action]} ${prompt.count} ${noun}${target}?`,
         items: prompt.items.map((item) => `${item.from}: ${item.subject}`),
         ...(prompt.more > 0 && { more: `and ${prompt.more} more` }),
@@ -54,6 +59,10 @@ export interface ConfirmPage<Node extends PromptNode<Node>> {
     on_key(listener: (event: ConfirmKey & { preventDefault(): void }) => void): void;
     now_ms(): number;
     send_answer(answer: "yes" | "no"): Promise<ConfirmAnswerResult>;
+    /** Whether the window has room for the whole prompt. */
+    is_whole(): boolean;
+    /** Calls `listener` when the size of the window or of the prompt changed. */
+    on_resize(listener: () => void): void;
     /** Asks the background to take the page down. */
     close(): void;
 }
@@ -67,10 +76,14 @@ export function show_confirm<Node extends PromptNode<Node>>(prompt: ConfirmPromp
         return node;
     };
     const box = page.create("div");
-    box.className = "confirm";
+    box.className = prompt.action === "send" ? "confirm send" : "confirm";
+    const keys_line = line("keys", lines.keys);
     // The keys line goes above the list, so a large font clips the end of the list and never the keys.
-    box.append(line("source", lines.source), line("headline", lines.headline), line("keys", lines.keys), ...lines.items.map((text) => line("item", text)), ...(lines.more === undefined ? [] : [line("more", lines.more)]));
+    box.append(line("source", lines.source), line("headline", lines.headline), keys_line, ...lines.items.map((text) => line("item", text)), ...(lines.more === undefined ? [] : [line("more", lines.more)]));
     page.show(box);
+    // A list of up to 10 subjects may be clipped. What a send prompt says must all be seen.
+    const can_approve = (): boolean => prompt.action !== "send" || page.is_whole();
+    if (prompt.action === "send") page.on_resize(() => (keys_line.textContent = page.is_whole() ? lines.keys : TOO_SMALL));
     const shown_at_ms = page.now_ms();
     let sent = false;
     page.on_key((event) => {
@@ -78,7 +91,7 @@ export function show_confirm<Node extends PromptNode<Node>>(prompt: ConfirmPromp
         event.preventDefault();
         if (sent) return;
         const answer = answer_of_key(event, page.now_ms() - shown_at_ms);
-        if (answer === undefined) return;
+        if (answer === undefined || (answer === "yes" && !can_approve())) return;
         sent = true;
         page.send_answer(answer).then(
             (result) => {

@@ -16,6 +16,8 @@ The add-on's end of the native bridge host. A program outside Thunderbird, such 
 | `reads.ts` | The eight read frames, each behind its own settings: `folders`, `messages`, `message`, `linked_document`, `attachments`, `attachment` (answered by `attachment_file.ts`), `contacts` and `compose` (answered by `compose_read.ts`). It cleans every string a sender controls and refuses an encrypted body |
 | `confirm.ts` | The y or n prompt a write waits on: `request_confirm` resolves `yes`, `no`, `timeout` or `busy`. One request at a time, in memory only. It mounts the command line surface in the last focused main window, and only that page's `confirm.answer` with the prompt's token counts |
 | `draft_read.ts` | The `draft_show` read frame behind `bridge_allow_send`, the revision of a saved draft and the blockers that rule one out, and the lookup of the version a `draft` frame saved. It never sends |
+| `send.ts` | The `send` frame behind `bridge_allow_send`: every check before and after the prompt, the prompt's lines, the one send at a time, and the answer. Thunderbird sends through the hidden window of the `sendwin` Experiment |
+| `send_ledger.ts` | The record of sent and maybe sent drafts in `storage.local` (`desertbird_bridge_sends`), so that no draft goes out twice |
 | `drafts.ts` | The `draft` frame behind `bridge_allow_drafts`: checks every field, picks the identity, saves it to Drafts through the hidden compose window of the `draftwin` Experiment, or through a visible one where that does not work, and checks the recipients it was saved with. It never sends. `in_progress` tells `run.ts` that an open compose window may be a draft's own, and `takes_focus` tells `focus_record.ts` that a visible one may hold the focus |
 | `acts.ts` | The `act` frame behind `bridge_allow_actions`: archive, trash or move, after a yes on the confirm prompt unless `bridge_confirm_actions` lets the request run without one, through the same handlers as the keys, so `u` reverses it. It never deletes |
 | `port.ts` | The port: connect while `bridge` is on, the `ready` handshake, the backoff, the answers to `list`, `run` and `state`, and the `mode` frames |
@@ -41,6 +43,7 @@ The bridge needs the DesertFox host and its `desertbird_bridge.json` manifest. A
 ## Confirm prompt
 
 - One pending request. A second resolves `busy` at once and leaves the first alone. The entry holds the token, the window and the display list, never a message body.
+- A send prompt shows other lines than an act, see Send.
 - The list shows the action, the count, up to 10 subjects and senders through the reads' cleaner, cut to 80 characters, `and N more`, the target folder name and the line "Requested by a program outside Thunderbird".
 - 30 s without an answer is `timeout`. No main window, no Experiment or a failed mount is `no`.
 - An answer counts only from the command line page of the prompt's window (its address, compared as text), with the token made for the prompt, and at least 300 ms after the mount. No frame, registry command or other script has a way to answer.
@@ -160,7 +163,7 @@ A `draft` frame needs `bridge` and `bridge_allow_drafts`, both off by default an
 - Any other field is refused, Bcc and attachments among them.
 - Every check runs before the first compose call. Each refusal is a fixed text and never echoes the request.
 - The reply is `ok` or a refusal. An `ok` carries the `id` and `revision` of the saved draft (see Draft review) and never the draft itself. Both are left out when the saved message cannot be found yet, as a late IMAP folder can cause, or cannot be read within 5 s. The draft is saved all the same.
-- The add-on never sends. It has no send call and holds no `compose.send` permission. `test/bridge_drafts.test.ts` checks both.
+- This frame never sends. It has no send call, and the add-on holds no `compose.send` permission. `test/bridge_drafts.test.ts` checks both. Sending a saved draft is the `send` frame.
 - Saving needs the `compose.save` permission. Thunderbird has no other way to save a draft that it builds itself (threading, identity, Drafts folder). It is a required permission, so it is always granted.
 - Thunderbird saves only from a compose window. The `draftwin` Experiment (`src/chrome/parent_draftwin.ts`) opens one that is never shown, `drafts.ts` fills it through the compose API, and `draftwin` saves it with no progress window. So the focus never moves and no key the user types reaches the draft. The window closes on every path.
 - When `draftwin` is missing, this Thunderbird lacks a function it needs or the editor of the hidden window is not ready within 10 s, the draft goes through a visible window, as it did before. That is decided before anything is filled in and after the hidden window closed, so one request never leaves two drafts. The visible window takes the focus for a moment, and afterwards the add-on gives it back to the Thunderbird window that had it. When another program had the focus, it raises no Thunderbird window.
@@ -193,6 +196,33 @@ A `draft_show` frame reads one saved draft as it has to be seen before it is sen
 - A message outside a Drafts folder and an encrypted draft give their blocker with every other field empty.
 - Each string loses its control and format characters. A sender name that holds address punctuation is quoted. The body is cut at 256 KiB of UTF-8 and the address lists at 100 entries, and `truncated` says so.
 - The refusals: `draft review is off, set bridge_allow_send, bridge_share_headers and bridge_share_bodies to true`, `no such message`, `the draft could not be read`, `the draft changed while it was read` and `the request has a missing or bad field`.
+
+## Send
+
+A `send` frame sends one saved draft at the revision a `draft_show` or `draft` answer gave. It needs `bridge` and `bridge_allow_send`, and a `y` in Thunderbird each time. No setting skips the prompt, and `bridge_confirm_actions` does not apply.
+
+```json
+{ "verb": "send", "request_id": 8, "id": 1840, "revision": "0123456789abcdef0123456789abcdef" }
+{ "verb": "reply", "request_id": 8, "ok": true, "outcome": "sent" }
+{ "verb": "reply", "request_id": 8, "ok": false, "outcome": "not_sent", "message": "denied" }
+```
+
+| `outcome` | Meaning |
+| --- | --- |
+| `sent` | The mail server took it. The Sent copy, the replied mark and the removal of the draft are Thunderbird's |
+| `sent_no_copy` | The mail server took it and the Sent copy failed or did not finish in 60 s. Thunderbird has already removed the draft, so the window and its question stay for the user |
+| `not_sent` | Nothing left. The caller may try again |
+| `unknown` | It may have left. The window shows, and the draft is refused from then on |
+
+- Every refusal carries `not_sent`, also the ones before the draft is read. An error that says nothing about the mail is `unknown`.
+- Refused before the prompt: a bad field, a setting off, another send under way, a draft that is in the record, a draft that cannot be read, has a `blocker` or another revision, a reminder about an attachment, Thunderbird offline, no outgoing server, the draft open in a compose window, an identity that signs or encrypts, another window in front, another prompt.
+- The prompt has one line for each address (`From`, `To`, `Cc`, `Bcc`, `Reply-To`), the address first because a name can imitate one, then the subject cut at 200 characters, the attachments with their sizes, and a line each for a business card, a return receipt and a delivery notification (from the draft's `X-Mozilla-Draft-Info`). No other line is cut, none is left out, and a wrapped one is indented. While the window has no room for all of them the page says so and ignores `y`. Toasts wait while such a tall prompt shows.
+- The revision is checked before the prompt, after the `y`, and once the window has loaded. The settings are read again at the last two. The sender, addresses, subject, attachments and options in the window must be the ones of the prompt, else the answer is that Thunderbird would send the draft differently.
+- One send at a time, from its first check to its end, held here and not by the host, which frees its slot when the caller leaves. A `y` after the caller left still sends.
+- The record is written before Thunderbird is asked to send. A send that surely failed removes it. One left as `sending` by a restart counts as maybe sent. It matches by revision or Message-ID. Saving the draft again gives both anew, which is the way to send it after all.
+- All reads together have to end 48 s after the request, so that the 60 s of the send fit into the 110 s the host waits. After that nothing is sent.
+- While the hidden window is open, the compose commands and the `compose` and `compose_set` frames answer as they do during a draft save, so no program changes the message on its way.
+- What counts as sent, and when the window shows: see "Send window bundle" in [`docs/design.md`](../../../docs/design.md).
 
 ## Compose set
 

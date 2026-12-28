@@ -4,10 +4,10 @@ import { CONFIRM_TIMEOUT_MS, create_confirm_service } from "../src/background/br
 import type { ConfirmRequest, ConfirmResult } from "../src/background/bridge/confirm.ts";
 import { create_bridge_run } from "../src/background/bridge/run.ts";
 import { registry } from "../src/background/commands/index.ts";
-import { answer_of_key, confirm_lines, show_confirm } from "../src/overlay/confirm.ts";
+import { TOO_SMALL, answer_of_key, confirm_lines, show_confirm } from "../src/overlay/confirm.ts";
 import type { ConfirmKey, PromptNode } from "../src/overlay/confirm.ts";
 import { CONFIRM_KEY_GRACE_MS } from "../src/shared/protocol.ts";
-import type { ConfirmAnswerResult, ConfirmPrompt, OverlayApi, OverlayMountArgs, OverlayUnmountArgs } from "../src/shared/protocol.ts";
+import type { ActPrompt, ConfirmAnswerResult, ConfirmPrompt, OverlayApi, OverlayMountArgs, OverlayUnmountArgs } from "../src/shared/protocol.ts";
 import { fake_timers, settle } from "./hud_fakes.ts";
 
 const PAGE = "moz-extension://uuid/overlay/cmdline.html";
@@ -279,7 +279,7 @@ test("the prompt holds the cleaned subjects and senders cut to 80 characters, at
     const setup = confirm_under_test();
     const items = Array.from({ length: 14 }, (_, index) => ({ subject: `Subject ${index}`, from: `sender${index}@example.com`, body: "SECRET BODY" }));
     items[0] = { subject: `Pay‮now\u0000 ${"x".repeat(200)}`, from: "Eve​ <eve@example.com>", body: "SECRET BODY" };
-    const { prompt } = await start(setup, { action: "move", count: 14, items, target_folder_name: "Archive‮/2026" });
+    const prompt = (await start(setup, { action: "move", count: 14, items, target_folder_name: "Archive‮/2026" })).prompt as ActPrompt | undefined;
     assert.ok(prompt);
     assert.equal(prompt.items.length, 10);
     assert.equal(prompt.more, 4);
@@ -321,7 +321,10 @@ interface FakeNode extends PromptNode<FakeNode> {
     children: FakeNode[];
 }
 
-function fake_page(outcomes: ConfirmAnswerResult["outcome"][]) {
+const ACT_PROMPT: ConfirmPrompt = { token: "t", action: "archive", count: 1, items: [{ subject: "<img src=x onerror=alert(1)>", from: "a" }], more: 0 };
+
+function fake_page(outcomes: ConfirmAnswerResult["outcome"][], prompt = ACT_PROMPT) {
+    const room = { whole: true, resized: () => {} };
     let now = 0;
     const sent: string[] = [];
     let closed = 0;
@@ -338,7 +341,7 @@ function fake_page(outcomes: ConfirmAnswerResult["outcome"][]) {
         return node;
     };
     show_confirm<FakeNode>(
-        { token: "t", action: "archive", count: 1, items: [{ subject: "<img src=x onerror=alert(1)>", from: "a" }], more: 0 },
+        prompt,
         {
             create,
             show: (node) => (shown = node),
@@ -348,6 +351,8 @@ function fake_page(outcomes: ConfirmAnswerResult["outcome"][]) {
                 sent.push(value);
                 return { outcome: outcomes.shift() ?? "settled" };
             },
+            is_whole: () => room.whole,
+            on_resize: (resized) => void (room.resized = resized),
             close: () => void closed++,
         },
     );
@@ -356,7 +361,7 @@ function fake_page(outcomes: ConfirmAnswerResult["outcome"][]) {
         listener!({ ...key(name, extra), preventDefault: () => void prevented++ });
         await settle();
     };
-    return { press, sent, closed: () => closed, prevented: () => prevented, shown: () => shown!, move: (ms: number) => (now += ms) };
+    return { room, press, sent, closed: () => closed, prevented: () => prevented, shown: () => shown!, move: (ms: number) => (now += ms) };
 }
 
 test("the page draws text only and sends one answer per prompt", async () => {
@@ -382,4 +387,45 @@ test("an ignored answer lets the next key try again, and a stale one closes the 
     await page.press("y");
     assert.deepEqual(page.sent, ["no", "yes"]);
     assert.equal(page.closed(), 1);
+});
+
+const SEND_LINES = ["From: me@example.org", `To: ${"a".repeat(120)}@example.org`, "Subject: Hi"];
+
+test("a send prompt carries every line whole, without control and format characters, and needs at least one", async () => {
+    const setup = confirm_under_test();
+    const many = [...SEND_LINES, ...Array.from({ length: 30 }, (_, index) => `Cc: person${index}@example.org`), "Attachment: a\u202eb\u0007.pdf"];
+    const { prompt } = await start(setup, { action: "send", lines: many });
+    assert.deepEqual(prompt, { token: "token-1", action: "send", lines: [...many.slice(0, -1), "Attachment: ab.pdf"] });
+    for (const lines of [[], [""], [1]]) assert.equal(await confirm_under_test().service.request_confirm({ action: "send", lines } as ConfirmRequest), "no");
+    const lines = confirm_lines(prompt!);
+    assert.deepEqual([lines.source, lines.headline, lines.keys, lines.items.length], ["Requested by a program outside Thunderbird", "Send this message?", "y send, n or Escape no", many.length]);
+});
+
+test("y does nothing while the window is too small for a send prompt, the page says so, and n still answers", async () => {
+    const page = fake_page([], { token: "t", action: "send", lines: SEND_LINES });
+    const keys_line = () => page.shown().children.find((node) => node.className === "keys")!.textContent;
+    page.move(CONFIRM_KEY_GRACE_MS);
+    page.room.whole = false;
+    page.room.resized();
+    assert.equal(keys_line(), TOO_SMALL);
+    await page.press("y");
+    assert.deepEqual(page.sent, []);
+    page.room.whole = true;
+    page.room.resized();
+    assert.equal(keys_line(), "y send, n or Escape no");
+    await page.press("y");
+    assert.deepEqual(page.sent, ["yes"]);
+    const small = fake_page([], { token: "t", action: "send", lines: SEND_LINES });
+    small.move(CONFIRM_KEY_GRACE_MS);
+    small.room.whole = false;
+    await small.press("n");
+    assert.deepEqual(small.sent, ["no"]);
+});
+
+test("an act prompt that is clipped still takes y", async () => {
+    const page = fake_page([]);
+    page.room.whole = false;
+    page.move(CONFIRM_KEY_GRACE_MS);
+    await page.press("y");
+    assert.deepEqual(page.sent, ["yes"]);
 });

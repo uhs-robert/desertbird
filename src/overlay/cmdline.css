@@ -4,12 +4,16 @@
 body.search #list { display: none; }
 /* A confirm prompt (confirm.ts) takes the place of the panel. It wears the panel's class for the colors. */
 body.confirming .desertfox-cmdline:not(.confirm) { display: none; }
+/* A prompt taller than the window loses its end, never the line that says so. */
+body.confirming { justify-content: flex-start; }
 .confirm.desertfox-cmdline { flex: none; overflow: hidden; padding: 6px 10px; }
 .confirm > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .confirm .source { color: var(--desertfox-error); font-weight: 700; }
 .confirm .headline { font-weight: 700; margin: 4px 0; }
 .confirm .more { color: var(--desertfox-fg-comment); }
 .confirm .keys { margin-bottom: 6px; color: var(--desertfox-primary); }
+/* Every line of a send prompt shows whole. A wrapped line is indented, so its rest never looks like a line of its own. */
+.confirm.send > .item { white-space: normal; overflow-wrap: anywhere; padding-left: 4ch; text-indent: -4ch; }
 /* A long folder name gives way to the input: the folder shrinks with an ellipsis and the position keeps its width. */
 .desertfox-cmdline-status .widget-folder { min-width: 0; max-width: 20ch; overflow: hidden; text-overflow: ellipsis; }
 .desertfox-cmdline-status { min-width: 0; }

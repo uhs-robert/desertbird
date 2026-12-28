@@ -66,6 +66,9 @@ import type { ComposeReadApi } from "./bridge/compose_read.ts";
 import { create_confirm_service } from "./bridge/confirm.ts";
 import type { ReadsApi } from "./bridge/reads.ts";
 import { create_bridge_drafts } from "./bridge/drafts.ts";
+import { create_bridge_send } from "./bridge/send.ts";
+import type { SendApi } from "./bridge/send.ts";
+import { create_send_ledger } from "./bridge/send_ledger.ts";
 import { create_draft_read } from "./bridge/draft_read.ts";
 import type { DraftReadApi } from "./bridge/draft_read.ts";
 import { create_compose_target } from "./bridge/compose_target.ts";
@@ -413,7 +416,7 @@ const bridge_run = create_bridge_run({
     target_window: last_focused_main_window,
     compose_window: () => compose_target.target(),
     message_window: () => message_target.target(),
-    draft_in_progress: () => bridge_drafts.in_progress(),
+    draft_in_progress: () => bridge_drafts.in_progress() || bridge_send.in_progress(),
     start_in_compose: async (args) => {
         if (!messenger.composewin) throw new Error("the composewin Experiment is not loaded");
         await messenger.composewin.act(args);
@@ -435,7 +438,7 @@ const bridge_run = create_bridge_run({
 const bridge_compose_read = create_compose_read({
     api: messenger as unknown as ComposeReadApi,
     target: () => compose_target.target(),
-    draft_in_progress: () => bridge_drafts.in_progress(),
+    draft_in_progress: () => bridge_drafts.in_progress() || bridge_send.in_progress(),
     parse_html: (html) => new DOMParser().parseFromString(html, "text/html"),
 });
 const bridge_compose_set = create_compose_set({
@@ -457,6 +460,17 @@ const main_window_in_front = async (): Promise<boolean> => {
     return front === undefined || front === (await last_focused_main_window());
 };
 const bridge_acts = create_bridge_acts({ main_window_in_front, api: handler_api as unknown as ActsApi, read_settings: async () => (await config_store.read()).settings, request_confirm: (request) => confirm.request_confirm(request), target_window: () => last_focused_main_window() });
+const bridge_send = create_bridge_send({
+    api: messenger as unknown as SendApi,
+    sendwin: messenger.sendwin,
+    review: (id) => draft_read.review(id),
+    ledger: create_send_ledger(messenger, () => Date.now()),
+    read_settings: async () => (await config_store.read()).settings,
+    request_confirm: (request) => confirm.request_confirm(request),
+    main_window_in_front,
+    timers: { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) },
+    now_ms: () => Date.now(),
+});
 const bridge = create_bridge_port({
     connect: () => messenger.runtime.connectNative(BRIDGE_HOST_NAME),
     native_permission_granted: () => messenger.permissions.contains({ permissions: ["nativeMessaging"] }),
@@ -473,6 +487,7 @@ const bridge = create_bridge_port({
     read: (verb, request) => bridge_reads.read(verb, request),
     draft: (request) => bridge_drafts.draft(request),
     draft_show: (request) => draft_read.show(request),
+    send: (request) => bridge_send.send(request),
     compose_set: (request) => bridge_compose_set.compose_set(request),
     act: (request) => bridge_acts.act(request),
     async current_mode() {

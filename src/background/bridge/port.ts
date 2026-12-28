@@ -1,4 +1,4 @@
-// Talks to the bridge host over one `connectNative` port while the `bridge` setting is on. It publishes the mode of the last focused main window and answers the host's `list`, `run`, `state`, read, `draft`, `draft_show` and `act` requests. The frame shapes are the hand-off contract with the host (see README.md here).
+// Talks to the bridge host over one `connectNative` port while the `bridge` setting is on. It publishes the mode of the last focused main window and answers the host's `list`, `run`, `state`, read, `draft`, `draft_show`, `send` and `act` requests. The frame shapes are the hand-off contract with the host (see README.md here).
 
 import type { KeysMode } from "../../shared/protocol.ts";
 import type { Timers } from "../hud/toasts.ts";
@@ -45,6 +45,8 @@ export interface BridgePortDeps {
     draft(request: Record<string, unknown>): Promise<object>;
     /** Answers a draft_show frame. It checks its own settings and fields. */
     draft_show(request: Record<string, unknown>): Promise<object>;
+    /** Answers a send frame. It checks its own settings and fields, and asks the person first. */
+    send(request: Record<string, unknown>): Promise<object>;
     /** Answers a compose_set frame. It checks its own settings, fields and revision. */
     compose_set(request: Record<string, unknown>): Promise<object>;
     /** Answers an act frame. It checks its own settings and fields, and whether the person is asked first. */
@@ -60,7 +62,7 @@ const MODE_LABELS: Record<KeysMode["mode"], string> = { normal: "NORMAL", visual
 
 export const BRIDGE_OFF = { ok: false, message: "the bridge is off, set bridge to true" } as const;
 
-type Asked = { verb: "run"; command: string } | { verb: "list" } | { verb: "state" } | { verb: "read"; read: ReadVerb; request: Record<string, unknown> } | { verb: "draft"; request: Record<string, unknown> } | { verb: "draft_show"; request: Record<string, unknown> } | { verb: "compose_set"; request: Record<string, unknown> } | { verb: "act"; request: Record<string, unknown> };
+type Asked = { verb: "run"; command: string } | { verb: "list" } | { verb: "state" } | { verb: "read"; read: ReadVerb; request: Record<string, unknown> } | { verb: "draft"; request: Record<string, unknown> } | { verb: "draft_show"; request: Record<string, unknown> } | { verb: "send"; request: Record<string, unknown> } | { verb: "compose_set"; request: Record<string, unknown> } | { verb: "act"; request: Record<string, unknown> };
 
 function asked_by(request: { verb?: unknown; command?: unknown }): Asked | undefined {
     if (request.verb === "list" || request.verb === "state") return { verb: request.verb };
@@ -68,6 +70,7 @@ function asked_by(request: { verb?: unknown; command?: unknown }): Asked | undef
     if (read) return { verb: "read", read, request: request as Record<string, unknown> };
     if (request.verb === "draft") return { verb: "draft", request: request as Record<string, unknown> };
     if (request.verb === "draft_show") return { verb: "draft_show", request: request as Record<string, unknown> };
+    if (request.verb === "send") return { verb: "send", request: request as Record<string, unknown> };
     if (request.verb === "compose_set") return { verb: "compose_set", request: request as Record<string, unknown> };
     if (request.verb === "act") return { verb: "act", request: request as Record<string, unknown> };
     if (request.verb === "run" && typeof request.command === "string") return { verb: "run", command: request.command };
@@ -110,6 +113,7 @@ export function create_bridge_port(deps: BridgePortDeps) {
             if (asked.verb === "read") return await deps.read(asked.read, asked.request);
             if (asked.verb === "draft") return await deps.draft(asked.request);
             if (asked.verb === "draft_show") return await deps.draft_show(asked.request);
+            if (asked.verb === "send") return await deps.send(asked.request);
             if (asked.verb === "compose_set") return await deps.compose_set(asked.request);
             if (asked.verb === "act") return await deps.act(asked.request);
             // Read from storage, not from the flag: the setting can go off between the write and the `storage.onChanged` that closes this port.
@@ -117,7 +121,8 @@ export function create_bridge_port(deps: BridgePortDeps) {
             return await deps.run_command(asked.command);
         } catch {
             // Fixed text: an unexpected throw can carry a folder name or a subject.
-            return { ok: false, message: "the command failed" };
+            // A send answers its own errors, so one that lands here says nothing about the mail.
+            return { ok: false, message: "the command failed", ...(asked.verb === "send" && { outcome: "unknown" }) };
         }
     }
 

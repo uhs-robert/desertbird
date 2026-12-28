@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, test } from "node:test";
 import { JSDOM } from "jsdom";
 import type { ConfirmPrompt } from "../src/shared/protocol.ts";
+import { CONFIRM_KEY_GRACE_MS } from "../src/shared/protocol.ts";
 
 // Runs the real command line page in jsdom and watches the heights it reports to the background. jsdom has no layout, so the test sets the height each card has and fires the resize observer by hand.
 
@@ -20,7 +21,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 const PROMPT: ConfirmPrompt = { token: "t", action: "trash", count: 2, items: [{ subject: "s", from: "f" }], more: 1 };
 
-async function open_page(options: { address?: string; confirm?: boolean; hold_completion?: boolean; hang_first_completion?: boolean } = {}) {
+async function open_page(options: { address?: string; confirm?: boolean; prompt?: ConfirmPrompt; hold_completion?: boolean; hang_first_completion?: boolean } = {}) {
     const dom = new JSDOM(html, { url: `moz-extension://x/overlay/cmdline.html?${options.address ?? "window=1&mount=7"}` });
     const heights = { panel: 100, confirm: 240 };
     // The hidden card has no height, as in a browser: the page shows one card at a time.
@@ -40,7 +41,7 @@ async function open_page(options: { address?: string; confirm?: boolean; hold_co
         runtime: {
             sendMessage: async (message: { type: string }) => {
                 sent.push(message as never);
-                if (message.type === "cmdline.hello") return options.confirm ? { open: false, confirm: PROMPT } : { open: true, text: "", prompt: "caret" };
+                if (message.type === "cmdline.hello") return options.confirm ? { open: false, confirm: options.prompt ?? PROMPT } : { open: true, text: "", prompt: "caret" };
                 if (message.type === "cmdline.complete") {
                     if (options.hang_first_completion && ++completions === 1) return new Promise(() => {});
                     if (options.hold_completion) await new Promise<void>((resolve) => (release_completion = resolve));
@@ -64,6 +65,7 @@ async function open_page(options: { address?: string; confirm?: boolean; hold_co
     for (const link of dom.window.document.querySelectorAll("link")) link.onload?.(new dom.window.Event("load"));
     return {
         heights,
+        answers: () => sent.filter((message) => message.type === "confirm.answer").map((message) => message["answer"]),
         window: dom.window,
         resizes: () => sent.filter((message) => message.type === "cmdline.resize").map((message) => message["height"]),
         resize_messages: () => sent.filter((message) => message.type === "cmdline.resize"),
@@ -111,6 +113,26 @@ test("a confirm prompt reports the height of its own card, not the hidden panel'
     page.heights.confirm = 412;
     await page.card_changed();
     assert.deepEqual(page.resizes(), [240, 412]);
+});
+
+test("a send prompt taller than the window says so and takes no y until there is room", async () => {
+    const page = await open_page({ confirm: true, prompt: { token: "t", action: "send", lines: ["From: me@example.org", "To: dana@example.org"] } });
+    await settle();
+    const keys_line = () => page.window.document.querySelector(".confirm .keys")!.textContent;
+    const press_y = async () => {
+        page.window.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "y", bubbles: true }));
+        await settle();
+    };
+    await new Promise((resolve) => setTimeout(resolve, CONFIRM_KEY_GRACE_MS + 20));
+    page.heights.confirm = page.window.innerHeight + 1;
+    page.window.dispatchEvent(new page.window.Event("resize"));
+    assert.match(keys_line()!, /too small/);
+    await press_y();
+    assert.deepEqual(page.answers(), []);
+    page.heights.confirm = page.window.innerHeight;
+    page.window.dispatchEvent(new page.window.Event("resize"));
+    await press_y();
+    assert.deepEqual(page.answers(), ["yes"]);
 });
 
 test("a line that ended reports no more heights", async () => {

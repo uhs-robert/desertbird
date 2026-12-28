@@ -396,6 +396,17 @@ test("the lift follows the height the prompt page reports, restarts from the sta
     assert.equal((await state()).lift_px, CMDLINE_INITIAL_HEIGHT_PX + LIFT_GAP_PX);
 });
 
+test("a prompt too tall to lift above holds back the toasts, so none covers a line of it", async () => {
+    const { hud, state } = setup();
+    await hud.track(1);
+    await hud.toast(1, "failed", true);
+    hud.set_lifted(1, true);
+    hud.set_box_height(1, MAX_LIFT_PX);
+    assert.deepEqual((await state()).toasts, []);
+    hud.set_box_height(1, MAX_LIFT_PX - LIFT_GAP_PX);
+    assert.equal((await state()).toasts.length, 1);
+});
+
 test("a lifting overlay passes a height to the hud only when the Experiment applied it", async () => {
     const heights: string[] = [];
     const hud = { set_lifted() {}, set_box_height: (window_id: number, px: number) => void heights.push(`${window_id}:${px}`) };

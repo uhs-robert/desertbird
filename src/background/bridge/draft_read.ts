@@ -75,6 +75,13 @@ export const DRAFT_BLOCKERS = {
     no_identity: "no identity matches the sender of the draft",
 } as const;
 
+export interface DraftOptions {
+    return_receipt: boolean;
+    delivery_status: boolean;
+    vcard: boolean;
+    attachment_reminder: boolean;
+}
+
 export interface DraftReview {
     id: number;
     revision: string;
@@ -89,6 +96,10 @@ export interface DraftReview {
     attachments: { name: string; size: number }[];
     body: string;
     truncated: boolean;
+    /** The identity that sends it: the one the draft names, else the first with the sender's address. */
+    identity_id?: string;
+    /** What the draft asks of Thunderbird beyond its text, from `X-Mozilla-Draft-Info`. */
+    options: DraftOptions;
     /** Why this draft cannot be sent, whatever the state of Thunderbird. */
     blocker?: string;
 }
@@ -124,6 +135,11 @@ const type_of = (part: FullPart | undefined): string => part?.contentType?.toLow
 
 // Only the message's own type and text count, so a signed mail or file attached to a draft does not make the draft signed.
 const is_signed = (root: FullPart): boolean => [root, root.parts?.[0]].some((part) => SIGNED_TYPES.includes(type_of(part))) || body_texts(root, "text/").some((text) => INLINE_SIGNED.test(text));
+
+function options_of(draft_info = ""): DraftOptions {
+    const is_on = (name: string): boolean => new RegExp(`(?:^|;)\\s*${name}=[1-9]`, "i").test(draft_info);
+    return { return_receipt: is_on("receipt"), delivery_status: is_on("DSN"), vcard: is_on("vcard"), attachment_reminder: is_on("attachmentreminder") };
+}
 
 const is_cut = (line: string): boolean => clean_line(line) !== line;
 
@@ -188,11 +204,12 @@ export function create_draft_read(deps: DraftReadDeps) {
         return parsed.map(({ name, email }) => ({ name: name ?? "", email: email ?? "" }));
     }
 
-    async function has_identity(key: string | undefined, from: Mailbox[]): Promise<boolean> {
+    async function identity_of(key: string | undefined, from: Mailbox[]): Promise<string | undefined> {
         const [sender, ...others] = from;
-        if (sender === undefined || others.length > 0) return false;
+        if (sender === undefined || others.length > 0) return undefined;
         const address = sender.email.toLowerCase();
-        return (await api.identities.list()).some((identity) => identity.id === key || identity.email?.toLowerCase() === address);
+        const identities = await api.identities.list();
+        return (identities.find((identity) => identity.id === key) ?? identities.find((identity) => identity.email?.toLowerCase() === address))?.id;
     }
 
     /** The text of the draft. An HTML part wins over a plain one, since it is what the compose window opens and sends. */
@@ -210,16 +227,17 @@ export function create_draft_read(deps: DraftReadDeps) {
         const header = await api.messages.get(id);
         const root = await api.messages.getFull(id, { decrypt: false });
         const headers = root.headers ?? {};
-        const empty: DraftReview = { id, revision, message_id: headers["message-id"]?.[0]?.trim().replace(/^<|>$/g, "") ?? "", from: [], to: [], cc: [], bcc: [], reply_to: [], subject: "", attachments: [], body: "", truncated: false };
+        const empty: DraftReview = { id, revision, message_id: headers["message-id"]?.[0]?.trim().replace(/^<|>$/g, "") ?? "", from: [], to: [], cc: [], bcc: [], reply_to: [], subject: "", attachments: [], body: "", truncated: false, options: options_of(headers["x-mozilla-draft-info"]?.[0]) };
         if (!is_in_drafts(header)) return { ...empty, blocker: DRAFT_BLOCKERS.not_a_draft };
         // Before `listAttachments`, which would decrypt the message.
         if (is_encrypted(root)) return { ...empty, blocker: DRAFT_BLOCKERS.encrypted };
         const body = cut_to_bytes(clean_body(await body_of(root)), MAX_REVIEW_BODY_BYTES);
         const [from, to, cc, bcc, reply_to] = await Promise.all(["from", "to", "cc", "bcc", "reply-to"].map((name) => mailboxes(headers[name]))) as [Mailbox[], Mailbox[], Mailbox[], Mailbox[], Mailbox[]];
         const attachments = (await api.messages.listAttachments(id)).map(({ name, size }) => ({ name: clean_name(name), size: size ?? 0 }));
-        const read: DraftReview = { ...empty, from, to, cc, bcc, reply_to, subject: headers["subject"]?.[0] ?? "", attachments, body: body.text, truncated: body.cut };
+        const identity_id = await identity_of(headers["x-identity-key"]?.[0]?.trim(), from);
+        const read: DraftReview = { ...empty, ...(identity_id !== undefined && { identity_id }), from, to, cc, bcc, reply_to, subject: headers["subject"]?.[0] ?? "", attachments, body: body.text, truncated: body.cut };
         const newsgroups = [...(headers["newsgroups"] ?? []), ...(headers["followup-to"] ?? [])].some((value) => value.trim() !== "");
-        const blocker = is_signed(root) ? DRAFT_BLOCKERS.signed : blocker_of(read, newsgroups, await has_identity(headers["x-identity-key"]?.[0]?.trim(), from));
+        const blocker = is_signed(root) ? DRAFT_BLOCKERS.signed : blocker_of(read, newsgroups, identity_id !== undefined);
         return blocker === undefined ? read : { ...read, blocker };
     }
 

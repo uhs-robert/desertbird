@@ -60,7 +60,7 @@ The other permissions are the ones the commands need:
 | `accountsFolders`, `accountsRead` | Folder keys, completion over folders, move and copy, the Snoozed folder |
 | `messagesRead`, `messagesUpdate`, `messagesTags`, `messagesTagsList` | Read a message, mark read, star, mark junk, tag |
 | `messagesMove`, `messagesDelete` | Archive, move, copy and delete. `dd` moves a message to Trash, and in Trash it deletes for good |
-| `compose`, `compose.save` | Reply, forward, new message, drafts, and the compose window keys. No `compose.send`: `gS` sends through Thunderbird's own command, and only with the `compose_send` setting on |
+| `compose`, `compose.save` | Reply, forward, new message, drafts, and the compose window keys. No `compose.send`: `gS` sends through Thunderbird's own command, and only with the `compose_send` setting on. The bridge sends a saved draft the same way, only with `bridge_allow_send` on and after your `y` |
 | `alarms` | Snooze and reminders |
 | `notifications` | Result toasts, reminders and the optional new-mail notice |
 | `storage` | Settings, keymap, marks, undo log, snoozes and reminders |
@@ -335,10 +335,20 @@ Two settings let a script write, each off by default and inert while `bridge` is
 | Setting | What it allows |
 | --- | --- |
 | `bridge_allow_drafts` | Save a draft in the Drafts folder, in the identity's own format (plain text or HTML) with its signature and, on a reply, the quote: up to 10 To and 10 Cc addresses, a subject and a body of at most 64 KiB (text, or Markdown rendered to HTML for an HTML identity when the frame says `format: "markdown"`), from one of your identities. No Bcc and no attachments. The answer is ok, with the id and a fingerprint of the saved draft when it can be found, or a refusal, never the draft's text. It also lets a program replace the text you typed in the open compose window (and set To, Cc and the subject) while the window still matches what the program read, with the quote and signature kept. The answer gives back the text it replaced, and an HTML window loses its Ctrl+Z history |
-| `bridge_allow_send` | With `bridge_share_headers` and `bridge_share_bodies` on too, review a saved draft: sender, every recipient with Bcc and Reply-To, subject, attachment names and sizes, text, and whether it can be sent. No draft is ever sent without your yes in Thunderbird. No preset turns it on |
+| `bridge_allow_send` | With `bridge_share_headers` and `bridge_share_bodies` on too, review a saved draft: sender, every recipient with Bcc and Reply-To, subject, attachment names and sizes, text, and whether it can be sent. A program can then ask to send that draft. Thunderbird shows a prompt with the sender, every To, Cc, Bcc and Reply-To address, the subject and the attachments (not the text), and sends after you press `y`. No setting turns the prompt off, and no preset turns this setting on. See [Sending a draft](#sending-a-draft) |
 | `bridge_allow_actions` | Archive, move to Trash or move to a folder (with `bridge_share_folders` on) up to 50 messages, after you press `y` on a prompt in Thunderbird. The prompt lists the subjects and senders and says the request came from outside. `n`, Escape or 30 s refuses. With `bridge_confirm_actions` off (on by default) there is no prompt, only a notice with the count, except when a message has no Message-ID or a move goes to another account (an archive follows your identity's archive folder, wherever it is, and does not ask). Nothing is deleted for good, and `u` moves the messages back. The answer is only a count or a refusal |
 
-Saving a draft needs the `compose.save` permission, which Thunderbird shows on install. The bridge never sends mail, and the add-on does not hold the `compose.send` permission. Thunderbird saves a draft only from a compose window, so the add-on opens one that is never shown and closes it once the draft is saved. Your focus stays where it is. If a Thunderbird update breaks the hidden window, a visible one opens for a moment instead. You review the draft and press Send yourself. Setup of the host and the CLI is in [`src/background/bridge/README.md`](src/background/bridge/README.md#setup).
+Saving a draft needs the `compose.save` permission, which Thunderbird shows on install. The add-on does not hold the `compose.send` permission. Thunderbird saves a draft only from a compose window, so the add-on opens one that is never shown and closes it once the draft is saved. Your focus stays where it is. If a Thunderbird update breaks the hidden window, a visible one opens for a moment instead. Setup of the host and the CLI is in [`src/background/bridge/README.md`](src/background/bridge/README.md#setup).
+
+#### Sending a draft
+
+`desertfox --app thunderbird mail draft-show <id>` prints a saved draft with its revision, and `mail send <id> --revision R` asks to send that version. The draft goes out from Thunderbird itself, so it keeps its thread, its attachments and its copy in Sent.
+
+- Not sent: a draft that changed since the review, is open in a compose window, has no subject, more than 20 recipients or 10 attachments, a mailing list or a newsgroup, or a reminder about a missing attachment. `y` does nothing while the window is too small to show the whole prompt.
+- Not sent: a draft whose identity signs or encrypts its mail, and an encrypted or signed draft. Send those by hand.
+- Thunderbird's spell check before sending does not run for these drafts, also when it is on in Thunderbird's settings.
+- A return receipt, a delivery notification or your business card (vCard) that the draft asks for shows as a line of the prompt.
+- When Thunderbird cannot tell whether the mail left, the answer is `may have been sent` and the message shows in its window. The same draft is then never sent again. Look in Sent, and if it did not go out, save the draft again.
 
 </details>
 

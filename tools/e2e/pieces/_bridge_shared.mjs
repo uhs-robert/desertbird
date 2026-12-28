@@ -73,8 +73,8 @@ function count_toplevels(env) {
   throw new Error(`wlrctl toplevel list failed on all ${WLRCTL_TRIES} tries; last failure: ${last_failure}`);
 }
 
-// What the draft pieces share: the settings on, the bridge connected, and `mail draft` as a child process, so keys can be typed while it runs. Answers null, with a note or a failed check, when the piece cannot run.
-export async function start_draft_session(instance, ctx, kind) {
+// What the draft pieces share: the settings on, the bridge connected, and the `mail` verbs as child processes, so keys can be typed while it runs. Answers null, with a note or a failed check, when the piece cannot run.
+export async function start_draft_session(instance, ctx, kind, settings = {}) {
   const { check, note, wait_for_state, piece_dir } = ctx;
   const missing = [DESERTFOX_HOST, BRIDGE_HOST, DESERTFOX_CLI].find((path) => !existsSync(path));
   if (missing) {
@@ -86,7 +86,7 @@ export async function start_draft_session(instance, ctx, kind) {
   // Again after each restart or reload of the add-on.
   const connect = async () => {
     await wait_for_state(instance, mail_window_ready);
-    await tell({ desertbird_settings: { ...BASE_SETTINGS, bridge_allow_drafts: true } });
+    await tell({ desertbird_settings: { ...BASE_SETTINGS, bridge_allow_drafts: true, ...settings } });
     let connected = desertfox("state");
     for (let tries = 0; tries < 60 && connected.status !== 0; tries++) {
       await sleep(250);
@@ -99,10 +99,11 @@ export async function start_draft_session(instance, ctx, kind) {
 
   const runtime = join(piece_dir, "runtime");
   const env = { PATH: process.env.PATH, HOME: join(piece_dir, "home"), XDG_RUNTIME_DIR: runtime, WAYLAND_DISPLAY: readdirSync(runtime).find((entry) => /^wayland-\d+$/.test(entry)), LANG: "C.UTF-8" };
-  const start_draft = (...words) => {
-    const child = spawn(DESERTFOX_CLI, ["--app", "thunderbird", "mail", "draft", ...words], { env });
+  const start_mail = (...words) => {
+    const child = spawn(DESERTFOX_CLI, ["--app", "thunderbird", "mail", ...words], { env });
     const run = { status: null, answer: "", started: Date.now(), ms: null };
     for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => (run.answer += data));
+    run.kill = () => child.kill("SIGKILL");
     run.ended = new Promise((resolve) => child.on("close", (code) => {
       Object.assign(run, { status: code ?? -1, answer: run.answer.trim(), ms: Date.now() - run.started });
       resolve(run);
@@ -112,7 +113,8 @@ export async function start_draft_session(instance, ctx, kind) {
   return {
     connect,
     tell,
-    start_draft,
+    start_mail,
+    start_draft: (...words) => start_mail("draft", ...words),
     open_windows: () => count_toplevels(env),
     // The helper lists a hidden compose window as it lists a shown one.
     compose_windows: async () => (await instance.ask("state")).windows.filter((window) => window.type === "messageCompose"),
