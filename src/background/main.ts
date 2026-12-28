@@ -66,6 +66,8 @@ import type { ComposeReadApi } from "./bridge/compose_read.ts";
 import { create_confirm_service } from "./bridge/confirm.ts";
 import type { ReadsApi } from "./bridge/reads.ts";
 import { create_bridge_drafts } from "./bridge/drafts.ts";
+import { create_draft_read } from "./bridge/draft_read.ts";
+import type { DraftReadApi } from "./bridge/draft_read.ts";
 import { create_compose_target } from "./bridge/compose_target.ts";
 import { create_focus_record } from "./bridge/focus_record.ts";
 import { create_message_target } from "./bridge/message_target.ts";
@@ -447,7 +449,8 @@ const bridge_compose_set = create_compose_set({
 const attachment_refs = create_attachment_refs(messenger.storage.session);
 const attachment_file = create_attachment_file({ api: messenger as unknown as AttachmentFileApi, refs: attachment_refs, timers: { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) } });
 const bridge_reads = create_bridge_reads({ api: messenger as unknown as ReadsApi, parse_html: (html) => new DOMParser().parseFromString(html, "text/html"), refs: attachment_refs, attachment_file, compose: () => bridge_compose_read.read(), read_settings: async () => (await config_store.read()).settings, address_books_granted: () => messenger.permissions.contains({ permissions: [ADDRESS_BOOKS_PERMISSION] }) });
-const bridge_drafts = create_bridge_drafts({ api: messenger as unknown as DraftsApi, draftwin: messenger.draftwin, read_settings: async () => (await config_store.read()).settings, markdown: compose_markdown, timers: { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) } });
+const draft_read = create_draft_read({ api: messenger as unknown as DraftReadApi, read_settings: async () => (await config_store.read()).settings });
+const bridge_drafts = create_bridge_drafts({ saved_version: (saved) => draft_read.version_of(saved), api: messenger as unknown as DraftsApi, draftwin: messenger.draftwin, read_settings: async () => (await config_store.read()).settings, markdown: compose_markdown, timers: { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) } });
 // The prompt of a write mounts in the last focused main window. A compose or message window in front hides it, so the write refuses unless the main window is the newest focused window of any type. With nothing recorded the main window counts as front.
 const main_window_in_front = async (): Promise<boolean> => {
     const [front] = await focus_record.recent(["normal", "messageDisplay", "messageCompose"]);
@@ -469,6 +472,7 @@ const bridge = create_bridge_port({
     list_commands: list_bridge_commands,
     read: (verb, request) => bridge_reads.read(verb, request),
     draft: (request) => bridge_drafts.draft(request),
+    draft_show: (request) => draft_read.show(request),
     compose_set: (request) => bridge_compose_set.compose_set(request),
     act: (request) => bridge_acts.act(request),
     async current_mode() {

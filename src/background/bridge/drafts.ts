@@ -1,4 +1,4 @@
-// The `draft` frame of the bridge: a program outside Thunderbird asks for a draft, and the add-on saves it to the Drafts folder of the chosen identity, in that identity's own compose format with its signature and, on a reply, the quote. The body goes in the way a quick reply does, as text that is never read as markup, with bare https:// addresses as links in an HTML draft. With `format: "markdown"` an HTML draft instead gets DOM nodes rebuilt from the allowlist of `compose_markdown.ts`, never a string of HTML; a plain-text draft keeps the Markdown source as text. It never sends. Every field is checked before the first compose call, and every refusal is a fixed text that never echoes the request.
+// The `draft` frame of the bridge: a program outside Thunderbird asks for a draft, and the add-on saves it to the Drafts folder of the chosen identity, in that identity's own compose format with its signature and, on a reply, the quote. The body goes in the way a quick reply does, as text that is never read as markup, with bare https:// addresses as links in an HTML draft. With `format: "markdown"` an HTML draft instead gets DOM nodes rebuilt from the allowlist of `compose_markdown.ts`, never a string of HTML; a plain-text draft keeps the Markdown source as text. This frame never sends, and its reply names the saved version (`id` and `revision`) when that can be found. Every field is checked before the first compose call, and every refusal is a fixed text that never echoes the request.
 
 import { best_effort, ignore_refusal, keep_chain, refused_as } from "../../shared/swallow.ts";
 import { RuntimeRefusal } from "../../../vendor/desertfox/command.ts";
@@ -8,7 +8,7 @@ import type { ComposeDetails } from "../compose_insert.ts";
 import type { MarkdownNodes } from "../compose_markdown.ts";
 import { address_of, resolve_identity } from "../handlers/identity.ts";
 import type { Identity, IdentityApi, IdentityContext } from "../handlers/identity.ts";
-import type { DraftSaveResult, DraftwinApi } from "../../shared/protocol.ts";
+import type { DraftSaveResult, DraftwinApi, DraftwinSave } from "../../shared/protocol.ts";
 import { MAX_BODY_BYTES, clean_body, cut_to_bytes, is_message_id } from "./reads.ts";
 
 export interface DraftSettings {
@@ -43,7 +43,7 @@ export interface DraftsApi extends IdentityApi {
         beginReply(message_id: number, reply_type: "replyToSender", details: DraftDetails): Promise<ComposeTab>;
         getComposeDetails(tab_id: number): Promise<ComposeDetailsRead>;
         setComposeDetails(tab_id: number, details: { body: string } | { plainTextBody: string } | Partial<Recipients>): Promise<unknown>;
-        saveMessage(tab_id: number, options: { mode: "draft" }): Promise<unknown>;
+        saveMessage(tab_id: number, options: { mode: "draft" }): Promise<{ messages?: { id: number }[] } | undefined>;
     };
     windows: {
         getLastFocused(): Promise<{ id?: number; focused?: boolean }>;
@@ -59,9 +59,19 @@ export interface BridgeDraftsDeps {
     read_settings(): Promise<DraftSettings>;
     markdown: MarkdownNodes;
     timers: Timers;
+    /** The id and revision of a saved draft, or undefined when it cannot be found yet. */
+    saved_version(saved: SavedDraft): Promise<DraftVersion | undefined>;
 }
 
-type Reply = { ok: true } | { ok: false; message: string };
+/** What a save tells about the message it left: a visible window knows its id, the hidden one only its Message-ID. */
+export type SavedDraft = { id: number } | { message_id: string };
+
+export interface DraftVersion {
+    id: number;
+    revision: string;
+}
+
+type Reply = ({ ok: true } & Partial<DraftVersion>) | { ok: false; message: string };
 
 const refuse = (message: string) => ({ ok: false as const, message });
 
@@ -88,6 +98,8 @@ export const MAX_SUBJECT_CHARS = 998;
 const MAX_ADDRESS_CHARS = 254;
 // A save to an IMAP Drafts folder can wait on Thunderbird's own retry prompt, or on a passphrase for an encrypted draft, for as long as nobody answers.
 export const SAVE_TIMEOUT_MS = 30_000;
+// Looking up the saved version comes on top of the save, and the host stops waiting for both at 40 s.
+export const VERSION_TIMEOUT_MS = 5_000;
 
 // Bcc and attachments are left out on purpose, so a field the frame does not name is refused rather than ignored.
 const DRAFT_FIELDS = new Set(["verb", "request_id", "to", "cc", "subject", "body", "from", "reply_to_id", "format"]);
@@ -155,6 +167,8 @@ interface DraftRun {
     window: "hidden" | "visible";
     /** What the hidden window got to. `saved` stays through a correction: a draft exists from the first save on. */
     progress: "unsaved" | "saving" | "saved";
+    /** The message the latest save left, which a correction replaces. */
+    saved?: SavedDraft | undefined;
 }
 
 export function create_bridge_drafts(deps: BridgeDraftsDeps) {
@@ -215,7 +229,9 @@ export function create_bridge_drafts(deps: BridgeDraftsDeps) {
             // The last step before the call, with no wait between them, so no save starts once the timeout has answered.
             if (run.timed_out) throw new Error("the draft timed out before its save");
             if (run.progress === "unsaved") run.progress = "saving";
-            return draftwin.save();
+            const { result, messageId }: DraftwinSave = await draftwin.save();
+            run.saved = messageId === undefined ? undefined : { message_id: messageId };
+            return result;
         };
         try {
             const opened = await draftwin.open({ identityId, ...(draft.reply_to_id !== undefined && { originalId: draft.reply_to_id }) });
@@ -245,7 +261,11 @@ export function create_bridge_drafts(deps: BridgeDraftsDeps) {
             tab = draft.reply_to_id === undefined ? await api.compose.beginNew(undefined, details) : await api.compose.beginReply(draft.reply_to_id, "replyToSender", details);
             const tab_id = tab.id;
             if (tab_id === undefined) return DRAFT_REFUSALS.not_saved;
-            const save = async (): Promise<DraftSaveResult> => (await api.compose.saveMessage(tab_id, { mode: "draft" }), "saved");
+            const save = async (): Promise<DraftSaveResult> => {
+                const id = (await api.compose.saveMessage(tab_id, { mode: "draft" }))?.messages?.[0]?.id;
+                run.saved = id === undefined ? undefined : { id };
+                return "saved";
+            };
             const expected = await insert_body(tab_id, draft, details);
             await save();
             return await refused_as(confirm_recipients(tab_id, expected, save), DRAFT_REFUSALS.recipients_unconfirmed);
@@ -266,13 +286,12 @@ export function create_bridge_drafts(deps: BridgeDraftsDeps) {
     }
 
     /** Saves one draft within `SAVE_TIMEOUT_MS`, the hidden window and the visible one that replaces it together, because the host waits only a little longer. */
-    async function save_to_drafts(draft: CheckedDraft, identity_id: string): Promise<Reply> {
+    async function save_to_drafts(draft: CheckedDraft, identity_id: string, run: DraftRun): Promise<Reply> {
         const { draftwin } = deps;
         const details: DraftDetails = { subject: draft.subject, identityId: identity_id };
         // An empty `to` or `cc` on a reply keeps the recipients Thunderbird picks for it.
         if (draft.to.length > 0) details.to = draft.to;
         if (draft.cc.length > 0) details.cc = draft.cc;
-        const run: DraftRun = { timed_out: false, window: "hidden", progress: "unsaved" };
         const save = async (): Promise<Reply> => {
             const answer = draftwin && (await save_hidden(draftwin, draft, details, run));
             if (answer || run.timed_out) return answer ?? DRAFT_REFUSALS.timed_out;
@@ -303,10 +322,15 @@ export function create_bridge_drafts(deps: BridgeDraftsDeps) {
         }
         const identity = await identity_for(draft, original);
         if ("ok" in identity) return identity;
-        return save_to_drafts(draft, identity.id);
+        const run: DraftRun = { timed_out: false, window: "hidden", progress: "unsaved" };
+        const answer = await save_to_drafts(draft, identity.id, run);
+        return answer.ok && run.saved ? { ...answer, ...(await version_of(run.saved)) } : answer;
     }
 
-    /** Answers one draft frame. The settings are read from storage now, so a setting turned off a moment ago already refuses. The reply is `ok` or a fixed refusal, never the draft or its id. */
+    /** A draft that was saved stays `ok` when its version cannot be told. */
+    const version_of = (saved: SavedDraft): Promise<DraftVersion | undefined> => within(VERSION_TIMEOUT_MS, refused_as(deps.saved_version(saved), undefined), () => {});
+
+    /** Answers one draft frame. The settings are read from storage now, so a setting turned off a moment ago already refuses. The reply is `ok`, with the id and revision of the saved draft when they are known, or a fixed refusal. It never carries the draft itself. */
     function draft(request: Record<string, unknown>): Promise<Reply> {
         in_flight++;
         const answer = queue.then(() => create(request)).finally(() => in_flight--);

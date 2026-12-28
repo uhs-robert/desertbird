@@ -19,7 +19,7 @@ test("each preset writes its own settings, and none writes the confirm prompt", 
     assert.deepEqual(bridge_preset_values("read"), { ...values_of(READING, true), ...values_of(BEYOND_READING, false) });
     assert.deepEqual(bridge_preset_values("all"), values_of([...READING, ...BEYOND_READING], true));
     const unclassified = SETTING_NAMES.filter((name) => name.startsWith("bridge") && !Object.hasOwn(bridge_preset_values("all"), name));
-    assert.deepEqual(unclassified, ["bridge_confirm_actions"]);
+    assert.deepEqual(unclassified, ["bridge_allow_send", "bridge_confirm_actions"]);
 });
 
 test("every preset keeps the stored confirm choice, on or off", () => {

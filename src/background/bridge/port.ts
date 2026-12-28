@@ -1,4 +1,4 @@
-// Talks to the bridge host over one `connectNative` port while the `bridge` setting is on. It publishes the mode of the last focused main window and answers the host's `list`, `run`, `state`, read, `draft` and `act` requests. The frame shapes are the hand-off contract with the host (see README.md here).
+// Talks to the bridge host over one `connectNative` port while the `bridge` setting is on. It publishes the mode of the last focused main window and answers the host's `list`, `run`, `state`, read, `draft`, `draft_show` and `act` requests. The frame shapes are the hand-off contract with the host (see README.md here).
 
 import type { KeysMode } from "../../shared/protocol.ts";
 import type { Timers } from "../hud/toasts.ts";
@@ -43,6 +43,8 @@ export interface BridgePortDeps {
     read(verb: ReadVerb, request: Record<string, unknown>): Promise<object>;
     /** Answers a draft frame. It checks its own settings and fields. */
     draft(request: Record<string, unknown>): Promise<object>;
+    /** Answers a draft_show frame. It checks its own settings and fields. */
+    draft_show(request: Record<string, unknown>): Promise<object>;
     /** Answers a compose_set frame. It checks its own settings, fields and revision. */
     compose_set(request: Record<string, unknown>): Promise<object>;
     /** Answers an act frame. It checks its own settings and fields, and whether the person is asked first. */
@@ -58,13 +60,14 @@ const MODE_LABELS: Record<KeysMode["mode"], string> = { normal: "NORMAL", visual
 
 export const BRIDGE_OFF = { ok: false, message: "the bridge is off, set bridge to true" } as const;
 
-type Asked = { verb: "run"; command: string } | { verb: "list" } | { verb: "state" } | { verb: "read"; read: ReadVerb; request: Record<string, unknown> } | { verb: "draft"; request: Record<string, unknown> } | { verb: "compose_set"; request: Record<string, unknown> } | { verb: "act"; request: Record<string, unknown> };
+type Asked = { verb: "run"; command: string } | { verb: "list" } | { verb: "state" } | { verb: "read"; read: ReadVerb; request: Record<string, unknown> } | { verb: "draft"; request: Record<string, unknown> } | { verb: "draft_show"; request: Record<string, unknown> } | { verb: "compose_set"; request: Record<string, unknown> } | { verb: "act"; request: Record<string, unknown> };
 
 function asked_by(request: { verb?: unknown; command?: unknown }): Asked | undefined {
     if (request.verb === "list" || request.verb === "state") return { verb: request.verb };
     const read = READ_VERBS.find((verb) => verb === request.verb);
     if (read) return { verb: "read", read, request: request as Record<string, unknown> };
     if (request.verb === "draft") return { verb: "draft", request: request as Record<string, unknown> };
+    if (request.verb === "draft_show") return { verb: "draft_show", request: request as Record<string, unknown> };
     if (request.verb === "compose_set") return { verb: "compose_set", request: request as Record<string, unknown> };
     if (request.verb === "act") return { verb: "act", request: request as Record<string, unknown> };
     if (request.verb === "run" && typeof request.command === "string") return { verb: "run", command: request.command };
@@ -106,6 +109,7 @@ export function create_bridge_port(deps: BridgePortDeps) {
             }
             if (asked.verb === "read") return await deps.read(asked.read, asked.request);
             if (asked.verb === "draft") return await deps.draft(asked.request);
+            if (asked.verb === "draft_show") return await deps.draft_show(asked.request);
             if (asked.verb === "compose_set") return await deps.compose_set(asked.request);
             if (asked.verb === "act") return await deps.act(asked.request);
             // Read from storage, not from the flag: the setting can go off between the write and the `storage.onChanged` that closes this port.

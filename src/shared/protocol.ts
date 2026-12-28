@@ -575,12 +575,18 @@ export interface OpenedDraft {
 /** `unknown` means that a draft may exist: the window closed during the save, or a copy failed and the retry that reported success brought no message. */
 export type DraftSaveResult = "saved" | "failed" | "unknown";
 
+/** `messageId` is the Message-ID of the saved message without brackets, given only with `saved`. */
+export interface DraftwinSave {
+    result: DraftSaveResult;
+    messageId?: string;
+}
+
 /** The `browser.draftwin` API: the one compose window that saves a draft of the bridge and is never shown. Its script loads when the first call is made. The caller fills the window through the compose API and closes it on every path. */
 export interface DraftwinApi {
     /** Answers null, with no window left open, when this Thunderbird cannot open or save a hidden window. */
     open(args: DraftwinOpenArgs): Promise<OpenedDraft | null>;
     /** Saves to Drafts and never sends. Rejects when no save started. */
-    save(): Promise<DraftSaveResult>;
+    save(): Promise<DraftwinSave>;
     /** Does nothing when no hidden window is open. */
     close(): Promise<void>;
 }

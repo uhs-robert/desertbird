@@ -274,7 +274,7 @@ test("a quit that something else refused, and one during a save, leave the windo
     app.ask_quit();
     assert.equal(app.windows.length, 1);
     app.end(app.windows[0]!);
-    assert.equal(await saving, "saved");
+    assert.equal((await saving).result, "saved");
 });
 
 const MISSING: Record<string, (window: Record<string, any>) => void> = {
@@ -332,8 +332,8 @@ test("open closes the marked window of an earlier load and no other compose wind
 test("save uses the automatic draft mode and no other, and the script names no other mode", async () => {
     const app = fake_app();
     await app.api.open(OPEN);
-    assert.equal(await app.api.save(), "saved");
-    assert.equal(await app.api.save(), "saved", "a correction saves the same window again");
+    assert.equal((await app.api.save()).result, "saved");
+    assert.equal((await app.api.save()).result, "saved", "a correction saves the same window again");
     assert.deepEqual(app.modes, [MODES.AutoSaveAsDraft, MODES.AutoSaveAsDraft]);
     assert.equal(app.windows[0]!["gEditingDraft"], true);
     const source = readFileSync(new URL("../src/chrome/parent_draftwin.ts", import.meta.url), "utf8");
@@ -360,8 +360,29 @@ for (const [name, { on_save, result }] of Object.entries(RESULTS)) {
     test(`${name} answers ${result}, and the save leaves no listener behind`, async () => {
         const app = fake_app({ on_save });
         await app.api.open(OPEN);
-        assert.equal(await app.api.save(), result);
+        assert.equal((await app.api.save()).result, result);
         assert.deepEqual([app.folder_listeners.size, app.windows[0]!["send_listeners"].size, app.topics()], [0, 0, [QUIT]]);
+    });
+}
+
+const SAVED_IDS: Record<string, { on_save: NonNullable<Options["on_save"]>; answer: object }> = {
+    "the message that arrived": { on_save: (app, window) => (app.arrive(), app.end(window)), answer: { result: "saved", messageId: MESSAGE_ID } },
+    "the announced copy of a late folder": { on_save: (app, window) => app.end(window), answer: { result: "saved", messageId: MESSAGE_ID } },
+    "no id for a failed save": { on_save: (app, window) => (window["say"](FAILED), app.end(window)), answer: { result: "failed" } },
+    "the copy that arrived, not a later announced one": {
+        on_save: (app, window) => {
+            window["send_listeners"].forEach((listener: SendListener) => listener.onGetDraftFolderURI("<retry@example.org>", ""));
+            app.arrive();
+            app.end(window);
+        },
+        answer: { result: "saved", messageId: MESSAGE_ID },
+    },
+};
+for (const [name, { on_save, answer }] of Object.entries(SAVED_IDS)) {
+    test(`save reports ${name}`, async () => {
+        const app = fake_app({ on_save });
+        await app.api.open(OPEN);
+        assert.deepEqual(await app.api.save(), answer);
     });
 }
 
@@ -369,7 +390,7 @@ test("save waits for the end of its own window's save, after the call returned",
     const app = fake_app({ on_save: () => {} });
     await app.api.open(OPEN);
     let answer: string | null = null;
-    const saving = app.api.save().then((result) => (answer = result));
+    const saving = app.api.save().then(({ result }) => (answer = result));
     await settle();
     app.end(app.add_window(false));
     await settle();
@@ -388,7 +409,7 @@ test("a window closed during its save answers unknown, never failed, on every wa
         const saving = app.api.save();
         await settle();
         await leave(app);
-        assert.equal(await saving, "unknown");
+        assert.equal((await saving).result, "unknown");
         assert.equal(window["closes"], 1);
         assert.deepEqual([app.folder_listeners.size, app.topics()], [0, []]);
     }
@@ -405,7 +426,7 @@ test("behind Thunderbird's prompt the prompt closes first and the window right a
         const prompt = app.open_prompt(window);
         let is_gone = false;
         const leaving = Promise.resolve(leave(app)).then(() => (is_gone = true));
-        assert.equal(await saving, "unknown");
+        assert.equal((await saving).result, "unknown");
         assert.deepEqual([prompt["closed"], window["closed"]], [true, false], "the window ignores the first close");
         if (leave === WAYS_OUT["close"]) assert.equal(is_gone, false, "the next draft waits for the window to go");
         prompt["unwind"]();
@@ -489,7 +510,7 @@ test("a window that refuses to close is tried until it is gone on every way out,
 test("a listener that cannot be taken off after the save answers unknown, since a rejection would say that no save started", async () => {
     const app = fake_app({ on_save: (_app, window) => ((window["gMsgCompose"].removeMsgSendListener = () => { throw new Error("gone"); }), app.arrive(), app.end(window)) });
     await app.api.open(OPEN);
-    assert.equal(await app.api.save(), "unknown");
+    assert.equal((await app.api.save()).result, "unknown");
 });
 
 test("a window closed just before its save starts no save and rejects", async () => {

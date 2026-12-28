@@ -23,6 +23,8 @@ const BRIDGE_PRESET_LEVELS: Record<BridgeSettingName, "read" | "all" | "never_wr
     bridge_allow_actions: "all",
     bridge_allow_link_downloads: "all",
     bridge_confirm_actions: "never_written",
+    // Sending mail is chosen by itself, never as part of a level.
+    bridge_allow_send: "never_written",
 };
 
 export type BridgePresetValues = Partial<Record<BridgeSettingName, boolean>>;
