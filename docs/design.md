@@ -678,8 +678,8 @@ Its guard is 21504 bytes and its ceiling 22528, from a first size of 14439 bytes
 - The last gate: `compose-send-message` comes after the `onBeforeSend` hooks of other add-ons and after Thunderbird's checks. There the sender, addresses, subject, attachments and options must still be the ones from before, and nothing may sign or encrypt. A hook that hangs for 60 s ends the send, and the gate stops it if it goes on later.
 - A question before the send starts (a reminder, many recipients) is closed, which cancels it. A question during it (a password) is the user's: the window shows, and the send ends normally when it is answered in time.
 - `not_sent` after a start needs proof: no byte of the message has gone out, or an SMTP server refused it. The progress calls tell when the bytes go. A broken connection after them, an abort with nothing else, or a failure of a server type that says less is `unknown`. Thunderbird reports every failure as an abort first and then with its code.
-- A failed Sent copy comes after the draft is gone, so nothing closes that question.
-- When the window shows: an unclear end, a question, an untrusted certificate, a failed Sent copy, and an add-on shutdown during a send. No timer and no `close` call closes it while a send runs. A window that was opened and never sent closes with the call, the shutdown or after 60 s.
+- A failed Sent copy comes after the draft is gone, so nothing closes that question. A Sent copy that never ends brings no question: after 60 s the window shows as it is, and the answer is `sent_no_copy` too. One known cause is another copy of Thunderbird with the same temp dir (`thunderbird-behavior.md`, "Hidden send window"). That copy has to start using mail compose in the moment of the send, so nothing here works around it.
+- When the window shows: an unclear end, a question, an untrusted certificate, a Sent copy that failed or did not end in 60 s, and an add-on shutdown during a send. No timer and no `close` call closes it while a send runs. A window that was opened and never sent closes with the call, the shutdown or after 60 s.
 
 ### Menu keys bundle
 

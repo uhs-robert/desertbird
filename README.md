@@ -349,6 +349,7 @@ Saving a draft needs the `compose.save` permission, which Thunderbird shows on i
 - Thunderbird's spell check before sending does not run for these drafts, also when it is on in Thunderbird's settings.
 - A return receipt, a delivery notification or your business card (vCard) that the draft asks for shows as a line of the prompt.
 - When Thunderbird cannot tell whether the mail left, the answer is `may have been sent` and the message shows in its window. The same draft is then never sent again. Look in Sent, and if it did not go out, save the draft again.
+- When the mail left but no copy in Sent is confirmed, its window shows too. Thunderbird asks what to do with the copy only when saving it failed.
 
 </details>
 
