@@ -1,8 +1,12 @@
 // A saved draft as a person has to see it before it is sent: the `draft_show` read frame, the revision that names one saved version, and the blockers that rule a draft out. Nothing here sends.
 
 import { ignore_refusal, refused_as } from "../../shared/swallow.ts";
-import { plain_body } from "../handlers/clipboard.ts";
-import { MAX_BODY_BYTES, NO_SUCH_MESSAGE, clean_body, clean_line, clean_name, cut_to_bytes, is_encrypted, is_message_id, refuse } from "./reads.ts";
+import { body_texts } from "../handlers/clipboard.ts";
+import { query_all } from "../handlers/message_query.ts";
+import type { MessageQueryApi } from "../handlers/message_query.ts";
+import { html_with_targets } from "./message_links.ts";
+import type { ParseHtml } from "./message_links.ts";
+import { MAX_BODY_BYTES, MAX_FIELD_CHARS, NO_SUCH_MESSAGE, clean_body, clean_line, clean_name, clean_uncut_line, cut_to_bytes, is_encrypted, is_message_id, refuse } from "./reads.ts";
 import type { FullPart, Reply } from "./reads.ts";
 import { is_address } from "./drafts.ts";
 import type { DraftVersion, SavedDraft } from "./drafts.ts";
@@ -25,13 +29,13 @@ interface DraftHeader {
 }
 
 export interface DraftReadApi {
-    messages: {
+    folders: { query(query: { specialUse: ["drafts"] }): Promise<{ id: string; isVirtual?: boolean; isUnified?: boolean }[]> };
+    messages: MessageQueryApi & {
         get(id: number): Promise<DraftHeader>;
         getFull(id: number, options: { decrypt: false }): Promise<FullPart & { headers?: Record<string, string[]> }>;
         // A binary string: one character for each byte.
         getRaw(id: number, options: { data_format: "BinaryString" }): Promise<string>;
         listAttachments(id: number): Promise<{ name?: string; size?: number }[]>;
-        query(query: { headerMessageId: string }): Promise<{ messages: DraftHeader[] }>;
     };
     messengerUtilities: {
         convertToPlainText(html: string): Promise<string>;
@@ -43,6 +47,8 @@ export interface DraftReadApi {
 export interface DraftReadDeps {
     api: DraftReadApi;
     read_settings(): Promise<DraftReadSettings>;
+    /** Must give a document without a window, as `DOMParser` does. */
+    parse_html: ParseHtml;
 }
 
 /** As the header holds it, not cleaned: `email` is what Thunderbird would send to. */
@@ -61,6 +67,8 @@ export const DRAFT_BLOCKERS = {
     too_many_recipients: `the draft has more than ${MAX_SEND_RECIPIENTS} recipients`,
     too_many_attachments: `the draft has more than ${MAX_SEND_ATTACHMENTS} attachments`,
     no_subject: "the draft has no subject",
+    subject_too_long: `the subject is over ${MAX_FIELD_CHARS} characters, so it cannot be reviewed whole`,
+    too_many_reply_to: `the draft has more than ${MAX_LISTED_ADDRESSES} Reply-To addresses, so they cannot be reviewed whole`,
     body_too_long: `the text of the draft is over ${MAX_BODY_BYTES / 1024} KiB, so it cannot be reviewed whole`,
     no_identity: "no identity matches the sender of the draft",
 } as const;
@@ -88,6 +96,7 @@ export const DRAFT_READ_REFUSALS = {
     sharing_off: refuse("draft review is off, set bridge_allow_send, bridge_share_headers and bridge_share_bodies to true"),
     bad_request: refuse("the request has a missing or bad field"),
     unreadable: refuse("the draft could not be read"),
+    changed: refuse("the draft changed while it was read"),
 } as const;
 
 const FRAME_FIELDS = new Set(["verb", "request_id", "id"]);
@@ -100,7 +109,9 @@ const INLINE_SIGNED = /^-----BEGIN PGP SIGNED MESSAGE-----/m;
 export async function revision_of_raw(raw: string): Promise<string> {
     const header_end = /\r?\n\r?\n/.exec(raw)?.index ?? raw.length;
     const kept = raw.slice(0, header_end).replace(LOCAL_STATE_HEADER, "") + raw.slice(header_end);
-    const bytes = Uint8Array.from(kept, (character) => character.charCodeAt(0));
+    // A plain loop: `Uint8Array.from` with a mapping takes over a second and hundreds of megabytes for a large attachment.
+    const bytes = new Uint8Array(kept.length);
+    for (let at = 0; at < kept.length; at++) bytes[at] = kept.charCodeAt(at);
     const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
     return Array.from(new Uint8Array(digest, 0, 16), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
@@ -109,10 +120,10 @@ const is_in_drafts = ({ folder }: DraftHeader): boolean => folder?.specialUse?.i
 
 const type_of = (part: FullPart | undefined): string => part?.contentType?.toLowerCase().split(";")[0]?.trim() ?? "";
 
-const has_inline_signature = (part: FullPart): boolean => INLINE_SIGNED.test(part.body ?? "") || (part.parts ?? []).some(has_inline_signature);
+// Only the message's own type and text count, so a signed mail or file attached to a draft does not make the draft signed.
+const is_signed = (root: FullPart): boolean => [root, root.parts?.[0]].some((part) => SIGNED_TYPES.includes(type_of(part))) || body_texts(root, "text/").some((text) => INLINE_SIGNED.test(text));
 
-// Only the message's own type counts, so a signed mail attached to a draft does not make the draft signed.
-const is_signed = (root: FullPart): boolean => [root, root.parts?.[0]].some((part) => SIGNED_TYPES.includes(type_of(part))) || has_inline_signature(root);
+const is_cut = (line: string): boolean => clean_line(line) !== line;
 
 function blocker_of(review: DraftReview, newsgroups: boolean, has_identity: boolean): string | undefined {
     const recipients = [...review.to, ...review.cc, ...review.bcc];
@@ -122,7 +133,10 @@ function blocker_of(review: DraftReview, newsgroups: boolean, has_identity: bool
     if (![...recipients, ...review.reply_to].every(({ email }) => is_address(email))) return DRAFT_BLOCKERS.bad_recipient;
     if (recipients.length > MAX_SEND_RECIPIENTS) return DRAFT_BLOCKERS.too_many_recipients;
     if (review.attachments.length > MAX_SEND_ATTACHMENTS) return DRAFT_BLOCKERS.too_many_attachments;
-    if (review.subject.trim() === "") return DRAFT_BLOCKERS.no_subject;
+    const subject = clean_uncut_line(review.subject);
+    if (subject === "") return DRAFT_BLOCKERS.no_subject;
+    if (is_cut(subject)) return DRAFT_BLOCKERS.subject_too_long;
+    if (review.reply_to.length > MAX_LISTED_ADDRESSES) return DRAFT_BLOCKERS.too_many_reply_to;
     if (review.truncated) return DRAFT_BLOCKERS.body_too_long;
     return has_identity ? undefined : DRAFT_BLOCKERS.no_identity;
 }
@@ -154,7 +168,7 @@ function frame_of(review: DraftReview): Reply {
             subject: clean_line(review.subject),
             attachments: review.attachments.slice(0, MAX_LISTED_ATTACHMENTS),
             body: review.body,
-            truncated: review.truncated || address_lists.some((list) => list.length > MAX_LISTED_ADDRESSES),
+            truncated: review.truncated || is_cut(clean_uncut_line(review.subject)) || address_lists.some((list) => list.length > MAX_LISTED_ADDRESSES),
             untrusted: true,
             ...(blocker !== undefined && { blocker }),
         },
@@ -179,21 +193,26 @@ export function create_draft_read(deps: DraftReadDeps) {
         return (await api.identities.list()).some((identity) => identity.id === key || identity.email?.toLowerCase() === address);
     }
 
+    /** The text of the draft. An HTML part wins over a plain one, since it is what the compose window opens and sends. */
+    async function body_of(root: FullPart): Promise<string> {
+        const html = body_texts(root, "text/html").join("\n");
+        if (html.trim() === "") return body_texts(root, "text/plain").join("\n");
+        return api.messengerUtilities.convertToPlainText(html_with_targets(html, deps.parse_html));
+    }
+
     /**
      * Reads one saved draft whole, with its blocker. It checks no setting. Throws when there is no such message or it cannot be read.
      * A message that is not a draft, or is encrypted, comes back with no content: the first is not this frame's to give, and the second never leaves Thunderbird.
      */
-    async function review(id: number): Promise<DraftReview> {
+    async function read_as(id: number, revision: string): Promise<DraftReview> {
         const header = await api.messages.get(id);
-        const revision = await revision_of(id);
         const root = await api.messages.getFull(id, { decrypt: false });
         const headers = root.headers ?? {};
         const empty: DraftReview = { id, revision, message_id: headers["message-id"]?.[0]?.trim().replace(/^<|>$/g, "") ?? "", from: [], to: [], cc: [], bcc: [], reply_to: [], subject: "", attachments: [], body: "", truncated: false };
         if (!is_in_drafts(header)) return { ...empty, blocker: DRAFT_BLOCKERS.not_a_draft };
         // Before `listAttachments`, which would decrypt the message.
         if (is_encrypted(root)) return { ...empty, blocker: DRAFT_BLOCKERS.encrypted };
-        const text = await plain_body(root, (html) => api.messengerUtilities.convertToPlainText(html));
-        const body = cut_to_bytes(clean_body(text), MAX_BODY_BYTES);
+        const body = cut_to_bytes(clean_body(await body_of(root)), MAX_BODY_BYTES);
         const [from, to, cc, bcc, reply_to] = await Promise.all(["from", "to", "cc", "bcc", "reply-to"].map((name) => mailboxes(headers[name]))) as [Mailbox[], Mailbox[], Mailbox[], Mailbox[], Mailbox[]];
         const attachments = (await api.messages.listAttachments(id)).map(({ name, size }) => ({ name: clean_name(name), size: size ?? 0 }));
         const read: DraftReview = { ...empty, from, to, cc, bcc, reply_to, subject: headers["subject"]?.[0] ?? "", attachments, body: body.text, truncated: body.cut };
@@ -202,12 +221,31 @@ export function create_draft_read(deps: DraftReadDeps) {
         return blocker === undefined ? read : { ...read, blocker };
     }
 
+    /** `read_as` with the revision of exactly what it read: the message is hashed before and after, and read once more when the two differ. Undefined when it changed both times. */
+    async function review(id: number): Promise<DraftReview | undefined> {
+        let revision = await revision_of(id);
+        for (let attempt = 0; attempt < 2; attempt++) {
+            const read = await read_as(id, revision);
+            const revision_after = await revision_of(id);
+            if (revision_after === revision) return read;
+            revision = revision_after;
+        }
+        return undefined;
+    }
+
+    /** Only the Drafts folders are searched, every page of them: a search of all accounts is slow, and its first page can hold just the copy of another folder. */
+    async function saved_drafts(message_id: string): Promise<{ id: number }[]> {
+        const folders = (await api.folders.query({ specialUse: ["drafts"] })).filter((folder) => !folder.isVirtual && !folder.isUnified);
+        const found = await Promise.all(folders.map((folder) => query_all(api.messages, { folderId: folder.id, headerMessageId: message_id, autoPaginationTimeout: 0 })));
+        return found.flat();
+    }
+
     /** The id and revision of a draft that was just saved, or undefined when it cannot be found or read yet. */
     async function version_of(saved: SavedDraft): Promise<DraftVersion | undefined> {
         let id: number;
         if ("id" in saved) id = saved.id;
         else {
-            const found = (await ignore_refusal(api.messages.query({ headerMessageId: saved.message_id })))?.messages.filter(is_in_drafts) ?? [];
+            const found = (await ignore_refusal(saved_drafts(saved.message_id))) ?? [];
             if (found.length !== 1) return undefined;
             id = found[0]!.id;
         }
@@ -228,7 +266,7 @@ export function create_draft_read(deps: DraftReadDeps) {
         const { id } = request;
         if (!is_message_id(id) || Object.keys(request).some((field) => !FRAME_FIELDS.has(field))) return DRAFT_READ_REFUSALS.bad_request;
         if ((await refused_as(api.messages.get(id), undefined)) === undefined) return NO_SUCH_MESSAGE;
-        const reply = await refused_as(review(id).then(frame_of), DRAFT_READ_REFUSALS.unreadable);
+        const reply = await refused_as(review(id).then((read) => (read ? frame_of(read) : DRAFT_READ_REFUSALS.changed)), DRAFT_READ_REFUSALS.unreadable);
         // A read from an IMAP folder can take long enough for a setting to be turned off meanwhile.
         return (await settings_refusal()) ?? reply;
     }
