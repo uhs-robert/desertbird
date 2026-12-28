@@ -122,7 +122,13 @@ function fake_app(options: Options = {}) {
                 let stopped = false;
                 window["fire"]("compose-prepare-message-start", { detail: { msgType: NOW } });
                 window["fire"]("compose-send-message", { detail: { msgType: NOW }, preventDefault: () => (stopped = true) });
+                window["fire"]("compose-prepare-message-completed");
                 return !stopped;
+            },
+            /** The user's own Send, cancelled at a question of Thunderbird, so it never gets to the gate. */
+            cancel_send_by_hand(): void {
+                window["fire"]("compose-prepare-message-start", { detail: { msgType: NOW } });
+                window["fire"]("compose-prepare-message-completed");
             },
             /** Goes through the same event and the same listeners as a send. Answers whether it saved. */
             autosave(): boolean {
@@ -547,6 +553,30 @@ test("after an add-on stop each press of Send lets the window out once, and a he
     await settle();
     assert.equal(app.passed_gate, false);
 });
+
+test("a send held at an add-on stop does not take out the text the user goes on editing after a cancelled Send", async () => {
+    let let_go = () => {};
+    const { app, window } = await sending({ before_gate: () => new Promise((resolve) => (let_go = resolve)) });
+    shutdown();
+    window["cancel_send_by_hand"]();
+    window["gMsgCompose"].compFields.subject = "Half a subject";
+    let_go();
+    await settle();
+    assert.equal(app.passed_gate, false);
+});
+
+for (const by_hand of [true, false]) {
+    test(`a send held at an add-on stop does not follow in the unchanged window ${by_hand ? "after the user sent it" : "before the user presses Send"}`, async () => {
+        let let_go = () => {};
+        const { app, window } = await sending({ before_gate: () => new Promise((resolve) => (let_go = resolve)) });
+        shutdown();
+        if (by_hand) assert.equal(window["send_by_hand"](), true);
+        let_go();
+        await settle();
+        assert.equal(app.passed_gate, false);
+        assert.equal(window["send_by_hand"](), true);
+    });
+}
 
 test("an add-on stop during a send shows the window and leaves the send to Thunderbird", async () => {
     const { app, window } = await sending({ on_send: (running, target) => (target["start"](), running.dialog(target, PROGRESS), new Promise(() => {})) });
