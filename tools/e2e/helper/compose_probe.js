@@ -1,5 +1,5 @@
 // The helper's Experiment, for what no WebExtension API gives in a compose window. See `compose_probe.schema.json` for the verbs.
-/* global ExtensionCommon, Services, ChromeUtils, Cu */
+/* global ExtensionCommon, Services, ChromeUtils, Ci, Cu */
 const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
 
 const DESERTBIRD_ID = "desertbird@uhs-robert";
@@ -113,6 +113,16 @@ this.compose_probe = class extends ExtensionCommon.ExtensionAPI {
             status: document.getElementById("statusText").textContent,
             mode_label: document.getElementById("desertbird-compose-mode")?.textContent ?? "",
           };
+        },
+        async open_draft(message_id) {
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const folder = MailServices.accounts.localFoldersServer.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Drafts);
+          const header = folder.msgDatabase.getMsgHdrForMessageID(message_id);
+          MailServices.compose.OpenComposeWindow(null, header, folder.getUriForMsg(header), Ci.nsIMsgCompType.Draft, Ci.nsIMsgCompFormat.Default, null, null, null);
+        },
+        async security_flags() {
+          const window = compose_window();
+          return { signs: window.gSendSigned, encrypts: window.gSendEncrypted };
         },
         async restore() {
           clear_refills();

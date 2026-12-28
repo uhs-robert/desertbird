@@ -187,7 +187,9 @@ export function create_hud_service(deps: HudDeps): HudService {
         const hud = hud_of(window_id);
         const settings = await deps.read_settings();
         const keys = hud.which_key_keys;
-        const base = { toasts: hud.toasts.list(), lift_px: hud.lifted ? Math.min(hud.box_px + LIFT_GAP_PX, MAX_LIFT_PX) : 0 };
+        // A prompt taller than the highest lift would lie under a toast, which could hide a line the person approves.
+        const covers_prompt = hud.lifted && hud.box_px + LIFT_GAP_PX > MAX_LIFT_PX;
+        const base = { toasts: covers_prompt ? [] : hud.toasts.list(), lift_px: hud.lifted ? Math.min(hud.box_px + LIFT_GAP_PX, MAX_LIFT_PX) : 0 };
         if (keys === null || hud.suspended) return { which_key: null, ...base };
         const root = await deps.read_root(hud.which_key_source);
         const panel = which_key_panel(root, keys, settings, hud.which_key_held);

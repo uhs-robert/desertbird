@@ -905,6 +905,28 @@ Measured for `mail draft` on Betterbird 153.9.0 and Thunderbird 153.7.0 ESR in a
 - `quit-application-requested` asks the newest observer first (both apps). A compose window adds its own while it loads, so an observer added once the editor is ready runs before it. Closing the window there is not enough: the window is still asked in the same quit and shows "Save this message" when it holds changes. With `gContentChanged` and `gMsgCompose.bodyModified` set to false first, the application quits with no question.
 - Thunderbird 153.7.0 ESR handles one failed copy twice (`_mimeDoFcc` in `MessageSend.sys.mjs`), so two prompts stack up. The second can show after the first was closed and the save counts as ended. After Retry it reports `Copy complete.`, but no message reaches the folder, and an alert says "Unable to save your message as a draft." A visible compose window does the same. So `mail draft` does not trust that status after a failed copy, and answers that a draft may exist when no message arrived. Betterbird 153.9.0 has a guard against the second report, and its Retry saves the draft.
 
+## Hidden send window
+
+Measured for `mail send` on Betterbird 153.9.0 and Thunderbird 153.7.0 ESR in a headless labwc session, with Local Folders and a mail server on the same machine. Both gave the same results. IMAP drafts, other compositors, macOS and Windows are not measured. The e2e pieces `bridge_send` repeat these rows.
+
+| What | Result |
+| --- | --- |
+| A Draft window opened with `MailServices.compose.OpenComposeWindow` and hidden at `DOMContentLoaded` | Never reaches the compositor. `window.arguments[0]` names the draft by then |
+| `GenericSendMessage(Now)` in it | Sends. The window closes itself, the draft goes, a copy is in Sent, the original is marked replied. The Message-ID is new. `Background` only queues |
+| "Sending Message" window | Shows, unless it is hidden too. Its `opener` is the compose window |
+| `mail.SpellCheckBeforeSend` on | A replaced `DoSpellCheckBeforeSend` in that window keeps the spell check window away. Closing that window sends |
+| Identity | The draft goes out from the identity in `X-Identity-Key`, also one of another account. Without the header, from the identity given to the open |
+| Identity with `sign_mail`, or with `encryptionpolicy` 2 | The Draft window turns signing on, or encryption and signing |
+| `X-Mozilla-Draft-Info` | The window takes the receipt, DSN and vCard flags from it, and they go out |
+| The server refuses a recipient or the message | `onStopSending` with `NS_ERROR_ABORT`, then with `NS_ERROR_FAILURE`, then the dialog "Send Message Error". The draft stays |
+| No server | The same with `NS_ERROR_CONNECTION_REFUSED` |
+| A TCP reset after the whole message | The same with a network error, though the server has the message |
+| The server closes after the whole message with no answer | Nothing is ever reported |
+| An untrusted certificate | The error dialog, then "Add Security Exception". Nothing was sent |
+| A login the server refuses | "Password Required". Its opener is not the compose window |
+| The Sent copy fails | "Save Message" (Save, Don't Save, Retry), after the draft is gone |
+| Window order | A window shown after a dialog of it covers that dialog. Hiding and showing the dialog puts it in front |
+
 ## Vim editing in the message body
 
 Measured on Betterbird (build 20261208) and Thunderbird 153.7.0 ESR, in plain-text and HTML compose, on a reply to a fixture message (a real reply quote), with the vendored `vim_rich` text model run from chrome with the body editor's window passed in. Real key presses came from wtype. Betterbird and Thunderbird gave the same result for every row, in both formats, so there is one table. The probe code was throwaway (`tools/measure/probe/field_vim_*.js` on the spike branch). The e2e pieces `field_vim_body_txt` and `field_vim_body_html` repeat the user-visible rows on both apps.

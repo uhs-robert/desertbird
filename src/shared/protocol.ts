@@ -268,6 +268,8 @@ export const EXPERIMENT_VERBS = {
     filter: { functions: ["set", "searching"], events: [] },
     // Loaded on first use, like `folderpane`. Only the bridge's drafts call it.
     draftwin: { functions: ["open", "save", "close"], events: [] },
+    // Loaded on first use, like `folderpane`. Only a send of the bridge calls it.
+    sendwin: { functions: ["check", "open", "send", "close"], events: [] },
     // Loaded at startup by the first install, since it takes keys in every window, dialogs included.
     menukeys: { functions: ["install"], events: [] },
 } as const;
@@ -591,6 +593,30 @@ export interface DraftwinApi {
     close(): Promise<void>;
 }
 
+/** `identityId` is the identity the draft is sent from. */
+export interface SendwinDraftArgs {
+    messageId: number;
+    identityId: string;
+}
+
+/** Why a draft is not sent. The background holds the text of each. */
+export type SendwinRefusal = "offline" | "no_server" | "open_elsewhere" | "sign_or_encrypt" | "changed" | "attachment_reminder" | "asked" | "not_started" | "server" | "certificate";
+
+/** `sent_no_copy` means that the mail left and the Sent copy did not finish. `unknown` means that the mail may have left. The window shows after both. */
+export type SendwinResult = { outcome: "sent" | "sent_no_copy" | "unknown" } | { outcome: "not_sent"; refusal: SendwinRefusal };
+
+/** The `browser.sendwin` API: the one compose window that sends a saved draft of the bridge and stays hidden unless the user is needed. Its script loads when the first call is made. */
+export interface SendwinApi {
+    /** Answers why the draft cannot be sent now, or null. It opens nothing. */
+    check(args: SendwinDraftArgs): Promise<SendwinRefusal | null>;
+    /** Opens the draft in the hidden window and answers its tab once its editor is ready. Rejects when that failed, and then nothing was sent. */
+    open(args: SendwinDraftArgs): Promise<{ tabId: number }>;
+    /** Sends the open draft once. Every end is an answer, so a rejection says nothing about the mail. */
+    send(): Promise<SendwinResult>;
+    /** Closes the window of a draft that was not sent. Does nothing while a send is under way or no window is open. */
+    close(): Promise<void>;
+}
+
 export type Pane = "folders" | "threads" | "message";
 
 /** `left` and `right` name the pane beside the focused one, in the order folders, threads, message. `up` and `down` name the pane above or below it on screen, which no order gives. The answer is false, with the focus left where it was, when the target pane is hidden, shows neither a message nor the start page, or lies past the end. */
@@ -747,8 +773,17 @@ export type CmdlineHello = { open: true; text: string; prompt: string; search?: 
 
 export type ConfirmAction = "archive" | "trash" | "move";
 
-/** A confirm prompt as the page draws it. Every string is cleaned and cut in the background. The page shows them as plain text. */
-export interface ConfirmPrompt {
+/** The prompt before a draft is sent. Every line is shown whole, one address to a line, and `y` counts only while the window has room for all of them. */
+export interface SendPrompt {
+    token: string;
+    action: "send";
+    lines: string[];
+}
+
+export type ConfirmPrompt = ActPrompt | SendPrompt;
+
+/** An act prompt as the page draws it. Every string is cleaned and cut in the background. The page shows them as plain text. */
+export interface ActPrompt {
     /** Made by the background for this prompt. An answer counts only with it. */
     token: string;
     action: ConfirmAction;

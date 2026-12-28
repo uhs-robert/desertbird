@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ACT_REFUSALS, MAX_ACT_IDS, create_bridge_acts } from "../src/background/bridge/acts.ts";
 import type { ActSettings, ActsApi } from "../src/background/bridge/acts.ts";
-import type { ConfirmRequest, ConfirmResult } from "../src/background/bridge/confirm.ts";
+import type { ActConfirmRequest, ConfirmRequest, ConfirmResult } from "../src/background/bridge/confirm.ts";
 import { never_listed } from "../src/background/bridge/run.ts";
 import { registry } from "../src/background/commands/index.ts";
 import { SETTING_DEFAULTS } from "../src/background/config/settings.ts";
@@ -354,7 +354,7 @@ test("with the prompt off, one message without a Message-ID or in another accoun
     ] as const) {
         const mail = acts_under_test([...stored], { ...UNPROMPTED, answer: "no" });
         assert.deepEqual(await mail.act(request), ACT_REFUSALS.denied, name);
-        assert.equal(mail.prompts[0]?.count, request.ids.length, name);
+        assert.equal((mail.prompts[0] as ActConfirmRequest | undefined)?.count, request.ids.length, name);
         assert.deepEqual(mail.moves(), [], name);
         const behind = acts_under_test([...stored], { ...UNPROMPTED, main_in_front: false });
         assert.deepEqual(await behind.act(request), ACT_REFUSALS.not_in_front, name);

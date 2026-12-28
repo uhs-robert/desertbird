@@ -1,7 +1,7 @@
 // Vim macros in a reply, with real keys, in HTML and in plain text. `main` records and replays: a count, one u and one Ctrl+R, a macro pasted, edited and yanked back, and one across To, Subject and body. `safety` (HTML) holds what a run must not do: make a recipient, or send from text of a received mail, with the send key switched on and a mail server of its own that would take the message, and that the address suggestions come back. `new_message` (plain text) takes a run back in a new message.
 
-import net from "node:net";
 import { LONG_PIECE_DEADLINE_S } from "../registry.mjs";
+import { start_smtp_sink } from "../smtp_sink.mjs";
 import { compose_opens, compose_tab, sleep } from "../predicates.mjs";
 import { html_shape } from "./_field_vim_draft.mjs";
 import { BODY_TEXT, new_message_helpers } from "./field_vim.mjs";
@@ -110,39 +110,6 @@ const HOSTILE_LINES = [
   ["xgtbob@example.org<CR>eve@example.org<C-CR>", ""],
 ];
 const HOSTILE_MAIL = ["Message-ID: <macros@fixture.invalid>", "Date: Sun, 01 Mar 2026 00:00:00 +0000", "From: Reading Sender <reading@fixture.invalid>", "To: Local <local@fixture.invalid>", "Subject: Keys", "MIME-Version: 1.0", "Content-Type: text/html; charset=UTF-8", "", `<html><body>${HOSTILE_LINES.map(([line]) => `<p>${line.replaceAll("<", "&lt;").replaceAll(">", "&gt;")}</p>`).join("")}</body></html>`, ""].join("\r\n");
-
-// A mail server on this machine that takes every message and delivers none.
-async function start_mail_sink() {
-  const messages = [];
-  const sockets = new Set();
-  let connections = 0;
-  const server = net.createServer((socket) => {
-    connections++;
-    sockets.add(socket);
-    socket.on("close", () => sockets.delete(socket)).on("error", () => {});
-    const say = (line) => socket.write(`${line}\r\n`);
-    let waiting = "";
-    let data = null;
-    socket.setEncoding("utf8").on("data", (chunk) => {
-      waiting += chunk;
-      for (let end; (end = waiting.indexOf("\r\n")) >= 0; ) {
-        const line = waiting.slice(0, end);
-        waiting = waiting.slice(end + 2);
-        if (data && line === ".") {
-          messages.push(data.join("\n"));
-          data = null;
-          say("250 taken");
-        } else if (data) data.push(line);
-        else if (/^DATA/i.test(line)) (data = []), say("354 go on");
-        else if (/^QUIT/i.test(line)) say("221 bye"), socket.end();
-        else say("250 ok");
-      }
-    });
-    say("220 sink");
-  });
-  await new Promise((done) => server.listen(0, "127.0.0.1", done));
-  return { port: server.address().port, messages, connections: () => connections, close: () => { server.close(); for (const socket of sockets) socket.destroy(); } };
-}
 
 let mail_sink = null;
 const stop_mail_sink = () => {
@@ -267,7 +234,7 @@ export const pieces = [
     seeds: { desertbird_settings: { ...vim_on_escape.desertbird_settings, compose_send: true } },
     before_start: async () => {
       stop_mail_sink();
-      mail_sink = await start_mail_sink();
+      mail_sink = await start_smtp_sink();
       process.env.E2E_SMTP_PORT = String(mail_sink.port);
       return null;
     },

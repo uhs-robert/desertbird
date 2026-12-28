@@ -123,6 +123,10 @@ const FILTER_CEILING_BYTES = 5120;
 const DRAFTWIN_MAX_BYTES = 7168;
 const DRAFTWIN_CEILING_BYTES = 9216;
 
+// `experiment/sendwin.js`, the hidden compose window that sends a saved draft for the bridge, loaded on the first send. See docs/design.md, "Send window bundle".
+const SENDWIN_MAX_BYTES = 8704;
+const SENDWIN_CEILING_BYTES = 13312;
+
 // Reads this file for every `*_MAX_BYTES` const, so a new guard without a `*_CEILING_BYTES` fails the build.
 const own_source = readFileSync(fileURLToPath(import.meta.url), "utf8");
 for (const [, prefix, guard] of own_source.matchAll(/^const (\w+)_MAX_BYTES = (\d+);/gm)) {
@@ -154,6 +158,7 @@ const PARENTS = [
     { name: "composewin", entry: "src/chrome/parent_composewin.ts", max_bytes: COMPOSEWIN_MAX_BYTES, plain_export: true },
     { name: "filter", entry: "src/chrome/parent_filter.ts", max_bytes: FILTER_MAX_BYTES },
     { name: "draftwin", entry: "src/chrome/parent_draftwin.ts", max_bytes: DRAFTWIN_MAX_BYTES },
+    { name: "sendwin", entry: "src/chrome/parent_sendwin.ts", max_bytes: SENDWIN_MAX_BYTES },
     { name: "menukeys", entry: "src/chrome/parent_menukeys.ts", max_bytes: MENUKEYS_MAX_BYTES },
     { name: "context", entry: "src/chrome/parent_context.ts", max_bytes: CONTEXT_MAX_BYTES },
 ].map((parent) => ({

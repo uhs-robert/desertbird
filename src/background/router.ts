@@ -5,7 +5,7 @@ import { RuntimeRefusal } from "../../vendor/desertfox/command.ts";
 import { check_args } from "../../vendor/desertfox/registry/check_args.ts";
 import type { Registry } from "../../vendor/desertfox/registry/define.ts";
 import { EXPERIMENT_VERBS } from "../shared/protocol.ts";
-import type { AppApi, ComposewinApi, ContextApi, DraftwinApi, KeysApi, KeysInvocation, MenukeysApi, OverlayApi, PagesApi, StartPageApi, ZoomApi } from "../shared/protocol.ts";
+import type { AppApi, ComposewinApi, ContextApi, DraftwinApi, KeysApi, KeysInvocation, MenukeysApi, OverlayApi, PagesApi, SendwinApi, StartPageApi, ZoomApi } from "../shared/protocol.ts";
 import type { CmdlineSessions } from "./cmdline/service.ts";
 import type { SearchSessions } from "./search/service.ts";
 import type { AttachmentsApi } from "./handlers/attachments.ts";
@@ -37,6 +37,7 @@ export type RouterApi = MessageApi & ViewApi & NotificationsApi & SnoozeApi & Fo
     zoom?: ZoomApi | undefined;
     startpage?: StartPageApi | undefined;
     draftwin?: DraftwinApi | undefined;
+    sendwin?: SendwinApi | undefined;
     cmdline: CmdlineSessions;
     search: SearchSessions;
 };

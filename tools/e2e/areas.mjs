@@ -28,6 +28,8 @@ export const area_rules = [
   { globs: ["src/background/bridge/**"], areas: ["bridge"] },
   // The hidden compose window of a bridge draft.
   { globs: ["src/chrome/parent_draftwin.ts", "src/experiment/draftwin.schema.json"], areas: ["bridge"] },
+  // The hidden compose window that sends a draft for the bridge.
+  { globs: ["src/chrome/parent_sendwin.ts", "src/experiment/sendwin.schema.json"], areas: ["bridge"] },
   // Themed hint labels draw in the hint pieces too.
   { globs: ["src/background/theme/themed_hints.ts"], areas: ["theme", "hints"] },
   { globs: ["src/background/theme/**", "src/shared/{follow_theme,follow_ui_style,theme_choice,theme_css,ui_style_fonts,ui_style_names}.ts"], areas: ["theme"] },

@@ -45,8 +45,8 @@ export const SETTING_HELP: Record<SettingName, SettingHelp> = {
     bridge_share_tags: { label: "Let the bridge tag mail", summary: "Programs on the bridge can add or remove a tag by name. The answer tells whether the tag exists, so it needs this setting." },
     bridge_share_contacts: { label: "Share address books over the bridge", summary: "Programs on the bridge can search your address books for names and email addresses. Turn it on to complete addresses from outside Thunderbird." },
     bridge_allow_link_downloads: { label: "Let the bridge download linked documents", summary: "Programs on the bridge can have the desertfox command line download a document that a message links to. The download makes a request to a server the sender chose, and nobody is asked first." },
-    bridge_allow_drafts: { label: "Let the bridge save drafts", summary: "Programs on the bridge can write a new message or a reply and save it to Drafts. DesertBird never sends it." },
-    bridge_allow_send: { label: "Let the bridge send drafts", summary: "Programs on the bridge can review a saved draft that is to be sent. No draft is ever sent without your yes in Thunderbird." },
+    bridge_allow_drafts: { label: "Let the bridge save drafts", summary: "Programs on the bridge can write a new message or a reply and save it to Drafts. That sends nothing." },
+    bridge_allow_send: { label: "Let the bridge send drafts", summary: "Programs on the bridge can review a saved draft and ask to send it. Thunderbird shows you the sender, every recipient, the subject and the attachments, and sends only after you press y." },
     bridge_allow_actions: { label: "Let the bridge archive, trash and move mail", summary: "Programs on the bridge can archive, trash or move messages. Thunderbird asks you first, unless you turn that off below." },
     bridge_confirm_actions: { label: "Ask before the bridge moves mail", summary: "Thunderbird shows a yes or no prompt before a program archives, trashes or moves mail. Turn it off to let most of these run at once." },
 };
