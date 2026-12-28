@@ -104,7 +104,7 @@ export function create_body_box(win: RichWindow, host: HTMLElement, element_: El
         watcher.disconnect();
         return took && !box.undo_broke_off_;
     }
-    // Every undo but a broken-off one says so in an input event. `count_edit_` would clear the mark too, but it counts edits against the histories of the bodies in the other compose windows, which share nothing with this one.
+    // Every undo but a broken-off one says so in an input event. `count_edit_` would clear the mark too, but it also raises the `turn_` of the body in every other compose window, and an undo or redo under way there stops when that changes. Those bodies share no undo history with this one.
     host.addEventListener("input", () => (box.undo_broke_off_ = false), true);
     return box;
 }
