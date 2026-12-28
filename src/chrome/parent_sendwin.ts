@@ -45,6 +45,7 @@ interface ChromeWindow {
 }
 
 interface SendEvent {
+    detail: { msgType: number };
     preventDefault(): void;
 }
 
@@ -95,6 +96,8 @@ interface HeldSend {
     dialog: ChromeWindow | null;
     /** A second window with the same draft came up, so ours cannot be told from the user's. */
     has_rival: boolean;
+    /** The fields as the window opened, before the background compares it with the prompt. A later change differs from this, an earlier one from the prompt. */
+    approved?: string;
     sending: boolean;
     /** The last moment to stop the send has passed. */
     passed_gate: boolean;
@@ -262,6 +265,8 @@ async function open(context: SendwinContext, args: SendwinDraftArgs): Promise<{ 
         await ready;
         if (current_now() !== held) throw new Error("it was given up");
         if (held.has_rival) throw new Error("open_elsewhere");
+        held.window!.GetComposeDetails();
+        held.approved = approved_fields(held.window!);
     } catch (error) {
         if (held.has_rival) hand_over(held);
         else close_held(held);
@@ -278,6 +283,12 @@ function approved_fields(window: ComposeWindow): string {
     const fields = window.gMsgCompose!.compFields;
     const addresses = (list: string): string[] => mail_services().headerParser.parseEncodedHeaderW(list || "").map((each: { email: string }) => each.email);
     return JSON.stringify([window.gCurrentIdentity.key, ...[fields.from, fields.to, fields.cc, fields.bcc, fields.replyTo].map(addresses), fields.newsgroups, fields.followupTo, fields.subject.trimEnd(), fields.returnReceipt, fields.DSN, fields.attachVCard, Array.from(fields.attachments, ({ name, url }) => [name, url])]);
+}
+
+/** What makes the window another message than the approved one. */
+function change_of(held: HeldSend, window: ComposeWindow): SendwinRefusal | undefined {
+    if (window.gSendSigned || window.gSendEncrypted) return "sign_or_encrypt";
+    return approved_fields(window) === held.approved ? undefined : "changed";
 }
 
 /** Whether a failed send can be told from one whose answer got lost. Only a refusal of an SMTP server is an answer to the whole message. */
@@ -320,11 +331,12 @@ function watch_send(held: HeldSend, window: ComposeWindow): () => void {
 }
 
 /** The last moment before Thunderbird builds the message, after every hook of other add-ons and every check of the window. */
-function guard_gate(held: HeldSend, window: ComposeWindow, approved: string): void {
+function guard_gate(held: HeldSend, window: ComposeWindow): void {
     window.addEventListener("compose-send-message", (event) => {
         if (held.passed_gate) return;
-        if (window.gSendSigned || window.gSendEncrypted) held.refusal ??= "sign_or_encrypt";
-        if (approved_fields(window) !== approved) held.refusal ??= "changed";
+        // An autosave comes through here too, while a hook keeps the send waiting. Its end would reach our listeners as the end of the send, so there is none until the window is the user's.
+        if (event.detail.msgType !== Ci["nsIMsgCompDeliverMode"].Now) return void (current === held && event.preventDefault());
+        held.refusal ??= change_of(held, window);
         if (held.refusal === undefined) held.passed_gate = true;
         else event.preventDefault();
     });
@@ -345,18 +357,24 @@ function result_at_limit(held: HeldSend): SendwinResult {
     return not_sent(held.refusal);
 }
 
-/** Makes the window ready to send and answers what the user approved, or why the draft must not go out. */
-async function prepare(held: HeldSend, window: ComposeWindow): Promise<{ approved: string } | { refusal: SendwinRefusal }> {
+/** Makes the window ready to send and answers why the draft must not go out, if it must not. */
+async function prepare(held: HeldSend, window: ComposeWindow): Promise<SendwinRefusal | undefined> {
+    const own_spell_check = window.DoSpellCheckBeforeSend;
+    const stop_watching = held.stop_watching;
     // Closing Thunderbird's spell check window sends, and nobody would see that window behind a hidden one.
     window.DoSpellCheckBeforeSend = () => false;
+    held.stop_watching = () => {
+        stop_watching();
+        // The user may send from the window by hand, and then their own setting counts.
+        if (!window.closed) window.DoSpellCheckBeforeSend = own_spell_check;
+    };
     await window.pillifyRecipients();
-    if (current_now() !== held || window.closed) return { refusal: "not_started" };
-    if (Services.io.offline) return { refusal: "offline" };
-    if (held.has_rival || is_open_elsewhere(held.uri, window)) return { refusal: "open_elsewhere" };
-    if (window.gSendSigned || window.gSendEncrypted) return { refusal: "sign_or_encrypt" };
-    if (window.gManualAttachmentReminder) return { refusal: "attachment_reminder" };
+    if (current_now() !== held || window.closed) return "not_started";
+    if (Services.io.offline) return "offline";
+    if (held.has_rival || is_open_elsewhere(held.uri, window)) return "open_elsewhere";
+    if (window.gManualAttachmentReminder) return "attachment_reminder";
     window.GetComposeDetails();
-    return { approved: approved_fields(window) };
+    return change_of(held, window);
 }
 
 /** Sends the open draft with Thunderbird's own send. The mode is written out here and never comes from a caller. Every end is an answer, so a rejection of the call says nothing about the mail. */
@@ -364,23 +382,24 @@ async function send(): Promise<SendwinResult> {
     const held = current;
     if (!held?.window || held.sending) return not_sent("not_started");
     const { window } = held;
-    const { DoSpellCheckBeforeSend } = window;
     const { setTimeout, clearTimeout } = timers();
     held.sending = true;
     clearTimeout(held.timer);
     let stop_watching_send = () => {};
+    let refusal: SendwinRefusal | undefined;
     try {
-        const prepared = await prepare(held, window);
-        if ("refusal" in prepared) {
-            close_held(held);
-            return not_sent(prepared.refusal);
+        refusal = await prepare(held, window);
+        if (!refusal) {
+            guard_gate(held, window);
+            stop_watching_send = watch_send(held, window);
         }
-        guard_gate(held, window, prepared.approved);
-        stop_watching_send = watch_send(held, window);
     } catch (error) {
-        console.warn("desertbird: a draft could not be made ready to send", error);
+        console.warn("desertbird: a draft could not be made ready", error);
+        refusal = "not_started";
+    }
+    if (refusal) {
         close_held(held);
-        return not_sent("not_started");
+        return not_sent(refusal);
     }
     const ended = new Promise<SendwinResult>((resolve) => (held.settle = resolve));
     held.timer = setTimeout(() => held.settle(result_at_limit(held)), SEND_LIMIT_MS);
@@ -392,8 +411,6 @@ async function send(): Promise<SendwinResult> {
     const result = await ended;
     try {
         stop_watching_send();
-        // The user may send from the window by hand, and then their own setting counts.
-        if (!window.closed) window.DoSpellCheckBeforeSend = DoSpellCheckBeforeSend;
         // The certificate question stays with its window, so the user can answer it.
         if (result.outcome === "not_sent" && result.refusal !== "certificate") close_held(held);
         else hand_over(held);

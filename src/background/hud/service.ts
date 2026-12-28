@@ -3,7 +3,7 @@
 import type { Settings } from "../config/settings.ts";
 import type { TreeBranch } from "../../../vendor/desertfox/prefix_tree.ts";
 import { CMDLINE_INITIAL_HEIGHT_PX, LIFT_GAP_PX, MAX_LIFT_PX } from "../../shared/protocol.ts";
-import type { HudRequest, HudState, KeysEvent, KeysMode, OverlayApi } from "../../shared/protocol.ts";
+import type { HudRequest, HudState, KeysEvent, KeysMode, OverlayApi, ToastView } from "../../shared/protocol.ts";
 import { mode_look } from "../theme/label_looks.ts";
 import { mode_label_colors, resolve_theme } from "../theme/palette.ts";
 import { ui_style_folder } from "../../shared/ui_style_names.ts";
@@ -68,6 +68,8 @@ interface WindowHud {
     /** False for a compose window, where a toast would draw over the body being typed. */
     shows_toasts: boolean;
     toasts: Toasts;
+    /** Toasts a tall prompt holds back, oldest first. They show for their whole time once it is gone. */
+    waiting_toasts: ToastView[];
     /** The typed keys the panel lists the continuations of, or null when no panel shows. */
     which_key_keys: string[] | null;
     /** A hold keeps the group of the keys open. */
@@ -98,7 +100,7 @@ export function create_hud_service(deps: HudDeps): HudService {
     function hud_of(window_id: number): WindowHud {
         let hud = windows.get(window_id);
         if (hud === undefined) {
-            hud = { tracked: false, has_label: true, shows_toasts: true, toasts: create_toasts(deps.timers, () => void changed(window_id)), which_key_keys: null, which_key_held: false, suspended: false, which_key_source: "main", reported_source: "main", sequence: 0, lifted: false, box_px: CMDLINE_INITIAL_HEIGHT_PX, mode: "normal", delay_timer: undefined, mounted: false, queue: Promise.resolve() };
+            hud = { tracked: false, has_label: true, shows_toasts: true, toasts: create_toasts(deps.timers, () => void changed(window_id)), waiting_toasts: [], which_key_keys: null, which_key_held: false, suspended: false, which_key_source: "main", reported_source: "main", sequence: 0, lifted: false, box_px: CMDLINE_INITIAL_HEIGHT_PX, mode: "normal", delay_timer: undefined, mounted: false, queue: Promise.resolve() };
             windows.set(window_id, hud);
         }
         return hud;
@@ -183,13 +185,43 @@ export function create_hud_service(deps: HudDeps): HudService {
         else hud.delay_timer = deps.timers.set(show, settings.which_key_delay_ms);
     }
 
+    // A prompt taller than the highest lift would lie under a toast, which could hide a line the person approves.
+    const covers_prompt = (hud: WindowHud): boolean => hud.lifted && hud.box_px + LIFT_GAP_PX > MAX_LIFT_PX;
+
+    /** Follows a change of the lift: takes the toasts away from a prompt they would cover, or shows the ones that waited. */
+    function hold_or_show_toasts(window_id: number, hud: WindowHud): void {
+        if (covers_prompt(hud)) {
+            hud.waiting_toasts.push(...hud.toasts.list());
+            hud.toasts.clear();
+        } else for (const { text, is_error } of hud.waiting_toasts.splice(0)) void toast(window_id, text, is_error);
+        void changed(window_id);
+    }
+
+    async function toast(window_id: number, text: string, is_error: boolean): Promise<boolean> {
+        if (deps.overlay === undefined || window_id < 0 || windows.get(window_id)?.shows_toasts === false) return false;
+        const settings = await deps.read_settings();
+        const ms = is_error ? settings.toast_error_ms : settings.toast_ms;
+        if (ms <= 0) return false;
+        const hud = hud_of(window_id);
+        const id = hud.toasts.show(text, is_error, ms);
+        if (covers_prompt(hud)) {
+            hold_or_show_toasts(window_id, hud);
+            return true;
+        }
+        // The toast counts as shown only when the page is up to draw it. A failed mount hands the message back to the caller.
+        await changed(window_id);
+        if (hud.mounted) return true;
+        hud.toasts.dismiss(id);
+        // A window that cannot mount the page must not stay in the table, or its prefixes would reach mount attempts. A tracked window keeps its entry.
+        if (!hud.tracked && windows.get(window_id) === hud) windows.delete(window_id);
+        return false;
+    }
+
     async function state_of(window_id: number): Promise<HudState> {
         const hud = hud_of(window_id);
         const settings = await deps.read_settings();
         const keys = hud.which_key_keys;
-        // A prompt taller than the highest lift would lie under a toast, which could hide a line the person approves.
-        const covers_prompt = hud.lifted && hud.box_px + LIFT_GAP_PX > MAX_LIFT_PX;
-        const base = { toasts: covers_prompt ? [] : hud.toasts.list(), lift_px: hud.lifted ? Math.min(hud.box_px + LIFT_GAP_PX, MAX_LIFT_PX) : 0 };
+        const base = { toasts: hud.toasts.list(), lift_px: hud.lifted ? Math.min(hud.box_px + LIFT_GAP_PX, MAX_LIFT_PX) : 0 };
         if (keys === null || hud.suspended) return { which_key: null, ...base };
         const root = await deps.read_root(hud.which_key_source);
         const panel = which_key_panel(root, keys, settings, hud.which_key_held);
@@ -236,34 +268,20 @@ export function create_hud_service(deps: HudDeps): HudService {
         },
         // Only a tracked window gets a hud page. `set_lifted` makes no entry, so the command line alone never starts one.
         on_body_pending: async (window_id, keys, source, held) => (windows.has(window_id) ? on_pending(window_id, keys, source, held) : undefined),
-        async toast(window_id, text, is_error) {
-            if (deps.overlay === undefined || window_id < 0 || windows.get(window_id)?.shows_toasts === false) return false;
-            const settings = await deps.read_settings();
-            const ms = is_error ? settings.toast_error_ms : settings.toast_ms;
-            if (ms <= 0) return false;
-            const hud = hud_of(window_id);
-            const id = hud.toasts.show(text, is_error, ms);
-            // The toast counts as shown only when the page is up to draw it. A failed mount hands the message back to the caller.
-            await changed(window_id);
-            if (hud.mounted) return true;
-            hud.toasts.dismiss(id);
-            // A window that cannot mount the page must not stay in the table, or its prefixes would reach mount attempts. A tracked window keeps its entry.
-            if (!hud.tracked && windows.get(window_id) === hud) windows.delete(window_id);
-            return false;
-        },
+        toast,
         set_lifted(window_id, lifted) {
             // The command line opens in an untracked window too: it gets no entry here.
             const hud = windows.get(window_id);
             if (hud === undefined) return;
             hud.lifted = lifted;
             hud.box_px = CMDLINE_INITIAL_HEIGHT_PX;
-            void changed(window_id);
+            hold_or_show_toasts(window_id, hud);
         },
         set_box_height(window_id, height_px) {
             const hud = windows.get(window_id);
             if (hud === undefined || !hud.lifted || hud.box_px === height_px) return;
             hud.box_px = height_px;
-            void changed(window_id);
+            hold_or_show_toasts(window_id, hud);
         },
         show_root,
         close_which_key(except_window_id) {

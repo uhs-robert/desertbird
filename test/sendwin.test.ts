@@ -11,6 +11,7 @@ const SPELL_CHECK = "chrome://messenger/content/messengercompose/EdSpellCheck.xh
 const COMMON_DIALOG = "chrome://global/content/commonDialog.xhtml";
 const DRAFT_TYPE = 9;
 const NOW = 0;
+const AUTOSAVE = 7;
 const FAILURE = 0x80004005;
 const ABORT = 0x80004004;
 const RESET = 0x804b0014;
@@ -106,7 +107,7 @@ function fake_app(options: Options = {}) {
                 if (window["DoSpellCheckBeforeSend"]()) return void app.dialog(window, SPELL_CHECK);
                 await options.before_gate?.(window, app);
                 let stopped = false;
-                window["fire"]("compose-send-message", { preventDefault: () => (stopped = true) });
+                window["fire"]("compose-send-message", { detail: { msgType: mode }, preventDefault: () => (stopped = true) });
                 if (stopped || window["closed"]) return;
                 app.passed_gate = true;
                 if (options.on_send) return options.on_send(app, window);
@@ -114,6 +115,15 @@ function fake_app(options: Options = {}) {
                 window["bytes"]();
                 window["stop"](0);
                 app.gone(window);
+            },
+            /** Goes through the same event and the same listeners as a send. Answers whether it saved. */
+            autosave(): boolean {
+                let stopped = false;
+                window["fire"]("compose-send-message", { detail: { msgType: AUTOSAVE }, preventDefault: () => (stopped = true) });
+                if (stopped) return false;
+                window["start"]();
+                window["stop"](0);
+                return true;
             },
         });
         return window;
@@ -340,6 +350,23 @@ for (const [name, hook] of Object.entries(HOOKS)) {
     });
 }
 
+for (const [name, hook] of Object.entries(HOOKS)) {
+    test(`a change of ${name} between the open and the send stops the send`, async () => {
+        const app = fake_app();
+        await app.api.open(DRAFT);
+        hook(app.windows[0]!);
+        assert.deepEqual(await app.api.send(), not_sent("changed"));
+        assert.deepEqual([app.modes, app.windows.length], [[], 0]);
+        nothing_held(app);
+    });
+}
+
+test("text left in an address field that turns into a recipient stops the send", async () => {
+    const { app, done } = await sending({ change: (window) => (window["pillifyRecipients"] = async () => void (window["gMsgCompose"].compFields.to += ", eve@example.org")) });
+    assert.deepEqual(await done, not_sent("changed"));
+    assert.deepEqual(app.modes, []);
+});
+
 test("signing turned on at the last moment stops the send", async () => {
     const { app, done } = await sending({ before_gate: (window) => void (window["gSendSigned"] = true) });
     assert.deepEqual(await done, not_sent("sign_or_encrypt"));
@@ -481,6 +508,24 @@ test("a hook that never ends is not sent after 60 s, and cannot send later", asy
     let_go();
     await settle();
     assert.equal(app.passed_gate, false);
+});
+
+test("an autosave while a hook hangs does not save, does not count as the send and does not open the gate", async () => {
+    let let_go = () => {};
+    const { app, window, done, result } = await sending({ before_gate: () => new Promise((resolve) => (let_go = resolve)) });
+    assert.equal(window["autosave"](), false);
+    await settle();
+    assert.equal(result(), undefined);
+    window["gMsgCompose"].compFields.bcc = "eve@example.org";
+    let_go();
+    assert.deepEqual(await done, not_sent("changed"));
+    assert.equal(app.passed_gate, false);
+});
+
+test("an add-on stop while a hook hangs gives the window back with its spell check and its autosave", async () => {
+    const { window } = await sending({ before_gate: () => new Promise(() => {}) });
+    shutdown();
+    assert.deepEqual([window["shown"], window["DoSpellCheckBeforeSend"](), window["autosave"]()], [true, true, true]);
 });
 
 test("an add-on stop during a send shows the window and leaves the send to Thunderbird", async () => {
