@@ -210,7 +210,7 @@ A `send` frame sends one saved draft at the revision a `draft_show` or `draft` a
 | `outcome` | Meaning |
 | --- | --- |
 | `sent` | The mail server took it. The Sent copy, the replied mark and the removal of the draft are Thunderbird's |
-| `sent_no_copy` | The mail server took it and the Sent copy failed or did not finish in 60 s. Thunderbird has already removed the draft, so the window and its question stay for the user |
+| `sent_no_copy` | The mail server took it and no Sent copy was confirmed. When the copy failed, Thunderbird has already removed the draft and asks what to do, so the window and its question stay for the user. When the copy did not end in 60 s, the window shows with no question, and the draft can still be in Drafts. It is refused as already sent either way |
 | `not_sent` | Nothing left. The caller may try again |
 | `unknown` | It may have left. The window shows, and the draft is refused from then on |
 
