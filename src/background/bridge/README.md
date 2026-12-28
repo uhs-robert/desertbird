@@ -187,10 +187,12 @@ A `draft_show` frame reads one saved draft as it has to be seen before it is sen
 ```
 
 - `revision` is the first 32 hex characters of a SHA-256 over the raw message without its `X-Mozilla-Status`, `X-Mozilla-Status2` and `X-Mozilla-Keys` lines, which Thunderbird rewrites when a message in a local folder is read, flagged or tagged.
-- `blocker` is there when the draft cannot be sent: it is not in a Drafts folder, is encrypted or signed, has no recipient or more than 20, has a recipient (Reply-To included) that is not a bare address with a dotted domain, such as a mailing list, has a newsgroup, more than 10 attachments, no subject, a body over 64 KiB, or a sender that matches no identity.
+- `blocker` is there when the draft cannot be sent: it is not in a Drafts folder, is encrypted or signed, has no recipient or more than 20, has a recipient (Reply-To included) that is not a bare address with a dotted domain, such as a mailing list, has a newsgroup, more than 10 attachments, no subject or one over 512 characters, more than 100 Reply-To addresses, a body over 64 KiB, or a sender that matches no identity. The sender matches when there is one, and either an identity has that address or the draft names one of the identities in `X-Identity-Key`, so a From customized on a known identity passes.
+- `body` of an HTML draft is its HTML part as text, with `<address>` after each link whose text is not its address and `[picture: address]` for each picture (`embedded` in place of the address when the picture travels in the message). A plain draft gives its text.
+- The message is hashed before and after its content is read. When the two differ it is read once more.
 - A message outside a Drafts folder and an encrypted draft give their blocker with every other field empty.
 - Each string loses its control and format characters. A sender name that holds address punctuation is quoted. The body is cut at 64 KiB of UTF-8 and the address lists at 100 entries, and `truncated` says so.
-- The refusals: `draft review is off, set bridge_allow_send, bridge_share_headers and bridge_share_bodies to true`, `no such message`, `the draft could not be read` and `the request has a missing or bad field`.
+- The refusals: `draft review is off, set bridge_allow_send, bridge_share_headers and bridge_share_bodies to true`, `no such message`, `the draft could not be read`, `the draft changed while it was read` and `the request has a missing or bad field`.
 
 ## Compose set
 

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { JSDOM } from "jsdom";
 import { DRAFT_BLOCKERS, DRAFT_READ_REFUSALS, create_draft_read, revision_of_raw } from "../src/background/bridge/draft_read.ts";
 import type { DraftReadApi, DraftReadSettings } from "../src/background/bridge/draft_read.ts";
 import { NO_SUCH_MESSAGE } from "../src/background/bridge/reads.ts";
@@ -27,7 +28,11 @@ interface Draft {
     attachments?: { name?: string; size?: number }[];
     settings?: Partial<DraftReadSettings>;
     on_full?: () => void;
+    /** The ids that a search of the first Drafts folder finds, one to a page. */
     found?: number[];
+    /** The answer of each raw read in turn, the last one after that. */
+    raws?: string[];
+    html?: string[];
 }
 
 // Enough of Thunderbird's address parser for these headers: no quoted commas.
@@ -42,7 +47,9 @@ function read_under_test(draft: Draft = {}) {
     const settings: DraftReadSettings = { bridge: true, bridge_allow_send: true, bridge_share_headers: true, bridge_share_bodies: true, ...draft.settings };
     const headers = Object.fromEntries(Object.entries({ ...HEADERS, ...draft.headers }).filter(([, value]) => value !== undefined)) as Record<string, string[]>;
     const header = (id: number) => ({ id, folder: draft.folder ?? { specialUse: ["drafts"] } });
+    const page = ([first, ...rest]: number[]) => ({ id: rest.length > 0 ? JSON.stringify(rest) : null, messages: first === undefined ? [] : [header(first) as never] });
     const api: DraftReadApi = {
+        folders: { query: async () => [{ id: "drafts-1" }, { id: "drafts-2" }, { id: "unified", isUnified: true }] },
         messages: {
             get: async (id) => {
                 calls.push("get");
@@ -54,14 +61,18 @@ function read_under_test(draft: Draft = {}) {
                 draft.on_full?.();
                 return { contentType: "message/rfc822", headers, parts: draft.parts ?? [{ contentType: "text/plain", body: "See you at noon." }] };
             },
-            getRaw: async () => draft.raw ?? RAW,
+            getRaw: async () => (calls.push("getRaw"), ((draft.raws?.length ?? 0) > 1 ? draft.raws!.shift() : draft.raws?.[0]) ?? draft.raw ?? RAW),
             listAttachments: async () => (calls.push("listAttachments"), draft.attachments ?? [{ name: "agenda.pdf", size: 49152 }]),
-            query: async () => ({ messages: (draft.found ?? []).map(header) }),
+            query: async (query) => {
+                calls.push(`query ${JSON.stringify(query)}`);
+                return page(query.folderId === "drafts-1" ? (draft.found ?? []) : []);
+            },
+            continueList: async (list_id) => page(JSON.parse(list_id) as number[]),
         },
-        messengerUtilities: { convertToPlainText: async (html) => html.replace(/<[^>]*>/g, ""), parseMailboxString: parse },
+        messengerUtilities: { convertToPlainText: async (html) => (draft.html?.push(html), new JSDOM(html).window.document.body.textContent ?? ""), parseMailboxString: parse },
         identities: { list: async () => [{ id: "id1", email: "me@example.org" }] },
     };
-    const reader = create_draft_read({ api, read_settings: async () => settings });
+    const reader = create_draft_read({ api, read_settings: async () => settings, parse_html: (html) => new (new JSDOM("").window.DOMParser)().parseFromString(html, "text/html") });
     const show = async () => (await reader.show({ verb: "draft_show", request_id: 1, id: ID })) as { ok: boolean; draft: Record<string, unknown>; message?: string };
     return { reader, show, calls, settings };
 }
@@ -209,5 +220,62 @@ test("the version of a saved draft comes from its id, or from the one draft that
     assert.deepEqual(await read_under_test().reader.version_of({ id: ID }), version);
     assert.deepEqual(await read_under_test({ found: [ID] }).reader.version_of({ message_id: "v1@example.org" }), version);
     for (const found of [[], [ID, 43]]) assert.equal(await read_under_test({ found }).reader.version_of({ message_id: "v1@example.org" }), undefined);
-    assert.equal(await read_under_test({ found: [ID], folder: { specialUse: ["sent"] } }).reader.version_of({ message_id: "v1@example.org" }), undefined);
+});
+
+test("the lookup searches each real Drafts folder and no other, and reads every page", async () => {
+    const { reader, calls } = read_under_test({ found: [ID, 43] });
+    assert.equal(await reader.version_of({ message_id: "v1@example.org" }), undefined, "the second page is read");
+    assert.deepEqual(
+        calls.filter((call) => call.startsWith("query")),
+        ["drafts-1", "drafts-2"].map((folderId) => `query ${JSON.stringify({ folderId, headerMessageId: "v1@example.org", autoPaginationTimeout: 0 })}`),
+    );
+});
+
+test("an HTML draft shows where each link leads and where each picture is, also beside a plain part", async () => {
+    const html = [
+        '<p><a href="https://wrong.example/pay">Invoice</a> <a href="https://same.example/">https://same.example</a> <a href="mailto:a@example.org">a@example.org</a></p>',
+        '<a href="https://shop.example/"><img src="https://pix.example/t.gif" alt="logo"></a>',
+        '<img src="data:image/png;base64,AAAA"><img src="mailbox:///home/u/Drafts?number=1">',
+    ].join("");
+    const parts = [{ contentType: "multipart/alternative", parts: [{ contentType: "text/plain", body: "only this" }, { contentType: "text/html", body: html }] }];
+    const { draft } = await read_under_test({ parts }).show();
+    assert.equal(draft["body"], 'Invoice <https://wrong.example/pay> https://same.example a@example.org[picture "logo": https://pix.example/t.gif] <https://shop.example/>[picture: embedded][picture: embedded]');
+});
+
+test("an HTML draft too costly to parse is refused, never shown in part", async () => {
+    const parts = [{ contentType: "text/html", body: "<b>".repeat(40_001) }];
+    assert.deepEqual(await read_under_test({ parts }).show(), DRAFT_READ_REFUSALS.unreadable);
+});
+
+test("a message that changes during the read is read again, and the revision is that of what was read", async () => {
+    const later = RAW.replace("noon", "one");
+    const { show, calls } = read_under_test({ raws: [RAW, later] });
+    assert.equal((await show()).draft["revision"], await revision_of_raw(later));
+    assert.equal(calls.filter((call) => call === "getFull").length, 2);
+});
+
+test("a message that changes during both reads is refused", async () => {
+    const { show, calls } = read_under_test({ raws: ["a", "b", "c", "d"] });
+    assert.deepEqual(await show(), DRAFT_READ_REFUSALS.changed);
+    assert.equal(calls.filter((call) => call === "getFull").length, 2);
+});
+
+test("an attached file or message with a signed block does not make the draft signed", async () => {
+    const block = "-----BEGIN PGP SIGNED MESSAGE-----\nhi";
+    const attached = [
+        { contentType: "text/plain", name: "signed.txt", body: block },
+        { contentType: "message/rfc822", parts: [{ contentType: "text/plain", body: block }] },
+    ];
+    const parts = [{ contentType: "multipart/mixed", parts: [{ contentType: "text/plain", body: "see below" }, ...attached] }];
+    assert.equal((await read_under_test({ parts }).show()).draft["blocker"], undefined);
+});
+
+test("what a frame would cut or clean away blocks the draft", async () => {
+    const blocker_of = async (headers: Draft["headers"]) => (await read_under_test({ headers: headers! }).show()).draft;
+    assert.deepEqual([(await blocker_of({ subject: ["x".repeat(512)] }))["blocker"], (await blocker_of({ subject: ["\u200b \u0007"] }))["blocker"]], [undefined, DRAFT_BLOCKERS.no_subject]);
+    const long = await blocker_of({ subject: ["x".repeat(513)] });
+    assert.deepEqual([long["truncated"], long["blocker"]], [true, DRAFT_BLOCKERS.subject_too_long]);
+    assert.equal((await blocker_of({ "reply-to": [many(100)] }))["blocker"], undefined);
+    const replies = await blocker_of({ "reply-to": [many(101)] });
+    assert.deepEqual([replies["truncated"], replies["blocker"]], [true, DRAFT_BLOCKERS.too_many_reply_to]);
 });

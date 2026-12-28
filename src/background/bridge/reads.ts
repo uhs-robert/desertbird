@@ -170,8 +170,11 @@ export function cut_to_bytes(text: string, max_bytes: number): { text: string; c
     return { text: text.slice(0, end), cut: true };
 }
 
+/** A line with its controls and format characters removed and nothing cut, for a caller that must know whether `clean_line` would cut it. */
+export const clean_uncut_line = (text: string | undefined): string => (text ?? "").replace(CONTROL_OR_FORMAT, "").trim();
+
 /** One line of sender-controlled text: controls and format characters removed, cut to `MAX_FIELD_CHARS`. */
-export const clean_line = (text: string | undefined): string => cut_to_chars((text ?? "").replace(CONTROL_OR_FORMAT, "").trim(), MAX_FIELD_CHARS).text;
+export const clean_line = (text: string | undefined): string => cut_to_chars(clean_uncut_line(text), MAX_FIELD_CHARS).text;
 
 /** The name of an attachment, as every frame shows it. */
 export const clean_name = (name: string | undefined): string => safe_filename(name ?? "", "attachment");

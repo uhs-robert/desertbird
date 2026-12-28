@@ -296,3 +296,27 @@ export function scan_message(root: MessagePart, parse_html: ParseHtml): MessageC
     }
     return { ...list.within_limits(), pictures, shown_content_ids };
 }
+
+// A link written as its own address, or as the address of a mail link, already shows where it leads.
+const shows_its_target = (text: string, target: string): boolean => [target, target.replace(/^mailto:/i, ""), target.replace(/\/$/, "")].includes(text.trim());
+
+/** What stands for a picture. Only a web address is shown: an embedded picture has none worth reading, and a stored mail part's address holds a path of this computer. */
+function picture_marker(picture: Element): string {
+    const source = one_line(picture.getAttribute("src") || picture.getAttribute("srcset") || "");
+    const alt = one_line(picture.getAttribute("alt") ?? "");
+    const named = alt === "" ? "picture" : `picture "${alt}"`;
+    return `[${named}: ${/^(?:data|cid|mailbox|imap):/i.test(source) ? "embedded" : source}]`;
+}
+
+/** The HTML with the target of each link written after its text and a marker in place of each picture, so a conversion to plain text keeps what it would otherwise drop. Throws when the HTML could hold the parser too long. */
+export function html_with_targets(html: string, parse_html: ParseHtml): string {
+    check_parse_cost([html]);
+    const document = parse_html(html);
+    for (const link of document.querySelectorAll("a[href], area[href]")) {
+        const target = one_line(link.getAttribute("href") ?? "");
+        // Read before the pictures are replaced, so the marker of a linked picture does not count as its text.
+        if (target !== "" && !target.startsWith("#") && !shows_its_target(link.textContent ?? "", target)) link.after(` <${target}>`);
+    }
+    for (const picture of document.querySelectorAll("img")) picture.replaceWith(picture_marker(picture));
+    return document.documentElement.outerHTML;
+}
