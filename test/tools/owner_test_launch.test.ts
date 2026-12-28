@@ -22,9 +22,9 @@ test("binaries: Betterbird from the system, Thunderbird from the measure folder,
   assert.equal(app_binary("betterbird", {}, "/x/bb"), "/x/bb");
 });
 
-test("the app environment keeps display variables and gets the window's own HOME", () => {
+test("the app environment keeps display variables and gets the window's own HOME and temp dir", () => {
   const env = launch_env({ HOME: "/home/me", WAYLAND_DISPLAY: "wayland-1", XDG_RUNTIME_DIR: "/run/user/1", PATH: "/bin", XDG_CONFIG_HOME: "/home/me/.config", XDG_DATA_HOME: "/d", SECRET: "x" }, "/c/home");
-  assert.deepEqual(env, { HOME: "/c/home", WAYLAND_DISPLAY: "wayland-1", XDG_RUNTIME_DIR: "/run/user/1", PATH: "/bin" });
+  assert.deepEqual(env, { HOME: "/c/home", TMPDIR: "/c/home/tmp", WAYLAND_DISPLAY: "wayland-1", XDG_RUNTIME_DIR: "/run/user/1", PATH: "/bin" });
 });
 
 test("the stamp names branch, commit, dirty mark and time, and goes in version_name only", () => {
@@ -158,6 +158,14 @@ function with_stub_systemd(is_active: string, body: (dir: string) => void, syste
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+test("the start makes the temp dir of the app", () => {
+  with_stub_systemd("active", (dir) => {
+    const TMPDIR = join(dir, "home", "tmp");
+    start_app([join(dir, "app")], { PATH: process.env.PATH, TMPDIR }, dir, join(dir, "log"), "desertbird-owner-test-k");
+    assert.equal(existsSync(TMPDIR), true);
+  });
+});
 
 test("a failed systemd-run whose unit is still active starts no second app", () => {
   with_stub_systemd("active", (dir) => {
