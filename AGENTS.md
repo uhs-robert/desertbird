@@ -76,7 +76,7 @@ If code and the design disagree, stop and ask the maintainer. Do not change the 
   - `experiment/fieldvim_macro.sys.mjs`: guard 21504, ceiling 22528 (`FIELDVIM_MACRO_MAX_BYTES`).
   - `experiment/filter.js`: guard 3072, ceiling 5120 (`FILTER_MAX_BYTES`).
   - `experiment/draftwin.js`: guard 7168, ceiling 9216 (`DRAFTWIN_MAX_BYTES`).
-  - `experiment/sendwin.js`: guard 8704, ceiling 13312 (`SENDWIN_MAX_BYTES`).
+  - `experiment/sendwin.js`: guard 9216, ceiling 13312 (`SENDWIN_MAX_BYTES`).
   - `experiment/menukeys.js`: guard 3072, ceiling 5120 (`MENUKEYS_MAX_BYTES`).
   - `experiment/context.js`: guard 3072, ceiling 5120 (`CONTEXT_MAX_BYTES`).
   - `experiment/context_actor_child.sys.mjs`: guard 1024, ceiling 2048 (`CONTEXT_ACTOR_MAX_BYTES`).

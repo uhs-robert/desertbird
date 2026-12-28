@@ -332,10 +332,17 @@ function watch_send(held: HeldSend, window: ComposeWindow): () => void {
 
 /** The last moment before Thunderbird builds the message, after every hook of other add-ons and every check of the window. */
 function guard_gate(held: HeldSend, window: ComposeWindow): void {
+    const send_now = Ci["nsIMsgCompDeliverMode"].Now;
+    // Each send the user starts in a window that is theirs again opens the gate once. A send of ours that a hook still holds may take that turn, so what is in the window leaves once for each press.
+    let started_by_user = false;
+    window.addEventListener("compose-prepare-message-start", (event) => {
+        if (current !== held && event.detail.msgType === send_now) started_by_user = true;
+    });
     window.addEventListener("compose-send-message", (event) => {
         if (held.passed_gate) return;
         // An autosave comes through here too, while a hook keeps the send waiting. Its end would reach our listeners as the end of the send, so there is none until the window is the user's.
-        if (event.detail.msgType !== Ci["nsIMsgCompDeliverMode"].Now) return void (current === held && event.preventDefault());
+        if (event.detail.msgType !== send_now) return void (current === held && event.preventDefault());
+        if (started_by_user) return void (started_by_user = false);
         held.refusal ??= change_of(held, window);
         if (held.refusal === undefined) held.passed_gate = true;
         else event.preventDefault();
