@@ -6,7 +6,7 @@ import { query_all } from "../handlers/message_query.ts";
 import type { MessageQueryApi } from "../handlers/message_query.ts";
 import { html_with_targets } from "./message_links.ts";
 import type { ParseHtml } from "./message_links.ts";
-import { MAX_BODY_BYTES, MAX_FIELD_CHARS, NO_SUCH_MESSAGE, clean_body, clean_line, clean_name, clean_uncut_line, cut_to_bytes, is_encrypted, is_message_id, refuse } from "./reads.ts";
+import { MAX_FIELD_CHARS, NO_SUCH_MESSAGE, clean_body, clean_line, clean_name, clean_uncut_line, cut_to_bytes, is_encrypted, is_message_id, refuse } from "./reads.ts";
 import type { FullPart, Reply } from "./reads.ts";
 import { is_address } from "./drafts.ts";
 import type { DraftVersion, SavedDraft } from "./drafts.ts";
@@ -15,6 +15,8 @@ export const MAX_SEND_RECIPIENTS = 20;
 export const MAX_SEND_ATTACHMENTS = 10;
 const MAX_LISTED_ADDRESSES = 100;
 const MAX_LISTED_ATTACHMENTS = 100;
+// Above the cap on a body a program writes: the addresses written into the text of a reply to a newsletter outgrow that one. A full body stays under the host's 1 MiB cap on a reply, even with every byte escaped.
+export const MAX_REVIEW_BODY_BYTES = 256 * 1024;
 
 export interface DraftReadSettings {
     bridge: boolean;
@@ -69,7 +71,7 @@ export const DRAFT_BLOCKERS = {
     no_subject: "the draft has no subject",
     subject_too_long: `the subject is over ${MAX_FIELD_CHARS} characters, so it cannot be reviewed whole`,
     too_many_reply_to: `the draft has more than ${MAX_LISTED_ADDRESSES} Reply-To addresses, so they cannot be reviewed whole`,
-    body_too_long: `the text of the draft is over ${MAX_BODY_BYTES / 1024} KiB, so it cannot be reviewed whole`,
+    body_too_long: `the text of the draft is over ${MAX_REVIEW_BODY_BYTES / 1024} KiB, so it cannot be reviewed whole`,
     no_identity: "no identity matches the sender of the draft",
 } as const;
 
@@ -212,7 +214,7 @@ export function create_draft_read(deps: DraftReadDeps) {
         if (!is_in_drafts(header)) return { ...empty, blocker: DRAFT_BLOCKERS.not_a_draft };
         // Before `listAttachments`, which would decrypt the message.
         if (is_encrypted(root)) return { ...empty, blocker: DRAFT_BLOCKERS.encrypted };
-        const body = cut_to_bytes(clean_body(await body_of(root)), MAX_BODY_BYTES);
+        const body = cut_to_bytes(clean_body(await body_of(root)), MAX_REVIEW_BODY_BYTES);
         const [from, to, cc, bcc, reply_to] = await Promise.all(["from", "to", "cc", "bcc", "reply-to"].map((name) => mailboxes(headers[name]))) as [Mailbox[], Mailbox[], Mailbox[], Mailbox[], Mailbox[]];
         const attachments = (await api.messages.listAttachments(id)).map(({ name, size }) => ({ name: clean_name(name), size: size ?? 0 }));
         const read: DraftReview = { ...empty, from, to, cc, bcc, reply_to, subject: headers["subject"]?.[0] ?? "", attachments, body: body.text, truncated: body.cut };

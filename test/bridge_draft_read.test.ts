@@ -154,9 +154,9 @@ test("a bad request and an unknown message get fixed refusals", async () => {
 
 test("a draft is blocked when its text is cut, since nobody can have read all of it, and not at the limit itself", async () => {
     const body_of = (length: number) => [{ contentType: "text/plain", body: "x".repeat(length) }];
-    const at_limit = (await read_under_test({ parts: body_of(64 * 1024) }).show()).draft;
+    const at_limit = (await read_under_test({ parts: body_of(256 * 1024) }).show()).draft;
     assert.deepEqual([at_limit["truncated"], at_limit["blocker"]], [false, undefined]);
-    const over = (await read_under_test({ parts: body_of(64 * 1024 + 1) }).show()).draft;
+    const over = (await read_under_test({ parts: body_of(256 * 1024 + 1) }).show()).draft;
     assert.deepEqual([over["truncated"], over["blocker"]], [true, DRAFT_BLOCKERS.body_too_long]);
 });
 
@@ -278,4 +278,36 @@ test("what a frame would cut or clean away blocks the draft", async () => {
     assert.equal((await blocker_of({ "reply-to": [many(100)] }))["blocker"], undefined);
     const replies = await blocker_of({ "reply-to": [many(101)] });
     assert.deepEqual([replies["truncated"], replies["blocker"]], [true, DRAFT_BLOCKERS.too_many_reply_to]);
+});
+
+const html_body = async (html: string): Promise<string> => (await read_under_test({ parts: [{ contentType: "text/html", body: html }] }).show()).draft["body"] as string;
+
+test("srcset and picture sources are shown, and a picture with no web address shows no path", async () => {
+    const cases: [string, string][] = [
+        ['<img src="cid:a@b" srcset="https://a.example/1.png 1x, https://a.example/2.png 2x">', "[picture: https://a.example/1.png https://a.example/2.png]"],
+        ['<picture><source srcset="https://s.example/w.png"><img src="data:image/png;base64,AA"></picture>', "[picture: https://s.example/w.png]"],
+        ['<img src="file:///home/someone/secret.png">', "[picture: file address]"],
+        ['<img src="/home/someone/secret.png">', "[picture: relative address]"],
+        ['<img src="//cdn.example/x.png">', "[picture: //cdn.example/x.png]"],
+    ];
+    for (const [html, shown] of cases) assert.equal(await html_body(html), shown, html);
+});
+
+test("a link that holds an element shows its target, whatever its text says", async () => {
+    const body = await html_body('<a href="https://wrong.example/"><style>https://wrong.example/</style><img src="https://p.example/i.png"></a>');
+    assert.ok(body.endsWith("[picture: https://p.example/i.png] <https://wrong.example/>"), body);
+});
+
+test("a link ends at its end tag, the next link or its table cell, through formatting tags", async () => {
+    assert.equal(await html_body('<p><a href="https://one.example/"><b>one</b></a> and <a href="https://two.example/">two<a href="https://three.example/">three</p>'), "one <https://one.example/> and two <https://two.example/>three <https://three.example/>");
+    assert.equal(await html_body('<table><tbody><tr><td><a href="https://cell.example/">in</td><td>out</td></tr></tbody></table>'), "in <https://cell.example/>out");
+});
+
+test("formatting tags left open are never copied into later paragraphs, so hostile HTML stays small and quick", async () => {
+    const hostile = Array.from({ length: 800 }, (_, index) => `<font a=${index}>`).join("") + "<p>x</p>".repeat(800);
+    const given: string[] = [];
+    const started = performance.now();
+    await read_under_test({ parts: [{ contentType: "text/html", body: hostile }], html: given }).show();
+    assert.ok(performance.now() - started < 5_000);
+    assert.ok(given[0]!.length < 2 * hostile.length, `${given[0]!.length}`);
 });
