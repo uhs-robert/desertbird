@@ -925,6 +925,7 @@ Measured for `mail send` on Betterbird 153.9.0 and Thunderbird 153.7.0 ESR in a 
 | An untrusted certificate | The error dialog, then "Add Security Exception". Nothing was sent |
 | A login the server refuses | "Password Required". Its opener is not the compose window |
 | The Sent copy fails | "Save Message" (Save, Don't Save, Retry), after the draft is gone |
+| Another copy of Thunderbird or Betterbird with the same temp dir | The message on its way is `nsemail.eml` in the temp dir, and its Sent copy `nscopy.tmp`. A copy that first uses its compose service deletes both names, whoever made them (`nsMsgComposeService::Init`). A send in that moment stalls. After the server has the mail: no Sent copy, no report, and the window stays locked. Before `MAIL FROM`: nothing leaves, and Thunderbird reports a timeout after 100 s |
 | Window order | A window shown after a dialog of it covers that dialog. Hiding and showing the dialog puts it in front |
 
 ## Vim editing in the message body

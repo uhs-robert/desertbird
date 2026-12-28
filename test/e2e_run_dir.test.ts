@@ -171,7 +171,7 @@ async function session_like(root: string) {
   await listen_on(join(runtime, "wayland-0"));
   const home = join(root, "real_home");
   mkdirSync(join(home, ".thunderbird"), { recursive: true });
-  const env = { HOME: join(run_dir, "home"), XDG_RUNTIME_DIR: runtime, WAYLAND_DISPLAY: "wayland-0" };
+  const env = { HOME: join(run_dir, "home"), TMPDIR: join(run_dir, "tmp"), XDG_RUNTIME_DIR: runtime, WAYLAND_DISPLAY: "wayland-0" };
   return { run_dir, home, env, profile_dir: join(run_dir, "profile") };
 }
 
@@ -199,6 +199,11 @@ test("the guard refuses a HOME that is the real home, inside ~/.thunderbird, out
   assert.throws(() => assert_app_isolated({ run_dir, profile_dir, env: { ...env, HOME: join(home, ".thunderbird") }, real_home: home }), /inside ~\/\.thunderbird/);
   assert.throws(() => assert_app_isolated({ run_dir, profile_dir, env: { ...env, HOME: join(root, "other") }, real_home: home }), /HOME .* is not under the run dir/);
   assert.throws(() => assert_app_isolated({ run_dir, profile_dir, env: { ...env, HOME: undefined }, real_home: home }), /HOME is not set/);
+}));
+
+test("the guard refuses a temp dir that other apps share", () => in_tmp(async (root) => {
+  const { run_dir, home, env, profile_dir } = await session_like(root);
+  for (const TMPDIR of ["/tmp", undefined]) assert.throws(() => assert_app_isolated({ run_dir, profile_dir, env: { ...env, TMPDIR }, real_home: home }), /TMPDIR/);
 }));
 
 test("the guard refuses a Wayland display from outside the run dir", () => in_tmp(async (root) => {

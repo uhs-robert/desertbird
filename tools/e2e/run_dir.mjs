@@ -63,7 +63,7 @@ function real_path(path) {
 }
 
 // Every path under a work dir that an app start writes or removes. start_app and the run loop check them all before the first write.
-export const start_paths_of = (work_dir) => [work_dir, ...["profile", "out", "home", "runtime"].map((name) => join(work_dir, name))];
+export const start_paths_of = (work_dir) => [work_dir, ...["profile", "out", "home", "tmp", "runtime"].map((name) => join(work_dir, name))];
 
 // The sockets of the piece `<app>/<kind>/<section>`, relative to the run dir. Only the bridge kinds start the DesertFox bridge host, and only the `mode_label_*` kinds start a second, `reference` app.
 export function socket_paths_of(piece_id) {
@@ -233,6 +233,7 @@ export function assert_app_isolated({ run_dir, profile_dir, env, real_home }) {
     }
     if (!is_inside(env.HOME, run_dir)) problems.push(`HOME ${env.HOME} is not under the run dir ${run_dir}`);
   }
+  if (!env.TMPDIR || !is_inside(env.TMPDIR, run_dir)) problems.push(`TMPDIR ${env.TMPDIR} is not under the run dir ${run_dir}, so apps could delete each other's mail files`);
   if (!env.XDG_RUNTIME_DIR || !is_inside(env.XDG_RUNTIME_DIR, run_dir)) problems.push(`XDG_RUNTIME_DIR ${env.XDG_RUNTIME_DIR} is not under the run dir ${run_dir}`);
   else {
     const socket = env.WAYLAND_DISPLAY && !isAbsolute(env.WAYLAND_DISPLAY) && !env.WAYLAND_DISPLAY.includes(sep) ? join(env.XDG_RUNTIME_DIR, env.WAYLAND_DISPLAY) : null;
