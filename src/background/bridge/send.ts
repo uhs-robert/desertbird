@@ -146,7 +146,7 @@ export function create_bridge_send(deps: BridgeSendDeps) {
         return settings.bridge && settings.bridge_allow_send;
     };
 
-    /** Whether the window holds what the prompt showed. Names are left out: Thunderbird may write one another way, and they reach nobody. */
+    /** Whether the window holds what the prompt showed. Names are left out: Thunderbird may write one another way, and a name does not change who gets the mail. */
     async function shows_draft(tab_id: number, draft: DraftReview): Promise<boolean> {
         const details = await api.compose.getComposeDetails(tab_id);
         const attachments = await api.compose.listAttachments(tab_id);

@@ -404,7 +404,27 @@ test("a prompt too tall to lift above holds back the toasts, so none covers a li
     hud.set_box_height(1, MAX_LIFT_PX);
     assert.deepEqual((await state()).toasts, []);
     hud.set_box_height(1, MAX_LIFT_PX - LIFT_GAP_PX);
+    await settle();
     assert.equal((await state()).toasts.length, 1);
+});
+
+test("toasts held back by a tall prompt show after it for their whole time", async () => {
+    const { hud, state, timers } = setup({ toast_ms: 3000, toast_error_ms: 6000 });
+    await hud.track(1);
+    await hud.toast(1, "before", true);
+    hud.set_lifted(1, true);
+    hud.set_box_height(1, MAX_LIFT_PX);
+    assert.equal(await hud.toast(1, "during", false), true);
+    timers.advance(30_000);
+    assert.deepEqual((await state()).toasts, []);
+    hud.set_lifted(1, false);
+    await settle();
+    const texts = async () => (await state()).toasts.map(({ text }) => text);
+    assert.deepEqual(await texts(), ["before", "during"]);
+    timers.advance(3000);
+    assert.deepEqual(await texts(), ["before"]);
+    timers.advance(3000);
+    assert.deepEqual(await texts(), []);
 });
 
 test("a lifting overlay passes a height to the hud only when the Experiment applied it", async () => {
