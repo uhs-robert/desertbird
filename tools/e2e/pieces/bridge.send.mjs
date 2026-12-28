@@ -278,7 +278,7 @@ async function run_failed(instance, ctx) {
   const no_copy = await review("no-copy");
   chmodSync(sent_file, 0o444);
   sent = await send(no_copy);
-  check_answer("the Sent copy fails", sent, 0, "sent, but no copy was saved to Sent: a dialog in Thunderbird is waiting");
+  check_answer("the Sent copy fails", sent, 0, "sent, but no copy in Sent was confirmed: look at the window Thunderbird shows, and do not send it again");
   await sleep(1000);
   check(app, KIND, "the Sent copy fails: the window and its question show", session.open_windows() >= windows_before + 2, `${session.open_windows() - windows_before}`);
   await shot("send_no_copy", "Thunderbird asks whether to save the message, since the Sent copy failed, and its question is in front");
