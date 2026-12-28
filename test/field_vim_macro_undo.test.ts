@@ -195,6 +195,35 @@ test("a run that changed nothing takes no u of the change before it", async () =
     assert.equal(window.subject.value, "one two three");
 });
 
+test("a run of only motions between u and Ctrl+R leaves the whole redo in one press", async () => {
+    for (const field of ["subject", "body"] as const) {
+        const window = window_with("one two three", undefined, field);
+        await run(window, "xxx");
+        const after = text_of(window, field);
+        await window.type("u");
+        await run(window, "l");
+        await window.type("<C-r>");
+        assert.equal(text_of(window, field), after, field);
+    }
+});
+
+test("Ctrl+R after a run does not bring back an edit that was refused in it", async () => {
+    const window = window_with("subject", "<div>abcdef</div>", "body");
+    const { document } = window.body!;
+    const run_in_body = document.execCommand.bind(document);
+    let deletes = 0;
+    // An editor that lands the second delete as another text, which the session takes back and refuses.
+    document.execCommand = (command, ui, text) => (command === "delete" && ++deletes === 2 ? run_in_body("insertText", ui, "ZZ") : run_in_body(command, ui, text));
+    await run(window, "xx");
+    assert.equal(window.last_message(), "The field changed the edit");
+    assert.equal(document.body.textContent, "bcdef");
+    await window.type("<C-r>");
+    assert.equal(document.body.textContent, "bcdef");
+    assert.equal(window.last_message(), "Nothing to redo");
+    await window.type("u");
+    assert.equal(document.body.textContent, "abcdef");
+});
+
 test("the end of vim mode in a run leaves one u for what it did", async () => {
     const { now } = Date;
     let clock = 0;
