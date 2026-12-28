@@ -169,6 +169,8 @@ function parse_unformatted(html: string, parse_html: ParseHtml) {
     return {
         parsed: parse_html(html.replace(FORMATTING_TAG, (_tag, slash: string) => `<wbr ${slash === "" ? start : end}`)),
         original: (text: string | null): string => (text ?? "").replaceAll(`<wbr ${start}`, "<").replaceAll(`<wbr ${end}`, "</"),
+        /** Whether the element stands where a formatting tag, `a` included, was. */
+        is_marker: (element: Element): boolean => element.localName === "wbr" && Array.from(element.attributes).some(({ name }) => name.startsWith(mark)),
         starts_link: (element: Element): boolean => element.hasAttribute(`${start}a`),
         ends_link: (element: Element): boolean => element.hasAttribute(`${end}a`),
     };
@@ -300,23 +302,81 @@ export function scan_message(root: MessagePart, parse_html: ParseHtml): MessageC
 // A link written as its own address, or as the address of a mail link, already shows where it leads.
 const shows_its_target = (text: string, target: string): boolean => [target, target.replace(/^mailto:/i, ""), target.replace(/\/$/, "")].includes(text.trim());
 
-/** What stands for a picture. Only a web address is shown: an embedded picture has none worth reading, and a stored mail part's address holds a path of this computer. */
-function picture_marker(picture: Element): string {
-    const source = one_line(picture.getAttribute("src") || picture.getAttribute("srcset") || "");
-    const alt = one_line(picture.getAttribute("alt") ?? "");
-    const named = alt === "" ? "picture" : `picture "${alt}"`;
-    return `[${named}: ${/^(?:data|cid|mailbox|imap):/i.test(source) ? "embedded" : source}]`;
+const WEB_SOURCE = /^(?:https?:|\/\/)/i;
+// The pictures that travel in the message. A stored mail part's address holds a path of this computer.
+const EMBEDDED_SOURCE = /^(?:data|cid|mailbox|imap):/i;
+
+/** What a picture's source is called when it is no web address. Such an address, `file:` above all, can hold a local path, so none is shown. */
+function source_kind(source: string): string {
+    if (EMBEDDED_SOURCE.test(source)) return "embedded";
+    const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(source)?.[1];
+    return scheme === undefined ? "relative address" : `${scheme.toLowerCase()} address`;
 }
 
-/** The HTML with the target of each link written after its text and a marker in place of each picture, so a conversion to plain text keeps what it would otherwise drop. Throws when the HTML could hold the parser too long. */
+/** What stands for a picture: every web address it can load from, `srcset` and the sources of a `picture` element among them. */
+function picture_marker(picture: Element, attribute: (element: Element, name: string) => string): string {
+    const candidates = picture.parentElement?.localName === "picture" ? Array.from(picture.parentElement.querySelectorAll("source")) : [];
+    const listed = [picture, ...candidates].flatMap((element) => attribute(element, "srcset").split(/\s+/).map((entry) => entry.replace(/^,+|,+$/g, "")));
+    const source = one_line(attribute(picture, "src"));
+    const web = [...new Set([source, ...listed].filter((address) => WEB_SOURCE.test(address)))];
+    const alt = one_line(attribute(picture, "alt"));
+    const named = alt === "" ? "picture" : `picture "${alt}"`;
+    return `[${named}: ${web.length > 0 ? web.join(" ") : source_kind(source || (listed[0] ?? ""))}]`;
+}
+
+interface OpenLink {
+    target: string;
+    text: string;
+    /** A child element can hide text, as `style` does, so the link's text then proves nothing about what shows. */
+    has_element: boolean;
+    cell: Element | null;
+}
+
+/**
+ * The HTML with the target of each link written after its text and a marker in place of each picture, so a conversion to plain text keeps what it would otherwise drop. Throws when the HTML could hold the parser too long.
+ * The result holds no formatting tag and no `a`, so neither this parse nor the converter's copies open ones into every later paragraph.
+ */
 export function html_with_targets(html: string, parse_html: ParseHtml): string {
     check_parse_cost([html]);
-    const document = parse_html(html);
-    for (const link of document.querySelectorAll("a[href], area[href]")) {
-        const target = one_line(link.getAttribute("href") ?? "");
-        // Read before the pictures are replaced, so the marker of a linked picture does not count as its text.
-        if (target !== "" && !target.startsWith("#") && !shows_its_target(link.textContent ?? "", target)) link.after(` <${target}>`);
+    const { parsed, original, is_marker, starts_link, ends_link } = parse_unformatted(html, parse_html);
+    const attribute = (element: Element, name: string): string => original(element.getAttribute(name));
+    let open: OpenLink | undefined;
+
+    /** Writes the target of the open link with `write`, unless the link's text already is it. */
+    const close = (write: (address: string) => void): void => {
+        if (open === undefined) return;
+        const { target, text, has_element } = open;
+        open = undefined;
+        if (target !== "" && !target.startsWith("#") && (has_element || !shows_its_target(text, target))) write(` <${target}>`);
+    };
+    const link_at = (element: Element): OpenLink => ({ target: one_line(attribute(element, "href")), text: "", has_element: false, cell: element.closest("td, th") });
+
+    // Collected before the walk changes the tree.
+    const nodes: Node[] = [];
+    const walker = parsed.createTreeWalker(parsed.documentElement, 0x1 | 0x4);
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) nodes.push(node);
+
+    for (const node of nodes) {
+        if (open?.cell && !open.cell.contains(node)) {
+            const { cell } = open;
+            close((address) => cell.append(address));
+        }
+        if (node.nodeType !== 1) {
+            node.textContent = original(node.textContent);
+            if (open) open.text += node.textContent;
+            continue;
+        }
+        const element = node as Element;
+        if (starts_link(element) || ends_link(element)) {
+            close((address) => element.before(address));
+            if (starts_link(element)) open = link_at(element);
+        } else {
+            if (open) open.has_element = true;
+            if (element.localName === "area") element.after(` <${one_line(attribute(element, "href"))}>`);
+            if (element.localName === "img") element.replaceWith(picture_marker(element, attribute));
+        }
+        if (is_marker(element)) element.remove();
     }
-    for (const picture of document.querySelectorAll("img")) picture.replaceWith(picture_marker(picture));
-    return document.documentElement.outerHTML;
+    close((address) => parsed.body.append(address));
+    return parsed.documentElement.outerHTML;
 }
