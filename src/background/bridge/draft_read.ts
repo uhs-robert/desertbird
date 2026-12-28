@@ -61,6 +61,7 @@ export const DRAFT_BLOCKERS = {
     too_many_recipients: `the draft has more than ${MAX_SEND_RECIPIENTS} recipients`,
     too_many_attachments: `the draft has more than ${MAX_SEND_ATTACHMENTS} attachments`,
     no_subject: "the draft has no subject",
+    body_too_long: `the text of the draft is over ${MAX_BODY_BYTES / 1024} KiB, so it cannot be reviewed whole`,
     no_identity: "no identity matches the sender of the draft",
 } as const;
 
@@ -122,6 +123,7 @@ function blocker_of(review: DraftReview, newsgroups: boolean, has_identity: bool
     if (recipients.length > MAX_SEND_RECIPIENTS) return DRAFT_BLOCKERS.too_many_recipients;
     if (review.attachments.length > MAX_SEND_ATTACHMENTS) return DRAFT_BLOCKERS.too_many_attachments;
     if (review.subject.trim() === "") return DRAFT_BLOCKERS.no_subject;
+    if (review.truncated) return DRAFT_BLOCKERS.body_too_long;
     return has_identity ? undefined : DRAFT_BLOCKERS.no_identity;
 }
 
