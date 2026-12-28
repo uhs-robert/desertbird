@@ -287,7 +287,7 @@ test("the hint module of the actor's child is an ES module that exports start, h
 });
 
 // The vim module of the compose window: the vendored engine and session, the box adapters and the host. Nothing of the registry or the background.
-const FIELDVIM_ALLOWED_INPUTS = [/^src\/chrome\/(field_vim|field_boxes|field_body|field_clipboard)\.ts$/, /^vendor\/desertfox\/vim_rich\/(box|text)\.ts$/, /^src\/shared\/swallow\.ts$/, /^vendor\/desertfox\/(text_motion|text_object|register_names)\.ts$/, /^vendor\/desertfox\/keys\/token\.ts$/, /^vendor\/desertfox\/vim_(edit|session)\/[a-z_]+\.ts$/];
+const FIELDVIM_ALLOWED_INPUTS = [/^src\/chrome\/(field_vim|field_boxes|field_body|field_clipboard)\.ts$/, /^vendor\/desertfox\/vim_rich\/(box|edit_order|text)\.ts$/, /^src\/shared\/swallow\.ts$/, /^vendor\/desertfox\/(text_motion|text_object|register_names)\.ts$/, /^vendor\/desertfox\/keys\/token\.ts$/, /^vendor\/desertfox\/vim_(edit|session)\/[a-z_]+\.ts$/];
 
 // The one innerHTML read of the rich box, in its `form_` getter, which the undo history only compares. The pattern takes the whole getter, so a read elsewhere, or anything else done there, still fails the ban.
 const FORM_GETTER = /get form_\(\) \{\s*return host\.innerHTML;\s*\}/;
@@ -309,7 +309,7 @@ test("the field vim module is an ES module that exports create_field_vim, holds 
     assert.match(source, FORM_GETTER);
     const rest = source.replace(FORM_GETTER, "");
     for (const [banned, pattern] of BANNED_IN_PARENT) assert.ok(!pattern.test(rest), `${file} contains ${banned}`);
-    assert.equal(number_of("FIELDVIM_MAX_BYTES"), 84992);
+    assert.equal(number_of("FIELDVIM_MAX_BYTES"), 85504);
     assert.equal(number_of("FIELDVIM_CEILING_BYTES"), 86016);
     assert.ok(minified_size(file) <= number_of("FIELDVIM_MAX_BYTES"), `${file} is ${minified_size(file)} minified bytes, over ${number_of("FIELDVIM_MAX_BYTES")}`);
     assert.ok(execFileSync("unzip", ["-Z1", join(out_dir, "desertbird.xpi")], { encoding: "utf8" }).split("\n").includes(file));

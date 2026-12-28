@@ -123,7 +123,7 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
   // An edit can move the focus, and a field that loses it has none any more, so what ends a command passes the field the command began in.
   const history_of = (target: TextBox, shot: Shot = shot_of(target), key = history_key()): History => {
     let history = histories.get(key);
-    if (history && !history.hidden_ && (target.own_history_ || history.turn_ === target.turn_)) look(history, shot);
+    if (history && !history.hidden_) look(history, shot);
     else histories.set(key, (history = history_at(target, shot)));
     return history;
   };
@@ -190,7 +190,7 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
     box = focused_box();
     if (saved.history) {
       const { at, floor, barred, places } = saved.history;
-      histories.set(history_key(), { turn_: box?.turn_, at_: at, floor_: floor, barred_: barred, places_: places.map(([text_, [cap = 0, starts, least, exact, sure, loose]]) => place_of({ text_, form_: undefined }, { cap_: cap, starts_: starts || 1, least_: least || 1, exact_: exact || 0, sure_: sure || 0, loose_: !!loose })) });
+      histories.set(history_key(), { at_: at, floor_: floor, barred_: barred, places_: places.map(([text_, [cap = 0, starts, least, exact, sure, loose]]) => place_of({ text_, form_: undefined }, { cap_: cap, starts_: starts || 1, least_: least || 1, exact_: exact || 0, sure_: sure || 0, loose_: !!loose })) });
     }
     insert = rest && box && { ...rest, box, before: rest.before === undefined ? undefined : { text_: rest.before, form_: undefined } };
   }
@@ -327,8 +327,10 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
       }
       return { ok: false, message: `The ${kind} went past the change and could not return${is_changed ? ", and the text changed" : ""}` };
     };
+    let took: boolean | string = false;
+    // An edit can have left its own reason here.
+    target.refusal_ = "";
     for (let left = count; left > 0; left--) {
-      let took: boolean | string;
       const kept = histories.get(key);
       // A secret field has no texts to walk to, only the steps of its last macro.
       if (secret) {
@@ -361,7 +363,8 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
     walking = undefined;
     // Firefox selects the text it restores, so the caret goes to the start of the change. A step that went into another box left the selection there, and typing would follow it.
     if (walked || walk_turn !== target.turn_) place_caret(target, caret_of(target));
-    return walked ? DONE : { ok: false, message: `Nothing to ${kind}` };
+    // A count that another box stopped halfway says so too.
+    return walked && (took || !target.refusal_) ? DONE : { ok: false, message: target.refusal_ || `Nothing to ${kind}` };
   }
 
   // The end of an insert ends its command, with an undo entry allowed for each input event of the insert.
@@ -616,12 +619,21 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
     peek_: () => state,
     feed_key_: (key: string, reads: string | undefined, puts: boolean) => load_then([key], reads, puts),
     // For the undo of a macro replay: the history of the focused field as an edit of the replay finds it, and the replay as one way from there. An insert it left open goes on as the user's own.
-    history_: (target: TextBox): History | undefined => (deps.is_secret_(target) ? undefined : history_of(target)),
+    // A field that became a password since its last vim key loses its texts here, because a replay with no step leaves the history as it is.
+    history_: (target: TextBox): History | undefined => {
+      const secret = deps.is_secret_(target);
+      drop_if_secret(secret);
+      return secret ? undefined : history_of(target);
+    },
     history_key_: history_key,
+    // With no `history` the one of the field stands.
     end_replay_: (field: object, history: History | undefined): void => {
       run_open = false;
-      if (history) histories.set(field, history);
-      else histories.delete(field);
+      if (history) {
+        // The page can still redo an edit refused in the replay. A secret field keeps no text.
+        history.barred_ = history.hidden_ === undefined ? histories.get(field)?.barred_ : undefined;
+        histories.set(field, history);
+      }
       if (insert) Object.assign(insert, { before: insert.secret ? undefined : shot_of(insert.box), moved: false, cut: false, inputs: 0 });
     },
     // An edit in a secret field that no command made: the steps kept for it no longer fit.

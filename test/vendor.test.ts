@@ -26,6 +26,7 @@ import "../vendor/desertfox/vim_session/payload.ts";
 import "../vendor/desertfox/vim_session/vim_macro.ts";
 import "../vendor/desertfox/vim_session/vim_insert_record.ts";
 import "../vendor/desertfox/vim_rich/box.ts";
+import "../vendor/desertfox/vim_rich/edit_order.ts";
 import "../vendor/desertfox/vim_rich/text.ts";
 import "../vendor/desertfox/vim_edit/index.ts";
 import "../vendor/desertfox/vim_edit/block.ts";

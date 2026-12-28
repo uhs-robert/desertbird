@@ -1,5 +1,6 @@
 // The box of one editing host for vim mode's direct adapter: the flat text, the selection in flat indexes and the edit commands. Nothing here writes the DOM. Every edit is the page's own editing command, so a framework that owns the DOM (ProseMirror) sees ordinary editing events.
 
+import { keep_broken_step, own_edit, step_refusal } from "./edit_order.ts";
 import { ATOMIC_PLACEHOLDER, build_rich_text, writable_text } from "./text.ts";
 import type { DomPoint, RichText, RichWindow } from "./text.ts";
 
@@ -30,8 +31,8 @@ export type RichBox = {
   // Counts the edits in the other boxes of the page (see `TextBox`). `count_edit_` takes each input event in this one.
   readonly turn_: number;
   count_edit_: () => void;
-  // Why the last command was refused before it changed anything, or "" (see `TextBox`).
-  refusal_?: string;
+  // Why the last command was refused before it changed anything, an undo or redo too, or "" (see `TextBox`).
+  refusal_?: string | undefined;
   // The browser broke off its last undo (see `TextBox`).
   undo_broke_off_?: boolean;
   // How many steps of the browser's undo a command that stopped halfway takes at the least (see `TextBox`).
@@ -63,8 +64,14 @@ const lexical_draw_in = (host: HTMLElement, box: RichBox) => (win: RichWindow): 
 
 // Lexical cancels the event of each edit it takes, and `delete` and `insertParagraph` then answer false. So does an edit that it refuses, which changes nothing.
 const execute = (win: RichWindow, command: string, text?: string): boolean => {
-  const answer = win.document.execCommand(command, false, text);
-  return draw_if_lexical(win) || answer;
+  own_edit.is_on_ = true;
+  try {
+    const answer = win.document.execCommand(command, false, text);
+    return draw_if_lexical(win) || answer;
+  } finally {
+    // In an XHTML page the command throws.
+    own_edit.is_on_ = false;
+  }
 };
 
 const select = (win: RichWindow, from: DomPoint, to: DomPoint): void => win.getSelection()?.setBaseAndExtent(from.node, from.offset, to.node, to.offset);
@@ -238,13 +245,22 @@ function walk_history(win: RichWindow, host: HTMLElement, box: RichBox, command:
   watcher.disconnect();
   if (changed === undefined) {
     if (has_own_history(host)) return false;
-    // With the spell checker on, Firefox can break off its undo of a new row: the rows are one again, but the step stays in its history, no input event comes and no selection is left. Taken again, it would put the text in twice.
-    if (!redo) box.undo_broke_off_ = true;
-    watcher.observe(host, TEXT_CHANGES);
-    const took = execute(win, command);
-    if (!redo && (!watcher.takeRecords().length || win.getSelection()?.rangeCount)) box.undo_broke_off_ = false;
-    watcher.disconnect();
-    return took && !box.undo_broke_off_;
+    for (;;) {
+      if ((box.refusal_ = step_refusal(box, command)) !== undefined) return false;
+      const selection = win.getSelection()!;
+      const { anchorNode, anchorOffset } = selection;
+      // With the spell checker on, Firefox can break off its undo of a new row: the rows are one again, but the step stays in its history, no input event comes and no selection is left. Taken again, it would put the text in twice.
+      if (!redo) box.undo_broke_off_ = true;
+      watcher.observe(host, TEXT_CHANGES);
+      const took = execute(win, command);
+      const is_same = !watcher.takeRecords().length;
+      watcher.disconnect();
+      if (!redo && (is_same || selection.rangeCount)) box.undo_broke_off_ = false;
+      if (box.undo_broke_off_) keep_broken_step(box);
+      // A step on nodes that the page took out changes nothing and leaves no selection, and without one the browser takes no step.
+      if (!took || !is_same || !anchorNode || selection.rangeCount) return took && !box.undo_broke_off_;
+      selection.collapse(anchorNode, anchorOffset);
+    }
   }
   // An editor that takes the key walks a history of its own, where one step can be several edits.
   box.sure_steps_ = 0;

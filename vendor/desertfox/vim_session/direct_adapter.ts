@@ -26,8 +26,8 @@ export type TextBox = {
   readonly turn_?: number;
   // Scrolls the caret at an index into view, on a box where the browser does not.
   reveal_?: (index: number) => void;
-  // The reason for an edit the box did not take, for the toast. Set by the box's own edit command.
-  refusal_?: string;
+  // The reason for an edit, an undo or a redo that the box did not take, for the toast. Set by the box's own command.
+  refusal_?: string | undefined;
   // Set by the last undo when the browser broke it off, so its history leads nowhere from here.
   undo_broke_off_?: boolean;
   // How many undo steps the edits of a refused command take at the least, so the walk back need not read the text before each of them. Set with `refusal_`, and 0 where that is not certain. The box sets it to 0 too when an undo step was not the browser's own.
