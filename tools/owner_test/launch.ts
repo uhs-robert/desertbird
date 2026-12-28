@@ -27,7 +27,8 @@ export function launch_argv(binary: string, profile_dir: string): string[] {
 
 // The display and locale variables only. HOME is the window's own folder, so an app that wants ~/.thunderbird (Betterbird does) finds an empty one, and no XDG folder or D-Bus address is passed on. GLib may still find the session bus under XDG_RUNTIME_DIR, so `-no-remote` is what keeps the window from the maintainer's own app.
 export function launch_env(env: NodeJS.ProcessEnv, home_dir: string): NodeJS.ProcessEnv {
-  const kept: NodeJS.ProcessEnv = { HOME: home_dir };
+  // In the shared temp dir, this app could delete the message file of a mail that the maintainer's own app is sending (docs/thunderbird-behavior.md, "Hidden send window").
+  const kept: NodeJS.ProcessEnv = { HOME: home_dir, TMPDIR: join(home_dir, "tmp") };
   for (const name of ["PATH", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "DISPLAY", "MOZ_ENABLE_WAYLAND", "XDG_SESSION_TYPE", "LANG", "LC_ALL"]) if (env[name] !== undefined) kept[name] = env[name];
   return kept;
 }
@@ -169,6 +170,8 @@ export function user_manager_absent(): boolean {
 
 // Through a systemd user unit when possible, so the app outlives the agent's own scope, has a memory cap, and stops as a whole cgroup. A plain detached spawn otherwise (no systemd-run, no user bus, or OWNER_TEST_DETACHED=1). The caller stops a stale unit of this name first.
 export function start_app(argv: string[], env: NodeJS.ProcessEnv, cwd: string, log_file: string, unit: string): { unit: string | null; pid: number } {
+  // Here and not with the profile, so a reload also makes it in a window folder from before there was one.
+  if (env.TMPDIR !== undefined) mkdirSync(env.TMPDIR, { recursive: true, mode: 0o700 });
   if (process.env.OWNER_TEST_DETACHED !== "1" && is_owner_unit(unit)) {
     const run = spawnSync("systemd-run", systemd_run_args(unit, argv, env, cwd, log_file), { stdio: "ignore", timeout: 30_000 });
     const systemd_run_missing = (run.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
