@@ -141,6 +141,14 @@ test("a bad request and an unknown message get fixed refusals", async () => {
     assert.deepEqual(await reader.show({ id: 7 }), NO_SUCH_MESSAGE);
 });
 
+test("a draft is blocked when its text is cut, since nobody can have read all of it, and not at the limit itself", async () => {
+    const body_of = (length: number) => [{ contentType: "text/plain", body: "x".repeat(length) }];
+    const at_limit = (await read_under_test({ parts: body_of(64 * 1024) }).show()).draft;
+    assert.deepEqual([at_limit["truncated"], at_limit["blocker"]], [false, undefined]);
+    const over = (await read_under_test({ parts: body_of(64 * 1024 + 1) }).show()).draft;
+    assert.deepEqual([over["truncated"], over["blocker"]], [true, DRAFT_BLOCKERS.body_too_long]);
+});
+
 const withheld = (draft: Record<string, unknown>) => [draft["from"], draft["to"], draft["bcc"], draft["subject"], draft["attachments"], draft["body"]];
 const NOTHING = ["", [], [], "", [], ""];
 
