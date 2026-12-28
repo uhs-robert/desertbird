@@ -31,7 +31,7 @@ test("a restart that begins during a shutdown starts no new app", { timeout: 30_
     let spawned = 0;
     // A session stand-in: one detached group per app, and an environment that passes the guard.
     const fake_session = {
-      env: { HOME: join(root, "home"), XDG_RUNTIME_DIR: runtime, WAYLAND_DISPLAY: "wayland-0" },
+      env: { HOME: join(root, "home"), TMPDIR: join(root, "tmp"), XDG_RUNTIME_DIR: runtime, WAYLAND_DISPLAY: "wayland-0" },
       groups: children,
       press: async () => undefined,
       spawn_app: () => {
@@ -92,7 +92,7 @@ test("a shutdown during an app start in flight waits for it, stops its session a
       console.log("compositor " + compositor.pid);
       await new Promise((wake) => setTimeout(wake, 500));
       return {
-        env: { HOME: join(work_dir, "home"), XDG_RUNTIME_DIR: runtime, WAYLAND_DISPLAY: "wayland-0" },
+        env: { HOME: join(work_dir, "home"), TMPDIR: join(work_dir, "tmp"), XDG_RUNTIME_DIR: runtime, WAYLAND_DISPLAY: "wayland-0" },
         groups,
         press: async () => undefined,
         spawn_app: () => { spawned++; throw new Error("an app spawned"); },

@@ -62,7 +62,7 @@ before(async () => {
   mkdirSync(runtime);
   await new Promise<void>((done) => server.listen(join(runtime, "wayland-0"), done));
   const fake_session = {
-    env: { HOME: join(root, "home"), XDG_RUNTIME_DIR: runtime, WAYLAND_DISPLAY: "wayland-0" },
+    env: { HOME: join(root, "home"), TMPDIR: join(root, "tmp"), XDG_RUNTIME_DIR: runtime, WAYLAND_DISPLAY: "wayland-0" },
     groups: children,
     press: async () => undefined,
     spawn_app: () => {
