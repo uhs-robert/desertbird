@@ -53,6 +53,12 @@ install_deps:
         npm ci --no-audit --no-fund
     fi
 
+# Publish the version in src/manifest.json as a GitHub release with the unsigned xpi and its sha256, from a clean main level with origin/main. The notes file is the release body; keep it outside the tree or under .logs/. RELEASE_DRY_RUN=1 checks and builds, then prints what it would create. See tools/release.ts.
+[confirm]
+[positional-arguments]
+release notes_file:
+    RELEASE_FROM={{quote(invocation_directory())}} node --no-warnings tools/release.ts "$@"
+
 # Compare the setting defaults with the DesertFox table at the pin. The checkout is the argument or DESERTFOX_DIR, and the check skips with a warning when neither is set.
 settings-defaults checkout=env('DESERTFOX_DIR', ''):
     DESERTFOX_DIR={{quote(checkout)}} npm run --silent defaults:check
