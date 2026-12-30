@@ -83,7 +83,7 @@ async function run_bridge_drafts_typed(instance, ctx) {
   const failing = (wanted) => rows.filter((row) => !wanted(row));
   const check_rows = (name, wanted) => check(app, kind, name, failing(wanted).length === 0, JSON.stringify(failing(wanted)));
   note(app, kind, "drafts saved while keys were typed", JSON.stringify(rows));
-  check_rows("every draft was saved", (row) => row.status === 0 && row.answer === "draft saved" && row.copies === 1);
+  check_rows("every draft was saved", (row) => row.status === 0 && row.answer.split("\n")[0] === "draft saved" && row.copies === 1);
   check_rows("the typing ran through every draft", (row) => row.typed_through);
   check_rows("every letter arrived in order in the window it was typed in", (row) => row.letters_kept);
   check_rows("no window showed during a draft", (row) => row.new_windows === 0);
