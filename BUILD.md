@@ -17,25 +17,25 @@ npm ci
 npm run build
 ```
 
-The built add-on is `dist/`. The submitted package is `dist/desertbird.xpi`.
+The built add-on is `dist/`. The package is `dist/desertbird.xpi`.
 
 ## What each step does
 
 - `npm ci` installs the exact dependencies of `package-lock.json`. They are build tools only (TypeScript and esbuild). No dependency enters the package.
 - `npm run build` typechecks with TypeScript, then bundles each script with esbuild (`tools/build.mjs`). It copies the pages, the schemas, the icon, the manifest and the `vendor/` files as they are, and zips them into `dist/desertbird.xpi`. The build does not minify what it writes. It minifies a copy of each guarded bundle in memory only to measure its size against the guard, so `dist/` stays readable. The esbuild metafiles go to `dist/meta/` and stay out of the package.
 
-## Compare with the submitted package
+## Compare with a published package
 
 `zip` stores the modification time of each file and lists the files in the order of the disk, so two builds of the same source differ in the bytes of the `.xpi` file. The files inside are the same. To compare, unpack both packages into new empty folders and diff the folders:
 
 ```bash
 mkdir mine theirs
 unzip -q dist/desertbird.xpi -d mine
-unzip -q /path/to/submitted.xpi -d theirs
+unzip -q /path/to/published.xpi -d theirs
 diff -r mine theirs && echo same
 ```
 
-A clean build of the 1.0.0 archive and a second build of the same commit gave no difference in this comparison.
+Two builds of the same commit should show no difference in this comparison.
 
 ## Source and bundled files
 

@@ -2,7 +2,7 @@
 
 DesertBird collects no data. It has no account, no telemetry, no analytics and no ads. The developer receives nothing from your mail program.
 
-This file is the privacy policy of the DesertBird add-on. The same text is the privacy policy on its addons.thunderbird.net page. It uses plain paragraphs and lists so it reads the same in both places.
+This file is the privacy policy of the DesertBird add-on. It uses plain paragraphs and lists so it reads the same wherever it is published.
 
 ## Nothing leaves your computer by itself
 

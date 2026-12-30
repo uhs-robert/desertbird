@@ -41,15 +41,22 @@ You can edit a message in your own editor, such as Neovim: press `Ctrl+E` in the
 
 ## 📦 Install
 
-DesertBird runs in Thunderbird 153 ESR or later and in Betterbird. It is tested in Thunderbird 153 ESR and Betterbird 153. The native host is optional and Linux only.
+DesertBird installs on Thunderbird 153 ESR or later and on Betterbird 153. It is tested on Linux only, with Thunderbird 153.7.0 ESR and Betterbird 153.7 to 153.9. Some checks, such as those of the compose window keys, ran on Betterbird only. Newer Thunderbird releases are untested. The native host is optional and Linux only.
 
-### From addons.thunderbird.net
+DesertBird is not on addons.thunderbird.net: the store does not currently accept new add-ons with their own Experiment APIs, and DesertBird needs them.
 
-The listing on addons.thunderbird.net is not live yet. It is waiting for review. Until it is, install from source (below). This section gets the listing link once the review passes.
+### From the GitHub release
+
+1. Download `desertbird-1.0.0.xpi` from the [latest release](https://github.com/uhs-robert/desertbird/releases/latest).
+2. In Thunderbird or Betterbird, open the menu (☰), choose Add-ons and Themes, then Extensions.
+3. Press the gear button, choose Install Add-on From File and pick the file.
+4. Read the permission warning (below) and press Add.
+
+The file is unsigned and does not update itself. To update, download the newer file from the releases page and install it the same way.
 
 ### What Thunderbird asks on install
 
-Thunderbird shows a warning that DesertBird can "Have full, unrestricted access to Thunderbird, and your computer". Thunderbird words every add-on with an Experiment this way. An Experiment is the privileged part of a Thunderbird add-on. DesertBird needs one because the standard add-on API gives no keys in the mail window, no thread list cursor, no folder pane control and no keys in the compose window. [docs/thunderbird-behavior.md](docs/thunderbird-behavior.md) holds the measurements.
+Thunderbird shows a warning that says "This add-on will have full, unrestricted access to Thunderbird, and your computer" (Betterbird names itself). Thunderbird words every add-on with an Experiment this way. An Experiment is the privileged part of a Thunderbird add-on. DesertBird needs one because the standard add-on API gives no keys in the mail window, no thread list cursor, no folder pane control and no keys in the compose window. [docs/thunderbird-behavior.md](docs/thunderbird-behavior.md) holds the measurements.
 
 The Experiment takes a fixed table of requests, each with typed arguments. It has no way to run a script, a shell command or an address you type. [`docs/design.md`](docs/design.md#chrome-verbs) lists every request, and its source is open and not minified. Experiments are outside Thunderbird's API stability promise, so a new ESR can break one. See Known limits below.
 
@@ -74,7 +81,7 @@ DesertBird makes no network request of its own. With `bridge_allow_link_download
 
 ### From source
 
-Run `just build` (or `npm run build`). It writes an unsigned `dist/desertbird.xpi`. Install that file in Thunderbird or Betterbird. The file is unsigned and uses an Experiment, so set `xpinstall.signatures.required` to false and `extensions.experiments.enabled` to true, as the [measurement setup](docs/thunderbird-behavior.md#setup) does. See [AGENTS.md](AGENTS.md) for the build and check commands and [BUILD.md](BUILD.md) for the steps a store reviewer follows.
+Run `npm ci`, then `npm run build` (`just build` does both). It writes an unsigned `dist/desertbird.xpi`. Install that file as in the steps above. See [AGENTS.md](AGENTS.md) for the build and check commands and [BUILD.md](BUILD.md) for what the build needs.
 
 To update the build in your everyday Linux profile, close the app on that profile and run `just install-profile` (`--app thunderbird` for Thunderbird, `--profile <dir>` for another profile). It builds, keeps a backup of the old xpi, copies the new one and starts the app again with its caches rebuilt.
 
@@ -84,10 +91,10 @@ The native host is the [DesertFox](https://github.com/uhs-robert/desertfox) host
 
 The host adds two things: editing a message in your own editor, and the bridge that lets a desktop bar or a script talk to Thunderbird. To set up the editor:
 
-1. Install the host. Run the download and install in a new empty directory, because the download leaves `install.sh` in the current directory. The host needs `python3` 3.9 or newer, `curl` and `flock`. Take the version from the [latest DesertFox release](https://github.com/uhs-robert/desertfox/releases/latest). The installer wants the hash of each script, which the release publishes as `<script>.sha256` files:
+1. Install the host. Run the download and install in a new empty directory, because the download leaves `install.sh` in the current directory. The host needs `python3` 3.9 or newer, `curl` and `flock`. The commands below install version 1.2.0 from the [DesertFox releases](https://github.com/uhs-robert/desertfox/releases). The installer wants the hash of each script, which the release publishes as `<script>.sha256` files:
 
    ```bash
-   version=1.0.2
+   version=1.2.0
    base=https://github.com/uhs-robert/desertfox/releases/download/v$version
    hash_of() { curl -fsSL "$base/$1.sha256" | cut -d' ' -f1; }
    curl -fsSL -o install.sh "$base/install.sh"
@@ -157,7 +164,7 @@ DesertBird and tbkeys both put custom keys into Thunderbird. They differ in what
 | Keys set in a form on DesertBird's Settings page | ✅ | ❌ JSON text |
 | Runs code from a string | never | ✅ eval (not in tbkeys-lite) |
 | Uses an Experiment | ✅ | ✅ |
-| Published on addons.thunderbird.net | ❌ not yet, pending review | tbkeys-lite only |
+| Published on addons.thunderbird.net | ❌ no, see [Install](#-install) | tbkeys-lite only |
 
 ✅ yes · ❌ no · ➖ not documented in its README
 
@@ -328,14 +335,14 @@ One setting lets a script download a document that a message links to. It is off
 
 | Setting | What it allows |
 | --- | --- |
-| `bridge_allow_link_downloads` | The `desertfox` command line downloads one linked document at a time from the server the sender chose, and saves it. DesertBird only hands over the address and contacts nobody. The request can tell the sender that you opened the message, when, and from which IP address. Nobody is asked first. Only an https link to a document that the message still holds can be named, never an address of the script's own. It needs a DesertFox host and command line that have `mail download`. Version 1.0.2 does not have it, so install a newer one that does |
+| `bridge_allow_link_downloads` | The `desertfox` command line downloads one linked document at a time from the server the sender chose, and saves it. DesertBird only hands over the address and contacts nobody. The request can tell the sender that you opened the message, when, and from which IP address. Nobody is asked first. Only an https link to a document that the message still holds can be named, never an address of the script's own. It needs a DesertFox host and command line that have `mail download`, as version 1.2.0 does |
 
 Two settings let a script write, each off by default and inert while `bridge` is off:
 
 | Setting | What it allows |
 | --- | --- |
 | `bridge_allow_drafts` | Save a draft in the Drafts folder, in the identity's own format (plain text or HTML) with its signature and, on a reply, the quote: up to 10 To and 10 Cc addresses, a subject and a body of at most 64 KiB (text, or Markdown rendered to HTML for an HTML identity when the frame says `format: "markdown"`), from one of your identities. No Bcc and no attachments. The answer is ok, with the id and a fingerprint of the saved draft when it can be found, or a refusal, never the draft's text. It also lets a program replace the text you typed in the open compose window (and set To, Cc and the subject) while the window still matches what the program read, with the quote and signature kept. The answer gives back the text it replaced, and an HTML window loses its Ctrl+Z history |
-| `bridge_allow_send` | With `bridge_share_headers` and `bridge_share_bodies` on too, review a saved draft: sender, every recipient with Bcc and Reply-To, subject, attachment names and sizes, text, and whether it can be sent. A program can then ask to send that draft. Thunderbird shows a prompt with the sender, every To, Cc, Bcc and Reply-To address, the subject and the attachments (not the text), and sends after you press `y`. No setting turns the prompt off, and no preset turns this setting on. See [Sending a draft](#sending-a-draft) |
+| `bridge_allow_send` | With `bridge_share_headers` and `bridge_share_bodies` on too, review a saved draft: sender, every recipient with Bcc and Reply-To, subject, attachment names and sizes, text, and whether it can be sent. A program can then ask to send that draft. Thunderbird shows a prompt with the sender, every To, Cc, Bcc and Reply-To address, the subject and the attachments (not the text), and sends after you press `y`. No setting turns the prompt off, and no preset turns this setting on. Untested with IMAP accounts. See [Sending a draft](#sending-a-draft) |
 | `bridge_allow_actions` | Archive, move to Trash or move to a folder (with `bridge_share_folders` on) up to 50 messages, after you press `y` on a prompt in Thunderbird. The prompt lists the subjects and senders and says the request came from outside. `n`, Escape or 30 s refuses. With `bridge_confirm_actions` off (on by default) there is no prompt, only a notice with the count, except when a message has no Message-ID or a move goes to another account (an archive follows your identity's archive folder, wherever it is, and does not ask). Nothing is deleted for good, and `u` moves the messages back. The answer is only a count or a refusal |
 
 Saving a draft needs the `compose.save` permission, which Thunderbird shows on install. The add-on does not hold the `compose.send` permission. Thunderbird saves a draft only from a compose window, so the add-on opens one that is never shown and closes it once the draft is saved. Your focus stays where it is. If a Thunderbird update breaks the hidden window, a visible one opens for a moment instead. Setup of the host and the CLI is in [`src/background/bridge/README.md`](src/background/bridge/README.md#setup).
@@ -343,6 +350,9 @@ Saving a draft needs the `compose.save` permission, which Thunderbird shows on i
 #### Sending a draft
 
 `desertfox --app thunderbird mail draft-show <id>` prints a saved draft with its revision, and `mail send <id> --revision R` asks to send that version. The draft goes out from Thunderbird itself, so it keeps its thread, its attachments and its copy in Sent.
+
+> [!WARNING]
+> Sending a draft from an IMAP account is untested. It was tested only with drafts in Local Folders and a mail server on the same machine. If you try it on an IMAP account, check Sent and Drafts afterwards.
 
 - Not sent: a draft that changed since the review, is open in a compose window, has no subject, more than 20 recipients or 10 attachments, a mailing list or a newsgroup, or a reminder about a missing attachment. `y` does nothing while the window is too small to show the whole prompt.
 - Not sent: a draft whose identity signs or encrypts its mail, and an encrypted or signed draft. Send those by hand.
