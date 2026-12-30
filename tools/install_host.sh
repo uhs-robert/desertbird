@@ -25,7 +25,7 @@ main() {
     [ -n "${HOME:-}" ] || fail "HOME is not set."
     require_tools
     if keeps_installed_host; then
-        warn_missing_manifest
+        warn_missing_manifests
     else
         install_host
     fi
@@ -76,9 +76,19 @@ keeps_installed_host() {
     return 1
 }
 
-warn_missing_manifest() {
-    [ -f "$HOME/.mozilla/native-messaging-hosts/desertbird_host.json" ] && return 0
-    echo "DesertBird's host manifest is missing. In Firefox with DesertFox, run :native.install, then run the command it shows."
+# DesertFox's own installer can leave these out, and this script writes no manifest itself.
+warn_missing_manifests() {
+    missing=0
+    for manifest in desertbird_host desertbird_bridge; do
+        manifest_path="$HOME/.mozilla/native-messaging-hosts/$manifest.json"
+        [ -f "$manifest_path" ] && continue
+        echo "DesertBird's manifest $manifest_path is missing."
+        missing=1
+    done
+    [ "$missing" -eq 1 ] || return 0
+    echo "In Firefox with DesertFox, run :native.install, then run the command it shows."
+    echo "Without DesertFox there, remove the installed host files and run this command again. That installs the pinned, older version $desertfox_version:"
+    echo "  rm -f '$data_home/desertfox/desertfox-host' '$data_home/desertfox/desertfox-bridge'"
 }
 
 install_host() {
@@ -128,8 +138,8 @@ find_editor() {
             nvim | vim) ;;
             *) continue ;;
         esac
-        if is_program "$candidate"; then
-            editor="$candidate"
+        if resolve_program "$candidate"; then
+            editor="$program"
             return 0
         fi
     done
@@ -143,21 +153,27 @@ find_terminal() {
             foot | kitty | ghostty) ;;
             *) continue ;;
         esac
-        if is_program "$candidate"; then
-            terminal="$candidate"
+        if resolve_program "$candidate"; then
+            terminal="$program"
             return 0
         fi
     done
     return 1
 }
 
-# A name on PATH or an absolute path, and safe to put between double quotes in TOML.
-is_program() {
+# Sets program to the full path of a name or absolute path: Thunderbird started from the desktop may not have this
+# shell's PATH. Links stay unresolved, because a package upgrade can move their target. A path that cannot sit between
+# double quotes in TOML is refused.
+resolve_program() {
     case "$1" in
-        *[\"\\]*) return 1 ;;
-        /*) [ -f "$1" ] && [ -x "$1" ] ;;
+        /*) program="$1" ;;
         */*) return 1 ;;
-        *) command -v "$1" >/dev/null 2>&1 ;;
+        *) program=$(command -v "$1") || return 1 ;;
+    esac
+    case "$program" in
+        *[\"\\]*) return 1 ;;
+        /*) [ -f "$program" ] && [ -x "$program" ] ;;
+        *) return 1 ;;
     esac
 }
 
