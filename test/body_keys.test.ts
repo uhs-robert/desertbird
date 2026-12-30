@@ -1025,5 +1025,33 @@ test("a pick focuses a checkbox without clicking it, and Space passes to it", as
     await settle();
     window.press("a");
     assert.deepEqual([checkbox.focuses, checkbox.clicks], [1, 0]);
-    assert.deepEqual(window.press(" ", { target: { localName: "input" } }), { cancelled: false, stopped: false });
+    assert.deepEqual(window.press(" ", { target: { localName: "input", type: "checkbox" } }), { cancelled: false, stopped: false });
+});
+
+const focused_input = (type: string) => {
+    const node = { localName: "input", type, blurs: 0, blur: () => void node.blurs++ };
+    return node;
+};
+
+test("a focused checkbox is no typing field: j and k scroll and Space still passes to it", async () => {
+    const { window } = await started();
+    const checkbox = focused_input("checkbox");
+    assert.deepEqual(window.press("j", { target: checkbox }), { cancelled: true, stopped: true });
+    window.press("k", { target: checkbox });
+    assert.equal(window.scrolls.length, 2);
+    assert.deepEqual(window.press(" ", { target: checkbox }), { cancelled: false, stopped: false });
+    assert.equal(checkbox.blurs, 0);
+    const text = focused_input("text");
+    assert.equal(window.press("j", { target: text }).cancelled, false);
+    assert.equal(window.scrolls.length, 2);
+});
+
+test("Escape leaves a focused checkbox and not a text field", async () => {
+    const { window } = await started();
+    const checkbox = focused_input("checkbox");
+    window.press("Escape", { target: checkbox });
+    assert.equal(checkbox.blurs, 1);
+    const text = focused_input("text");
+    window.press("Escape", { target: text });
+    assert.equal(text.blurs, 0);
 });

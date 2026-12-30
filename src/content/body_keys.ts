@@ -25,6 +25,9 @@ export interface BodyKeyEvent extends KeyEventLike {
     stopPropagation(): void;
 }
 
+/** The input types that take no text, as in DesertFox's `takes_typing`. The page keys run on a focused one. The chrome runtimes keep `is_typing_element`, which counts every input. */
+const NON_TEXT_INPUT_TYPES = new Set(["button", "checkbox", "radio", "submit", "reset", "image", "file", "color", "range", "hidden"]);
+
 /** The part of a select element the own page keys use. */
 interface SelectNode {
     selectedIndex: number;
@@ -211,7 +214,10 @@ export async function start_body_script(window: BodyWindow, storage: BodyStorage
         if (insert) return void (token === "<Escape>" || token === "<C-[>" ? escaped = event : undefined);
         const target = event.target as FocusNode | null;
         if (target?.localName === "select" && on_select_key(event, target as unknown as SelectNode)) return reset_sequence();
-        if (is_typing_element(target)) return reset_sequence();
+        const textless_input = target?.localName === "input" && NON_TEXT_INPUT_TYPES.has((target as { type?: string }).type ?? "");
+        // Escape does nothing to such an input natively, so the page keys leave it.
+        if (textless_input && token === "<Escape>") (target as unknown as { blur(): void }).blur();
+        if (!textless_input && is_typing_element(target)) return reset_sequence();
         // Escape ends a half-typed sequence or count. With a sequence pending it is cancelled too. With none pending it goes on to Thunderbird, which may use it.
         if (token === "<Escape>") {
             const was_pending = reported !== "";
