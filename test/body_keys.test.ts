@@ -1055,3 +1055,12 @@ test("Escape leaves a focused checkbox and not a text field", async () => {
     window.press("Escape", { target: text });
     assert.equal(text.blurs, 0);
 });
+
+// A real `blur()` reaches the window's capture listener, which resets the sequence, so the stub fires it too.
+test("Escape on a focused checkbox is cancelled when a sequence is pending, and not otherwise", async () => {
+    const { window } = await started();
+    const checkbox = { localName: "input", type: "checkbox", blur: () => window.fire("blur") };
+    window.press("g", { target: checkbox });
+    assert.deepEqual(window.press("Escape", { target: checkbox }), { cancelled: true, stopped: true });
+    assert.deepEqual(window.press("Escape", { target: checkbox }), { cancelled: false, stopped: false });
+});
