@@ -111,6 +111,8 @@ function build_xpi(commit: string, destination: string): void {
         run_shown("just", ["test"], tree);
         run_shown("just", ["build"], tree);
         copyFileSync(join(tree, "dist", "desertbird.xpi"), destination);
+    } catch (error) {
+        throw new Refusal(`the check or build failed, so nothing was tagged or published: ${(error as Error).message}`);
     } finally {
         rmSync(scratch, { recursive: true, force: true });
     }

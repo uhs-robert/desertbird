@@ -47,7 +47,7 @@ function scratch_repo(t: TestContext) {
     const root = mkdtempSync(join(tmpdir(), "release-test-"));
     t.after(() => rmSync(root, { recursive: true, force: true }));
     const [repo, origin, bin, gh_state] = [join(root, "repo"), join(root, "origin.git"), join(root, "bin"), join(root, "gh.json")];
-    const env = { ...process.env, PATH: `${bin}:${process.env["PATH"]}`, GH_STATE: gh_state, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.invalid", RELEASE_FROM: root };
+    const env = { ...process.env, PATH: `${bin}:${process.env["PATH"]}`, GH_STATE: gh_state, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.invalid", RELEASE_FROM: root, RELEASE_DRY_RUN: "" };
     const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
     const write = (path: string, text: string) => writeFileSync(join(root, path), text);
 
@@ -149,7 +149,8 @@ test("a failing check or build refuses", (t) => {
     const scratch = scratch_repo(t);
     for (const recipe of ["test", "build"]) {
         const result = scratch.release({ FAKE_FAIL: recipe });
-        assert.notEqual(result.status, 0);
+        assert.equal(result.status, 1);
+        assert.match(result.stderr, /the check or build failed/);
         assert.equal(scratch.git("tag", "--list"), "");
         assert.deepEqual(scratch.gh().calls, []);
     }
