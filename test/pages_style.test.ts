@@ -145,8 +145,9 @@ test("the own pages are built on the classes the look sheets select", async () =
     assert.ok(options.document.querySelector("#settings_form .desertfox-settings-row .desertfox-settings-input"));
     const row = options.document.querySelector("#settings_form > section > .desertfox-settings-row")!;
     assert.equal(row.tagName, "DIV", "a row is a div, so the fold is valid markup");
-    const head = row.querySelector("label.desertfox-settings-head") as HTMLLabelElement;
-    assert.equal(head.htmlFor, (row.querySelector(".desertfox-settings-input") as HTMLElement).id, "the label head points at the input");
+    const label = row.querySelector(".desertfox-settings-head > label") as HTMLLabelElement;
+    assert.equal(label.htmlFor, (row.querySelector(".desertfox-settings-input") as HTMLElement).id, "the head's label points at the input");
+    assert.ok(row.querySelector(".desertfox-settings-head > span.desertfox-help-badge"), "the changed badge sits beside the label");
     assert.ok(row.querySelector("small code"), "the setting name sits in code");
     assert.ok(row.querySelector("p.desertfox-settings-doc"), "the summary");
     const fold = row.querySelector("details.desertfox-settings-more")!;

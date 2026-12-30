@@ -194,6 +194,8 @@ export interface SettingsSessionDeps {
 }
 
 const text_in = (overrides: Partial<Settings>, name: SettingName) => setting_to_text(name, Object.hasOwn(overrides, name) ? overrides[name] : SETTING_DEFAULTS[name]);
+/** Whether a setting's form text is not the text of its default. */
+export const is_changed = (name: SettingName, text: string): boolean => text !== setting_to_text(name, SETTING_DEFAULTS[name]);
 const message_of = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** The settings form without the DOM, shaped like DesertFox's `create_settings_session`. Typing only checks. A commit stores one setting. A refresh moves the stored value of every field, and a field with a draft goes on showing the draft. */

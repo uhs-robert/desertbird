@@ -32,7 +32,7 @@ class StubElement {
     click() {
         this.clicks++;
     }
-    matches() {
+    matches(_selector: string) {
         return true;
     }
 }
@@ -1013,4 +1013,17 @@ test("a blur while the body's own labels show ends the hold with no held report 
     await settle();
     window.fire("blur");
     assert.ok(!held_reports.slice(4).some((report) => report.endsWith("held")), `${held_reports}`);
+});
+
+// The Settings page's true/false settings: `f` must reach a box without ticking it, and Space must get through to toggle it.
+test("a pick focuses a checkbox without clicking it, and Space passes to it", async () => {
+    const { window } = await started();
+    const checkbox = new StubElement();
+    checkbox.matches = (selector) => selector === "input";
+    window.elements = [checkbox];
+    window.press("f");
+    await settle();
+    window.press("a");
+    assert.deepEqual([checkbox.focuses, checkbox.clicks], [1, 0]);
+    assert.deepEqual(window.press(" ", { target: { localName: "input" } }), { cancelled: false, stopped: false });
 });

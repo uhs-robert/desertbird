@@ -9,7 +9,7 @@ An extension page with a sidebar and one page at a time. It is also the `options
 | `quick_start.ts`, `quick_start_view.ts` | The Quick Start page. The text is a list of headings and paragraphs, where `{name}` is a key from the `BINDINGS` table of `bound_keys.ts` and `[text]` is a literal. A name with no key reads "(not bound)" |
 | `bound_keys.ts` | `BINDINGS` (a short name for a command and its args in the mail tab, a message or a compose window) and `bound_keys`, which reads the key with the fewest presses from the compiled trees the runtime matches against |
 | `commands_view.ts` | The Commands page: a heading per group (also the sidebar sections) and one card per command (`desertfox-help-command`, keys as `desertfox-keycap`, usage as `desertfox-help-usage`) |
-| `settings_view.ts` | The Settings page: a section per topic group (`GROUPS`: title, intro, then the rows of its settings), each setting a `div` row (a `label for` head, the name in `code`, the summary, a `More` fold with the long text, the field and its message), then the key sections. The Bridge group starts with the preset control. It saves each change at once and follows `storage.onChanged` in place. It keeps the settings session across redraws of the page |
+| `settings_view.ts` | The Settings page: a section per topic group (`GROUPS`: title, intro, then the rows of its settings), each setting a `div` row (a head with a `label for` and the `changed` badge, the name in `code`, the summary, a `More` fold with the long text, the field (a checkbox for true/false) and its message), then the key sections. The Bridge group starts with the preset control. It saves each change at once and follows `storage.onChanged` in place. It keeps the settings session across redraws of the page |
 | `keys_view.ts` | The Keys, Menu keys and Quick replies sections (text rows, no key capture box). The user rows, the unsaved row messages and the quick reply texts live in its closure, so a redraw of the page keeps them |
 | `settings_model.ts` | The logic of the Settings page without the DOM: `GROUPS` and `group_of`, `field_rows()`, the settings session (a draft per field, its check, a commit, a refresh that skips what the person is typing), `check_bindings` and the write queue. `parse_setting_text` and `setting_to_text` live in `src/background/config/settings.ts`, shared with `:set`, and this file re-exports them |
 | `page_form.ts` | The element builder, the field problem line and the Enter handler the two views share |
@@ -28,11 +28,11 @@ An extension page with a sidebar and one page at a time. It is also the `options
 
 ## Settings
 
-The sidebar of the Settings page lists the seven topic groups (Appearance, Start page, Command line, Keys and hints, Notices, Compose, Bridge), then Keys, Menu keys and Quick replies. A setting belongs to the first group whose prefix its name starts with. There is no catch-all group, so a new setting needs a prefix in `GROUPS` or `test/settings_model.test.ts` fails. The page has no Save button and no filter for changed settings.
+The sidebar of the Settings page lists the seven topic groups (Appearance, Start page, Command line, Keys and hints, Notices, Compose, Bridge), then Keys, Menu keys and Quick replies. A setting belongs to the first group whose prefix its name starts with. There is no catch-all group, so a new setting needs a prefix in `GROUPS` or `test/settings_model.test.ts` fails. The page has no Save button, no Reset button and no filter for changed settings. A row whose stored value differs from its default has `data-changed="true"` and shows a green `changed` badge, updated in place.
 
 ### Saving
 
-A select saves on change. A text field checks on each key and saves when it is left or Enter is pressed. A bad value shows under its field with `aria-invalid`, stays in the box and is not written, so the stored value stays in force. The status line says what was saved or why a write failed.
+A checkbox and a select save on change. A text field checks on each key and saves when it is left or Enter is pressed. A bad value shows under its field with `aria-invalid`, stays in the box and is not written, so the stored value stays in force. A checkbox whose save failed goes back to the stored value. The status line says what was saved or why a write failed.
 
 The page reads `storage.local` and never writes it. It sends each change to the background (`src/background/options_requests.ts`, which accepts the help site address), which writes a setting through `edit_overrides`, the one queue of `:set`, so a `:set` made while the page is open is never overwritten. A storage change moves the stored value of every row in place. A row with an unsaved edit (a draft) goes on showing it. The page is never drawn again for a save, so the focus and the text being typed survive. `main.ts` skips the config read and the redraw for a storage change that is neither a binding nor the data of the route on screen. A change that arrives while another route shows is applied when the Settings page is drawn again.
 
@@ -42,7 +42,7 @@ The Bridge group starts with three buttons, Off, Read mail and Everything. The o
 
 ### Native host settings
 
-Setting `external_editor` or `bridge` to true needs `nativeMessaging`, and `bridge_share_contacts` needs `addressBooks`. The change handler of that select calls `permissions.request` before any other await, because the request needs the user gesture of the change. A denial writes nothing, puts the select back to the stored value and says why under the row.
+Setting `external_editor` or `bridge` to true needs `nativeMessaging`, and `bridge_share_contacts` needs `addressBooks`. The change handler of that checkbox calls `permissions.request` before any other await, because the request needs the user gesture of the change. A denial writes nothing, puts the checkbox back to the stored value and says why under the row.
 
 ### Keys and quick replies
 
