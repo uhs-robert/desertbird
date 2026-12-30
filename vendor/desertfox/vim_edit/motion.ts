@@ -16,7 +16,7 @@ export type MotionContext = { text: string; caret: number; count: number | undef
 // `whole` marks a range that already follows an operator's special case, so the exclusive-to-linewise rule skips it. `search` is the search that the motion set.
 export type Reach = { target: number; kind: MotionKind; want_col?: number; x?: number; row_col?: number | undefined; to_end?: boolean; whole?: boolean; search?: LastSearch; refused?: boolean };
 
-export const MOTION_KEYS: ReadonlySet<string> = new Set(["h", "l", "j", "k", "w", "b", "e", "W", "B", "E", "0", "^", "$", "G", "ge", "gE", "gg", "%", "{", "}", "*", "#", "n", "N"]);
+export const MOTION_KEYS: ReadonlySet<string> = new Set("h l j k w b e W B E 0 ^ $ G ge gE gg % { } * # n N".split(" "));
 
 const WORDS: Record<string, { motion: TextMotion; kind: MotionKind }> = {
   w: { motion: { unit: "word", direction: "forward", big: false }, kind: "exclusive" },

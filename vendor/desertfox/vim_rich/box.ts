@@ -1,5 +1,6 @@
 // The box of one editing host for vim mode's direct adapter: the flat text, the selection in flat indexes and the edit commands. Nothing here writes the DOM. Every edit is the page's own editing command, so a framework that owns the DOM (ProseMirror) sees ordinary editing events.
 
+import type { History } from "../vim_session/vim_history.ts";
 import { keep_broken_step, own_edit, step_refusal } from "./edit_order.ts";
 import { ATOMIC_PLACEHOLDER, build_rich_text, writable_text } from "./text.ts";
 import type { DomPoint, RichText, RichWindow } from "./text.ts";
@@ -39,9 +40,15 @@ export type RichBox = {
   sure_steps_?: number;
   // How many cuts the last command landed, each one undo step or more, and 0 where that is not certain (see `TextBox`).
   landed_cuts_?: number;
+  // Goes to the next place in the history, by typing where the page's undo cannot (see `TextBox`). It is `retype` of `retype.ts`, and only a host that notes the edit order has it.
+  retype_?: (history: History, is_undo: boolean, walk: () => boolean | string) => boolean | string;
 };
 
 export type RichCommand = "insertText" | "delete" | "undo" | "redo";
+
+// How a join treats the row below, see `join_kind`.
+const WHOLE = 2;
+const PART = 1;
 
 const TEXT_CHANGES = { subtree: true, childList: true, characterData: true };
 
@@ -87,7 +94,7 @@ export function create_rich_box(win: RichWindow, host: HTMLElement): RichBox {
   let stale = false;
   let cuts_landed = 0;
   let own_edits = 0;
-  const changed = (): boolean => observer.takeRecords().length > 0 && !(model = undefined);
+  const changed = (): boolean => !!observer.takeRecords()[0] && !(model = undefined);
   const current = (): RichText => {
     changed();
     return (model ??= build_rich_text(win, host));
@@ -169,6 +176,10 @@ function element_at({ node, offset }: DomPoint): Element {
   return (child?.nodeType === 1 ? child : node.nodeType === 1 ? node : node.parentElement) as Element;
 }
 
+const scrolls = (overflow: string): boolean => /auto|scroll/.test(overflow);
+// Not smooth, or the boxes further out would measure a caret that still moves.
+const scroll_by = (target: Element | RichWindow, left: number, top: number): void => target.scrollBy({ left, top, behavior: "instant" });
+
 // Firefox does not scroll to a selection that a script set, as it does in a textarea. So the boxes that scroll around the caret, and then the page, move here as far as the caret needs.
 function reveal(win: RichWindow, host: HTMLElement, { text, edge_at_ }: RichText, index: number): void {
   const from = edge_at_(index);
@@ -178,7 +189,7 @@ function reveal(win: RichWindow, host: HTMLElement, { text, edge_at_ }: RichText
   range.setStart(from.node, from.offset);
   if (to) range.setEnd(to.node, to.offset);
   const pieces = Array.from(range.getClientRects());
-  const rect = pieces.find((piece) => piece.width > 0) ?? pieces[0] ?? element_at(from).getBoundingClientRect();
+  const rect = pieces.find((piece) => piece.width) ?? pieces[0] ?? element_at(from).getBoundingClientRect();
   let { left, right, top, bottom } = rect;
   const root = win.document.documentElement;
   // What scrolls the page. In a quirks-mode page it can be the body, whose rectangle is the whole page and whose `scrollBy` moves the window.
@@ -190,12 +201,11 @@ function reveal(win: RichWindow, host: HTMLElement, { text, edge_at_ }: RichText
     if (out_of_flow && position === "static") continue;
     const edge = box.getBoundingClientRect();
     const [x, y] = [edge.left + box.clientLeft, edge.top + box.clientTop];
-    const move_x = /auto|scroll/.test(overflowX) ? overshoot(left, right, x, x + box.clientWidth) : 0;
-    const move_y = /auto|scroll/.test(overflowY) ? overshoot(top, bottom, y, y + box.clientHeight) : 0;
+    const move_x = scrolls(overflowX) ? overshoot(left, right, x, x + box.clientWidth) : 0;
+    const move_y = scrolls(overflowY) ? overshoot(top, bottom, y, y + box.clientHeight) : 0;
     if (move_x || move_y) {
       const { scrollLeft, scrollTop } = box;
-      // Not smooth, or the boxes further out would measure a caret that still moves.
-      box.scrollBy({ left: move_x, top: move_y, behavior: "instant" });
+      scroll_by(box, move_x, move_y);
       const [moved_x, moved_y] = [box.scrollLeft - scrollLeft, box.scrollTop - scrollTop];
       [left, right, top, bottom] = [left - moved_x, right - moved_x, top - moved_y, bottom - moved_y];
     }
@@ -204,13 +214,13 @@ function reveal(win: RichWindow, host: HTMLElement, { text, edge_at_ }: RichText
     out_of_flow = position === "absolute";
   }
   const [page_x, page_y] = [overshoot(left, right, 0, page.clientWidth), overshoot(top, bottom, 0, page.clientHeight)];
-  if (page_x || page_y) win.scrollBy({ left: page_x, top: page_y, behavior: "instant" });
+  if (page_x || page_y) scroll_by(win, page_x, page_y);
 }
 
 // ProseMirror and Quill are known to draw before an undo or redo key returns.
 const DRAWS_AT_ONCE = ".ProseMirror,.ql-editor";
 
-// The roots of editors that keep their own history and bind it to a key. A short list, not every editor: an editor that takes its history from the browser's own undo (Slate) is left off, and so is one with no marker here. The browser's undo would run their DOM back, and they record that as one more edit.
+// The roots of editors that keep their own history and bind it to a key. A short list, not every editor: an editor that takes its history from the browser's own undo is left off, and so is one with no marker here. The browser's undo would run their DOM back, and they record that as one more edit.
 const has_own_history = (host: HTMLElement): boolean => !!host.closest(`${DRAWS_AT_ONCE},[data-lexical-editor],.DraftEditor-root`);
 
 // The page's own undo or redo keeps a framework's history right, because the framework hears its key. So the key goes first. The browser's undo runs only on a bare host: an editor with its own history answers a key with nothing to undo by not taking it, and the browser's undo would then rewrite its DOM. An answer is true when the page took a step, also one that only formats, such as a bold. Where an editor may draw after the key, a key it took counts as a step.
@@ -253,7 +263,7 @@ function walk_history(win: RichWindow, host: HTMLElement, box: RichBox, command:
       if (!redo) box.undo_broke_off_ = true;
       watcher.observe(host, TEXT_CHANGES);
       const took = execute(win, command);
-      const is_same = !watcher.takeRecords().length;
+      const is_same = !watcher.takeRecords()[0];
       watcher.disconnect();
       if (!redo && (is_same || selection.rangeCount)) box.undo_broke_off_ = false;
       if (box.undo_broke_off_) keep_broken_step(box);
@@ -273,7 +283,7 @@ function walk_history(win: RichWindow, host: HTMLElement, box: RichBox, command:
 type Cut = { start_: number; end_: number; insert_: string };
 
 // A cut with its DOM points, and how its rows join. `ends_block_` marks the whole text of the last row of a block, where a `<br>` parts it from the row above and none stands after it.
-type PlacedCut = Cut & { from_: DomPoint | undefined; to_: DomPoint | undefined; kind_: "whole" | "part" | undefined; is_bare_?: boolean; ends_block_?: boolean };
+type PlacedCut = Cut & { from_: DomPoint | undefined; to_: DomPoint | undefined; kind_: typeof WHOLE | typeof PART | undefined; is_bare_?: boolean; ends_block_?: boolean };
 
 // `J` removes each line break with the blanks after it, or puts one space there. Undefined when `now` is no such join of `was`.
 function join_cuts(was: string, now: string, at: number): Cut[] | undefined {
@@ -290,7 +300,7 @@ function join_cuts(was: string, now: string, at: number): Cut[] | undefined {
 
 // The changes that make `was`, the text from index `at`, into `now`, in the order of the text. An inline mark, an image or a chip lives on only where its text is in no cut, so a cut holds no more than what changed.
 // The text splits at the atomic inlines and then at the rows as long as both sides have the same number, so no cut spans one that stays.
-function cuts_of(was: string, now: string, at: number): Cut[] {
+export function cuts_of(was: string, now: string, at: number): Cut[] {
   if (was === now) return [];
   for (const mark of [ATOMIC_PLACEHOLDER, "\n"]) {
     const old_parts = was.split(mark);
@@ -314,23 +324,26 @@ function cuts_of(was: string, now: string, at: number): Cut[] {
   return [{ start_: start, end_: start + text_of(old_chars).length, insert_: text_of(new_chars) }];
 }
 
+// `cuts_of`, with the line breaks that `J` removes as cuts of their own.
+export const cuts_for = (was: string, now: string, at: number): Cut[] => (now && join_cuts(was, now, at)) || cuts_of(was, now, at);
+
 // A text goes in as an `insertText` for each line with an `insertParagraph` between them. A "\n" inside `insertText` would make a `<br>` on a bare host and nothing on a framework's.
 function write_over_selection(win: RichWindow, insert: string | undefined): boolean {
   if (!insert) return execute(win, "delete");
   return insert.split("\n").every((line, nth) => (!nth || execute(win, "insertParagraph")) && (!line || execute(win, "insertText", line)));
 }
 
-// How Firefox joins the row at `below` to the row at `above`. `whole` moves all of the row, between two blocks of one kind with one parent or inside one block. `part` moves only its first text and deletes the links and images after it, or moves the row and leaves the list item or the quote around it as an empty one, unless guards stand below the row. Undefined is a row that no join keeps whole: in another table cell, an item of another list, or a row that `part` would join and that holds a part the page does not let the user edit, which Firefox drops even when it moves the rest.
-function join_kind(above: DomPoint | undefined, below: DomPoint | undefined): "whole" | "part" | undefined {
+// How Firefox joins the row at `below` to the row at `above`. `WHOLE` moves all of the row, between two blocks of one kind with one parent or inside one block. `PART` moves only its first text and deletes the links and images after it, or moves the row and leaves the list item or the quote around it as an empty one, unless guards stand below the row. Undefined is a row that no join keeps whole: in another table cell, an item of another list, or a row that `PART` would join and that holds a part the page does not let the user edit, which Firefox drops even when it moves the rest.
+function join_kind(above: DomPoint | undefined, below: DomPoint | undefined): typeof WHOLE | typeof PART | undefined {
   const first = above?.block;
   const second = below?.block;
-  if (!first || !second) return "whole";
+  if (!first || !second) return WHOLE;
   const cell = second.closest("td,th");
   if (cell && cell !== first.closest("td,th")) return undefined;
   const kind = first.localName;
   const one_kind = kind === second.localName;
-  if (one_kind && first.parentNode === second.parentNode) return "whole";
-  return (one_kind && kind === "li" && !first.contains(second)) || second.querySelector("[contenteditable=false]:not(.ql-ui)") ? undefined : "part";
+  if (one_kind && first.parentNode === second.parentNode) return WHOLE;
+  return (one_kind && kind === "li" && !first.contains(second)) || second.querySelector("[contenteditable=false]:not(.ql-ui)") ? undefined : PART;
 }
 
 // True when both points are in text of one parent with nothing but text and line breaks between them, so typing that text again loses no link, image or style.
@@ -372,8 +385,6 @@ function merge_bare_joins(win: RichWindow, value: string, cuts: PlacedCut[]): Pl
 // Stands in a row for the time of an edit. It is no blank, so it never collapses, each step shows in the text for the undo walk, and the session sees one that stayed.
 const GUARD = "\u2060";
 
-const MAX_JOIN_MS = 1500;
-
 // One engine edit is one `delete`, or the cuts between the old text and the new. The page's undo takes a step or more per cut, and the session walks them as one command. A placeholder that no cut could go around is left out of the typed text.
 export function run_command(win: RichWindow, host: HTMLElement, box: RichBox, command: RichCommand, text = ""): boolean {
   draw_if_lexical = lexical_draw_in(host, box);
@@ -386,6 +397,8 @@ export function run_command(win: RichWindow, host: HTMLElement, box: RichBox, co
 }
 
 function run_in_host(win: RichWindow, host: HTMLElement, box: RichBox, command: RichCommand, text: string): boolean {
+  // The first statement, where the build folds it in.
+  const MAX_JOIN_MS = 1500;
   // Cleared first, so a reason from an earlier command never reaches the adapter's check of this one.
   box.refusal_ = "";
   // The page can put an editor on the host after the box was made.
@@ -462,12 +475,12 @@ function run_in_host(win: RichWindow, host: HTMLElement, box: RichBox, command: 
     if (box.refusal_) return false;
     const is_item_row = from?.block?.closest("li,dt,dd");
     // Whole rows go with the break before them, and what the cut takes of the row below them goes by itself, so that row stays in its block. In a list item Firefox would leave a line break beside the marker of Quill.
-    if (!text && (kind_ !== "whole" || (is_item_row && begins_row(end))) && start && begins_row(start)) {
+    if (!text && (kind_ !== WHOLE || (is_item_row && begins_row(end))) && start && begins_row(start)) {
       const last_row = value.lastIndexOf("\n", end - 1) + 1;
       return (last_row === end || replace(last_row, end)) && cut_rows(start - 1, last_row - 1, last_row < end && is_whole_row(last_row, end));
     }
     const kept = writable_text(insert_);
-    if (kind_ === "part") {
+    if (kind_ === PART) {
       if (!kept && is_whole_row(end, end)) return cut_rows(start, end);
       // Firefox moves the whole first line of a block that has more than one, and keeps no empty block around one that stays. So a guard stands on the next line, and one more in a block of its own.
       // Only such a join reads the text again, so an edit over many rows stays fast.
