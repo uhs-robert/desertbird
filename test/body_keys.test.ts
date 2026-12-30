@@ -20,6 +20,9 @@ class StubElement {
         this.box = box;
         Object.assign(this.style, style);
     }
+    getClientRects() {
+        return [this.getBoundingClientRect()];
+    }
     getBoundingClientRect() {
         return this.box;
     }

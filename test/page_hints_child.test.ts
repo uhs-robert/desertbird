@@ -37,6 +37,7 @@ function fake_page(controls: FakeControl[]) {
     const elements = controls.map((control) => ({
         ...control,
         getBoundingClientRect: () => ({ top: 10, left: 10, width: 20, height: 10 }),
+        getClientRects: () => [{ top: 10, left: 10, width: 20, height: 10 }],
         contains: () => true,
         // The scan keeps what matches the page selector, which starts with the button rule. The field rule list has no button.
         matches: (selector: string) => selector.startsWith("button") || (selector.includes("input") && control.id === "field" && !selector.includes("a[href]")),

@@ -1,6 +1,6 @@
 // What a hint can point at in the front tab, and what picking it does. In a mail tab it reads the main window and the `about:3pane` and `about:message` documents inside it, and names Thunderbird members only through the interfaces below. Any other tab offers the controls of the window and of its own page.
 
-import { CLICKABLE, OPENABLE, is_on_screen } from "../shared/hint_view.ts";
+import { CLICKABLE, OPENABLE, shown_box } from "../shared/hint_view.ts";
 import type { HintElement, HintWindow } from "../shared/hint_view.ts";
 import type { PickTarget } from "./hint_pick.ts";
 
@@ -68,7 +68,7 @@ const THREAD_SUBJECT = ".subject-line, .subject";
 const yank_text = (element: TargetElement | null): string => (element?.href ?? element?.textContent ?? "").trim();
 
 // A `moz-*` control keeps its real button or field in a shadow root, which one `querySelectorAll` does not enter. A host whose shadow gave a visible target is replaced by it, so `search-textbox` and its inner field get one label, and the host's text stays as the yank text when the replacement has none (it comes through a slot). A host that is a field stays: a date input's own root holds a calendar button, and the field is what a pick focuses. A host whose shadow targets are all hidden stays too.
-const deep_find = (root: ShadowSide | null | undefined, css: string, shown: (element: TargetElement) => boolean, hosts: Map<TargetElement, TargetElement>): TargetElement[] =>
+const deep_find = (root: ShadowSide | null | undefined, css: string, shown: (element: TargetElement) => unknown, hosts: Map<TargetElement, TargetElement>): TargetElement[] =>
     [...(root?.querySelectorAll("*") ?? [])].flatMap((node) => {
         const inner = deep_find(node.openOrClosedShadowRoot, css, shown, hosts);
         if (!inner.some(shown) || (node.matches(FIELDS) && !node.matches("search-textbox"))) return [...(node.matches(css) ? [node] : []), ...inner];
@@ -87,8 +87,11 @@ const shadow_hit = (window: TargetWindow, target: TargetElement) => (x: number, 
 // A row has no focus of its own to take, so the focus action on a row is its pick: the row is selected and the list keeps the focus.
 function on_screen(window: TargetWindow, selector: string, keep: (element: TargetElement) => boolean, act: (element: TargetElement) => void, text_of: (element: TargetElement) => string, focus: (element: TargetElement) => void = act, deep?: boolean): PickTarget[] {
     const hosts = new Map<TargetElement, TargetElement>();
-    const shown = (element: TargetElement) => is_on_screen(window, element, shadow_hit(window, element));
-    return (deep ? deep_find(window.document as unknown as ShadowSide, selector, shown, hosts) : [...(window.document.querySelectorAll(selector) as Iterable<TargetElement>)]).filter((element) => keep(element) && shown(element)).map((element) => ({ window, element, act: () => act(element), focus: () => focus(element), text: text_of(element) || yank_text(hosts.get(element) ?? null) }));
+    const shown = (element: TargetElement) => shown_box(window, element, shadow_hit(window, element));
+    return (deep ? deep_find(window.document as unknown as ShadowSide, selector, shown, hosts) : [...(window.document.querySelectorAll(selector) as Iterable<TargetElement>)]).flatMap((element) => {
+        const box = keep(element) && shown(element);
+        return box ? [{ window, element, box, act: () => act(element), focus: () => focus(element), text: text_of(element) || yank_text(hosts.get(element) ?? null) }] : [];
+    });
 }
 
 const controls_outside_rows = (window: TargetWindow): PickTarget[] => on_screen(window, CONTROLS, (element) => element.closest(INSIDE_A_ROW) === null, pick_control, yank_text, (element) => element.focus());

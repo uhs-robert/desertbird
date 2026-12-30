@@ -30,7 +30,7 @@ test("hints.pick labels a mail tab, takes the keys on the window root ahead of t
     const listeners = (name: string) => ({ addEventListener: (type: string) => void added.push(`${name} ${type}`), removeEventListener: (type: string) => void added.push(`${name} -${type}`) });
     const label_host: unknown[] = [];
     const shown = { top: 10, left: 10, width: 20, height: 10 };
-    const button = { getBoundingClientRect: () => shown, contains: () => true, focus() {}, click() {}, matches: () => false, closest: () => null };
+    const button = { getBoundingClientRect: () => shown, getClientRects: () => [shown], contains: () => true, focus() {}, click() {}, matches: () => false, closest: () => null };
     const make_document = (matching: unknown[]) => ({ querySelectorAll: (selector: string) => (selector.startsWith("button") ? matching : []), elementFromPoint: () => null, fonts: { add() {} }, createElement: () => ({ style: {}, remove: () => label_host.push("removed"), append() {}, attachShadow: () => ({ append() {} }) }), documentElement: { append: (child: unknown) => label_host.push(child), getAttribute: () => null, setAttribute() {}, removeAttribute() {} } });
     const window_like = (matching: unknown[]) => ({ FontFace: class {}, innerHeight: 600, innerWidth: 800, getComputedStyle: () => ({ display: "block", visibility: "visible", opacity: "1" }), document: make_document(matching) });
     const pane = { ...window_like([button]), ...listeners("pane"), messageBrowser: { contentWindow: null } };
@@ -59,7 +59,7 @@ test("hints.pick labels a mail tab with the hint letters it is given", async () 
     const label_host: unknown[] = [];
     const label_texts: unknown[] = [];
     const shown = { top: 10, left: 10, width: 20, height: 10 };
-    const button = { getBoundingClientRect: () => shown, contains: () => true, focus() {}, click() {}, matches: () => false, closest: () => null };
+    const button = { getBoundingClientRect: () => shown, getClientRects: () => [shown], contains: () => true, focus() {}, click() {}, matches: () => false, closest: () => null };
     const make_document = (matching: unknown[]) => ({ querySelectorAll: (selector: string) => (selector.startsWith("button") ? matching : []), elementFromPoint: () => null, fonts: { add() {} }, createElement: () => ({ style: {}, remove: () => label_host.push("removed"), append() {}, attachShadow: () => ({ append: (span: { textContent?: string }) => void label_texts.push(span.textContent) }) }), documentElement: { append: (child: unknown) => label_host.push(child), getAttribute: () => null, setAttribute() {}, removeAttribute() {} } });
     const window_like = (matching: unknown[]) => ({ FontFace: class {}, innerHeight: 600, innerWidth: 800, getComputedStyle: () => ({ display: "block", visibility: "visible", opacity: "1" }), document: make_document(matching) });
     const pane = { ...window_like([button]), ...listeners("pane"), messageBrowser: { contentWindow: null } };
@@ -85,7 +85,7 @@ test("hints.pick in a page tab labels the window and the tab's own page, and mar
     const marks = new Set<string>();
     const shown = { top: 10, left: 10, width: 20, height: 10 };
     // The page scan walks every element and keeps the ones that match, so this control matches the page selector and no field one.
-    const control = { getBoundingClientRect: () => shown, contains: () => true, focus() {}, click() {}, matches: (selector: string) => selector.startsWith("button"), closest: () => null };
+    const control = { getBoundingClientRect: () => shown, getClientRects: () => [shown], contains: () => true, focus() {}, click() {}, matches: (selector: string) => selector.startsWith("button"), closest: () => null };
     const make_document = (name: string, matching: unknown[]) => ({ querySelectorAll: () => matching, elementFromPoint: () => null, fonts: { add() {} }, createElement: () => ({ style: {}, remove() {}, append() {}, attachShadow: () => ({ append() {} }) }), documentElement: { append: () => void drawn_in.push(name), getAttribute: () => null, setAttribute: (attribute: string) => void marks.add(attribute), removeAttribute: (attribute: string) => void marks.delete(attribute) } });
     const window_like = (name: string, matching: unknown[]) => ({ FontFace: class {}, innerHeight: 600, innerWidth: 800, getComputedStyle: () => ({ display: "block", visibility: "visible", opacity: "1" }), document: make_document(name, matching), ...listeners(name) });
     const page = window_like("page", [control, control]);
@@ -156,7 +156,7 @@ function message_setup() {
     const removed: string[] = [];
     const shown = { top: 10, left: 10, width: 20, height: 10 };
     const log: string[] = [];
-    const element = (name: string, openable: boolean) => ({ name, isConnected: true, getBoundingClientRect: () => shown, contains: () => true, focus: () => void log.push(`focus ${name}`), click: () => void log.push(`click ${name}`), matches: (selector: string) => openable && selector === "a[href], button", closest: () => null });
+    const element = (name: string, openable: boolean) => ({ name, isConnected: true, getBoundingClientRect: () => shown, getClientRects: () => [shown], contains: () => true, focus: () => void log.push(`focus ${name}`), click: () => void log.push(`click ${name}`), matches: (selector: string) => openable && selector === "a[href], button", closest: () => null });
     // The root element attributes of each document by its name: the markers of a pick sit on its window's.
     const attribute_maps = new Map<string, Map<string, string>>();
     const attributes_of = (document_name: string) => attribute_maps.get(document_name) ?? attribute_maps.set(document_name, new Map()).get(document_name)!;
@@ -492,7 +492,7 @@ function done_setup(count = 1, focus_works = true, old_focus: { id: string; loca
     const quiet = { addEventListener() {}, removeEventListener() {} };
     const shown = { top: 10, left: 10, width: 20, height: 10 };
     const controls = Array.from({ length: count }, (_, index) => {
-        const control: Record<string, unknown> = { getBoundingClientRect: () => shown, contains: (other: unknown) => other !== old_focus, focus: () => (focused.push(index), focus_works && (active = control)), click() {}, matches: (selector: string) => selector.startsWith("button"), closest: () => null };
+        const control: Record<string, unknown> = { getBoundingClientRect: () => shown, getClientRects: () => [shown], contains: (other: unknown) => other !== old_focus, focus: () => (focused.push(index), focus_works && (active = control)), click() {}, matches: (selector: string) => selector.startsWith("button"), closest: () => null };
         return control;
     });
     const element = { getAttribute: (name: string) => attributes.get(name) ?? null, setAttribute: (name: string, value: string) => void attributes.set(name, value), removeAttribute: (name: string) => void attributes.delete(name), append() {} };

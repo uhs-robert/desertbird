@@ -41,7 +41,7 @@ function fake_host() {
 }
 
 function targets_in(window: HintWindow, count: number, acted: string[], prefix = "t", text = (index: number) => `text${index}`): PickTarget[] {
-    return Array.from({ length: count }, (_, index) => ({ window, element: { getBoundingClientRect: () => ({ top: index * 20, left: 5, width: 30, height: 10 }) } as never, act: () => void acted.push(`${prefix}${index}`), focus: () => void acted.push(`focus ${prefix}${index}`), text: text(index) }));
+    return Array.from({ length: count }, (_, index) => ({ window, element: {} as never, box: { top: index * 20, left: 5, width: 30, height: 10 }, act: () => void acted.push(`${prefix}${index}`), focus: () => void acted.push(`focus ${prefix}${index}`), text: text(index) }));
 }
 
 afterEach(() => end_pick());
@@ -76,6 +76,14 @@ test("a typed label acts on its target once, then the labels and the key listene
     assert.deepEqual(acted, ["t2"], "2 letter labels: aa, as, ad, ...");
     assert.equal(containers[0]!.removed, true);
     assert.deepEqual(state.stopped.sort(), ["disturb", "keys"]);
+});
+
+test("a label goes at the box its target carries, not at the element's bounding box", () => {
+    const { host } = fake_host();
+    const { window, spans } = fake_window("only");
+    const [target] = targets_in(window, 1, []);
+    start_pick(host, [{ ...target!, element: { getBoundingClientRect: () => ({ top: 100, left: 5, width: 600, height: 36 }) } as never, box: { top: 120, left: 40, width: 70, height: 16 } }], SCHEME);
+    assert.match(spans[0]!.style.cssText, /top: 120px !important; left: 40px !important/);
 });
 
 test("a typed letter removes the labels that no longer match", () => {

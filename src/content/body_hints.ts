@@ -1,7 +1,7 @@
 // Hint labels of the body alone: `f` labels the links and buttons on screen, the typed label focuses one, and Enter opens a link. A message uses them when the parent cannot label its header and body together (a remote body, a message window), and the own pages always. The labels come from `../shared/hint_labels.ts`.
 
 import { hint_labels, labels_matching } from "../shared/hint_labels.ts";
-import { CLICKABLE, OPENABLE, is_on_screen } from "../shared/hint_view.ts";
+import { CLICKABLE, OPENABLE, shown_box } from "../shared/hint_view.ts";
 import type { HintAction } from "../shared/protocol.ts";
 import type { HintElement, HintLabelNode, HintWindow } from "../shared/hint_view.ts";
 
@@ -45,23 +45,25 @@ export function create_hint_session(window: HintWindow, open: (element: HintElem
 
     function show(chosen: HintAction): number {
         action = chosen;
-        const on_screen = [...window.document.querySelectorAll(CLICKABLE)].filter((element) => is_on_screen(window, element));
-        const elements = chosen === "yank" ? on_screen.filter((element) => yank_text(element) !== "") : on_screen;
-        if (elements.length === 0) return 0;
-        const labels = hint_labels(elements.length, letters?.());
+        const on_screen = [...window.document.querySelectorAll(CLICKABLE)].flatMap((element) => {
+            const box = shown_box(window, element);
+            return box ? [{ element, box }] : [];
+        });
+        const shown = chosen === "yank" ? on_screen.filter(({ element }) => yank_text(element) !== "") : on_screen;
+        if (shown.length === 0) return 0;
+        const labels = hint_labels(shown.length, letters?.());
         container = window.document.createElement("div");
         container.style.cssText = CONTAINER_STYLE;
         const shadow = container.attachShadow({ mode: "closed" });
-        targets = elements.map((element, index) => {
+        targets = shown.map(({ element, box }, index) => {
             const node = window.document.createElement("span");
-            const box = element.getBoundingClientRect();
             node.textContent = labels[index]!.toUpperCase();
             node.style.cssText = LABEL_STYLE(Math.max(box.top, 0), Math.max(box.left, 0), colors());
             shadow.append(node);
             return { label: labels[index]!, element, node };
         });
         window.document.documentElement.append(container);
-        return elements.length;
+        return shown.length;
     }
 
     return {
