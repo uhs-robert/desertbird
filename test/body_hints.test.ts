@@ -5,11 +5,14 @@ import { create_hint_session, type HintLabelNode, type HintWindow } from "../src
 interface FakeElement {
     name: string;
     box: { top: number; left: number; width: number; height: number };
+    /** The line fragments of a wrapped element. Without them the box is the only one. */
+    rects?: FakeElement["box"][];
     style: { display: string; visibility: string; opacity: string };
     covered: boolean;
     tag: string;
     acted: string[];
     getBoundingClientRect(): FakeElement["box"];
+    getClientRects(): FakeElement["box"][];
     contains(other: unknown): boolean;
     href?: string;
     textContent?: string;
@@ -17,7 +20,7 @@ interface FakeElement {
     matches(selector: string): boolean;
 }
 
-function fake_element(name: string, overrides: Partial<Pick<FakeElement, "box" | "style" | "covered" | "tag" | "href" | "textContent">> = {}): FakeElement {
+function fake_element(name: string, overrides: Partial<Pick<FakeElement, "box" | "rects" | "style" | "covered" | "tag" | "href" | "textContent">> = {}): FakeElement {
     const element: FakeElement = {
         name,
         box: { top: 10, left: 10, width: 50, height: 20 },
@@ -27,6 +30,7 @@ function fake_element(name: string, overrides: Partial<Pick<FakeElement, "box" |
         acted: [],
         ...overrides,
         getBoundingClientRect: () => element.box,
+        getClientRects: () => element.rects ?? [element.box],
         contains: (other) => other === element,
         focus: () => element.acted.push("focus"),
         // The real selector, so a tag added to or dropped from the openable list changes a result here.
@@ -58,7 +62,7 @@ function fake_window(elements: FakeElement[]): { window: HintWindow; appended: (
         document: {
             querySelectorAll: () => elements as never,
             // The element on top at its centre: a covered element reports a different one.
-            elementFromPoint: (x, y) => elements.find((element) => !element.covered && x >= element.box.left && x <= element.box.left + element.box.width && y >= element.box.top && y <= element.box.top + element.box.height) ?? null,
+            elementFromPoint: (x, y) => elements.find((element) => !element.covered && element.getClientRects().some((box) => x >= box.left && x <= box.left + box.width && y >= box.top && y <= box.top + box.height)) ?? null,
             createElement: () => fake_node(),
             documentElement: { append: (child) => appended.push(child as never) },
         },
@@ -224,4 +228,42 @@ test("the labels come from the letters function when one is given", () => {
     session.begin();
     session.feed(typed("k"));
     assert.deepEqual([first.acted, second.acted], [[], ["focus"]]);
+});
+
+// A link whose text ends one line and goes on at the start of the next. The centre of its bounding box is on the text between the two.
+const FIRST_LINE = { top: 615, left: 831, width: 82, height: 17 };
+const SECOND_LINE = { top: 634, left: 390, width: 76, height: 17 };
+
+function wrapped_link_labels(first = FIRST_LINE, second = SECOND_LINE, covered: (typeof FIRST_LINE)[] = []): string[] {
+    const link = fake_element("wrapped", { box: { top: first.top, left: second.left, width: 523, height: 36 }, rects: [first, second] });
+    const { window } = fake_window([link]);
+    window.innerHeight = 700;
+    window.innerWidth = 1280;
+    const hit = window.document.elementFromPoint;
+    window.document.elementFromPoint = (x, y) => (covered.some((box) => y >= box.top && y <= box.top + box.height) ? null : hit(x, y));
+    const styles: string[] = [];
+    const create = window.document.createElement;
+    window.document.createElement = (name) => {
+        const node = create(name);
+        node.attachShadow = () => ({ append: (...children) => void children.forEach((child) => styles.push(child.style.cssText)) });
+        return node;
+    };
+    create_hint_session(window, () => {}, () => "", () => {}).begin();
+    return styles.map((style) => /top: \d+px !important; left: \d+px/.exec(style)![0]);
+}
+
+const at = (top: number, left: number): string => `top: ${top}px !important; left: ${left}px`;
+
+test("a wrapped link gets its label on its first visible line", () => {
+    assert.deepEqual(wrapped_link_labels(), [at(615, 831)]);
+});
+
+test("a wrapped link whose first line is covered or scrolled out gets its label on the second", () => {
+    assert.deepEqual(wrapped_link_labels(FIRST_LINE, SECOND_LINE, [FIRST_LINE]), [at(634, 390)]);
+    assert.deepEqual(wrapped_link_labels({ ...FIRST_LINE, top: -19 }, { ...SECOND_LINE, top: 0 }), [at(0, 390)]);
+});
+
+test("a wrapped link gets no label when every line is covered or has no area", () => {
+    assert.deepEqual(wrapped_link_labels(FIRST_LINE, SECOND_LINE, [FIRST_LINE, SECOND_LINE]), []);
+    assert.deepEqual(wrapped_link_labels({ ...FIRST_LINE, width: 0 }, { ...SECOND_LINE, height: 0 }), []);
 });

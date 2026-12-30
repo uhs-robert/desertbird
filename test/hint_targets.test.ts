@@ -25,7 +25,7 @@ function fake_window(by_selector: Record<string, FakeElement[]>) {
     const decorate = (each: FakeElement) => {
         each.log = [];
         return Object.assign(each, {
-            getBoundingClientRect: () => (each.shown === false ? { top: 0, left: 0, width: 0, height: 0 } : { top: 10, left: 10, width: 20, height: 10 }),
+            getClientRects: () => (each.shown === false ? [] : [{ top: 10, left: 10, width: 20, height: 10 }]),
             contains: () => true,
             focus: () => each.log!.push("focus"),
             click: () => each.log!.push("click"),
@@ -92,7 +92,7 @@ test("a yank copies the link address, else the trimmed text, the folder name and
 
 test("a link target yanks its href over its text", () => {
     const { pane, main } = fixture();
-    (pane.messageBrowser.contentWindow as { document: { querySelectorAll: (selector: string) => unknown[] } }).document.querySelectorAll = () => [{ name: "button link", href: "https://example.org/", textContent: "Click", getBoundingClientRect: () => ({ top: 10, left: 10, width: 20, height: 10 }), contains: () => true, focus() {}, click() {}, matches: () => false, closest: () => null }];
+    (pane.messageBrowser.contentWindow as { document: { querySelectorAll: (selector: string) => unknown[] } }).document.querySelectorAll = () => [{ name: "button link", href: "https://example.org/", textContent: "Click", getBoundingClientRect: () => ({ top: 10, left: 10, width: 20, height: 10 }), getClientRects: () => [{ top: 10, left: 10, width: 20, height: 10 }], contains: () => true, focus() {}, click() {}, matches: () => false, closest: () => null }];
     const [link] = collect_targets(main as never, pane as unknown as HintMailPane).filter((target) => name_of(target) === "button link");
     assert.equal(link!.text, "https://example.org/");
 });
@@ -112,7 +112,7 @@ test("the focus action focuses a control and selects a row like the pick does", 
 test("a thread row in card view yanks its subject from the card subject element", () => {
     const { pane, main } = fixture();
     const subject = { textContent: " Card subject " };
-    const row = { name: "tr card", index: 1, getBoundingClientRect: () => ({ top: 10, left: 10, width: 20, height: 10 }), contains: () => true, focus() {}, click() {}, matches: () => false, closest: () => null, querySelector: (selector: string) => (selector.split(", ").includes(".subject") ? subject : null) };
+    const row = { name: "tr card", index: 1, getBoundingClientRect: () => ({ top: 10, left: 10, width: 20, height: 10 }), getClientRects: () => [{ top: 10, left: 10, width: 20, height: 10 }], contains: () => true, focus() {}, click() {}, matches: () => false, closest: () => null, querySelector: (selector: string) => (selector.split(", ").includes(".subject") ? subject : null) };
     const document = pane.document as unknown as { querySelectorAll: (selector: string) => unknown[] };
     const original = document.querySelectorAll;
     document.querySelectorAll = (selector) => (selector === "#threadTree tbody tr" ? [row] : original(selector));
@@ -141,7 +141,7 @@ test("every contenteditable but false gets a label, and a pick focuses it and do
     const { window } = new JSDOM(`<div id="bare" contenteditable></div><div id="on" contenteditable="true"></div><div id="plain" contenteditable="plaintext-only"></div><div id="off" contenteditable="false"></div><button id="button">Go</button>`);
     const log: string[] = [];
     Object.assign(window.HTMLElement.prototype, {
-        getBoundingClientRect: () => ({ top: 10, left: 10, width: 20, height: 10 }),
+        getClientRects: () => [{ top: 10, left: 10, width: 20, height: 10 }],
         contains: () => true,
         focus(this: { id: string }) { log.push(`focus ${this.id}`); },
         click(this: { id: string }) { log.push(`click ${this.id}`); },
@@ -152,6 +152,19 @@ test("every contenteditable but false gets a label, and a pick focuses it and do
     for (const target of targets) target.act();
     assert.deepEqual(log, ["focus bare", "focus on", "focus plain", "click button"]);
     window.close();
+});
+
+test("a target carries the line fragment it can be hit on, where its label goes", () => {
+    const lines = [{ top: 100, left: 600, width: 80, height: 16 }, { top: 120, left: 10, width: 70, height: 16 }];
+    const link = {
+        getBoundingClientRect: () => ({ top: 100, left: 10, width: 670, height: 36 }),
+        getClientRects: () => lines,
+        contains: (other: unknown) => other === link,
+        matches: (selector: string) => selector.startsWith("button"),
+    };
+    // Only the second line is on top: something covers the first.
+    const page = { innerHeight: 600, innerWidth: 800, getComputedStyle: () => ({ display: "inline", visibility: "visible", opacity: "1" }), document: { querySelectorAll: () => [link], elementFromPoint: (_x: number, y: number) => (y >= 120 ? link : null) } };
+    assert.deepEqual(collect_window_targets(page as never).map((target) => (target as { box?: unknown }).box), [lines[1]]);
 });
 
 // Real shadow roots in jsdom. jsdom has no layout, no hit test, no chrome-only `openOrClosedShadowRoot` and no `flattenedTreeParentNode`, so each is stood in for here. Every element gets a box of its own the first time it is measured, and the hit test answers from that box: the element itself, or the one `covered_by` names for it, retargeted to the scope of the document or the shadow root that is asked.
@@ -170,9 +183,9 @@ function shadow_page(html: string, covered_by: Record<string, string> = {}) {
     Object.defineProperty(window.Node.prototype, "flattenedTreeParentNode", { get(this: Element & { host?: Node }) { return this.assignedSlot ?? this.parentNode ?? this.host ?? null; } });
     const tops = new Map<Element, number>();
     Object.assign(window.HTMLElement.prototype, {
-        getBoundingClientRect(this: Element) {
+        getClientRects(this: Element) {
             if (!tops.has(this)) tops.set(this, 10 + 30 * tops.size);
-            return { top: tops.get(this)!, left: 10, width: 20, height: 10 };
+            return [{ top: tops.get(this)!, left: 10, width: 20, height: 10 }];
         },
     });
     const log: string[] = [];

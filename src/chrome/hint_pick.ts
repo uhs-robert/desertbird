@@ -1,7 +1,7 @@
 // The hint mode of the mail window: labels over targets in several chrome documents, the typed label, and the act on the picked one. It holds no Thunderbird global: the parent hands in the host, so node tests drive it with fakes.
 
 import { hint_labels, labels_matching } from "../shared/hint_labels.ts";
-import type { HintDocument, HintElement, HintLabelNode, HintWindow } from "../shared/hint_view.ts";
+import type { HintBox, HintDocument, HintElement, HintLabelNode, HintWindow } from "../shared/hint_view.ts";
 import { load_label_font } from "../shared/label_font.ts";
 import type { FontWindow } from "../shared/label_font.ts";
 import type { HintLabelScheme } from "../shared/protocol.ts";
@@ -16,6 +16,8 @@ export interface LabelPaint extends HintLabelScheme {
 export interface PickTarget {
     window: HintWindow;
     element: HintElement;
+    /** The part of the element the scan found on screen. The label goes at its corner. */
+    box: HintBox;
     /** The activate action: what a pick did before actions existed. */
     act(): void;
     /** The focus action. */
@@ -64,15 +66,14 @@ let end_current: (() => void) | null = null;
 /** Ends the labels with no pick. */
 export const end_pick = (): void => end_current?.();
 
-function draw(target_window: HintWindow, elements: HintElement[], labels: string[], scheme: LabelPaint): { container: HintLabelNode; nodes: HintLabelNode[] } {
+function draw(target_window: HintWindow, boxes: HintBox[], labels: string[], scheme: LabelPaint): { container: HintLabelNode; nodes: HintLabelNode[] } {
     const document: HintDocument = target_window.document;
     if (scheme.fontUrl) load_label_font(scheme.fontUrl, target_window as unknown as FontWindow);
     const container = document.createElement("div");
     container.style.cssText = CONTAINER_STYLE;
     const shadow = container.attachShadow({ mode: "closed" });
-    const nodes = elements.map((element, index) => {
+    const nodes = boxes.map((box, index) => {
         const node = document.createElement("span");
-        const box = element.getBoundingClientRect();
         node.textContent = labels[index]!.toUpperCase();
         node.style.cssText = label_style(Math.max(box.top, 0), Math.max(box.left, 0), scheme);
         shadow.append(node);
@@ -92,7 +93,7 @@ export function start_pick(host: PickHost, targets: readonly PickTarget[], schem
     const windows = [...new Set(picks.map((target) => target.window))];
     const drawn = windows.map((window) => {
         const indexes = picks.flatMap((target, index) => (target.window === window ? [index] : []));
-        return { indexes, ...draw(window, indexes.map((index) => picks[index]!.element), indexes.map((index) => labels[index]!), scheme) };
+        return { indexes, ...draw(window, indexes.map((index) => picks[index]!.box), indexes.map((index) => labels[index]!), scheme) };
     });
     let typed = "";
     // Set once a typo ended the labels. The listener then holds plain keys until `hold_ends_at`, and lets a typed start of a new pick through.
