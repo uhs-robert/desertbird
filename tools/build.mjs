@@ -213,6 +213,19 @@ const PANE_FOCUS_SWAP = {
 const PARENT_MATCHER_SWAP = shared_key_matcher_plugin("src/chrome/shared_key_matcher.ts");
 const CONTENT_MATCHER_SWAP = shared_key_matcher_plugin("src/content/shared_key_matcher.ts");
 
+// What `fieldvim.sys.mjs` leaves out because no compose window needs it: the edit order of the vendored rich box (see the stand-in), and the tests for the two build constants of the vendored session. Each value is what the session does with that constant undefined. esbuild folds the first one only when the second is defined too.
+const VIM_MODULE_TRIM = {
+    define: { __VIM_PLAIN_BOXES__: "false", __VIM_SESSION_SAVES__: "true" },
+    plugins: [
+        {
+            name: "empty-edit-order",
+            setup(plugin_build) {
+                plugin_build.onResolve({ filter: /\/edit_order\.ts$/ }, () => ({ path: join(root, "src/chrome/empty_edit_order.ts") }));
+            },
+        },
+    ],
+};
+
 // The size an in-memory minified build of the same entry, plugins and footer comes to. The guards count these bytes. dist keeps the readable files, which the store review reads. `keepNames` stays off, since no code reads a function name.
 const minified_bytes = async (options) => {
     const result = await build({ ...options, minify: true, write: false, metafile: false });
@@ -247,7 +260,7 @@ for (const parent of PARENTS) {
 const actor_sizes = [];
 for (const actor of ACTORS) {
     const outfile = join(out_dir, "experiment", `${actor.name}.sys.mjs`);
-    const options = { ...shared_options, format: "esm", entryPoints: [actor.entry], outfile };
+    const options = { ...shared_options, format: "esm", entryPoints: [actor.entry], outfile, ...(actor.name === "fieldvim" ? VIM_MODULE_TRIM : {}) };
     const result = await build(options);
     writeFileSync(join(out_dir, "meta", `${actor.name}.json`), JSON.stringify(result.metafile));
     actor_sizes.push([actor, await minified_bytes(options)]);
