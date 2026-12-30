@@ -99,7 +99,7 @@ test("installs the pinned release and writes a starter editor.toml", (context) =
     assert.equal(readFileSync(join(box.home, "install_args"), "utf8"), `${PINNED_VERSION} ${hashes}\n`);
     assert.equal(readFileSync(join(box.home, "install_stdin"), "utf8"), "", "install.sh could read the piped script");
     assert.ok(existsSync(box.host_path));
-    assert.deepEqual(box.argv(), ["foot", "--app-id", "desertfox-editor", "nvim", "-n", "-c", "set noundofile nobackup", "-c", "autocmd BufWritePost <buffer> quit", "{file}"]);
+    assert.deepEqual(box.argv(), [join(box.bin, "foot"), "--app-id", "desertfox-editor", join(box.bin, "nvim"), "-n", "-c", "set noundofile nobackup", "-c", "autocmd BufWritePost <buffer> quit", "{file}"]);
     assert.deepEqual(box.argv("insert_argv"), ["-c", "normal! G", "-c", "startinsert!"]);
     assert.match(result.stdout, /Ctrl\+E opens nvim in foot/);
     assert.deepEqual(readdirSync(box.tmp), []);
@@ -132,7 +132,6 @@ for (const [installed, file] of [["99.0.0", "desertfox-host"], [`${PINNED_VERSIO
         const result = box.run();
         assert.equal(result.status, 0, result.stderr);
         assert.match(result.stdout, /left alone/);
-        assert.match(result.stdout, /manifest is missing/);
         assert.deepEqual(box.downloads(), []);
         assert.equal(readFileSync(host_file, "utf8"), host_script(installed));
         assert.ok(existsSync(box.editor_toml));
@@ -186,14 +185,38 @@ test("kitty and ghostty get their own flags", (context) => {
     ] as const) {
         const box = sandbox(context, { programs: [terminal, "vim"] });
         assert.equal(box.run().status, 0);
-        assert.deepEqual(box.argv().slice(0, flags.length + 3), [terminal, ...flags, "vim", "-n"]);
+        assert.deepEqual(box.argv().slice(0, flags.length + 3), [join(box.bin, terminal), ...flags, join(box.bin, "vim"), "-n"]);
     }
 });
 
 test("TERMINAL, VISUAL and EDITOR pick among the known programs", (context) => {
     const box = sandbox(context, { programs: ["foot", "kitty", "nvim", "vim"] });
     assert.equal(box.run({ TERMINAL: "kitty", VISUAL: "code -w", EDITOR: "vim -u NONE" }).status, 0);
-    assert.deepEqual([box.argv()[0], box.argv()[3]], ["kitty", "vim"]);
+    assert.deepEqual([box.argv()[0], box.argv()[3]], [join(box.bin, "kitty"), join(box.bin, "vim")]);
+});
+
+// Thunderbird started from the desktop may not have the shell's PATH.
+test("editor.toml names each program by the path it was found at, links unfollowed", (context) => {
+    const box = sandbox(context, { programs: ["foot"] });
+    const shims = join(box.root, "shims");
+    write_program(join(box.root, "cellar/nvim-1.0"), "exit 0");
+    mkdirSync(shims);
+    symlinkSync(join(box.root, "cellar/nvim-1.0"), join(shims, "nvim"));
+    assert.equal(box.run({ PATH: `${shims}:${box.bin}` }).status, 0);
+    assert.deepEqual([box.argv()[0], box.argv()[3]], [join(box.bin, "foot"), join(shims, "nvim")]);
+});
+
+test("a kept host names each missing DesertBird manifest and how to install the pinned one", (context) => {
+    for (const present of [[], ["desertbird_host"], ["desertbird_bridge"], ["desertbird_host", "desertbird_bridge"]]) {
+        const box = sandbox(context);
+        install_old_host(box, host_script("99.0.0"));
+        for (const name of present) install_old_host(box, "{}", join(box.home, ".mozilla/native-messaging-hosts", `${name}.json`));
+        const { stdout } = box.run();
+        for (const name of ["desertbird_host", "desertbird_bridge"]) assert.equal(stdout.includes(`${name}.json is missing`), !present.includes(name), stdout);
+        const data = join(box.data, "desertfox");
+        assert.equal(stdout.includes(`rm -f '${data}/desertfox-host' '${data}/desertfox-bridge'`), present.length < 2, stdout);
+        assert.equal(stdout.includes(`older version ${PINNED_VERSION}`), present.length < 2, stdout);
+    }
 });
 
 test("a missing tool is named before anything is downloaded", (context) => {
