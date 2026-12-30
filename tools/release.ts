@@ -9,7 +9,6 @@ class Refusal extends Error {}
 
 interface Release {
     readonly isDraft: boolean;
-    readonly assets: readonly { readonly name: string }[];
 }
 
 interface Published {
@@ -35,15 +34,15 @@ function release_files(version: string, commit: string) {
     return { dir, xpi_name, xpi: `${dir}/${xpi_name}`, sha256: `${dir}/${xpi_name}.sha256`, notes: `${dir}/notes.md` };
 }
 
-function create_command(tag: string, files: ReturnType<typeof release_files>, notes: string): string[] {
+function create_command(tag: string, files: ReturnType<typeof release_files>): string[] {
     // --verify-tag: gh must use the pushed tag and never make one of its own.
-    return ["release", "create", tag, files.xpi, files.sha256, "--verify-tag", "--title", tag, "--notes-file", notes];
+    return ["release", "create", tag, files.xpi, files.sha256, "--verify-tag", "--title", tag, "--notes-file", files.notes];
 }
 
 function read_release(tag: string): Release | null {
     try {
         // `gh release view` also finds a draft, which the releases/tags API does not.
-        return JSON.parse(output_of("gh", ["release", "view", tag, "--json", "isDraft,assets"])) as Release;
+        return JSON.parse(output_of("gh", ["release", "view", tag, "--json", "isDraft"])) as Release;
     } catch (error) {
         if (stderr_of(error).includes("release not found")) return null;
         throw new Refusal(`could not look up release ${tag}: ${stderr_of(error)}`);
@@ -58,36 +57,31 @@ function read_published(tag: string): Published {
     return { local_tag, remote_tag, release: read_release(tag) };
 }
 
-/** What is left to do for a tag that already exists, as commands that add what is missing and replace nothing. */
-function finish_advice(version: string, { local_tag, remote_tag, release }: Published): string {
-    const tag = `v${version}`;
+/** The commit whose release is still to be made, or why an existing tag or release leaves nothing to finish. */
+function unfinished_commit(tag: string, { local_tag, remote_tag, release }: Published): { readonly commit: string } | { readonly stop: string } {
+    if (release !== null && !release.isDraft) return { stop: `${tag} is already released. A new release needs a new version.` };
     const commit = remote_tag ?? local_tag;
-    if (commit === null) return `A release ${tag} exists without a tag. Look at 'gh release view ${tag}' and remove or publish it by hand.`;
+    if (commit === null) return { stop: `A release ${tag} exists without a tag. Look at 'gh release view ${tag}' and remove or publish it by hand.` };
     if (local_tag !== null && remote_tag !== null && local_tag !== remote_tag) {
-        return `The local tag ${tag} is on ${local_tag} and origin's is on ${remote_tag}. Find out which is right before anything else.`;
+        return { stop: `The local tag ${tag} is on ${local_tag} and origin's is on ${remote_tag}. Find out which is right before anything else.` };
     }
-    const files = release_files(version, commit);
-    const uploaded = new Set(release?.assets.map((asset) => asset.name));
-    const missing = [files.xpi, files.sha256].filter((path) => !uploaded.has(path.slice(files.dir.length + 1)));
-    if (release !== null && !release.isDraft && missing.length === 0) return `${tag} is already released. A new release needs a new version.`;
+    return { commit };
+}
 
+/** The commands that publish the files already built for `commit`. */
+function finish_advice(version: string, commit: string, { remote_tag, release }: Published): string {
+    const tag = `v${version}`;
+    const files = release_files(version, commit);
+    const delete_draft = `gh release delete ${tag} --yes`;
     const steps: string[] = [];
+    const lines = [`To finish ${tag} (commit ${commit}), run in ${process.cwd()}:`];
     if (remote_tag === null) steps.push(`git push origin refs/tags/${tag}`);
-    if (missing.length > 0) {
-        if (!existsSync(files.xpi)) {
-            steps.push(`mkdir -p ${files.dir}`);
-            if (uploaded.has(files.xpi_name)) steps.push(`gh release download ${tag} --pattern ${files.xpi_name} --dir ${files.dir}`);
-            else steps.push(`git checkout --detach ${tag} && just build && cp dist/desertbird.xpi ${files.xpi} && git checkout -`);
-        }
-        if (!existsSync(files.sha256)) steps.push(`(cd ${files.dir} && sha256sum ${files.xpi_name} > ${files.xpi_name}.sha256)`);
-    }
-    if (release === null) {
-        steps.push(`gh ${create_command(tag, files, existsSync(files.notes) ? files.notes : "<notes file>").join(" ")}`);
-    } else {
-        if (missing.length > 0) steps.push(`gh release upload ${tag} ${missing.join(" ")}`);
-        if (release.isDraft) steps.push(`gh release edit ${tag} --draft=false`);
-    }
-    return `To finish ${tag} (commit ${commit}), run in ${process.cwd()}:\n${steps.map((step) => `  ${step}`).join("\n")}`;
+    // A draft was never public and may hold a partial asset, so it is made again whole. Without --cleanup-tag the tag stays.
+    if (release !== null) steps.push(delete_draft);
+    // gh can report "release not found" when the lookup itself failed.
+    else lines.unshift(`First look for a draft ${tag} in 'gh release list', and delete one with '${delete_draft}'.`);
+    steps.push(`gh ${create_command(tag, files).join(" ")}`);
+    return [...lines, ...steps.map((step) => `  ${step}`)].join("\n");
 }
 
 function check_checkout(): string {
@@ -112,10 +106,40 @@ function build_xpi(commit: string, destination: string): void {
         run_shown("just", ["build"], tree);
         copyFileSync(join(tree, "dist", "desertbird.xpi"), destination);
     } catch (error) {
-        throw new Refusal(`the check or build failed, so nothing was tagged or published: ${(error as Error).message}`);
+        throw new Refusal(`the check or build failed, so nothing was published: ${(error as Error).message}`);
     } finally {
         rmSync(scratch, { recursive: true, force: true });
     }
+}
+
+function read_notes(path: string): string {
+    const notes = existsSync(path) ? readFileSync(path, "utf8") : "";
+    if (notes.trim() === "") throw new Refusal(`the notes file ${path} is missing or empty.`);
+    return notes;
+}
+
+function write_release_files(version: string, commit: string, notes: string) {
+    const files = release_files(version, commit);
+    mkdirSync(files.dir, { recursive: true });
+    writeFileSync(files.notes, notes);
+    build_xpi(commit, files.xpi);
+    const hash = createHash("sha256").update(readFileSync(files.xpi)).digest("hex");
+    writeFileSync(files.sha256, `${hash}  ${files.xpi_name}\n`);
+    return { files, hash };
+}
+
+// An earlier run stopped, or someone else tagged. The files are built again rather than trusted, and publishing them is left to the person.
+function refuse_existing(version: string, published: Published, notes_source: string): never {
+    const tag = `v${version}`;
+    const exists = `the tag or release ${tag} already exists.`;
+    const unfinished = unfinished_commit(tag, published);
+    if ("stop" in unfinished) throw new Refusal(`${exists}\n${unfinished.stop}`);
+    const notes = read_notes(notes_source);
+    console.error(`release: ${exists} Building its files again from commit ${unfinished.commit}.`);
+    // A tag that is only on origin can name a commit this checkout does not have yet.
+    if (published.remote_tag !== null) run_shown("git", ["fetch", "--quiet", "origin", `refs/tags/${tag}`]);
+    write_release_files(version, unfinished.commit, notes);
+    throw new Refusal(finish_advice(version, unfinished.commit, published));
 }
 
 function release(notes_argument: string | undefined, dry_run: boolean): void {
@@ -133,22 +157,14 @@ function release(notes_argument: string | undefined, dry_run: boolean): void {
     // Before the checkout rules: a run that stopped half way must learn how to finish even after main has moved on.
     const published = read_published(tag);
     if (published.local_tag !== null || published.remote_tag !== null || published.release !== null) {
-        throw new Refusal(`the tag or release ${tag} already exists.\n${finish_advice(version, published)}`);
+        refuse_existing(version, published, notes_source);
     }
     const commit = check_checkout();
-    const notes = existsSync(notes_source) ? readFileSync(notes_source, "utf8") : "";
-    if (notes.trim() === "") throw new Refusal(`the notes file ${notes_source} is missing or empty.`);
-
-    const files = release_files(version, commit);
-    mkdirSync(files.dir, { recursive: true });
-    writeFileSync(files.notes, notes);
-    build_xpi(commit, files.xpi);
-    const hash = createHash("sha256").update(readFileSync(files.xpi)).digest("hex");
-    writeFileSync(files.sha256, `${hash}  ${files.xpi_name}\n`);
+    const { files, hash } = write_release_files(version, commit, read_notes(notes_source));
 
     if (dry_run) {
         console.log(`dry run: nothing was tagged, pushed or published. A real run would do this for commit ${commit}:`);
-        console.log(`  git tag ${tag} ${commit}\n  git push origin refs/tags/${tag}\n  gh ${create_command(tag, files, files.notes).join(" ")}`);
+        console.log(`  git tag ${tag} ${commit}\n  git push origin refs/tags/${tag}\n  gh ${create_command(tag, files).join(" ")}`);
         console.log(`  sha256: ${hash}  ${files.xpi_name}`);
         return;
     }
@@ -156,7 +172,7 @@ function release(notes_argument: string | undefined, dry_run: boolean): void {
     run_shown("git", ["tag", tag, commit]);
     try {
         run_shown("git", ["push", "origin", `refs/tags/${tag}`]);
-        run_shown("gh", create_command(tag, files, files.notes));
+        run_shown("gh", create_command(tag, files));
     } catch (error) {
         let state: Published;
         try {
@@ -165,7 +181,9 @@ function release(notes_argument: string | undefined, dry_run: boolean): void {
             console.error(`release: ${(lookup_error as Error).message}`);
             state = { local_tag: commit, remote_tag: null, release: null };
         }
-        throw new Refusal(`publishing ${tag} failed: ${(error as Error).message}\n${finish_advice(version, state)}`);
+        const unfinished = unfinished_commit(tag, state);
+        const advice = "stop" in unfinished ? unfinished.stop : finish_advice(version, unfinished.commit, state);
+        throw new Refusal(`publishing ${tag} failed: ${(error as Error).message}\n${advice}`);
     }
     console.log(`released ${tag}`);
 }

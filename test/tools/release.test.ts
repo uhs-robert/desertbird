@@ -34,7 +34,9 @@ if (verb === "view") {
     process.exit(0);
 }
 state.calls.push(process.argv.slice(2));
+if (verb === "delete") state.release = null;
 if (verb === "create") {
+    if (state.release !== null) fail("a release for this tag exists");
     const assets = rest.slice(0, rest.indexOf("--verify-tag")).map((file) => ({ name: path.basename(file) }));
     if (process.env.FAKE_FAIL === "create_draft") state.release = { isDraft: true, assets: assets.slice(0, 1) };
     else if (process.env.FAKE_FAIL !== "create") state.release = { isDraft: false, assets };
@@ -162,16 +164,29 @@ test("an existing release without a tag refuses", (t) => {
     assert_refused(scratch, scratch.release(), /exists without a tag/);
 });
 
-test("a tag on origin refuses and stays where it is", (t) => {
+test("a tag only on origin gets its files built from the tagged commit, and the printed command publishes them", (t) => {
     const scratch = scratch_repo(t);
-    scratch.git("push", "--quiet", "origin", `HEAD:refs/tags/${TAG}`);
-    scratch.git("commit", "--quiet", "--allow-empty", "-m", "later");
-    scratch.git("push", "--quiet", "origin", "main");
+    const other = join(scratch.root, "other");
+    scratch.git("clone", "--quiet", scratch.origin, other);
+    scratch.write("other/src/code.txt", "tagged code");
+    scratch.git("-C", other, "commit", "--quiet", "-am", "tagged elsewhere");
+    scratch.git("-C", other, "push", "--quiet", "origin", `HEAD:refs/tags/${TAG}`);
+    const tagged = scratch.git("-C", other, "rev-parse", "HEAD");
+    scratch.write("repo/src/code.txt", "uncommitted code");
+
     const result = scratch.release();
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /already exists[\s\S]*just build[\s\S]*gh release create v1\.0\.0/);
-    assert.equal(scratch.remote_tag(), scratch.head);
+    const dir = `release-assets/${TAG}-${tagged.slice(0, 7)}`;
+    const commands = result.stderr.split("\n").filter((line) => line.startsWith("  "));
+    assert.deepEqual(commands, [`  gh release create ${TAG} ${dir}/desertbird-1.0.0.xpi ${dir}/desertbird-1.0.0.xpi.sha256 --verify-tag --title ${TAG} --notes-file ${dir}/notes.md`]);
+    assert.equal(readFileSync(join(scratch.repo, dir, "desertbird-1.0.0.xpi"), "utf8"), "tagged code");
     assert.deepEqual(scratch.gh().calls, []);
+
+    scratch.finish(result.stderr);
+    execFileSync("sha256sum", ["--check", "--quiet", "desertbird-1.0.0.xpi.sha256"], { cwd: join(scratch.repo, dir) });
+    assert.deepEqual(scratch.gh().release, { isDraft: false, assets: [{ name: "desertbird-1.0.0.xpi" }, { name: "desertbird-1.0.0.xpi.sha256" }] });
+    assert.equal(scratch.remote_tag(), tagged);
+    assert.equal(scratch.git("tag", "--list"), "");
 });
 
 test("a refused tag push prints the push and the create, and they finish the release", (t) => {
@@ -188,27 +203,30 @@ test("a refused tag push prints the push and the create, and they finish the rel
     assert.equal(scratch.gh().calls.length, 1);
 });
 
-test("a failed release creation leaves the tag, and a rerun prints the same finishing command", (t) => {
+test("a failed release creation leaves the tag, and has the person look for a draft before creating", (t) => {
     const scratch = scratch_repo(t);
     const expected = `gh release create ${TAG} ${scratch.dir}/desertbird-1.0.0.xpi ${scratch.dir}/desertbird-1.0.0.xpi.sha256 --verify-tag --title ${TAG} --notes-file ${scratch.dir}/notes.md`;
     for (const result of [scratch.release({ FAKE_FAIL: "create" }), scratch.release()]) {
         assert.equal(result.status, 1);
         assert.ok(result.stderr.includes(expected), result.stderr);
+        assert.match(result.stderr, /First look for a draft v1\.0\.0 in 'gh release list'/);
         assert.ok(!result.stderr.includes("git push"), result.stderr);
     }
     assert.equal(scratch.remote_tag(), scratch.head);
     assert.equal(scratch.gh().calls.length, 1);
 });
 
-test("a half uploaded draft gets only its missing asset, with no overwrite", (t) => {
+test("a draft left behind is deleted, keeping the tag, and created again whole", (t) => {
     const scratch = scratch_repo(t);
     const result = scratch.release({ FAKE_FAIL: "create_draft" });
     assert.equal(result.status, 1);
-    assert.ok(result.stderr.includes(`  gh release upload ${TAG} ${scratch.dir}/desertbird-1.0.0.xpi.sha256\n  gh release edit ${TAG} --draft=false`), result.stderr);
-    assert.ok(!result.stderr.includes("--clobber"));
+    assert.match(result.stderr, /\n {2}gh release delete v1\.0\.0 --yes\n {2}gh release create v1\.0\.0 \S+\.xpi \S+\.sha256 /);
+    scratch.finish(result.stderr);
+    assert.equal((scratch.gh().release as { isDraft: boolean }).isDraft, false);
+    assert.equal(scratch.remote_tag(), scratch.head);
 });
 
-test("a published release with both assets has nothing to finish", (t) => {
+test("a published release has nothing to finish", (t) => {
     const scratch = scratch_repo(t);
     assert.equal(scratch.release().status, 0);
     const result = scratch.release();
