@@ -91,28 +91,26 @@ The native host is the [DesertFox](https://github.com/uhs-robert/desertfox) host
 
 The host adds two things: editing a message in your own editor, and the bridge that lets a desktop bar or a script talk to Thunderbird. To set up the editor:
 
-1. Install the host. Run the download and install in a new empty directory, because the download leaves `install.sh` in the current directory. The host needs `python3` 3.9 or newer, `curl` and `flock`. The commands below install version 1.2.0 from the [DesertFox releases](https://github.com/uhs-robert/desertfox/releases). The installer wants the hash of each script, which the release publishes as `<script>.sha256` files:
+1. Install the host. It needs `python3` 3.9 or newer, `curl`, `flock` and `sha256sum`.
 
    ```bash
-   version=1.2.0
-   base=https://github.com/uhs-robert/desertfox/releases/download/v$version
-   hash_of() { curl -fsSL "$base/$1.sha256" | cut -d' ' -f1; }
-   curl -fsSL -o install.sh "$base/install.sh"
-   sh install.sh "$version" --sha256 "desertfox-host=$(hash_of desertfox-host)" --sha256 "desertfox-bridge=$(hash_of desertfox-bridge)" --sha256 "desertfox=$(hash_of desertfox)"
+   curl -fsSL https://raw.githubusercontent.com/uhs-robert/desertbird/main/tools/install_host.sh | sh
    ```
 
-   The hashes come from the same release as the scripts, so they catch a damaged download and not a changed release. The installer writes the host files under `~/.local/share/desertfox/` and the host manifests under `~/.mozilla/native-messaging-hosts/`, including the `desertbird_host` and `desertbird_bridge` manifests for DesertBird and the `desertfox_host.json` and `desertfox_bridge.json` manifests for DesertFox Firefox. It also links `~/.local/bin/desertfox`. If a regular file already sits there, the installer keeps it and prints the path of the installed command line to run instead. Put `~/.local/bin` on your `PATH` to use the `desertfox` command line.
+   This runs [`tools/install_host.sh`](tools/install_host.sh), which installs one pinned release of the [DesertFox](https://github.com/uhs-robert/desertfox/releases) host. It carries the SHA-256 of that release's `install.sh` and of the three host scripts, and it refuses any file that differs, so a release changed after the pin was taken is not installed. The small script itself is not checked: it is whatever is on DesertBird's `main` branch.
 
-   The installer ends with "Return to Firefox or Thunderbird and press the permission button on the extension's page". For DesertBird this means step 3 below: set `external_editor` or `bridge` to true in the DesertBird options and allow the `nativeMessaging` prompt.
+   The host files go to `~/.local/share/desertfox/` and the host manifests to `~/.mozilla/native-messaging-hosts/`, for DesertBird and for DesertFox Firefox. It also links `~/.local/bin/desertfox`, unless a regular file already sits there. Put `~/.local/bin` on your `PATH` to use the `desertfox` command line. A DesertFox host newer than the pinned one is left as it is. Run the command again to get a newer pinned release.
 
-2. Create `~/.config/desertfox/editor.toml` and name your editor. The host has no default. This example opens Neovim in a floating `foot` terminal and quits after one save:
+   The installer's "press the permission button on the extension's page" means step 3 below.
+
+2. Check the editor. The command writes `~/.config/desertfox/editor.toml` when it finds Neovim or Vim (from `VISUAL` or `EDITOR` first) and foot, kitty or ghostty (from `TERMINAL` first), and prints what it chose. It never changes an existing file. For another editor or terminal, write the file yourself, because the host has no default. This example opens Neovim in a floating `foot` terminal and quits after one save:
 
    ```toml
    argv = ["foot", "--app-id", "desertfox-editor", "nvim", "-n", "+set noundofile nobackup", "+autocmd BufWritePost <buffer> quit", "{file}"]
    insert_argv = ["+normal! G", "+startinsert!"]
    ```
 
-   The terminal must stay in the foreground until the editor quits. The [host README](https://github.com/uhs-robert/desertfox/blob/main/host/README.md) explains each field.
+   The terminal must stay in the foreground until the editor quits. With `ghostty`, pass the editor's commands as `-c` arguments, because it drops the `+` ones. The [host README](https://github.com/uhs-robert/desertfox/blob/main/host/README.md) explains each field.
 
 3. On DesertBird's Settings page, set `external_editor` to true. Thunderbird asks once for the `nativeMessaging` permission. Allow it.
 
