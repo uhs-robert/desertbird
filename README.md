@@ -52,7 +52,7 @@ DesertBird is not on addons.thunderbird.net: the store does not currently accept
 3. Press the gear button, choose Install Add-on From File and pick the file.
 4. Read the permission warning (below) and press Add.
 
-The file is unsigned and does not update itself. To update, download the newer file from the releases page and install it the same way.
+The file is unsigned and does not update itself. To update, download the newer file from the releases page and install it the same way. Then restart the app, because parts of the add-on can keep running the old code until then.
 
 ### What Thunderbird asks on install
 
@@ -138,7 +138,7 @@ The first day needs a few keys. Press `g` and wait: a short pause after a key th
 | `Alt+?` | The which-key popup with the top-level keys |
 
 <p align="center"><img src="./docs/images/hints.png" width="800" alt="The Inbox with a two-letter hint label next to every row and control"/></p>
-<p align="center"><img src="./docs/images/body-hints.png" width="800" alt="A newsletter open in a message tab with a hint label on each link and the Reply and Forward buttons"/></p>
+<p align="center"><img src="./docs/images/body-hints.png" width="800" alt="A newsletter open in a message tab with hint labels on links in the body and on the Reply and Forward buttons"/></p>
 <p align="center"><img src="./docs/images/command-line.png" width="800" alt="The command line open at the bottom of the window with fil typed and the matching commands listed above it"/></p>
 <p align="center"><img src="./docs/images/filter.png" width="800" alt="The Inbox after b m l, showing only the four messages of one mailing list"/></p>
 <p align="center"><img src="./docs/images/followup.png" width="800" alt="The which-key popup after m f, listing the follow-up reminder presets"/></p>
