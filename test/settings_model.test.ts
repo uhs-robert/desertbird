@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { GROUPS, check_bindings, field_rows, group_of, default_menu_rows, default_rows, edits_from_user_keymap, menu_edits_from_user_keymap, parse_setting_text, setting_to_text } from "../src/help/settings_model.ts";
+import { GROUPS, check_bindings, field_rows, group_of, default_menu_rows, default_rows, edits_from_user_keymap, menu_edits_from_user_keymap, parse_setting_text, setting_to_text, is_changed } from "../src/help/settings_model.ts";
 import { DEFAULT_KEYMAP } from "../src/background/commands/index.ts";
-import { SETTING_NAMES } from "../src/background/config/settings.ts";
+import { SETTING_DEFAULTS, SETTING_NAMES } from "../src/background/config/settings.ts";
 import { SETTING_HELP } from "../src/background/config/setting_help.ts";
 import { SETTING_DOCS } from "../src/background/config/setting_docs.ts";
 import type { SettingName } from "../src/background/config/settings.ts";
@@ -153,4 +153,9 @@ test("every setting has a group, and each group holds at least one setting", () 
     for (const group of GROUPS) assert.ok(SETTING_NAMES.some((name) => group_of(name) === group), `${group.title} holds no setting`);
     assert.equal(new Set(GROUPS.map((group) => group.title)).size, GROUPS.length);
     assert.ok(GROUPS.every((group) => group.intro.endsWith(".")));
+});
+
+test("a setting is changed when its form text is not its default's", () => {
+    for (const name of SETTING_NAMES) assert.equal(is_changed(name, setting_to_text(name, SETTING_DEFAULTS[name])), false, name);
+    assert.equal(is_changed("toast_ms", "600"), true);
 });

@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
 import { JSDOM } from "jsdom";
-import { plan_bridge_preset, plan_set, plan_toggle } from "../src/background/config/settings_plan.ts";
-import { SETTING_DEFAULTS } from "../src/background/config/settings.ts";
+import { plan_bridge_preset, plan_set, plan_toggle, plan_unset } from "../src/background/config/settings_plan.ts";
+import { SETTING_DEFAULTS, SETTING_KINDS } from "../src/background/config/settings.ts";
 import type { Settings } from "../src/background/config/settings.ts";
 import { SETTINGS_KEY, USER_KEYMAP_KEY } from "../src/background/config/store.ts";
 import { QUICK_REPLY_STORAGE_KEY, create_quick_reply_store } from "../src/background/quick_reply_store.ts";
@@ -103,15 +103,27 @@ async function open_options(api: object) {
         input.value = text;
         fire(input, "input");
     };
-    /** Sets a field and leaves it, without waiting: the change event, then a Save click where the page has a Save button. */
+    /** Sets a field and leaves it, without waiting: the change event, then a Save click where the page has a Save button. A checkbox takes "true" or "false" as its tick. */
     const change = (input: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement, text: string) => {
-        type_into(input, text);
+        if (input.type === "checkbox") {
+            input.focus();
+            (input as HTMLInputElement).checked = text === "true";
+        } else type_into(input, text);
         fire(input, "change");
         (document.getElementById("save") as HTMLButtonElement | null)?.click();
     };
     return {
         document,
         field,
+        /** What a boolean setting's box shows, as the setting's text. */
+        ticked: (name: string) => String((field(name) as HTMLInputElement).checked),
+        /** Whether the row shows its `changed` badge. */
+        badged(name: string) {
+            const row = field(name).closest<HTMLElement>(".desertfox-settings-row")!;
+            const shown = !row.querySelector<HTMLElement>(".desertfox-help-badge")!.hidden;
+            assert.equal(row.dataset.changed, String(shown), name);
+            return shown;
+        },
         type_into,
         change,
         message: (name: string) => document.getElementById(`setting_${name}_message`)!.textContent,
@@ -202,7 +214,7 @@ test("fast toggling ends on the last choice", async () => {
     for (const value of ["true", "false", "true", "false", "true"]) page.change(select, value);
     await settle();
     assert.equal((storage.backing[SETTINGS_KEY] as Record<string, unknown>).layout_fallback ?? SETTING_DEFAULTS.layout_fallback, true);
-    assert.equal(select.value, "true");
+    assert.equal(page.ticked("layout_fallback"), "true");
     for (const value of ["false", "true", "false"]) page.change(select, value);
     await settle();
     assert.equal((storage.backing[SETTINGS_KEY] as Record<string, unknown>).layout_fallback ?? SETTING_DEFAULTS.layout_fallback, false);
@@ -216,7 +228,8 @@ test("the permission request runs inside the change event, and a denial reverts 
     page.change(select, "true");
     assert.deepEqual(storage.permission_requests, [["nativeMessaging"]], "asked before the event returned, so before any other await");
     await settle();
-    assert.equal(select.value, "false");
+    assert.equal(page.ticked("external_editor"), "false");
+    assert.equal(page.badged("external_editor"), false);
     assert.match(page.message("external_editor")!, /nativeMessaging permission, and it was not granted/);
     assert.equal(storage.backing[SETTINGS_KEY], undefined);
     await page.close();
@@ -271,7 +284,7 @@ test("the page has no Save button", async () => {
     await page.close();
 });
 
-test("a :toggle reaches a select that still has the focus after its own change", async () => {
+test("a :toggle reaches a checkbox that still has the focus after its own change", async () => {
     const storage = await shared_storage();
     const page = await open_options(storage.api());
     const select = page.field("layout_fallback");
@@ -279,7 +292,7 @@ test("a :toggle reaches a select that still has the focus after its own change",
     assert.equal(page.document.activeElement, select);
     await storage.edit((overrides) => plan_toggle(overrides, "layout_fallback"));
     await settle();
-    assert.equal(select.value, String(SETTING_DEFAULTS.layout_fallback));
+    assert.equal(page.ticked("layout_fallback"), String(SETTING_DEFAULTS.layout_fallback));
     await page.close();
 });
 
@@ -295,7 +308,7 @@ test("a stored quick reply reaches a slot that has the focus but no edit", async
     await page.close();
 });
 
-test("a gated select ends on the last choice when the first waited on the permission prompt", async () => {
+test("a gated checkbox ends on the last choice when the first waited on the permission prompt", async () => {
     const storage = await shared_storage();
     let answer_prompt = (_granted: boolean) => {};
     const page = await open_options(storage.api(() => new Promise((resolve) => void (answer_prompt = resolve))));
@@ -306,17 +319,17 @@ test("a gated select ends on the last choice when the first waited on the permis
     answer_prompt(true);
     await settle();
     assert.equal((storage.backing[SETTINGS_KEY] as Record<string, unknown> | undefined)?.bridge ?? SETTING_DEFAULTS.bridge, false);
-    assert.equal(select.value, "false");
+    assert.equal(page.ticked("bridge"), "false");
     await page.close();
 });
 
-test("a permission request that throws reverts the select and says why", async () => {
+test("a permission request that throws reverts the checkbox and says why", async () => {
     const storage = await shared_storage();
     const page = await open_options(storage.api(() => Promise.reject(new Error("may only be called from a user input handler"))));
     const select = page.field("external_editor");
     page.change(select, "true");
     await settle();
-    assert.equal(select.value, "false");
+    assert.equal(page.ticked("external_editor"), "false");
     assert.match(page.message("external_editor")!, /user input handler/);
     assert.match(page.status()!, /Not saved/);
     assert.equal(storage.backing[SETTINGS_KEY], undefined);
@@ -764,7 +777,7 @@ test("a preset asks for both permissions in one request inside the change event,
     assert.equal(stored.bridge_confirm_actions, false);
     assert.equal(stored.toast_ms, 1000);
     assert.equal(shown_preset(page), "all");
-    assert.equal(page.field("bridge_allow_actions").value, "true");
+    assert.equal(page.ticked("bridge_allow_actions"), "true");
     assert.match(page.status()!, /Saved\. Bridge preset is Everything/);
     await page.close();
 });
@@ -799,7 +812,7 @@ test("the preset follows a row change and a :bridge made elsewhere, and Custom i
     await storage.edit((overrides) => plan_bridge_preset(overrides, "read"));
     await settle();
     assert.equal(shown_preset(page), "read");
-    assert.equal(page.field("bridge_share_bodies").value, "true");
+    assert.equal(page.ticked("bridge_share_bodies"), "true");
     await page.commit("bridge_share_bodies", "false");
     assert.equal(shown_preset(page), "custom");
     await storage.edit((overrides) => plan_toggle(overrides, "bridge_share_bodies"));
@@ -831,7 +844,7 @@ test("a denied preset leaves no row showing a choice that was never stored", asy
     preset_button(page, "read").click();
     for (const answer of answers) answer(false);
     await settle();
-    assert.equal(page.field("bridge").value, "false");
+    assert.equal(page.ticked("bridge"), "false");
     assert.equal(shown_preset(page), "off");
     await page.close();
 });
@@ -867,5 +880,63 @@ test("a change of the confirm row leaves a waiting preset to be stored", async (
     const stored = storage.backing[SETTINGS_KEY] as Record<string, unknown>;
     assert.equal(stored.bridge_share_bodies, true);
     assert.equal(stored.bridge_confirm_actions, false);
+    await page.close();
+});
+
+test("true/false settings are checkboxes and the other fixed choices stay selects", async () => {
+    const page = await open_options((await shared_storage({ [SETTINGS_KEY]: { layout_fallback: !SETTING_DEFAULTS.layout_fallback } })).api());
+    for (const name of SETTING_NAMES) assert.equal(page.field(name).type === "checkbox", SETTING_KINDS[name].kind === "boolean", name);
+    assert.equal(page.field("which_key_border").tagName, "SELECT");
+    assert.equal(page.ticked("layout_fallback"), String(!SETTING_DEFAULTS.layout_fallback));
+    assert.equal(page.ticked("bridge_confirm_actions"), "true");
+    await page.close();
+});
+
+test("the changed badge shows on exactly the settings that differ from their default, and is not part of the label", async () => {
+    const page = await open_options((await shared_storage({ [SETTINGS_KEY]: { toast_ms: 600, layout_fallback: !SETTING_DEFAULTS.layout_fallback } })).api());
+    assert.deepEqual(SETTING_NAMES.filter((name) => page.badged(name)).sort(), ["layout_fallback", "toast_ms"]);
+    assert.doesNotMatch(page.document.querySelector("label[for=setting_toast_ms]")!.textContent!, /changed/);
+    await page.close();
+});
+
+test("the box and the badge follow a save, :set, :toggle, :unset and a preset without a redraw", async () => {
+    const storage = await shared_storage();
+    const page = await open_options(storage.api(true));
+    const before = drawn_page(page);
+    const shows = (name: string) => [page.ticked(name), page.badged(name)];
+    const flipped = String(!SETTING_DEFAULTS.layout_fallback);
+    const usual = String(SETTING_DEFAULTS.layout_fallback);
+
+    await page.commit("layout_fallback", flipped);
+    assert.deepEqual(shows("layout_fallback"), [flipped, true]);
+    await page.commit("layout_fallback", usual);
+    assert.deepEqual(shows("layout_fallback"), [usual, false]);
+    await storage.edit((overrides) => plan_set(overrides, "layout_fallback", flipped));
+    await settle();
+    assert.deepEqual(shows("layout_fallback"), [flipped, true]);
+    await storage.edit((overrides) => plan_toggle(overrides, "layout_fallback"));
+    await settle();
+    assert.deepEqual(shows("layout_fallback"), [usual, false]);
+    await storage.edit((overrides) => plan_toggle(overrides, "layout_fallback"));
+    await storage.edit((overrides) => plan_unset(overrides, "layout_fallback"));
+    await settle();
+    assert.deepEqual(shows("layout_fallback"), [usual, false]);
+    await storage.edit((overrides) => plan_bridge_preset(overrides, "read"));
+    await settle();
+    assert.deepEqual(shows("bridge_share_bodies"), ["true", true]);
+    assert.equal(drawn_page(page), before);
+    await page.close();
+});
+
+test("a failed save puts the checkbox back, says why and shows no badge", async () => {
+    const storage = await shared_storage();
+    const api = storage.api();
+    around_send(api, async () => ({ ok: false, message: "the disk is full" }));
+    const page = await open_options(api);
+    await page.commit("layout_fallback", String(!SETTING_DEFAULTS.layout_fallback));
+    assert.equal(page.ticked("layout_fallback"), String(SETTING_DEFAULTS.layout_fallback));
+    assert.equal(page.badged("layout_fallback"), false);
+    assert.match(page.message("layout_fallback")!, /the disk is full/);
+    assert.match(page.status()!, /Not saved\. layout_fallback: the disk is full/);
     await page.close();
 });

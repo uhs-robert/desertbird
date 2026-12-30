@@ -17,7 +17,7 @@ import { KEYS_SECTIONS, create_keys_view } from "./keys_view.ts";
 import { INPUT_CLASS, commit_on_enter, make, message_of, show_problem } from "./page_form.ts";
 import { section_heading, sections_from_titles } from "./sections.ts";
 import type { Section } from "./sections.ts";
-import { GROUPS, create_settings_session, field_rows, group_of } from "./settings_model.ts";
+import { GROUPS, create_settings_session, field_rows, group_of, is_changed } from "./settings_model.ts";
 import type { FieldRow, SettingsSession } from "./settings_model.ts";
 
 /** The sidebar sections of the Settings page: the topic groups, then the key sections. */
@@ -45,6 +45,7 @@ export function create_settings_view(deps: SettingsViewDeps) {
     let status_node: HTMLElement | undefined;
     const setting_inputs = new Map<SettingName, HTMLInputElement | HTMLSelectElement>();
     const setting_messages = new Map<SettingName, HTMLElement>();
+    const setting_badges = new Map<SettingName, HTMLElement>();
     /** What changed in storage while another route was showing. The next draw of the page refreshes it. */
     const stale = { settings: false, keymap: false, quick_replies: false };
 
@@ -70,7 +71,13 @@ export function create_settings_view(deps: SettingsViewDeps) {
         const input = setting_inputs.get(name);
         if (!field || !input) return;
         const text = field.draft ?? field.stored_text;
-        if (input.value !== text) input.value = text;
+        if (SETTING_KINDS[name].kind === "boolean") (input as HTMLInputElement).checked = text === "true";
+        else if (input.value !== text) input.value = text;
+        // The badge follows storage, not the draft: a choice that is not saved has changed nothing.
+        const changed = is_changed(name, field.stored_text);
+        const badge = setting_badges.get(name)!;
+        badge.hidden = !changed;
+        badge.closest<HTMLElement>(".desertfox-settings-row")!.dataset.changed = String(changed);
         show_problem(input, setting_messages.get(name)!, field.error);
     }
 
@@ -165,14 +172,19 @@ export function create_settings_view(deps: SettingsViewDeps) {
         if (await session.commit(name, text)) return say(`Saved ${name}.`);
         const field = session.field(name);
         if (field.error === undefined || field.draft !== text) return;
-        say(field.error.startsWith(`${name}:`) ? `Not saved. ${field.error}` : `Not saved. ${name}: ${field.error}`, true);
+        const reason = field.error;
+        // A box has no half-typed text worth keeping, and a ticked box reads as saved.
+        if (SETTING_KINDS[name].kind === "boolean") session.revert(name, reason);
+        say(reason.startsWith(`${name}:`) ? `Not saved. ${reason}` : `Not saved. ${name}: ${reason}`, true);
     }
 
     function setting_row({ name, label, summary, long_text }: FieldRow): HTMLElement {
         const spec = SETTING_KINDS[name];
         let input: HTMLInputElement | HTMLSelectElement;
-        if (spec.kind === "choice" || spec.kind === "boolean") {
-            const choices = spec.kind === "choice" ? spec.choices.map(String) : ["true", "false"];
+        if (spec.kind === "boolean") {
+            input = make("input", { className: INPUT_CLASS, type: "checkbox", onchange: () => void commit_setting(name, String((input as HTMLInputElement).checked)) });
+        } else if (spec.kind === "choice") {
+            const choices = spec.choices.map(String);
             input = make("select", { className: INPUT_CLASS, onchange: () => void commit_setting(name, input.value) }, ...choices.map((choice) => make("option", { value: choice, textContent: choice })));
         } else {
             // Typing only checks. The value is saved when the field is left or Enter is pressed.
@@ -190,7 +202,10 @@ export function create_settings_view(deps: SettingsViewDeps) {
         input.setAttribute("aria-describedby", message.id);
         setting_inputs.set(name, input);
         setting_messages.set(name, message);
-        const head = make("label", { className: "desertfox-settings-head", htmlFor: input.id, textContent: label });
+        const badge = make("span", { className: "desertfox-help-badge", textContent: "changed", title: "Differs from the built-in default" });
+        setting_badges.set(name, badge);
+        // The badge sits beside the label, not in it, so it is no part of the field's name and a click on it toggles nothing.
+        const head = make("div", { className: "desertfox-settings-head" }, make("label", { htmlFor: input.id, textContent: label }), badge);
         const more = make("details", { className: "desertfox-settings-more" }, make("summary", { textContent: "More" }), make("p", { className: "desertfox-help-muted", textContent: long_text }));
         return make("div", { className: "desertfox-settings-row" }, head, make("small", { className: "desertfox-help-muted" }, make("code", { textContent: name })), make("p", { className: "desertfox-help-muted desertfox-settings-doc", textContent: summary }), more, input, message);
     }
@@ -215,6 +230,7 @@ export function create_settings_view(deps: SettingsViewDeps) {
     function group_sections(): HTMLElement[] {
         setting_inputs.clear();
         setting_messages.clear();
+        setting_badges.clear();
         const rows = field_rows();
         const titles = settings_sections();
         return GROUPS.map((group, index) =>

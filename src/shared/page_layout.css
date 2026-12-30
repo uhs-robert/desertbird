@@ -41,6 +41,10 @@ body { margin: 0; }
 .desertfox-settings-row { display: flex; flex-direction: column; gap: .25rem; padding: .6rem 0; border-bottom: 1px solid transparent; }
 .desertfox-settings-head { display: flex; align-items: center; gap: .5rem; }
 .desertfox-settings-doc { margin: 0; }
+.desertfox-help-badge { display: inline-block; padding: 0 .4rem; font-size: .8em; font-weight: 500; }
+.desertfox-settings-row[data-changed="true"] .desertfox-help-badge { background: color-mix(in srgb, var(--desertfox-ok) 20%, transparent); color: var(--desertfox-ok); }
+/* A row is a column, which would stretch a box across the page. */
+.desertfox-settings-row > input[type="checkbox"] { align-self: flex-start; }
 /* One look for every form control. :where() keeps the specificity at zero, so a class rule still wins. */
 :where(.desertfox-help-page :is(input:not([type="checkbox"], [type="radio"]), select, textarea, .desertfox-settings-input)) {
   max-width: 100%; box-sizing: border-box; padding: .25rem .5rem; border-style: solid; border-width: 1px;
