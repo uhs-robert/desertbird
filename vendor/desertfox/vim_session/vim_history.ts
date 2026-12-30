@@ -11,8 +11,8 @@ export type Shot = { text_: string; form_: string | undefined };
 // `starts_` counts the keys of the command that began at the text before it, where a Replace run can pass again. `sure_` steps need no reading.
 // `least_` is how many it surely takes, in a box with the browser's own history: a deletion and the typing after it never join.
 // `loose_` marks what the session did not make as one command: typing outside it, a paste, an insert that a caret key split. A walk takes one step of it at a time.
-// `back_` marks a way whose undo is a redo of the page, as after a macro that only pressed `u`. `replay_` marks a macro, whose text is typed in where no walk finds it.
-export type Way = { cap_: number; starts_?: number; least_?: number; exact_?: number; sure_?: number; loose_?: boolean; back_?: boolean; replay_?: boolean };
+// `back_` marks a way whose undo is a redo of the page, as after a macro that only pressed `u`. `replay_` marks a macro, whose text is typed in where no walk finds it. `typed_` marks one that the page's history does not lead over any more, so `retype_` of the box types both ways.
+export type Way = { cap_: number; starts_?: number; least_?: number; exact_?: number; sure_?: number; loose_?: boolean; back_?: boolean; replay_?: boolean; typed_?: boolean };
 // `came_` is the form at the end of the command that led here, and `left_` the one at the start of the next. They differ by the formats that something else made in between.
 export type Place = { text_: string; came_: string | undefined; left_: string | undefined; way_: Way };
 // `floor_` is a text that a walk typed in, or one where the browser broke its undo off: the step below it would lose it again. `barred_` is the text at which an edit was taken back, which the page could still redo.

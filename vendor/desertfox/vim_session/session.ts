@@ -14,6 +14,8 @@ import type { History, Shot, Way } from "./vim_history.ts";
 
 // `tools/build.mjs` defines it: true for the background, false for the page scripts, whose sessions live in memory.
 declare const __VIM_SESSION_SAVES__: boolean | undefined;
+// The same file defines it: true for the command line, whose one box is a plain input. The parts for a box with formats or an editor of its own then stay out of the script.
+declare const __VIM_PLAIN_BOXES__: boolean | undefined;
 
 // `Field` is what the host calls its field: an element in a page, the box itself in a host that has only one.
 export type SessionDeps<Field = Element> = {
@@ -91,8 +93,9 @@ const saved_history = (history: History | undefined): SavedHistory | undefined =
 let last_failure = "";
 
 export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?: SavedSession) {
-  // False leaves `save` and `saved` out of the script. With no define (the unit tests, another host's build) both are there.
-  // It stays the first statement, because esbuild folds a constant into its uses only there.
+  // These two stay the first statements, because esbuild folds a constant into its uses only there. With no define (the unit tests, another host's build) every part is there.
+  const has_plain_boxes = typeof __VIM_PLAIN_BOXES__ !== "undefined" && __VIM_PLAIN_BOXES__;
+  // False leaves `save` and `saved` out of the script.
   const can_save = typeof __VIM_SESSION_SAVES__ === "undefined" || __VIM_SESSION_SAVES__;
   const page_exec = deps.exec ?? real_exec;
   const focused_box = (): TextBox | undefined => deps.as_box_(deps.focused_());
@@ -148,7 +151,7 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
     if (target.value !== before) unbar(key);
     // A refused edit leaves nothing behind where the editor can change what was asked or land it in steps. A rich box has `writable_`.
     const after = target.value;
-    if (!landing.ok && (deps.accept_changed_ || target.writable_)) {
+    if (!has_plain_boxes && !landing.ok && (deps.accept_changed_ || target.writable_)) {
       // An edit that moved the focus must not send the walk into the field it moved to.
       walking = target;
       walk_turn = target.turn_;
@@ -302,7 +305,7 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
         const form = is_undo ? places[at - 1]?.left_ : far?.came_;
         if (target.value === goal) return (histories.set(key, { ...history_at(target), floor_: target.undo_broke_off_ ? goal : undefined }), DONE);
         // A box with formats takes the text only after an undo that the browser broke off, and only where that gives the wanted markup.
-        if ((!target.rich_ || (target.undo_broke_off_ && form)) && type_in(target, goal, key) && target.form_ === form) {
+        if ((has_plain_boxes || !target.rich_ || (target.undo_broke_off_ && form)) && type_in(target, goal, key) && target.form_ === form) {
           if (far?.way_.replay_ && !form) {
             // The text on the other side is one page undo away.
             const near = histories.get(key)!.places_[0]!;
@@ -347,9 +350,10 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
         const way = (is_undo ? history.places_[history.at_] : below)?.way_;
         // Only an undo of this walk may say so, or a real end of the history would pass for broken off.
         target.undo_broke_off_ = false;
-        took = walk_place(history, target, kind, step, () => !target.rich_ && !deps.is_secret_(target));
+        const walk_page = () => walk_place(history, target, kind, step, () => !target.rich_ && !deps.is_secret_(target));
+        took = has_plain_boxes || !target.retype_ ? walk_page() : as_own_edit(() => target.retype_!(history, is_undo, walk_page));
         // Broken off at its first step, a walk answers as at the end of the history, though the page changed. What shows is kept where there is no place to reach, or a loose way to it: that one can be many steps of the page long, and its text would take back edits that no `u` asked for.
-        if (!took && target.undo_broke_off_) took = (way?.loose_ ? undefined : below?.text_) ?? target.value;
+        if (!has_plain_boxes && !took && target.undo_broke_off_) took = (way?.loose_ ? undefined : below?.text_) ?? target.value;
       }
       if (strayed || typeof took === "string") {
         const outcome = lost(took as string);
@@ -491,6 +495,8 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
       leave("insert");
       return { ok: false, message: "The field has no cursor to place" };
     }
+    const typing_refusal = !has_plain_boxes && result.insert && target.typing_refusal_;
+    if (typing_refusal) return refuse({ ok: false, why: "refused", message: typing_refusal }, target, result, before_key, replay);
     // The run goes on over the text the editor left, or the next key would take it for a paste and start another run.
     // One cell for each break the editor added before its caret to an Enter, so Backspace takes them back one by one.
     if (changed && state.replace) Object.assign(state.replace, { at: caret_of(target), text: target.value, cells: state.replace.cells.concat(Array.from(target.value.slice(result.caret, caret_of(target)), () => ["", ""])) });
@@ -526,6 +532,9 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
   function feed_token(token: string): Outcome {
     const target = current_box();
     if (!target) return NO_BOX;
+    // Read once: a page that moves the focus mid-edit must not let the checks of one key disagree.
+    const secret = deps.is_secret_(target);
+    drop_if_secret(secret);
     // A selection made with the mouse is a visual selection, as in Vim, and it replaces the range of a visual mode already on.
     const from_normal = state.mode === "normal";
     const mouse_took = mouse_selected && (from_normal || state.mode.startsWith("visual")) && has_selection(target);
@@ -543,9 +552,6 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
       draw_visual(target, backward);
       return DONE;
     }
-    // Read once: a page that moves the focus mid-edit must not let the checks of one key disagree.
-    const secret = deps.is_secret_(target);
-    drop_if_secret(secret);
     const view = { ...read_box(target, secret), block: deps.block(), indent: deps.indent(), writable_: writable(target), row_boxes_: deps.row_boxes_ && (() => deps.row_boxes_!(target)), wrapped_rows_: deps.wrapped_rows_?.(), ...(state.mode === "normal" || state.mode === "replace" ? {} : ends) };
     const replay = token === "." && state.mode === "normal" && !state.parse.wait && !state.parse.operator;
     // The engine starts a new run when the box is not as it left it, and the new run is a command of its own.
@@ -690,11 +696,14 @@ export function create_session<Field = Element>(deps: SessionDeps<Field>, saved?
     },
     // An input event in the page, during an insert of the session: typing, Enter, a paste.
     count_input_: (event?: Event): void => {
-      if (!insert) return;
-      insert.inputs++;
-      // The page's own undo in the insert can take the typing, and then the deletion of a change stands alone.
-      if ((event as InputEvent | undefined)?.inputType?.startsWith("history")) insert.cut = false;
-      else unbar();
+      const is_walk = (event as InputEvent | undefined)?.inputType?.startsWith("history");
+      if (insert) {
+        insert.inputs++;
+        // The page's own undo in the insert can take the typing, and then the deletion of a change stands alone.
+        if (is_walk) insert.cut = false;
+      }
+      // Any edit empties the page's redo, also a paste or a bold by the page. An event that a page script sends is no edit.
+      if (!is_walk && (insert || event?.isTrusted)) unbar();
     },
     // A mouse button went up. A selection in the box is the user's, and the next key reads it as visual. In an insert, the click moved the caret.
     mouse_up_: (): void =>

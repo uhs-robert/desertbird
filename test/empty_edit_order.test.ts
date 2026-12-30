@@ -12,8 +12,8 @@ import * as vendored from "../vendor/desertfox/vim_rich/edit_order.ts";
 
 const root = join(import.meta.dirname, "..");
 
-// Each export the stand-in leaves out serves a host that notes edits.
-const LEFT_OUT = ["after_edit", "before_edit"];
+// Each export the stand-in leaves out serves a host that notes edits, or `retype.ts`, which is not copied.
+const LEFT_OUT = ["after_edit", "before_edit", "drop_run_above", "is_buried", "newest_run", "sure_steps_made"];
 
 test("every export of the vendored edit order is in the stand-in or known to be left out", () => {
   assert.deepEqual(Object.keys(vendored).sort(), [...Object.keys(stand_in), ...LEFT_OUT].sort());

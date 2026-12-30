@@ -106,7 +106,7 @@ export function create_vim_macro(deps: VimMacroDeps) {
           if (in_insert && session.open_insert_()) {
             // Awaited, because a framework reads the page's edit in a microtask, which has to come before the next key.
             outcome = await (deps.press_insert_key_(key) ? outcome : { ok: false, message: `Macro stopped at ${key}` });
-          } else if (in_insert || !field || deps.vim_field_() !== field) outcome = { ok: false, message: "Macro needs vim mode in a field" };
+          } else if (in_insert || !field || deps.vim_field_() !== field) outcome = { ok: false, message: "Macro needs Vim editing in a field" };
           else if (key === SECRET_GAP) {
             if (/^(visual|replace)/.test(session.peek_().mode)) await session.feed_key_("<Escape>", undefined, false);
             outcome = { ok: false, message: "Macro stopped: a character from a secret field was not recorded" };

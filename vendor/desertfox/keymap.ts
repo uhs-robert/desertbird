@@ -10,6 +10,9 @@ export const KEYMAP_MODES = [...MODES, "browser"] as const;
 // The modes the generated keymap docs and the help page leave out, with the commands that run only in them: the browser module does not run their keys yet, so a listed key would do nothing. The keymap still binds them, and a user section for them compiles.
 export const UNLISTED_KEYMAP_MODES: readonly KeymapMode[] = [];
 
+// For a sentence a user reads: the `vim` table is the feature called Vim editing, which "vim mode" would not say.
+export const mode_in_sentence = (mode: KeymapMode): string => (mode === "vim" ? "Vim editing" : `${mode} mode`);
+
 // Vim-style key sequence, for example `J`, `sa`, `<A-j>`, `<S-Escape>`.
 // `null` removes a default binding when a user keymap overrides it.
 export type ModeBindings = Record<string, KeyBinding | null>;
