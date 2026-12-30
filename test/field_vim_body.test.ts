@@ -514,6 +514,33 @@ test("a native undo inside an insert keeps the redo mark of a refused edit, so t
     assert.ok(!text().includes("ZZ"), text());
 });
 
+test("a paste by Thunderbird after a refused edit can be undone and redone with Ctrl+R", async () => {
+    const { compose, vim, window, type } = start_in_body("<div>body</div>", 0, "hello");
+    compose.focus("subject");
+    const { subject } = compose.fields;
+    const run = subject.exec.bind(subject);
+    let changes_next_edit = true;
+    // The field takes the next edit over another text, which the session then takes back.
+    subject.exec = (command, text) => {
+        if (changes_next_edit && command === "delete") {
+            changes_next_edit = false;
+            return run("insertText", "ZZ");
+        }
+        return run(command, text);
+    };
+    type("x");
+    await settle();
+    assert.equal(subject.value, "hello", "the changed edit was taken back");
+    subject.setSelectionRange(5, 5);
+    run("insertText", " world");
+    compose.fire("input", { inputType: "insertFromPaste", isTrusted: true });
+    run("undo");
+    compose.fire("input", { inputType: "historyUndo", isTrusted: true });
+    vim.press(window, { ...event("r"), ctrlKey: true }, false, []);
+    await settle();
+    assert.equal(subject.value, "hello world");
+});
+
 // Makes undo leave `lost` in place of the old text, with nothing to redo then. Answers the texts typed after that.
 function lose_undo(compose: ReturnType<typeof compose_window>, lost: string, on_redo = () => {}): string[] {
     const typed: string[] = [];
