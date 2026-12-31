@@ -1,7 +1,7 @@
 {
     "manifest_version": 2,
     "name": "DesertBird",
-    "version": "1.2.0",
+    "version": "1.2.1",
     "description": "Keyboard-first mail commands for Thunderbird.",
     "homepage_url": "https://github.com/uhs-robert/desertbird",
     "author": "uhs-robert",
