@@ -24,7 +24,7 @@ export const DEFAULT_OVERRIDES: Readonly<Record<string, unknown>> = {
 };
 
 /** DesertFox settings with a default that DesertBird does not carry, by the reason it does not. */
-export const WEB_ONLY_REASONS: Readonly<Record<string, readonly string[]>> = {
+export const NOT_CARRIED_REASONS: Readonly<Record<string, readonly string[]>> = {
     "act on a web page or a Firefox tab": [
         "which_key_repeat", "hint_key_line", "next_patterns", "prev_patterns", "strip_tracking_params", "default_site_rows_off",
         "editor_ext", "item_hover", "completion_all_windows", "open_completion", "history_completion_max", "history_list_max", "host_auto_update",
@@ -36,12 +36,13 @@ export const WEB_ONLY_REASONS: Readonly<Record<string, readonly string[]>> = {
     ],
     "DesertBird sets no command line placement": ["cmdline_position"],
     "Firefox workspaces and the page find key": ["workspace_unload_minutes", "ctrl_find", "browser_focus_edge"],
+    "DesertBird chose not to support keys on non-Latin keyboard layouts": ["layout_fallback"],
     "Thunderbird has no new tab to replace": ["new_tab_page"],
     "Thunderbird has no bookmarks, history or recently closed tabs for the start page": ["newtab_bookmarks", "newtab_bookmarks_max", "newtab_closed_tabs", "newtab_closed_tabs_max", "newtab_top_sites", "newtab_top_sites_max"],
     "the start page has no weather, IP info or link cards yet": ["newtab_weather", "newtab_weather_units", "newtab_ip_info", "newtab_links"],
 };
 
-const WEB_ONLY = new Set(Object.values(WEB_ONLY_REASONS).flat());
+const NOT_CARRIED = new Set(Object.values(NOT_CARRIED_REASONS).flat());
 
 export interface DriftInput {
     /** The pinned DesertFox table: each setting that has a default, by name. */
@@ -71,11 +72,11 @@ export function find_drift({ pinned, stub, effective }: DriftInput): string[] {
         if (!(name in pinned)) problems.push(`override ${name} is not in the DesertFox table`);
     }
     for (const name of Object.keys(pinned)) {
-        if (!(name in effective) && !WEB_ONLY.has(name)) problems.push(`DesertFox setting ${name} is neither carried nor on the web-only list`);
+        if (!(name in effective) && !NOT_CARRIED.has(name)) problems.push(`DesertFox setting ${name} is neither carried nor on the not-carried list`);
     }
-    for (const name of WEB_ONLY) {
-        if (name in effective) problems.push(`${name} is on the web-only list but DesertBird carries it`);
-        else if (!(name in pinned)) problems.push(`${name} is on the web-only list but not in the DesertFox table`);
+    for (const name of NOT_CARRIED) {
+        if (name in effective) problems.push(`${name} is on the not-carried list but DesertBird carries it`);
+        else if (!(name in pinned)) problems.push(`${name} is on the not-carried list but not in the DesertFox table`);
     }
     return problems;
 }

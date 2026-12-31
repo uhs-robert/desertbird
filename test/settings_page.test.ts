@@ -147,7 +147,7 @@ async function open_options(api: object) {
     };
 }
 
-const opposite = (name: "layout_fallback" | "notify_new_mail") => String(!SETTING_DEFAULTS[name]);
+const opposite = (name: "vim_wrapped_rows" | "notify_new_mail") => String(!SETTING_DEFAULTS[name]);
 
 // Fails on the page with a Save button: it wrote back its whole form, which still held the value from before the `:set`.
 test("a :set made after the page loads survives a later page commit of another setting", async () => {
@@ -155,8 +155,8 @@ test("a :set made after the page loads survives a later page commit of another s
     const page = await open_options(storage.api());
     await storage.edit((overrides) => plan_set(overrides, "toast_ms", "600"));
     await settle();
-    await page.commit("layout_fallback", opposite("layout_fallback"));
-    assert.deepEqual(storage.backing[SETTINGS_KEY], { toast_ms: 600, layout_fallback: !SETTING_DEFAULTS.layout_fallback });
+    await page.commit("vim_wrapped_rows", opposite("vim_wrapped_rows"));
+    assert.deepEqual(storage.backing[SETTINGS_KEY], { toast_ms: 600, vim_wrapped_rows: !SETTING_DEFAULTS.vim_wrapped_rows });
     await page.close();
 });
 
@@ -175,11 +175,11 @@ test("a page commit and a :toggle issued in the same turn both land", async () =
 test("a :set right after a page commit is kept, and the page shows it", async () => {
     const storage = await shared_storage();
     const page = await open_options(storage.api());
-    page.change(page.field("layout_fallback"), opposite("layout_fallback"));
+    page.change(page.field("vim_wrapped_rows"), opposite("vim_wrapped_rows"));
     await new Promise((resolve) => setTimeout(resolve, 0));
     await storage.edit((overrides) => plan_set(overrides, "toast_ms", "600"));
     await settle();
-    assert.deepEqual(storage.backing[SETTINGS_KEY], { toast_ms: 600, layout_fallback: !SETTING_DEFAULTS.layout_fallback });
+    assert.deepEqual(storage.backing[SETTINGS_KEY], { toast_ms: 600, vim_wrapped_rows: !SETTING_DEFAULTS.vim_wrapped_rows });
     assert.equal(page.field("toast_ms").value, "600");
     await page.close();
 });
@@ -216,14 +216,14 @@ test("a bad value shows under its field with aria-invalid, keeps the typed text 
 test("fast toggling ends on the last choice", async () => {
     const storage = await shared_storage();
     const page = await open_options(storage.api());
-    const select = page.field("layout_fallback");
+    const select = page.field("vim_wrapped_rows");
     for (const value of ["true", "false", "true", "false", "true"]) page.change(select, value);
     await settle();
-    assert.equal((storage.backing[SETTINGS_KEY] as Record<string, unknown>).layout_fallback ?? SETTING_DEFAULTS.layout_fallback, true);
-    assert.equal(page.ticked("layout_fallback"), "true");
+    assert.equal((storage.backing[SETTINGS_KEY] as Record<string, unknown>).vim_wrapped_rows ?? SETTING_DEFAULTS.vim_wrapped_rows, true);
+    assert.equal(page.ticked("vim_wrapped_rows"), "true");
     for (const value of ["false", "true", "false"]) page.change(select, value);
     await settle();
-    assert.equal((storage.backing[SETTINGS_KEY] as Record<string, unknown>).layout_fallback ?? SETTING_DEFAULTS.layout_fallback, false);
+    assert.equal((storage.backing[SETTINGS_KEY] as Record<string, unknown>).vim_wrapped_rows ?? SETTING_DEFAULTS.vim_wrapped_rows, false);
     await page.close();
 });
 
@@ -293,12 +293,12 @@ test("the page has no Save button", async () => {
 test("a :toggle reaches a checkbox that still has the focus after its own change", async () => {
     const storage = await shared_storage();
     const page = await open_options(storage.api());
-    const select = page.field("layout_fallback");
-    await page.commit("layout_fallback", opposite("layout_fallback"));
+    const select = page.field("vim_wrapped_rows");
+    await page.commit("vim_wrapped_rows", opposite("vim_wrapped_rows"));
     assert.equal(page.document.activeElement, select);
-    await storage.edit((overrides) => plan_toggle(overrides, "layout_fallback"));
+    await storage.edit((overrides) => plan_toggle(overrides, "vim_wrapped_rows"));
     await settle();
-    assert.equal(page.ticked("layout_fallback"), String(SETTING_DEFAULTS.layout_fallback));
+    assert.equal(page.ticked("vim_wrapped_rows"), String(SETTING_DEFAULTS.vim_wrapped_rows));
     await page.close();
 });
 
@@ -890,17 +890,17 @@ test("a change of the confirm row leaves a waiting preset to be stored", async (
 });
 
 test("true/false settings are checkboxes and the other fixed choices stay selects", async () => {
-    const page = await open_options((await shared_storage({ [SETTINGS_KEY]: { layout_fallback: !SETTING_DEFAULTS.layout_fallback } })).api());
+    const page = await open_options((await shared_storage({ [SETTINGS_KEY]: { vim_wrapped_rows: !SETTING_DEFAULTS.vim_wrapped_rows } })).api());
     for (const name of SETTING_NAMES) assert.equal(page.field(name).type === "checkbox", SETTING_KINDS[name].kind === "boolean", name);
     assert.equal(page.field("which_key_border").tagName, "SELECT");
-    assert.equal(page.ticked("layout_fallback"), String(!SETTING_DEFAULTS.layout_fallback));
+    assert.equal(page.ticked("vim_wrapped_rows"), String(!SETTING_DEFAULTS.vim_wrapped_rows));
     assert.equal(page.ticked("bridge_confirm_actions"), "true");
     await page.close();
 });
 
 test("the changed badge shows on exactly the settings that differ from their default, and is not part of the label", async () => {
-    const page = await open_options((await shared_storage({ [SETTINGS_KEY]: { toast_ms: 600, layout_fallback: !SETTING_DEFAULTS.layout_fallback } })).api());
-    assert.deepEqual(SETTING_NAMES.filter((name) => page.badged(name)).sort(), ["layout_fallback", "toast_ms"]);
+    const page = await open_options((await shared_storage({ [SETTINGS_KEY]: { toast_ms: 600, vim_wrapped_rows: !SETTING_DEFAULTS.vim_wrapped_rows } })).api());
+    assert.deepEqual(SETTING_NAMES.filter((name) => page.badged(name)).sort(), ["toast_ms", "vim_wrapped_rows"]);
     assert.doesNotMatch(page.document.querySelector("label[for=setting_toast_ms]")!.textContent!, /changed/);
     await page.close();
 });
@@ -910,23 +910,23 @@ test("the box and the badge follow a save, :set, :toggle, :unset and a preset wi
     const page = await open_options(storage.api(true));
     const before = drawn_page(page);
     const shows = (name: string) => [page.ticked(name), page.badged(name)];
-    const flipped = String(!SETTING_DEFAULTS.layout_fallback);
-    const usual = String(SETTING_DEFAULTS.layout_fallback);
+    const flipped = String(!SETTING_DEFAULTS.vim_wrapped_rows);
+    const usual = String(SETTING_DEFAULTS.vim_wrapped_rows);
 
-    await page.commit("layout_fallback", flipped);
-    assert.deepEqual(shows("layout_fallback"), [flipped, true]);
-    await page.commit("layout_fallback", usual);
-    assert.deepEqual(shows("layout_fallback"), [usual, false]);
-    await storage.edit((overrides) => plan_set(overrides, "layout_fallback", flipped));
+    await page.commit("vim_wrapped_rows", flipped);
+    assert.deepEqual(shows("vim_wrapped_rows"), [flipped, true]);
+    await page.commit("vim_wrapped_rows", usual);
+    assert.deepEqual(shows("vim_wrapped_rows"), [usual, false]);
+    await storage.edit((overrides) => plan_set(overrides, "vim_wrapped_rows", flipped));
     await settle();
-    assert.deepEqual(shows("layout_fallback"), [flipped, true]);
-    await storage.edit((overrides) => plan_toggle(overrides, "layout_fallback"));
+    assert.deepEqual(shows("vim_wrapped_rows"), [flipped, true]);
+    await storage.edit((overrides) => plan_toggle(overrides, "vim_wrapped_rows"));
     await settle();
-    assert.deepEqual(shows("layout_fallback"), [usual, false]);
-    await storage.edit((overrides) => plan_toggle(overrides, "layout_fallback"));
-    await storage.edit((overrides) => plan_unset(overrides, "layout_fallback"));
+    assert.deepEqual(shows("vim_wrapped_rows"), [usual, false]);
+    await storage.edit((overrides) => plan_toggle(overrides, "vim_wrapped_rows"));
+    await storage.edit((overrides) => plan_unset(overrides, "vim_wrapped_rows"));
     await settle();
-    assert.deepEqual(shows("layout_fallback"), [usual, false]);
+    assert.deepEqual(shows("vim_wrapped_rows"), [usual, false]);
     await storage.edit((overrides) => plan_bridge_preset(overrides, "read"));
     await settle();
     assert.deepEqual(shows("bridge_share_bodies"), ["true", true]);
@@ -939,11 +939,11 @@ test("a failed save puts the checkbox back, says why and shows no badge", async 
     const api = storage.api();
     around_send(api, async () => ({ ok: false, message: "the disk is full" }));
     const page = await open_options(api);
-    await page.commit("layout_fallback", String(!SETTING_DEFAULTS.layout_fallback));
-    assert.equal(page.ticked("layout_fallback"), String(SETTING_DEFAULTS.layout_fallback));
-    assert.equal(page.badged("layout_fallback"), false);
-    assert.match(page.message("layout_fallback")!, /the disk is full/);
-    assert.match(page.status()!, /Not saved\. layout_fallback: the disk is full/);
+    await page.commit("vim_wrapped_rows", String(!SETTING_DEFAULTS.vim_wrapped_rows));
+    assert.equal(page.ticked("vim_wrapped_rows"), String(SETTING_DEFAULTS.vim_wrapped_rows));
+    assert.equal(page.badged("vim_wrapped_rows"), false);
+    assert.match(page.message("vim_wrapped_rows")!, /the disk is full/);
+    assert.match(page.status()!, /Not saved\. vim_wrapped_rows: the disk is full/);
     await page.close();
 });
 

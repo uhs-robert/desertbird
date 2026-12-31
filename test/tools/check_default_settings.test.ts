@@ -4,10 +4,10 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { DEFAULT_OVERRIDES, DESERTBIRD_ONLY, find_drift, load_pinned_defaults, pinned_sha, WEB_ONLY_REASONS } from "../../tools/check_default_settings.ts";
+import { DEFAULT_OVERRIDES, DESERTBIRD_ONLY, find_drift, load_pinned_defaults, pinned_sha, NOT_CARRIED_REASONS } from "../../tools/check_default_settings.ts";
 
-const web_only = Object.values(WEB_ONLY_REASONS).flat();
-const pinned = { toast_ms: 3000, which_key_skip: [], statusbar_widgets: ["url"], ...Object.fromEntries(web_only.map((name) => [name, 1])) };
+const not_carried = Object.values(NOT_CARRIED_REASONS).flat();
+const pinned = { toast_ms: 3000, which_key_skip: [], statusbar_widgets: ["url"], ...Object.fromEntries(not_carried.map((name) => [name, 1])) };
 const matching = { toast_ms: 3000, which_key_skip: [], statusbar_widgets: DEFAULT_OVERRIDES.statusbar_widgets, [DESERTBIRD_ONLY[0]!]: 40 };
 
 test("matching defaults, a recorded override and a DesertBird-only name pass", () => {
@@ -33,9 +33,9 @@ test("a name unknown to DesertFox and to the DesertBird-only list fails", () => 
     assert.deepEqual(find_drift({ pinned, stub: {}, effective: { ...matching, made_up: true } }), ["made_up is not in the DesertFox table and not on the DesertBird-only list"]);
 });
 
-test("a DesertFox setting that is neither carried nor web-only fails, and a web-only one passes", () => {
+test("a DesertFox setting that is neither carried nor not-carried fails, and a not-carried one passes", () => {
     const problems = find_drift({ pinned: { ...pinned, brand_new: true }, stub: {}, effective: matching });
-    assert.deepEqual(problems, ["DesertFox setting brand_new is neither carried nor on the web-only list"]);
+    assert.deepEqual(problems, ["DesertFox setting brand_new is neither carried nor on the not-carried list"]);
 });
 
 test("the pin comes from the vendor script", () => {

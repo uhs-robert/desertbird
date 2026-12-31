@@ -10,10 +10,6 @@ const run_step = (normal: Record<string, unknown>, extra: Record<string, unknown
 
 const OLD_NULLS = { wh: null, wl: null, wm: null, wf: null, wr: null, gm: null };
 
-test("the config version counts the folder toggle step", () => {
-    assert.equal(CONFIG_VERSION, FOLDER_TOGGLE_VERSION);
-});
-
 test("a null on each moved default moves to its new key, and the old row goes", () => {
     const { normal } = run_step({ ...OLD_NULLS, dd: null });
     assert.deepEqual(normal, { eh: null, el: null, eM: null, eF: null, er: null, em: null, dd: null });

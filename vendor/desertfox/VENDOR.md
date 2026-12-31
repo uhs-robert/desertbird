@@ -74,7 +74,7 @@ All edits live in `local_edits.patch`. They widen the Firefox-only values of `co
 
 - `DESERTBIRD_ONLY`: settings DesertBird has and DesertFox has not.
 - `DEFAULT_OVERRIDES`: shared names with a deliberate DesertBird default. Today that is `statusbar_widgets`, since the widgets differ. `which_key_border` is not one: it defaults to `style`, as in DesertFox, and the stub's `WhichKeyBorder` carries that value.
-- `WEB_ONLY_REASONS`: DesertFox settings with a default that DesertBird does not carry, grouped by why. A new DesertFox setting must go on this list or into the stub.
+- `NOT_CARRIED_REASONS`: DesertFox settings with a default that DesertBird does not carry, grouped by why. A new DesertFox setting must go on this list or into the stub.
 
 The check reads the pin only. After a re-vendor to a newer pin, run it and fix what it reports.
 
