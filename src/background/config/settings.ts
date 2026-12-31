@@ -9,7 +9,7 @@ import { DEFAULT_THEME, OASIS_THEME_NAMES } from "../../shared/theme_choice.ts";
 import { DEFAULT_UI_STYLE, UI_STYLE_NAMES } from "../../shared/ui_style_names.ts";
 
 /** The vendored table plus the settings only DesertBird has. The vendored table is a pinned copy and stays as it is. */
-export type Settings = VendoredSettings & { message_scroll_step_px: number; notify_new_mail: boolean; notice_show_subject: boolean; mode_indicator_style: ModeLabelStyle; theme: string; ui_style: string; external_editor: boolean; compose_send: boolean; vim_wrapped_rows: boolean; cmdline_prompt: string; statusbar_widgets: string[]; hint_letters: string } & StartPageSettings & BridgeShareSettings & BridgeAllowSettings;
+export type Settings = Omit<VendoredSettings, "layout_fallback"> & { message_scroll_step_px: number; notify_new_mail: boolean; notice_show_subject: boolean; mode_indicator_style: ModeLabelStyle; theme: string; ui_style: string; external_editor: boolean; compose_send: boolean; vim_wrapped_rows: boolean; cmdline_prompt: string; statusbar_widgets: string[]; hint_letters: string } & StartPageSettings & BridgeShareSettings & BridgeAllowSettings;
 
 /** The start page settings DesertFox lacks: the switch that makes DesertBird's page Thunderbird's start page, and the two folder lists that stand in for bookmarks and top sites. The clock, date, command hint and open tabs keep their DesertFox `newtab_*` names in the vendored table. */
 export type StartPageSettings = { start_page: boolean; newtab_favorite_folders: boolean; newtab_favorite_folders_max: number; newtab_recent_folders: boolean; newtab_recent_folders_max: number };
@@ -21,7 +21,7 @@ export type BridgeShareSettings = { bridge_share_headers: boolean; bridge_share_
 export type BridgeAllowSettings = { bridge_allow_link_downloads: boolean; bridge_allow_drafts: boolean; bridge_allow_send: boolean; bridge_allow_actions: boolean; bridge_confirm_actions: boolean };
 
 
-export type SettingName = "message_scroll_step_px" | "which_key_delay_ms" | "toast_ms" | "toast_error_ms" | "which_key_border" | "which_key_skip" | "layout_fallback" | "mode_indicator" | "mode_indicator_style" | "notify_new_mail" | "notice_show_subject" | "theme" | "ui_style" | "external_editor" | "compose_send" | "vim_on_escape" | "vim_wrapped_rows" | "cmdline_prompt" | "statusbar_widgets" | "hint_letters" | StartPageSettingName | "bridge" | keyof BridgeShareSettings | keyof BridgeAllowSettings;
+export type SettingName = "message_scroll_step_px" | "which_key_delay_ms" | "toast_ms" | "toast_error_ms" | "which_key_border" | "which_key_skip" | "mode_indicator" | "mode_indicator_style" | "notify_new_mail" | "notice_show_subject" | "theme" | "ui_style" | "external_editor" | "compose_send" | "vim_on_escape" | "vim_wrapped_rows" | "cmdline_prompt" | "statusbar_widgets" | "hint_letters" | StartPageSettingName | "bridge" | keyof BridgeShareSettings | keyof BridgeAllowSettings;
 
 /** The settings of the start page, its own and the ones it shares with DesertFox's New Tab page. */
 export type StartPageSettingName = keyof StartPageSettings | "newtab_clock" | "newtab_clock_format" | "newtab_date" | "newtab_command_hint" | "newtab_recent_tabs" | "newtab_recent_tabs_max";
@@ -49,7 +49,6 @@ export const SETTING_KINDS: Record<SettingName, SettingKind> = {
     toast_error_ms: { kind: "number", whole: true, min: TOAST_MIN_MS, max: TOAST_MAX_MS },
     which_key_border: { kind: "choice", choices: ["style", "square", "round", "chamfer"] },
     which_key_skip: { kind: "key_list" },
-    layout_fallback: { kind: "boolean" },
     mode_indicator: { kind: "choice", choices: MODE_INDICATORS },
     mode_indicator_style: { kind: "choice", choices: MODE_LABEL_STYLES },
     notify_new_mail: { kind: "boolean" },
@@ -97,7 +96,6 @@ export const SETTING_EXPECTATIONS: Record<SettingName, string> = {
     toast_error_ms: "a whole number of milliseconds, from 500 to 30000",
     which_key_border: "\"style\", \"square\", \"round\" or \"chamfer\"",
     which_key_skip: "a list of key prefixes in keymap notation",
-    layout_fallback: "true or false",
     mode_indicator: "\"always\", \"not_normal\" or \"off\"",
     mode_indicator_style: "\"classic\" or \"badge\"",
     notify_new_mail: "true or false",
@@ -189,8 +187,11 @@ export function sanitize_settings(raw: unknown, on_problem: (message: string) =>
     return kept as Partial<Settings>;
 }
 
-/** Every setting at its default: the vendored defaults plus DesertBird's own. */
-export const SETTING_DEFAULTS: Settings = { ...DEFAULT_SETTINGS, message_scroll_step_px: MESSAGE_SCROLL_STEP_PX, notify_new_mail: false, notice_show_subject: true, mode_indicator: "always", mode_indicator_style: "classic", theme: DEFAULT_THEME, ui_style: DEFAULT_UI_STYLE, external_editor: false, compose_send: false, vim_wrapped_rows: true, cmdline_prompt: "caret", statusbar_widgets: ["folder", "position"], hint_letters: "asdfghjkl", start_page: false, newtab_favorite_folders: false, newtab_favorite_folders_max: 8, newtab_recent_folders: false, newtab_recent_folders_max: 8, bridge_share_headers: false, bridge_share_bodies: false, bridge_share_attachments: false, bridge_share_attachment_files: false, bridge_share_folders: false, bridge_share_tags: false, bridge_share_contacts: false, bridge_allow_link_downloads: false, bridge_allow_drafts: false, bridge_allow_send: false, bridge_allow_actions: false, bridge_confirm_actions: true };
+// Split off so it is not carried: no DesertBird runtime reads it.
+const { layout_fallback: _not_carried, ...VENDORED_DEFAULTS } = DEFAULT_SETTINGS;
+
+/** Every setting at its default: the vendored defaults DesertBird carries plus its own. */
+export const SETTING_DEFAULTS: Settings = { ...VENDORED_DEFAULTS, message_scroll_step_px: MESSAGE_SCROLL_STEP_PX, notify_new_mail: false, notice_show_subject: true, mode_indicator: "always", mode_indicator_style: "classic", theme: DEFAULT_THEME, ui_style: DEFAULT_UI_STYLE, external_editor: false, compose_send: false, vim_wrapped_rows: true, cmdline_prompt: "caret", statusbar_widgets: ["folder", "position"], hint_letters: "asdfghjkl", start_page: false, newtab_favorite_folders: false, newtab_favorite_folders_max: 8, newtab_recent_folders: false, newtab_recent_folders_max: 8, bridge_share_headers: false, bridge_share_bodies: false, bridge_share_attachments: false, bridge_share_attachment_files: false, bridge_share_folders: false, bridge_share_tags: false, bridge_share_contacts: false, bridge_allow_link_downloads: false, bridge_allow_drafts: false, bridge_allow_send: false, bridge_allow_actions: false, bridge_confirm_actions: true };
 
 export const settings_with_defaults = (overrides: Partial<Settings>): Settings => ({ ...SETTING_DEFAULTS, ...overrides });
 

@@ -66,10 +66,10 @@ test("a failed write shows its message under the field", async () => {
 test("a refresh moves the stored value of every field, and a field with a draft goes on showing the draft", async () => {
     const { session } = session_with();
     session.draft("toast_ms", "12");
-    await session.refresh(async () => ({ toast_ms: 900, layout_fallback: false }));
+    await session.refresh(async () => ({ toast_ms: 900, vim_wrapped_rows: false }));
     assert.equal(session.field("toast_ms").draft, "12");
     assert.equal(session.field("toast_ms").stored_text, "900");
-    assert.equal(session.field("layout_fallback").stored_text, "false");
+    assert.equal(session.field("vim_wrapped_rows").stored_text, "false");
     // Typing back to the stored value ends the draft, so the field shows what is stored.
     session.draft("toast_ms", "900");
     assert.deepEqual(session.field("toast_ms"), { name: "toast_ms", stored_text: "900" });
@@ -100,12 +100,12 @@ test("when a first commit lands and a second fails, the stored value is the firs
 
 test("two quick commits end on the second value, whatever order the writes answer in", async () => {
     const { session, writes } = session_with();
-    const first = session.commit("layout_fallback", "true");
-    const second = session.commit("layout_fallback", "false");
+    const first = session.commit("vim_wrapped_rows", "true");
+    const second = session.commit("vim_wrapped_rows", "false");
     writes[1]!.release();
     writes[0]!.release();
     await Promise.all([first, second]);
-    assert.deepEqual(session.field("layout_fallback"), { name: "layout_fallback", stored_text: "false" });
+    assert.deepEqual(session.field("vim_wrapped_rows"), { name: "vim_wrapped_rows", stored_text: "false" });
 });
 
 test("a preset drops the edits of what it writes, and an older answer of one of them does not move it back", async () => {

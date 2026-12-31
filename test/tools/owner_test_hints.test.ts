@@ -4,7 +4,7 @@ import { check_hint } from "../../tools/owner_test/hints.ts";
 import { SETTING_NAMES } from "../../src/background/config/settings.ts";
 
 test("a valid hint passes for each kind of setting", () => {
-  for (const hint of ["toast_ms 3000", "layout_fallback true", "which_key_border round", "which_key_skip a, b", "statusbar_widgets folder", "cmdline_prompt $"]) assert.equal(check_hint(hint).ok, true, hint);
+  for (const hint of ["toast_ms 3000", "vim_wrapped_rows true", "which_key_border round", "which_key_skip a, b", "statusbar_widgets folder", "cmdline_prompt $"]) assert.equal(check_hint(hint).ok, true, hint);
 });
 
 test("an unknown name, a missing value and a bad value fail at once with the reason", () => {
@@ -12,7 +12,7 @@ test("an unknown name, a missing value and a bad value fail at once with the rea
   assert.match(JSON.stringify(check_hint("toast_ms")), /expected a whole number/);
   assert.match(JSON.stringify(check_hint("toast_ms soon")), /expected a whole number/);
   assert.match(JSON.stringify(check_hint("which_key_border triangle")), /expected one of style, square, round, chamfer/);
-  assert.match(JSON.stringify(check_hint("layout_fallback maybe")), /true or false/);
+  assert.match(JSON.stringify(check_hint("vim_wrapped_rows maybe")), /true or false/);
   assert.equal(check_hint("").ok, false);
 });
 

@@ -11,7 +11,6 @@ export const SETTING_HELP: Record<SettingName, SettingHelp> = {
     toast_error_ms: { label: "How long errors stay", summary: "How long an error message stays at the bottom right of the window. Raise it if you need more time to read why something failed." },
     which_key_border: { label: "Which-key panel corners", summary: "The shape of the corners of the which-key panel. By default the look of the panels decides. Name a shape to match your other programs." },
     which_key_skip: { label: "Keys that skip the which-key panel", summary: "The which-key panel stays closed after these keys. Add a key here once you know its commands by heart." },
-    layout_fallback: { label: "Keys on a non-Latin keyboard layout", summary: "DesertBird does not read this setting yet, so it changes nothing. A letter key with Ctrl, Alt or Meta already follows the physical key on any layout." },
     mode_indicator: { label: "When the mode label shows", summary: "The mode label at the start of the status bar names the current mode, such as NORMAL. Hide it in normal mode, or turn it off, if you find it distracting." },
     mode_indicator_style: { label: "Look of the mode label", summary: "How the mode label in the status bar shows the mode: as colored text or in a colored box. Pick the one you see faster." },
     notify_new_mail: { label: "Desktop notifications for new mail", summary: "DesertBird shows a desktop notification when new mail reaches an Inbox, and a click opens the message. Thunderbird's own new mail alert stays as it is." },

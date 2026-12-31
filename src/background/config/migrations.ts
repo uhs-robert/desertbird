@@ -63,9 +63,17 @@ const move_folder_toggle: Migration = (stored) => {
     return { ...stored, [USER_KEYMAP_STORAGE_KEY]: { ...keymap, normal: next } };
 };
 
+/** Version 5 deletes the stored `layout_fallback`, a setting that was removed. Left in place it would be reported as unknown on every read. */
+const drop_layout_fallback: Migration = (stored) => {
+    const settings = stored[SETTINGS_KEY];
+    if (typeof settings !== "object" || settings === null || Array.isArray(settings) || !("layout_fallback" in settings)) return stored;
+    const { layout_fallback: _removed, ...kept } = settings as Record<string, unknown>;
+    return { ...stored, [SETTINGS_KEY]: kept };
+};
+
 /** `MIGRATIONS[n]` turns data at version `n + 1` into version `n + 2`. Version 1 is the first shape, so the list starts empty. */
 export type Migration = (stored: StoredConfig) => StoredConfig;
-export const MIGRATIONS: readonly Migration[] = [bound_settings, move_pane_keys, move_folder_toggle];
+export const MIGRATIONS: readonly Migration[] = [bound_settings, move_pane_keys, move_folder_toggle, drop_layout_fallback];
 
 export const CONFIG_VERSION = MIGRATIONS.length + 1;
 

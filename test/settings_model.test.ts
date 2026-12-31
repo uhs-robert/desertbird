@@ -9,7 +9,7 @@ import type { SettingName } from "../src/background/config/settings.ts";
 
 test("form text parses by kind", () => {
     assert.deepEqual(parse_setting_text("toast_ms", " 2500 "), { value: 2500 });
-    assert.deepEqual(parse_setting_text("layout_fallback", "false"), { value: false });
+    assert.deepEqual(parse_setting_text("vim_wrapped_rows", "false"), { value: false });
     assert.deepEqual(parse_setting_text("which_key_skip", "a, b"), { value: ["a", "b"] });
     assert.deepEqual(parse_setting_text("which_key_skip", ""), { value: [] });
     assert.deepEqual(parse_setting_text("mode_indicator", "off"), { value: "off" });
@@ -27,7 +27,7 @@ test("a choice reads back as the value it names, of any type", () => {
 });
 
 test("bad form text is an error", () => {
-    for (const [name, text] of [["toast_ms", "soon"], ["toast_ms", ""], ["toast_ms", "-1"], ["layout_fallback", "maybe"], ["mode_indicator", "sometimes"], ["mode_indicator_style", "pill"]] as [SettingName, string][]) {
+    for (const [name, text] of [["toast_ms", "soon"], ["toast_ms", ""], ["toast_ms", "-1"], ["vim_wrapped_rows", "maybe"], ["mode_indicator", "sometimes"], ["mode_indicator_style", "pill"]] as [SettingName, string][]) {
         assert.ok("error" in parse_setting_text(name, text), `${name} ${text}`);
     }
 });
