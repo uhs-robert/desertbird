@@ -66,7 +66,7 @@ Host to add-on:
 { "verb": "state", "request_id": 3 }
 ```
 
-The add-on ignores every frame before `ready`, every frame without an integer `request_id`, and every other verb. `command` is a command line of at most 4096 characters.
+The add-on ignores every frame before `ready`, every frame without an integer `request_id`, and every other verb. `command` is a command line of at most 4096 characters. The `release_version` of the `ready` frame goes to `../host_version_store.ts`.
 
 Add-on to host:
 

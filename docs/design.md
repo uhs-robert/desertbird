@@ -15,6 +15,7 @@ The goals:
 - The Experiment holds no command logic of its own. It has two parts. The chrome runtime holds the key matcher, the modes and the instant commands, like DesertFox `content.js`. The verb table is a fixed list of calls the background can make. A new verb needs a reason in the commit, the same rule as a new native host verb.
 - Bindings that run code from a string do not exist. The keymap is data.
 - The external editor goes through the DesertFox native host verbs `editor_start` and `editor_collect`, not a terminal launched through XPCOM. The host owns the editor command, so no request carries argv.
+- An outdated native host is reported and never updated by the add-on: the Settings page shows the install command, a line that says the host is outdated, and one notice for each newer wanted version. The wanted version ships in the add-on and equals the pin of `tools/install_host.sh`, so no network request is made. The installed version is the `release_version` of the replies that come anyway (the editor's and the bridge's `ready` frame). No request is sent, and no host started, only to learn it.
 - Code home: this repository. The core shared with DesertFox (`define`, the checks, `check_args`, the parser, the prefix tree) is a pinned copy in `vendor/desertfox/`, made by `tools/vendor_desertfox.sh`. The copy lets DesertBird build from its own repository and lets the store reviewer match every file against the pin. There is no third repository.
 
 ## Architecture

@@ -8,11 +8,14 @@ import type { Config, ConfigStore } from "../background/config/store.ts";
 import { QUICK_REPLY_STORAGE_KEY } from "../background/quick_reply_store.ts";
 import type { QuickReplyStore } from "../background/quick_reply_store.ts";
 import type { OptionsWriteAnswer, OptionsWriteRequest } from "../shared/protocol.ts";
-import { permissions_needed, request_permissions } from "../background/native_permission.ts";
+import { NATIVE_PERMISSION, permissions_needed, request_permissions } from "../background/native_permission.ts";
+import { HOST_VERSION_STORAGE_KEY, create_host_version_store } from "../background/host_version_store.ts";
+import type { RecordStorageApi } from "../background/record_store.ts";
+import { HOST_INSTALL_COMMAND, HOST_TARGET_VERSION, is_host_outdated } from "../shared/host_version.ts";
 import type { PermissionsApi } from "../background/native_permission.ts";
 import { BRIDGE_PRESETS, BRIDGE_PRESET_LABELS, bridge_preset_values, is_bridge_setting } from "../background/config/bridge_presets.ts";
 import type { BridgePreset } from "../background/config/bridge_presets.ts";
-import { el } from "../../vendor/desertfox/dom.ts";
+import { code_block_node, el } from "../../vendor/desertfox/dom.ts";
 import { KEYS_SECTIONS, create_keys_view } from "./keys_view.ts";
 import { INPUT_CLASS, commit_on_enter, make, message_of, show_problem } from "./page_form.ts";
 import { section_heading, sections_from_titles } from "./sections.ts";
@@ -20,8 +23,11 @@ import type { Section } from "./sections.ts";
 import { GROUPS, create_settings_session, field_rows, group_of, is_changed } from "./settings_model.ts";
 import type { FieldRow, SettingsSession } from "./settings_model.ts";
 
-/** The sidebar sections of the Settings page: the topic groups, then the key sections. */
-export const settings_sections = (): Section[] => [...sections_from_titles(GROUPS.map((group) => group.title)), ...KEYS_SECTIONS];
+const HOST_SECTION_TITLE = "Native host";
+const HOST_INTRO = "An optional Linux program that the external editor and the bridge use. This command installs it. Run it again to update an older host. A newer one is left as it is.";
+
+/** The sidebar sections of the Settings page: the topic groups, the native host, then the key sections. */
+export const settings_sections = (): Section[] => [...sections_from_titles([...GROUPS.map((group) => group.title), HOST_SECTION_TITLE]), ...KEYS_SECTIONS];
 
 /** The settings that need an optional permission when set to true. */
 const PERMISSION_GATED_SETTINGS = ["external_editor", "bridge", "bridge_share_contacts"] as const;
@@ -30,7 +36,7 @@ const is_gated = (name: SettingName): name is (typeof PERMISSION_GATED_SETTINGS)
 export interface SettingsViewDeps {
     store: ConfigStore;
     quick_reply_store: QuickReplyStore;
-    messenger: PermissionsApi & { runtime: { sendMessage(message: OptionsWriteRequest): Promise<unknown> } };
+    messenger: PermissionsApi & RecordStorageApi & { runtime: { sendMessage(message: OptionsWriteRequest): Promise<unknown> } };
 }
 
 /** What a storage change touched: the settings, the user keymap or the quick replies. */
@@ -65,6 +71,38 @@ export function create_settings_view(deps: SettingsViewDeps) {
 
     const keys_view = create_keys_view({ store: deps.store, quick_reply_store: deps.quick_reply_store, write: ask_background_to_write, say, is_locked: () => locked });
     const report = (action: string) => (error: unknown) => say(`Could not ${action}: ${message_of(error)}`, true);
+
+    const host_version_store = create_host_version_store(deps.messenger);
+    let outdated_line: HTMLElement | undefined;
+    /** Draws can overlap, and only the newest one may write the line. */
+    let host_draw = 0;
+
+    /** Why the host counts as outdated, or "" when it does not, or when no feature that is on could use it. */
+    async function outdated_text(): Promise<string> {
+        const { seen_version } = await host_version_store.read();
+        if (seen_version === undefined || !is_host_outdated(seen_version)) return "";
+        const { external_editor, bridge } = (await deps.store.read()).settings;
+        if (!(external_editor || bridge) || !(await deps.messenger.permissions.contains({ permissions: [NATIVE_PERMISSION] }))) return "";
+        const installed = seen_version === null ? "it sent no version" : `installed ${seen_version}`;
+        return `Your native host is outdated: ${installed}, DesertBird wants ${HOST_TARGET_VERSION}. DesertBird sees the new version at the next Ctrl+E or restart.`;
+    }
+
+    function draw_host(): void {
+        const draw = ++host_draw;
+        void outdated_text()
+            .then((text) => {
+                if (draw === host_draw && outdated_line) outdated_line.textContent = text;
+            })
+            // The command still shows, and the page claims nothing about the host.
+            .catch((error: unknown) => console.warn("desertbird: the native host version could not be read", error));
+    }
+
+    function host_section(): HTMLElement {
+        outdated_line = make("p", { id: "host_outdated", role: "status", className: "desertfox-settings-error" });
+        draw_host();
+        const heading = section_heading("settings", settings_sections()[GROUPS.length]!);
+        return el("section", undefined, heading, el("p", undefined, HOST_INTRO), outdated_line, code_block_node(HOST_INSTALL_COMMAND, undefined));
+    }
 
     function draw_field(name: SettingName): void {
         const field = session?.field(name);
@@ -251,7 +289,7 @@ export function create_settings_view(deps: SettingsViewDeps) {
         status_node = make("p", { id: "status", role: "status", textContent: status_text, className: status_is_error ? "error" : "" });
         if (!loaded) return [status_node];
         const form = make("form", { id: "settings_form", onsubmit: (event) => event.preventDefault() }, ...group_sections());
-        const body = [form, ...keys_view.sections(), status_node];
+        const body = [form, host_section(), ...keys_view.sections(), status_node];
         for (const name of setting_inputs.keys()) draw_field(name);
         draw_preset();
         if (stale.settings || stale.keymap || stale.quick_replies) void refresh_stale().catch(report("refresh"));
@@ -285,7 +323,10 @@ export function create_settings_view(deps: SettingsViewDeps) {
         stale.settings ||= SETTINGS_KEY in changes;
         stale.keymap ||= USER_KEYMAP_KEY in changes;
         stale.quick_replies ||= QUICK_REPLY_STORAGE_KEY in changes;
-        if (is_shown && loaded) void refresh_stale().catch(report("refresh"));
+        if (!is_shown || !loaded) return;
+        void refresh_stale().catch(report("refresh"));
+        // A route that was not shown draws the line again with the page.
+        if (SETTINGS_KEY in changes || HOST_VERSION_STORAGE_KEY in changes) draw_host();
     }
 
     return { page, load, follow, fail };

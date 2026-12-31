@@ -9,7 +9,7 @@ An extension page with a sidebar and one page at a time. It is also the `options
 | `quick_start.ts`, `quick_start_view.ts` | The Quick Start page. The text is a list of headings and paragraphs, where `{name}` is a key from the `BINDINGS` table of `bound_keys.ts` and `[text]` is a literal. A name with no key reads "(not bound)" |
 | `bound_keys.ts` | `BINDINGS` (a short name for a command and its args in the mail tab, a message or a compose window) and `bound_keys`, which reads the key with the fewest presses from the compiled trees the runtime matches against |
 | `commands_view.ts` | The Commands page: a heading per group (also the sidebar sections) and one card per command (`desertfox-help-command`, keys as `desertfox-keycap`, usage as `desertfox-help-usage`) |
-| `settings_view.ts` | The Settings page: a section per topic group (`GROUPS`: title, intro, then the rows of its settings), each setting a `div` row (a head with a `label for` and the `changed` badge, the name in `code`, the summary, a `More` fold with the long text, the field (a checkbox for true/false) and its message), then the key sections. The Bridge group starts with the preset control. It saves each change at once and follows `storage.onChanged` in place. It keeps the settings session across redraws of the page |
+| `settings_view.ts` | The Settings page: a section per topic group (`GROUPS`: title, intro, then the rows of its settings), each setting a `div` row (a head with a `label for` and the `changed` badge, the name in `code`, the summary, a `More` fold with the long text, the field (a checkbox for true/false) and its message), then the Native host section (the install command with Copy, and a line when the host is outdated) and the key sections. The Bridge group starts with the preset control. It saves each change at once and follows `storage.onChanged` in place. It keeps the settings session across redraws of the page |
 | `keys_view.ts` | The Keys, Menu keys and Quick replies sections (text rows, no key capture box). The user rows, the unsaved row messages and the quick reply texts live in its closure, so a redraw of the page keeps them |
 | `settings_model.ts` | The logic of the Settings page without the DOM: `GROUPS` and `group_of`, `field_rows()`, the settings session (a draft per field, its check, a commit, a refresh that skips what the person is typing), `check_bindings` and the write queue. `parse_setting_text` and `setting_to_text` live in `src/background/config/settings.ts`, shared with `:set`, and this file re-exports them |
 | `page_form.ts` | The element builder, the field problem line and the Enter handler the two views share |
@@ -28,7 +28,7 @@ An extension page with a sidebar and one page at a time. It is also the `options
 
 ## Settings
 
-The sidebar of the Settings page lists the seven topic groups (Appearance, Start page, Command line, Keys and hints, Notices, Compose, Bridge), then Keys, Menu keys and Quick replies. A setting belongs to the first group whose prefix its name starts with. There is no catch-all group, so a new setting needs a prefix in `GROUPS` or `test/settings_model.test.ts` fails. The page has no Save button, no Reset button and no filter for changed settings. A row whose stored value differs from its default has `data-changed="true"` and shows a green `changed` badge, updated in place.
+The sidebar of the Settings page lists the seven topic groups (Appearance, Start page, Command line, Keys and hints, Notices, Compose, Bridge), then Native host, Keys, Menu keys and Quick replies. A setting belongs to the first group whose prefix its name starts with. There is no catch-all group, so a new setting needs a prefix in `GROUPS` or `test/settings_model.test.ts` fails. The page has no Save button, no Reset button and no filter for changed settings. A row whose stored value differs from its default has `data-changed="true"` and shows a green `changed` badge, updated in place.
 
 ### Saving
 
@@ -43,6 +43,10 @@ The Bridge group starts with three buttons, Off, Read mail and Everything. The o
 ### Native host settings
 
 Setting `external_editor` or `bridge` to true needs `nativeMessaging`, and `bridge_share_contacts` needs `addressBooks`. The change handler of that checkbox calls `permissions.request` before any other await, because the request needs the user gesture of the change. A denial writes nothing, puts the checkbox back to the stored value and says why under the row.
+
+### Native host section
+
+It always shows the install command of `src/shared/host_version.ts`. The outdated line shows only when a host has replied with an older version or none, `external_editor` or `bridge` is on and `nativeMessaging` is granted. It follows a change of the settings or of the stored version while the page is open. A bridge that is already connected keeps the old host until Thunderbird restarts.
 
 ### Keys and quick replies
 

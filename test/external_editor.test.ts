@@ -487,7 +487,7 @@ test("the client names a missing host and passes a refusal on", async () => {
     const missing = create_editor_client(async () => {
         throw new Error("No such native application desertbird_host");
     });
-    await assert.rejects(missing.editor_collect("j"), /desertbird_host is not installed.*install\.sh/);
+    await assert.rejects(missing.editor_collect("j"), /desertbird_host is not installed.*under Native host on DesertBird.s Settings page/);
     const refusing = create_editor_client(async () => ({ ok: false, error: "no editor.toml" }));
     await assert.rejects(refusing.editor_collect("j"), /refused: no editor\.toml/);
     const odd = create_editor_client(async () => ({ ok: true, done: true }));
@@ -528,4 +528,20 @@ test("the compose request runs the command in the sender's window and ignores ot
     assert.deepEqual(await handle({ type: "compose.edit", windowId: 99 }, { tab: { windowId: COMPOSE_WINDOW } }), {});
     assert.deepEqual(await handle({ type: "compose.edit" }, {}), {});
     assert.deepEqual(ran, [COMPOSE_WINDOW]);
+});
+
+test("each reply of the host hands over its version, a refusal included, and a failed or unreadable one does not", async () => {
+    const versions: unknown[] = [];
+    let reply: () => Promise<unknown> = async () => ({ ok: true, release_version: "1.1.0", job: "a" });
+    const client = create_editor_client(() => reply(), (version) => void versions.push(version));
+    await client.editor_start({ text: "", ext: "eml", insert: false, private: false });
+    reply = async () => ({ ok: false, error: "no editor" });
+    await assert.rejects(client.editor_collect("a"), /no editor/);
+    reply = async () => "garbage";
+    await assert.rejects(client.editor_collect("a"), /not understood/);
+    reply = async () => {
+        throw new Error("No such native application desertbird_host");
+    };
+    await assert.rejects(client.editor_collect("a"), /Settings page/);
+    assert.deepEqual(versions, ["1.1.0", undefined]);
 });

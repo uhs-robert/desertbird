@@ -20,7 +20,7 @@ Version 1.0.0 makes no such check. Install a newer file over it by hand once.
 
 ## What stays on your device
 
-DesertBird keeps its settings, keymap, marks, quick replies, undo log, snoozes and reminders in Thunderbird storage on your device. It reads your folders, messages, tags and clipboard only to run a key you pressed or a command you typed. It sends none of that to a server.
+DesertBird keeps its settings, keymap, marks, quick replies, undo log, snoozes and reminders in Thunderbird storage on your device. If you use the native host, it also keeps the version number the host last sent and the version its last notice about an outdated host asked for. It reads your folders, messages, tags and clipboard only to run a key you pressed or a command you typed. It sends none of that to a server.
 
 ## Requests you cause
 

@@ -48,6 +48,7 @@ import { read_folder_state } from "./handlers/folder_state.ts";
 import { create_scheduler } from "./scheduler.ts";
 import type { SchedulerApi } from "./scheduler.ts";
 import { create_quick_reply_store } from "./quick_reply_store.ts";
+import { create_host_version_store, create_host_version_watch } from "./host_version_store.ts";
 import { create_followup_store } from "./followup_store.ts";
 import { create_snooze_store } from "./snooze_store.ts";
 import { create_undo_log } from "./undo_log.ts";
@@ -346,6 +347,11 @@ const cmdline = create_cmdline_service({
 });
 // One converter for the external editor and the bridge drafts. The manifest loads the vendored `turndown` and `marked` before this bundle, and they leave their globals here.
 const compose_markdown = create_compose_markdown(globalThis as unknown as MarkdownGlobals);
+const host_version = create_host_version_watch({
+    store: create_host_version_store(messenger),
+    notice_window: () => last_focused_main_window(),
+    say: (window_id, text) => notify_refusal({ ...messenger, toasts: hud }, text, window_id),
+});
 // The external editor of a compose window, behind the `external_editor` setting. Its jobs live in session storage, so a restart of this page resumes them. A build without session storage refuses the editor.
 const COMPOSE_WINDOW_TYPE = "messageCompose";
 const no_session = async (): Promise<never> => {
@@ -356,7 +362,7 @@ const external_editor = create_external_editor({
     client: create_editor_client(async (message) => {
         await require_native_permission(messenger, "The external editor");
         return messenger.runtime.sendNativeMessage(EDITOR_HOST_NAME, message);
-    }),
+    }, host_version.heard),
     compose: messenger.compose,
     markdown: compose_markdown,
     async compose_tab_in(window_id) {
@@ -484,6 +490,7 @@ const bridge = create_bridge_port({
         notify_refusal({ ...messenger, toasts: hud }, text).catch(console.error);
     },
     read_bridge_setting: async () => (await config_store.read()).settings.bridge,
+    host_version_heard: host_version.heard,
     timers: { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) },
     now_ms: () => Date.now(),
     run_command: (command_text) => bridge_run.run(command_text),
