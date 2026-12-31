@@ -1,12 +1,22 @@
 # Privacy policy
 
-DesertBird collects no data. It has no account, no telemetry, no analytics and no ads. The developer receives nothing from your mail program.
+DesertBird collects no data. It has no account, no telemetry, no analytics and no ads. The developer receives nothing about you or your mail. GitHub counts how often each release file is downloaded, and that count is public.
 
 This file is the privacy policy of the DesertBird add-on. It uses plain paragraphs and lists so it reads the same wherever it is published.
 
-## Nothing leaves your computer by itself
+## No data of yours leaves your computer by itself
 
-DesertBird makes no request to a remote server. It has no update server of its own, no fetch of its own and no hosts it contacts. All its scripts and pages are in the package. The two optional parts below talk only to programs on your own computer. One of those programs, the `desertfox` command line, contacts the server of a sender when another program asks it to download a linked document, and only after you turn on `bridge_allow_link_downloads` (see The optional bridge).
+DesertBird's own code makes no request to a remote server. It has no server of its own, no fetch of its own and no hosts it contacts. All its scripts and pages are in the package. Your mail app does ask GitHub for new versions of DesertBird, as the next section says. The two optional parts below talk only to programs on your own computer. One of those programs, the `desertfox` command line, contacts the server of a sender when another program asks it to download a linked document, and only after you turn on `bridge_allow_link_downloads` (see The optional bridge).
+
+## Updates
+
+Thunderbird or Betterbird, not DesertBird's code, checks for a newer version. It does so on its schedule for add-on updates, about once a day, and when you choose Check for Updates. It asks GitHub for a small file that names the newest release, and downloads that release when it is newer than yours. GitHub sees your IP address, the time, the file asked for and what your app sends with any such request: its name and version, your system and your preferred languages. The request carries no cookies and nothing about your mail. GitHub handles it under its [privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+
+A downloaded update is installed at the next restart, and DesertBird shows no message about it. An update that adds a permission gets it without a prompt, because the app shows none for an add-on with an Experiment, which already has full access.
+
+To stop updates from installing, open Add-ons and Themes, choose DesertBird and set Allow automatic updates to Off. The app still asks GitHub. To stop the requests too, open Settings, General, Config Editor and set `extensions.update.enabled` to `false`. That stops update checks for all your add-ons.
+
+Version 1.0.0 makes no such check. Install a newer file over it by hand once.
 
 ## What stays on your device
 

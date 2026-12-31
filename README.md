@@ -47,12 +47,20 @@ DesertBird is not on addons.thunderbird.net: the store does not currently accept
 
 ### From the GitHub release
 
-1. Download `desertbird-1.0.0.xpi` from the [latest release](https://github.com/uhs-robert/desertbird/releases/latest).
+1. Download the `.xpi` file from the [latest release](https://github.com/uhs-robert/desertbird/releases/latest).
 2. In Thunderbird or Betterbird, open the menu (☰), choose Add-ons and Themes, then Extensions.
 3. Press the gear button, choose Install Add-on From File and pick the file.
 4. Read the permission warning (below) and press Add.
 
-The file is unsigned and does not update itself. To update, download the newer file from the releases page and install it the same way. Then restart the app, because parts of the add-on can keep running the old code until then.
+The file is unsigned. From 1.1.0 on, DesertBird is updated for you (see Updates below). Version 1.0.0 is not: install the newer file over it once, with the same steps, and restart the app.
+
+### Updates
+
+Thunderbird or Betterbird checks GitHub for a newer DesertBird about once a day, downloads it and installs it at the next restart. The version you have keeps running until then, and DesertBird shows no message. To check at once, open Add-ons and Themes, press the gear button and choose Check for Updates. A newer file that you install by hand over 1.1.0 or later also takes effect at the next restart.
+
+An update that adds a permission gets it without asking you, because the app shows no new prompt for an add-on with an Experiment.
+
+To stop updates from installing, open Add-ons and Themes, choose DesertBird and set Allow automatic updates to Off. The app still asks GitHub. To stop that too, open Settings, General, Config Editor and set `extensions.update.enabled` to `false`, which stops update checks for all your add-ons. [docs/privacy.md](docs/privacy.md#updates) says what GitHub sees.
 
 ### What Thunderbird asks on install
 
@@ -77,13 +85,13 @@ The other permissions are the ones the commands need:
 | `addressBooks` (optional) | The bridge contact lookup. Thunderbird asks for it when you set `bridge_share_contacts` to true on DesertBird's Settings page. The add-on only searches contacts |
 | `nativeMessaging` (optional) | The native host. Thunderbird asks for it when you set `external_editor` or `bridge` to true on DesertBird's Settings page |
 
-DesertBird makes no network request of its own. With `bridge_allow_link_downloads` on (it is off by default), the separate `desertfox` command line can download a document that a mail links to. See [docs/privacy.md](docs/privacy.md).
+DesertBird's own code makes no network request. Your mail app asks GitHub for newer versions of it (see Updates below). With `bridge_allow_link_downloads` on (it is off by default), the separate `desertfox` command line can download a document that a mail links to. See [docs/privacy.md](docs/privacy.md).
 
 ### From source
 
 Run `npm ci`, then `npm run build` (`just build` does both). It writes an unsigned `dist/desertbird.xpi`. Install that file as in the steps above. See [AGENTS.md](AGENTS.md) for the build and check commands and [BUILD.md](BUILD.md) for what the build needs.
 
-To update the build in your everyday Linux profile, close the app on that profile and run `just install-profile` (`--app thunderbird` for Thunderbird, `--profile <dir>` for another profile). It builds, keeps a backup of the old xpi, copies the new one and starts the app again with its caches rebuilt.
+To update the build in your everyday Linux profile, close the app on that profile and run `just install-profile` (`--app thunderbird` for Thunderbird, `--profile <dir>` for another profile). It builds, keeps a backup of the old xpi, copies the new one and starts the app again with its caches rebuilt. A release with a higher version replaces this build at a restart, as it would an installed release.
 
 ### Native host (optional)
 
@@ -371,7 +379,7 @@ Saving a draft needs the `compose.save` permission, which Thunderbird shows on i
 
 ## 🔒 Privacy
 
-DesertBird has no account, no telemetry and makes no network requests of its own. Settings stay in Thunderbird storage on your device. The optional bridge talks only to programs on your own computer. One of them, the `desertfox` command line, contacts a sender's server only for a download that `bridge_allow_link_downloads` allows. See [docs/privacy.md](docs/privacy.md).
+DesertBird has no account and no telemetry, and its code makes no network request. Your mail app checks GitHub for new versions. Settings stay in Thunderbird storage on your device. The optional bridge talks only to programs on your own computer. One of them, the `desertfox` command line, contacts a sender's server only for a download that `bridge_allow_link_downloads` allows. See [docs/privacy.md](docs/privacy.md).
 
 ## 💛 Support
 
