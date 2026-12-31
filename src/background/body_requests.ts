@@ -1,4 +1,4 @@
-// The requests of the page script, which runs on DesertBird's own pages (the help site and the start page). A key of such a page whose command lives in the background (`:` opens the command line) arrives here.
+// The requests of the page script, which runs on DesertBird's own pages (the help site, start and grant pages). A key of such a page whose command lives in the background (`:` opens the command line) arrives here.
 
 import type { BodyInvokeRequest, BodyModeRequest, BodyPendingRequest, BodyYankRequest, JsonValue, KeysInvocation, KeysMode } from "../shared/protocol.ts";
 import { ignore_refusal } from "../shared/swallow.ts";

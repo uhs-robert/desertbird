@@ -107,7 +107,7 @@ interface KeymapRecord {
     window_tree: KeymapTree;
     /** The keys of the tabs that are not the mail tab. The `pages` Experiment installs it. */
     page_tree: KeymapTree;
-    /** The keys of DesertBird's own pages (the help site and the start page): the page keys with find and hints. Their page script reads it from storage. */
+    /** The keys of DesertBird's own pages (the help site, start and grant pages): the page keys with find and hints. Their page script reads it from storage. */
     own_tree: KeymapTree;
     /** The keys of a compose window in normal mode. The `composewin` Experiment installs it. */
     compose_tree: KeymapTree;

@@ -1,80 +1,107 @@
 // DesertBird's own pages: the xpi is a copy whose background page opens the Settings or help page when the helper add-on sends the page name.
 
-import { sleep, CTRL_SHIFT, KEY_LIST_REGION, back_to, main_window_tabs, PAINT_MARGIN_MS, CHROME_TAB_MARGIN_MS, tab_count_is, active_is, last_tab_loaded } from "../predicates.mjs";
+import { sleep, CTRL_SHIFT, KEY_LIST_REGION, back_to, main_window_tabs, PAINT_MARGIN_MS, CHROME_TAB_MARGIN_MS, tab_count_is, active_is, last_tab_loaded, drawn_since } from "../predicates.mjs";
 import { LONG_PIECE_DEADLINE_S } from "../registry.mjs";
 
 export const areas = ["own_pages", "theme", "message_body", "hud", "cmdline", "pages"];
 
-// The background of the copy opens a page by name, and answers `settings` with what is stored, which the helper add-on cannot read itself.
-const OWN_PAGES_SCRIPT = `messenger.runtime.onMessageExternal.addListener((name) => name === "settings" ? messenger.storage.local.get("desertbird_settings").then((stored) => stored.desertbird_settings ?? {}) : (name === "help" ? messenger.tabs.create({ url: messenger.runtime.getURL("help/home.html#/commands") }) : messenger.runtime.openOptionsPage()).then(() => true));\n`;
+// The background of the copy opens a page by name, and answers what is stored and what is granted, which the helper add-on cannot read itself.
+const OWN_PAGES_SCRIPT = `messenger.runtime.onMessageExternal.addListener((name) => name === "stored" ? messenger.storage.local.get(["desertbird_settings", "desertbird_user_keymap"]) : name === "granted" ? messenger.permissions.getAll().then(({ permissions }) => permissions) : (name === "help" ? messenger.tabs.create({ url: messenger.runtime.getURL("help/home.html#/commands") }) : messenger.runtime.openOptionsPage()).then(() => true));\n`;
 
-// The labels of the sidebar links to two Settings sections, and of the first boxes under each, read from the shots of the labels.
-const KEYS_SECTION_LABEL = "al";
-const LAYOUT_BOX_LABEL = "ds";
+// The labels of two sidebar links to Settings sections, and of the first box under each, read from the shots of the labels.
+const MENU_KEYS_SECTION_LABEL = "sh";
+const UNBIND_BOX_LABEL = "da";
 const COMPOSE_SECTION_LABEL = "ss";
 const EDITOR_BOX_LABEL = "da";
 // The only target of the grant page is its button.
 const GRANT_BUTTON_LABEL = "a";
-// Where Thunderbird draws a permission prompt, under the toolbar button.
+// Where labels show: the sidebar of the help site, and the button of the grant page.
+const SIDEBAR_REGION = "50,170 180x150";
+const GRANT_BUTTON_REGION = "400,260 200x80";
+const SETTINGS_PAGE_REGION = "250,150 1000x480";
+// Where Thunderbird draws a permission prompt, and its Allow button, whose height follows how the permission's words wrap.
 const PROMPT_REGION = "720,40 470x150";
-// The page keys drop plain keys for 1.5 s after `f`.
-const PAST_THE_HOLD_MS = 2500;
+const ALLOW_X = 1146;
+const NATIVE_ALLOW_Y = { betterbird: 171, thunderbird: 191 };
+const ADDRESS_BOOKS_ALLOW_Y = { betterbird: 171, thunderbird: 173 };
+// A prompt ignores a click on Allow for a moment after it shows.
+const PROMPT_ARMS_MS = 1000;
 
-async function type_label(instance, label) {
-  await instance.press(["f"]);
-  await sleep(1500);
-  for (const letter of label) await instance.press([letter]);
-  await sleep(PAST_THE_HOLD_MS);
+function own_page_tools(instance, { report, wait_for, hud_pixels, wait_pixels }) {
+  const app = instance.app;
+  const ask = async (name) => (await instance.ask("open_own_page", 20000, { page: name })).opened;
+  const press_all = async (keys) => { for (const key of keys) await instance.press([key]); };
+  const shot = async (name, line) => { const path = await instance.shot(`${app}_${name}`); report.shots.push({ app, kind: "own_pages", path, name, line }); };
+  // True when the labels drew in the region.
+  const show_labels = async (name, region) => {
+    const plain = await hud_pixels(instance, `${app}_${name}_plain`, region);
+    await instance.press(["f"]);
+    return (await wait_pixels(instance, "the labels to draw", `${app}_${name}_labels`, region, drawn_since(plain))) !== plain;
+  };
+  // A label of a sidebar link: the page scrolls to the section, which moves what the next labels sit on.
+  const go_to_section = async (label) => {
+    const unscrolled = await hud_pixels(instance, `${app}_section_before`, SETTINGS_PAGE_REGION);
+    await show_labels("section", SIDEBAR_REGION);
+    await press_all(label);
+    await wait_pixels(instance, "the page to scroll to the section", `${app}_section_after`, SETTINGS_PAGE_REGION, drawn_since(unscrolled));
+  };
+  const read_until = (what, name, until) => wait_for(instance, what, () => ask(name), until, { soft: true });
+  // Picks `label`, which asks for `permission`, and allows it. Returns what is granted then: the proof of which prompt it was.
+  const allow_after_pick = async (label, permission, allow_y) => {
+    const no_prompt = await hud_pixels(instance, `${app}_${permission}_no_prompt`, PROMPT_REGION);
+    await press_all(label);
+    await wait_pixels(instance, "the permission prompt to draw", `${app}_${permission}_prompt`, PROMPT_REGION, drawn_since(no_prompt));
+    await shot(`${permission}_prompt`, `Thunderbird asks for ${permission} after the label`);
+    await sleep(PROMPT_ARMS_MS);
+    await instance.click(ALLOW_X, allow_y[app]);
+    return read_until(`${permission} to be granted`, "granted", (granted) => granted.includes(permission));
+  };
+  return { shot, show_labels, go_to_section, press_all, read_until, allow_after_pick };
 }
 
-// `f` must tick a box once: a second click, as from the label around it, would put the stored value back.
-async function check_checkbox_picks(instance, { report, check, wait_for_state, hud_pixels }, { before, open_page }) {
+// `f` must tick a box once. The Unbind box sits inside its label, where a second click would take the unbinding back.
+async function check_checkbox_picks(instance, ctx, { before, open_page }) {
+  const { check, wait_for_state } = ctx;
+  const { shot, show_labels, go_to_section, press_all, read_until, allow_after_pick } = own_page_tools(instance, ctx);
   const app = instance.app;
   const kind = "own_pages";
-  const stored = async () => (await instance.ask("open_own_page", 20000, { page: "settings" })).opened;
-  const shot = async (name, line) => { const path = await instance.shot(`${app}_${name}`); report.shots.push({ app, kind, path, name, line }); };
   await open_page("options");
-  await type_label(instance, KEYS_SECTION_LABEL);
-  const unticked_from = (await stored()).layout_fallback;
-  await type_label(instance, LAYOUT_BOX_LABEL);
-  await shot("options_box_picked", "Settings, Keys and hints: the non-Latin keyboard layout box is now unticked");
-  const unticked_to = (await stored()).layout_fallback;
-  check(app, kind, "f unticks a Settings checkbox and the value is stored", unticked_from !== false && unticked_to === false, `layout_fallback ${unticked_from} then ${unticked_to}`);
-  await type_label(instance, COMPOSE_SECTION_LABEL);
-  const no_prompt = await hud_pixels(instance, `${app}_options_no_prompt`, PROMPT_REGION);
-  await type_label(instance, EDITOR_BOX_LABEL);
-  await shot("options_permission_prompt", "Settings, Compose after f on the external editor box: Thunderbird asks for the permission");
-  check(app, kind, "f on a permission checkbox raises the permission prompt", (await hud_pixels(instance, `${app}_options_prompt`, PROMPT_REGION)) !== no_prompt);
-  await instance.press(["-k", "Escape"]);
+  await go_to_section(MENU_KEYS_SECTION_LABEL);
+  const unbound = (stored) => stored.desertbird_user_keymap?.menu?.j === null;
+  const bound_before = !unbound(await read_until("what is stored", "stored", () => true));
+  await show_labels("unbind", SIDEBAR_REGION);
+  await press_all(UNBIND_BOX_LABEL);
+  const stored = await read_until("the unbinding to be stored", "stored", unbound);
+  await shot("options_box_picked", "Settings, Menu keys: the Unbind box of j is ticked");
+  check(app, kind, "f ticks a Settings checkbox and the value is stored", bound_before && unbound(stored), `user keymap ${JSON.stringify(stored.desertbird_user_keymap)}`);
+  await go_to_section(COMPOSE_SECTION_LABEL);
+  await show_labels("editor", SIDEBAR_REGION);
+  const granted = await allow_after_pick(EDITOR_BOX_LABEL, "nativeMessaging", NATIVE_ALLOW_Y);
+  const saved = await read_until("the editor setting to be stored", "stored", (now) => now.desertbird_settings?.external_editor === true);
+  check(app, kind, "f on the external editor box asks for nativeMessaging, and Allow saves the setting", granted.includes("nativeMessaging") && saved.desertbird_settings?.external_editor === true, `granted ${granted}, external_editor ${saved.desertbird_settings?.external_editor}`);
   await instance.ask("remove_tab", 20000, { index: before });
   await wait_for_state(instance, tab_count_is(before));
 }
 
 // The grant page takes the page keys too: the window keys cannot label a page of the add-on.
-async function check_grant_page(instance, { report, check, wait_for_state, wait_window_focus, key_and_state, hud_pixels }, { before }) {
+async function check_grant_page(instance, ctx, { before }) {
+  const { check, wait_for_state, wait_window_focus, key_and_state } = ctx;
+  const { shot, show_labels, allow_after_pick } = own_page_tools(instance, ctx);
   const app = instance.app;
   const kind = "own_pages";
-  const shot = async (name, line) => { const path = await instance.shot(`${app}_${name}`); report.shots.push({ app, kind, path, name, line }); };
   await instance.press([":"]);
   await sleep(1500);
-  await instance.press(["permissions.grant nativeMessaging"]);
+  await instance.press(["permissions.grant addressBooks"]);
   await sleep(500);
   await instance.press(["-k", "Return"]);
   await wait_for_state(instance, last_tab_loaded(before + 1));
   await sleep(PAINT_MARGIN_MS);
   await wait_window_focus(instance);
-  const plain = await hud_pixels(instance, `${app}_grant_plain`, "400,260 200x80");
-  await instance.press(["f"]);
-  await sleep(1500);
+  const labelled = await show_labels("grant", GRANT_BUTTON_REGION);
   await shot("grant_hints", "grant page after f: a label on the Grant button");
-  check(app, kind, "f labels the button of the grant page", (await hud_pixels(instance, `${app}_grant_labels`, "400,260 200x80")) !== plain);
-  const no_prompt = await hud_pixels(instance, `${app}_grant_no_prompt`, PROMPT_REGION);
-  for (const letter of GRANT_BUTTON_LABEL) await instance.press([letter]);
-  await sleep(PAST_THE_HOLD_MS);
-  await shot("grant_prompt", "grant page after the label: Thunderbird asks for the permission");
-  check(app, kind, "the label of the Grant button raises the permission prompt", (await hud_pixels(instance, `${app}_grant_prompt_region`, PROMPT_REGION)) !== no_prompt);
-  await instance.press(["-k", "Escape"]);
-  await sleep(1000);
+  check(app, kind, "f labels the button of the grant page", labelled);
+  const granted = await allow_after_pick(GRANT_BUTTON_LABEL, "addressBooks", ADDRESS_BOOKS_ALLOW_Y);
+  check(app, kind, "the label of the Grant button asks for the permission of the page", granted.includes("addressBooks"), `granted ${granted}`);
   const closed = await key_and_state(instance, ["q"], tab_count_is(before));
   check(app, kind, "q closes the grant page", main_window_tabs(closed).length === before, `tabs ${main_window_tabs(closed).length}, expected ${before}`);
 }
