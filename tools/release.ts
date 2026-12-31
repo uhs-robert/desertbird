@@ -53,6 +53,7 @@ const run_shown = (command: string, args: readonly string[], cwd?: string): void
 const stderr_of = (error: unknown): string => String((error as { stderr?: unknown }).stderr ?? error).trim();
 const sha256_of = (path: string): string => createHash("sha256").update(readFileSync(path)).digest("hex");
 const read_json = <T>(path: string): T => JSON.parse(readFileSync(path, "utf8")) as T;
+const checked_line = (version: string): string => `checked: installed copies are offered ${version}`;
 const xpi_name_of = (version: string): string => `desertbird-${version}.xpi`;
 const xpi_link_of = (version: string): string => `${REPO_URL}/releases/download/v${version}/${xpi_name_of(version)}`;
 
@@ -181,13 +182,13 @@ function read_notes(path: string): string {
     return notes;
 }
 
-// The one entry is enough while strict_min_version has not been raised. After a raise, the last entry for the older apps stays too.
 function gecko_of(manifest: Manifest): Gecko {
     const { id, strict_min_version } = manifest.browser_specific_settings?.gecko ?? {};
     if (id === undefined || strict_min_version === undefined) throw new Refusal("the manifest has no gecko id or strict_min_version.");
     return { id, strict_min_version };
 }
 
+// The one entry is enough while strict_min_version has not been raised. After a raise, the last entry for the older apps stays too.
 function updates_of(version: string, manifest: Manifest, hash: string) {
     const { update_url } = manifest.browser_specific_settings?.gecko ?? {};
     if (manifest.version !== version) throw new Refusal(`the built manifest has version ${manifest.version}, not ${version}.`);
@@ -267,10 +268,16 @@ function check_published(gecko: Gecko, version: string, built_hash: string | nul
     } finally {
         rmSync(scratch, { recursive: true, force: true });
     }
-    if (failure === null) return console.log(`checked: installed copies are offered ${version}, and the published xpi matches its hash.`);
+    if (failure === null) return console.log(`${checked_line(version)}, and the published xpi matches its hash.`);
     const withdraw = `stop offering it while you look: gh release edit ${tag} --prerelease --latest=false`;
-    if (failure.may_pass_later) throw new Refusal(`${tag} is published, but it could not be confirmed within the wait: ${failure.why}\nNothing was changed. Run 'just release <notes file>' again in a few minutes. If it still fails then, ${withdraw}`);
+    if (failure.may_pass_later) throw new Refusal(`${tag} is published, but it could not be confirmed within the wait: ${failure.why}\nNothing was changed. Run 'just release <notes file>' again in a few minutes. It exits with an error either way, since the release exists. If that run does not print '${checked_line(version)}', ${withdraw}`);
     throw new Refusal(`${tag} is published, but installed copies do NOT get what it should give them: ${failure.why}\nNothing was changed. To ${withdraw}`);
+}
+
+// The checkout may have moved on since the release, so its manifest is not the one that was published.
+function tagged_manifest(tag: string): Manifest {
+    run_shown("git", ["fetch", "--quiet", "origin", `refs/tags/${tag}`]);
+    return JSON.parse(output_of("git", ["show", "FETCH_HEAD:src/manifest.json"])) as Manifest;
 }
 
 // An earlier run stopped, or someone else tagged. The files are built again rather than trusted, and publishing them is left to the person.
@@ -282,7 +289,7 @@ function refuse_existing(version: string, published: Published, notes_source: st
         // A run that stopped after publishing, or a release finished by hand, has not been checked yet.
         if (published.release?.isDraft === false) {
             const latest = read_latest_version();
-            if (latest === version) check_published(gecko_of(read_json<Manifest>("src/manifest.json")), version, null);
+            if (latest === version) check_published(gecko_of(tagged_manifest(tag)), version, null);
             else console.error(`release: not checked: the latest release is ${latest}, so installed copies read that one.`);
         }
         throw new Refusal(`${exists}\n${unfinished.stop}`);
