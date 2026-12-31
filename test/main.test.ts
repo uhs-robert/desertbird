@@ -399,9 +399,11 @@ test("after an update drops the grant, granting it with bridge already true conn
 
 // Without it an update swaps the add-on in the running session. It must be there as soon as the script has run.
 test("the start registers an update listener, which holds a downloaded update until a restart", async () => {
-    const { update_listeners } = stub_messenger();
+    const { update_listeners, when_installed, when_idle } = stub_messenger();
     await start_background();
     assert.equal(update_listeners.length, 1);
+    await when_installed(1);
+    await when_idle();
 });
 
 test("a first install opens the help page once, and an update or a browser update opens nothing", async () => {
