@@ -9,7 +9,7 @@ node tools/measure/run.mjs thunderbird      # $MEASURE_DIR/thunderbird-153.7.0es
 ONLY=rtt,query node tools/measure/run.mjs thunderbird   # a subset of the jobs
 ```
 
-The fetched copy gets a `distribution/policies.json` that turns app updates off, so it stays on the pinned version; run the fetch script again to add the file to a copy that lacks it.
+The fetched copy gets a `distribution/policies.json` that turns app updates off, so it stays on the pinned version; run the fetch script again to add the file to a copy that lacks it. It refuses a copy whose version is not the pinned one.
 
 Scratch files go to `$MEASURE_DIR`, default `/tmp/desertbird-measure`. Each job (one scenario) runs in a fresh profile, so no state leaks between scenarios. Results are JSON files in `$MEASURE_DIR/run/<app>/<job>/out/`, with screenshots and `app_exit.json` beside them. The key tests and the 10,000-message query dominate the time. A full run takes about 35 minutes (the job list runs serially). The jobs `api_presence_minimal` (a manifest without the optional permissions), `overlay_war` (a manifest with `web_accessible_resources`), `native_host` (host manifests in the job's `HOME`) and `reply_no_identity` (an account with no identity, expected to crash the app) change the profile or the manifest. It needs `labwc`, `wtype`, `grim`, `zip` and `node`.
 
