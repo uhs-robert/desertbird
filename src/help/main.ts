@@ -23,9 +23,10 @@ import { render_help } from "./render.ts";
 import { close_drawer_on_escape, close_drawer_on_window_blur } from "./sidebar.ts";
 import { quick_start_page, quick_start_sections } from "./quick_start_view.ts";
 import { create_settings_view, settings_sections } from "./settings_view.ts";
+import type { PermissionEventsApi } from "./settings_view.ts";
 
 // Both stores read `storage.local`. Their `get` types differ only in the argument shape, so the page holds the intersection. The page only reads storage: every write goes to the background.
-declare const messenger: ConfigStorage & RecordStorageApi & PermissionsApi & { runtime: { sendMessage(message: OptionsWriteRequest): Promise<unknown> } };
+declare const messenger: ConfigStorage & RecordStorageApi & PermissionsApi & PermissionEventsApi & { runtime: { sendMessage(message: OptionsWriteRequest): Promise<unknown> } };
 
 follow_ui_style_pages(follow_theme());
 

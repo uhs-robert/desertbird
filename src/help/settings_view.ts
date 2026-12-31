@@ -33,10 +33,13 @@ export const settings_sections = (): Section[] => [...sections_from_titles([...G
 const PERMISSION_GATED_SETTINGS = ["external_editor", "bridge", "bridge_share_contacts"] as const;
 const is_gated = (name: SettingName): name is (typeof PERMISSION_GATED_SETTINGS)[number] => (PERMISSION_GATED_SETTINGS as readonly string[]).includes(name);
 
+type PermissionEvent = { addListener(listener: (changed: { permissions?: string[] }) => void): void };
+export type PermissionEventsApi = { permissions: { onAdded: PermissionEvent; onRemoved: PermissionEvent } };
+
 export interface SettingsViewDeps {
     store: ConfigStore;
     quick_reply_store: QuickReplyStore;
-    messenger: PermissionsApi & RecordStorageApi & { runtime: { sendMessage(message: OptionsWriteRequest): Promise<unknown> } };
+    messenger: PermissionsApi & PermissionEventsApi & RecordStorageApi & { runtime: { sendMessage(message: OptionsWriteRequest): Promise<unknown> } };
 }
 
 /** What a storage change touched: the settings, the user keymap or the quick replies. */
@@ -84,7 +87,9 @@ export function create_settings_view(deps: SettingsViewDeps) {
         const { external_editor, bridge } = (await deps.store.read()).settings;
         if (!(external_editor || bridge) || !(await deps.messenger.permissions.contains({ permissions: [NATIVE_PERMISSION] }))) return "";
         const installed = seen_version === null ? "it sent no version" : `installed ${seen_version}`;
-        return `Your native host is outdated: ${installed}, DesertBird wants ${HOST_TARGET_VERSION}. DesertBird sees the new version at the next Ctrl+E or restart.`;
+        // A connected bridge keeps running the old host until the app restarts.
+        const after_update = bridge ? "After the update, restart Thunderbird." : "DesertBird sees the new version at the next Ctrl+E.";
+        return `Your native host is outdated: ${installed}, DesertBird wants ${HOST_TARGET_VERSION}. ${after_update}`;
     }
 
     function draw_host(): void {
@@ -96,6 +101,12 @@ export function create_settings_view(deps: SettingsViewDeps) {
             // The command still shows, and the page claims nothing about the host.
             .catch((error: unknown) => console.warn("desertbird: the native host version could not be read", error));
     }
+
+    const on_permission_change = ({ permissions }: { permissions?: string[] }): void => {
+        if (permissions?.includes(NATIVE_PERMISSION)) draw_host();
+    };
+    deps.messenger.permissions.onAdded.addListener(on_permission_change);
+    deps.messenger.permissions.onRemoved.addListener(on_permission_change);
 
     function host_section(): HTMLElement {
         outdated_line = make("p", { id: "host_outdated", role: "status", className: "desertfox-settings-error" });

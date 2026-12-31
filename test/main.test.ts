@@ -5,6 +5,7 @@ import { DEFAULT_KEYMAP, KEEPS_SELECTION_IDS, UNREPEATABLE_IDS } from "../src/ba
 import { compile_typing_keymap, keymap_of } from "../src/background/commands/tab_keymaps.ts";
 import { COMPILED_KEYMAP_VERSION } from "../src/shared/protocol.ts";
 import { fake_native_messaging } from "./chrome_stubs.ts";
+import { HOST_OUTDATED_NOTICE } from "../src/background/host_version_store.ts";
 
 interface StorageChange {
     oldValue?: unknown;
@@ -507,4 +508,17 @@ test("with start_page at its default, the start gives back any start page a cras
     await wait_for("the release at start", () => calls.length === 1);
     await when_idle();
     assert.deepEqual(calls, ["release"]);
+});
+
+test("an editor reply from an outdated host becomes a desktop notification", async () => {
+    const job = { job: "j1", tab_id: 70, window_id: 7, original: "Hello\n" };
+    const { when_installed, when_idle } = stub_messenger({ desertbird_settings: { external_editor: true } }, [], { desertbird_editor_jobs: { 70: job } });
+    const api = (globalThis as unknown as { messenger: { runtime: { sendNativeMessage: unknown }; notifications: { create: unknown } } }).messenger;
+    const notified: string[] = [];
+    api.runtime.sendNativeMessage = async () => ({ ok: true, done: true, changed: false, release_version: "1.0.0" });
+    api.notifications.create = async (_id: unknown, options: { message: string }) => (notified.push(options.message), "n");
+    await start_background();
+    await wait_for("the outdated host notification", () => notified.includes(HOST_OUTDATED_NOTICE));
+    await when_installed(1);
+    await when_idle();
 });

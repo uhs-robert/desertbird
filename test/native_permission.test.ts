@@ -41,6 +41,6 @@ test("the editor client passes the missing-permission error on as it is", async 
     const message = "The external editor needs the nativeMessaging permission";
     const client = create_editor_client(async () => {
         throw new NativePermissionMissing(message);
-    });
+    }, () => {});
     await assert.rejects(client.editor_start({ text: "", ext: "txt", insert: false, private: false }), (error: Error) => error.message === message);
 });

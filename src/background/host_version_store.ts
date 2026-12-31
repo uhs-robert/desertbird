@@ -34,9 +34,8 @@ export const create_host_version_store = (api: RecordStorageApi): RecordStore<Ho
 
 export interface HostVersionWatchDeps {
     store: RecordStore<HostVersionRecord>;
-    /** The window the notice shows in, or undefined when none can show it. */
-    notice_window(): Promise<number | undefined>;
-    say(window_id: number, text: string): Promise<void>;
+    /** Shows the notice. It rejects when the notice did not go out. */
+    say(text: string): Promise<void>;
 }
 
 export const HOST_OUTDATED_NOTICE = "Your native host is outdated. DesertBird's Settings page has the command that updates it.";
@@ -49,18 +48,21 @@ export function create_host_version_watch(deps: HostVersionWatchDeps) {
         const stored = await deps.store.read();
         if (stored.seen_version !== version) await deps.store.update((value) => ({ value: { ...value, seen_version: version }, result: undefined }));
         if (!is_host_outdated(version) || stored.notified_target === HOST_TARGET_VERSION) return;
-        const window_id = await deps.notice_window();
-        if (window_id === undefined) return;
         // Stored before the notice shows, so a storage that refuses writes gives no notice on every reply.
         await deps.store.update((value) => ({ value: { ...value, notified_target: HOST_TARGET_VERSION }, result: undefined }));
-        await deps.say(window_id, HOST_OUTDATED_NOTICE);
+        try {
+            await deps.say(HOST_OUTDATED_NOTICE);
+        } catch (error) {
+            await deps.store.update(({ notified_target: _unsent, ...value }) => ({ value, result: undefined }));
+            throw error;
+        }
     }
 
     return {
         /** Takes the `release_version` of a host reply. It returns at once and never throws, so it cannot hold up or break the reply's own work. */
         heard(release_version: unknown): void {
             turn = keep_chain(
-                turn.then(() => record(readable_host_version(release_version))).catch((error: unknown) => console.warn("desertbird: the native host version was not recorded", error)),
+                turn.then(() => record(readable_host_version(release_version))).catch((error: unknown) => console.warn("desertbird: the native host version or its notice failed", error)),
             );
         },
     };

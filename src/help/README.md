@@ -46,7 +46,7 @@ Setting `external_editor` or `bridge` to true needs `nativeMessaging`, and `brid
 
 ### Native host section
 
-It always shows the install command of `src/shared/host_version.ts`. The outdated line shows only when a host has replied with an older version or none, `external_editor` or `bridge` is on and `nativeMessaging` is granted. It follows a change of the settings or of the stored version while the page is open. A bridge that is already connected keeps the old host until Thunderbird restarts.
+It always shows the install command of `src/shared/host_version.ts`. The outdated line shows only when a host has replied with an older version or none, `external_editor` or `bridge` is on and `nativeMessaging` is granted. It follows a change of the settings, of the stored version or of the permission while the page is open. With `bridge` on the line asks for a restart, because a connected bridge keeps the old host; otherwise the next Ctrl+E brings the new version.
 
 ### Keys and quick replies
 

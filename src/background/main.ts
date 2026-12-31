@@ -349,8 +349,8 @@ const cmdline = create_cmdline_service({
 const compose_markdown = create_compose_markdown(globalThis as unknown as MarkdownGlobals);
 const host_version = create_host_version_watch({
     store: create_host_version_store(messenger),
-    notice_window: () => last_focused_main_window(),
-    say: (window_id, text) => notify_refusal({ ...messenger, toasts: hud }, text, window_id),
+    // Never a toast: an editor reply comes while a compose window and the editor cover the main window.
+    say: (text) => notify_refusal(messenger, text),
 });
 // The external editor of a compose window, behind the `external_editor` setting. Its jobs live in session storage, so a restart of this page resumes them. A build without session storage refuses the editor.
 const COMPOSE_WINDOW_TYPE = "messageCompose";
