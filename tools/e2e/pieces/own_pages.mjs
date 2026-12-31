@@ -1,10 +1,83 @@
 // DesertBird's own pages: the xpi is a copy whose background page opens the Settings or help page when the helper add-on sends the page name.
 
 import { sleep, CTRL_SHIFT, KEY_LIST_REGION, back_to, main_window_tabs, PAINT_MARGIN_MS, CHROME_TAB_MARGIN_MS, tab_count_is, active_is, last_tab_loaded } from "../predicates.mjs";
-import { OPEN_OWN_PAGES_SCRIPT } from "../seed.mjs";
 import { LONG_PIECE_DEADLINE_S } from "../registry.mjs";
 
 export const areas = ["own_pages", "theme", "message_body", "hud", "cmdline", "pages"];
+
+// The background of the copy opens a page by name, and answers `settings` with what is stored, which the helper add-on cannot read itself.
+const OWN_PAGES_SCRIPT = `messenger.runtime.onMessageExternal.addListener((name) => name === "settings" ? messenger.storage.local.get("desertbird_settings").then((stored) => stored.desertbird_settings ?? {}) : (name === "help" ? messenger.tabs.create({ url: messenger.runtime.getURL("help/home.html#/commands") }) : messenger.runtime.openOptionsPage()).then(() => true));\n`;
+
+// The labels of the sidebar links to two Settings sections, and of the first boxes under each, read from the shots of the labels.
+const KEYS_SECTION_LABEL = "al";
+const LAYOUT_BOX_LABEL = "ds";
+const COMPOSE_SECTION_LABEL = "ss";
+const EDITOR_BOX_LABEL = "da";
+// The only target of the grant page is its button.
+const GRANT_BUTTON_LABEL = "a";
+// Where Thunderbird draws a permission prompt, under the toolbar button.
+const PROMPT_REGION = "720,40 470x150";
+// The page keys drop plain keys for 1.5 s after `f`.
+const PAST_THE_HOLD_MS = 2500;
+
+async function type_label(instance, label) {
+  await instance.press(["f"]);
+  await sleep(1500);
+  for (const letter of label) await instance.press([letter]);
+  await sleep(PAST_THE_HOLD_MS);
+}
+
+// `f` must tick a box once: a second click, as from the label around it, would put the stored value back.
+async function check_checkbox_picks(instance, { report, check, wait_for_state, hud_pixels }, { before, open_page }) {
+  const app = instance.app;
+  const kind = "own_pages";
+  const stored = async () => (await instance.ask("open_own_page", 20000, { page: "settings" })).opened;
+  const shot = async (name, line) => { const path = await instance.shot(`${app}_${name}`); report.shots.push({ app, kind, path, name, line }); };
+  await open_page("options");
+  await type_label(instance, KEYS_SECTION_LABEL);
+  const unticked_from = (await stored()).layout_fallback;
+  await type_label(instance, LAYOUT_BOX_LABEL);
+  await shot("options_box_picked", "Settings, Keys and hints: the non-Latin keyboard layout box is now unticked");
+  const unticked_to = (await stored()).layout_fallback;
+  check(app, kind, "f unticks a Settings checkbox and the value is stored", unticked_from !== false && unticked_to === false, `layout_fallback ${unticked_from} then ${unticked_to}`);
+  await type_label(instance, COMPOSE_SECTION_LABEL);
+  const no_prompt = await hud_pixels(instance, `${app}_options_no_prompt`, PROMPT_REGION);
+  await type_label(instance, EDITOR_BOX_LABEL);
+  await shot("options_permission_prompt", "Settings, Compose after f on the external editor box: Thunderbird asks for the permission");
+  check(app, kind, "f on a permission checkbox raises the permission prompt", (await hud_pixels(instance, `${app}_options_prompt`, PROMPT_REGION)) !== no_prompt);
+  await instance.press(["-k", "Escape"]);
+  await instance.ask("remove_tab", 20000, { index: before });
+  await wait_for_state(instance, tab_count_is(before));
+}
+
+// The grant page takes the page keys too: the window keys cannot label a page of the add-on.
+async function check_grant_page(instance, { report, check, wait_for_state, wait_window_focus, key_and_state, hud_pixels }, { before }) {
+  const app = instance.app;
+  const kind = "own_pages";
+  const shot = async (name, line) => { const path = await instance.shot(`${app}_${name}`); report.shots.push({ app, kind, path, name, line }); };
+  await instance.press([":"]);
+  await sleep(1500);
+  await instance.press(["permissions.grant nativeMessaging"]);
+  await sleep(500);
+  await instance.press(["-k", "Return"]);
+  await wait_for_state(instance, last_tab_loaded(before + 1));
+  await sleep(PAINT_MARGIN_MS);
+  await wait_window_focus(instance);
+  const plain = await hud_pixels(instance, `${app}_grant_plain`, "400,260 200x80");
+  await instance.press(["f"]);
+  await sleep(1500);
+  await shot("grant_hints", "grant page after f: a label on the Grant button");
+  check(app, kind, "f labels the button of the grant page", (await hud_pixels(instance, `${app}_grant_labels`, "400,260 200x80")) !== plain);
+  const no_prompt = await hud_pixels(instance, `${app}_grant_no_prompt`, PROMPT_REGION);
+  for (const letter of GRANT_BUTTON_LABEL) await instance.press([letter]);
+  await sleep(PAST_THE_HOLD_MS);
+  await shot("grant_prompt", "grant page after the label: Thunderbird asks for the permission");
+  check(app, kind, "the label of the Grant button raises the permission prompt", (await hud_pixels(instance, `${app}_grant_prompt_region`, PROMPT_REGION)) !== no_prompt);
+  await instance.press(["-k", "Escape"]);
+  await sleep(1000);
+  const closed = await key_and_state(instance, ["q"], tab_count_is(before));
+  check(app, kind, "q closes the grant page", main_window_tabs(closed).length === before, `tabs ${main_window_tabs(closed).length}, expected ${before}`);
+}
 
 // DesertBird's own pages run the message keys themselves: q closes the page tab, and q typed in an option input stays text.
 async function run_own_pages(instance, ctx) {
@@ -75,6 +148,8 @@ async function run_own_pages(instance, ctx) {
   check(app, kind, "Alt+q closes a remote page tab, input focused", main_window_tabs(chord_closed).length === before, `tabs ${main_window_tabs(chord_closed).length}, expected ${before}`);
   await instance.ask("select_tab", 20000, { index: 0 });
   await wait_for_state(instance, active_is(0));
+  await check_checkbox_picks(instance, ctx, { before, open_page });
+  await check_grant_page(instance, ctx, { before });
   // The readable tabs take q, : and g? (help) through the main-window runtime. Each opens by its Thunderbird shortcut.
   // The address book focuses its search field, which keeps q as text, so a click on the folder list or the grid first puts the focus in the tab as a user's click does. g ? shows the root key list, and the next key removes it.
   for (const [name, open, click_at] of [["address book", () => instance.press(CTRL_SHIFT("b")), [165, 151]], ["calendar", () => instance.click(22, 112), [700, 400]]]) {
@@ -107,7 +182,7 @@ export const piece = {
   kind: "own_pages",
   section: "main",
   seeds: {},
-  extra_script: OPEN_OWN_PAGES_SCRIPT,
+  extra_script: OWN_PAGES_SCRIPT,
   deadline_s: LONG_PIECE_DEADLINE_S,
   run: (instance, ctx) => run_own_pages(instance, ctx),
 };

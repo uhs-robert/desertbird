@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { registry } from "../src/background/commands/index.ts";
 import { create_router } from "../src/background/router.ts";
@@ -63,4 +64,10 @@ test("a request answers granted, declined or failed, and asks for the one permis
     assert.equal(await ask_for_permission(api(new Error("no gesture")), "addressBooks"), "failed");
     assert.deepEqual(asked, [["nativeMessaging"], ["addressBooks"], ["addressBooks"]]);
     assert.equal(Object.keys(OUTCOME_TEXT).length, 3);
+});
+
+// The window runtimes cannot label a remote add-on page or run keys in it, so without the page script `f` and every other key is dead on the grant page.
+test("the grant page loads the page key script, after the matcher it reads", () => {
+    const scripts = [...readFileSync("src/grant/grant.html", "utf8").matchAll(/<script src="([^"]+)"/g)].map((match) => match[1]);
+    assert.deepEqual(scripts, ["../content/key_matcher.js", "../content/page_keys.js", "grant.js"]);
 });
