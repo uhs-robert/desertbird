@@ -144,6 +144,7 @@ interface Messenger extends Omit<RouterApi, "keys" | "app" | "overlay" | "cmdlin
     messageDisplay: BodyRequestApi["messageDisplay"] & NewMailApi["messageDisplay"] & FollowupOpenApi["messageDisplay"];
     runtime: {
         onInstalled: { addListener(listener: (details: { reason: string }) => void): void };
+        onUpdateAvailable: { addListener(listener: () => void): void };
         onMessage: { addListener(listener: (message: unknown, sender: { tab?: { id?: number; windowId?: number }; url?: string }) => Promise<unknown> | undefined): void };
         getURL(path: string): string;
         sendMessage(message: HudChanged): Promise<unknown>;
@@ -193,6 +194,9 @@ function compile_record(source_hash: string, config: Config): KeymapRecord {
     // The message tree ends every mail sequence, the user's included, so it reads this mail tree. The source hash already covers the user's mail keys.
     return { record_version: KEYMAP_RECORD_VERSION, source_hash, tree: tree_of(mail), message_tree: tree_of(compile_tab_keymap("message", config.user_keymap.normal, mail.compiled.modes.normal)), window_tree: tree_of(compile_tab_keymap("window", config.user_keymap.normal, mail.compiled.modes.normal)), page_tree: tree_of(compile_tab_keymap("page", config.user_keymap.normal)), own_tree: tree_of(compile_tab_keymap("own", config.user_keymap.normal, mail.compiled.modes.normal)), compose_tree: tree_of(compile_tab_keymap("compose", config.user_keymap.normal, mail.compiled.modes.normal)), typing_tree: tree_of(compile_typing_keymap(config.user_keymap.normal)) };
 }
+
+// Empty on purpose, so do not delete it: while a listener is registered, the app holds a downloaded update until its next restart. Without one it swaps DesertBird in the running session, which closes the open DesertBird tabs. It acts from the installed version, so every release needs it.
+messenger.runtime.onUpdateAvailable.addListener(() => {});
 
 // Registered before the listener below, so the store has dropped its copy by the time an install reads it.
 const config_store = create_config_store(messenger);

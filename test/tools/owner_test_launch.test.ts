@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -212,5 +212,18 @@ test("a failed systemd-run with no unit left falls back to the detached start", 
     });
   } finally {
     if (saved !== undefined) process.env.OWNER_TEST_DETACHED = saved;
+  }
+});
+
+test("e2e and owner-test profiles check for no add-on updates, so a published release cannot replace the build under test", async () => {
+  const { build_profile } = await import(join(import.meta.dirname, "..", "..", "tools", "e2e", "profile.mjs"));
+  const root = mkdtempSync(join(tmpdir(), "owner-test-prefs-"));
+  try {
+    for (const kind of ["default", "owner"]) {
+      build_profile(join(root, kind), { kind });
+      assert.match(readFileSync(join(root, kind, "user.js"), "utf8"), /^user_pref\("extensions\.update\.enabled", false\);$/m, kind);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

@@ -52,6 +52,8 @@ const BASE_PREFS = {
   "extensions.experiments.enabled": true,
   "xpinstall.signatures.required": false,
   "extensions.blocklist.enabled": false,
+  // A published release with a higher version would otherwise replace the build under test.
+  "extensions.update.enabled": false,
   "datareporting.policy.dataSubmissionEnabled": false,
   "toolkit.telemetry.enabled": false,
   "network.proxy.type": 0,

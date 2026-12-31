@@ -35,7 +35,7 @@ function stub_messenger(hold_first_get = false) {
         },
         keys: { install: async (args: { tree: { root: { children: Record<string, unknown> } } }) => void installs.push(args.tree), onInvocation: { addListener: () => {} } },
         permissions: { contains: async () => true, onAdded: { addListener: () => {} } },
-        runtime: { onInstalled: { addListener: () => {} }, onMessage: { addListener: () => {} } },
+        runtime: { onInstalled: { addListener: () => {} }, onUpdateAvailable: { addListener: () => {} }, onMessage: { addListener: () => {} } },
         notifications: { create: async () => "n", clear: async () => true, onClicked: { addListener: () => {} }, onClosed: { addListener: () => {} } },
         messages: { onNewMailReceived: { addListener: () => {} } },
         tabs: { onActivated: { addListener: () => {} }, onRemoved: { addListener: () => {} } },
