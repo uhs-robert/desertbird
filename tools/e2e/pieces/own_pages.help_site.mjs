@@ -5,7 +5,7 @@ import { sleep, main_window_tabs, PAINT_MARGIN_MS, holds_twice, tab_count_is, la
 import { OPEN_HELP_SITE_SCRIPT } from "../seed.mjs";
 import { LONG_PIECE_DEADLINE_S } from "../registry.mjs";
 
-// The page keys drop plain keys for 1.5 s after `f`.
+// Settle time between closing the labels with Escape and pressing `f` again.
 const PAST_THE_HOLD_MS = 2500;
 const WARM_UP_MS = 4000;
 // The sidebar links, right of the window's own rail, which Thunderbird labels too.
