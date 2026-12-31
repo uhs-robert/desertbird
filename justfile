@@ -53,7 +53,7 @@ install_deps:
         npm ci --no-audit --no-fund
     fi
 
-# Publish the version in src/manifest.json as a GitHub release with the unsigned xpi and its sha256, from a clean main level with origin/main. The notes file is the release body; keep it outside the tree or under .logs/. RELEASE_DRY_RUN=1 checks and builds, then prints what it would create. See tools/release.ts.
+# Publish the version in src/manifest.json as a GitHub release with the unsigned xpi, its sha256 and updates.json, from a clean main level with origin/main, then check what installed copies get. The notes file is the release body; keep it outside the tree or under .logs/. RELEASE_DRY_RUN=1 checks and builds, then prints what it would create. See tools/release.ts.
 [confirm]
 [positional-arguments]
 release notes_file:
