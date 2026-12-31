@@ -54,7 +54,8 @@ const BASE_PREFS = {
   "mail.shell.checkDefaultClient": false,
   "mailnews.start_page.enabled": false,
   "app.update.auto": false,
-  "app.update.enabled": false,
+  // Betterbird asks betterbird.eu for a newer build in every fresh profile and opens its About window over the run.
+  "betterbird.update.checkIntervalDays": 0,
   "extensions.autoDisableScopes": 0,
   "extensions.enabledScopes": 15,
   "extensions.experiments.enabled": true,
