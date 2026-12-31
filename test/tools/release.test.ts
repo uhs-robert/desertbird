@@ -396,7 +396,7 @@ test("a release that cannot be confirmed within the wait says to run again befor
         ["down", /could not fetch .*updates\.json/],
     ];
     for (const [mode, reason] of cases) {
-        assert_not_checked_out(t, mode, new RegExp(`could not be confirmed within the wait: .*${reason.source}.*\\n.*again in a few minutes.*If it still fails then`));
+        assert_not_checked_out(t, mode, new RegExp(`could not be confirmed within the wait: .*${reason.source}.*\\n.*again in a few minutes.*If that run does not print `));
     }
 });
 
@@ -444,4 +444,22 @@ test("running again on a published release that is not the latest one says the c
     assert.equal(result.status, 1);
     assert.match(result.stderr, /not checked: the latest release is 0\.9\.0, so installed copies read that one/);
     assert.deepEqual(scratch.fetched(), []);
+});
+
+test("the advice to withdraw names the line that a passing rerun prints", (t) => {
+    const scratch = scratch_repo(t);
+    const quoted = /If that run does not print '([^']+)'/.exec(scratch.release({ FAKE_CURL: "down" }).stderr)?.[1];
+    assert.ok(quoted);
+    const again = scratch.release();
+    assert.equal(again.status, 1);
+    assert.ok(again.stdout.includes(quoted), again.stdout);
+});
+
+test("a rerun holds a published release against the manifest of its tag, not of the checkout", (t) => {
+    const scratch = scratch_repo(t);
+    assert.equal(scratch.release().status, 0);
+    scratch.commit("src/manifest.json", manifest_text({ strict_min_version: "200.0" }));
+    const again = scratch.release();
+    assert.match(again.stdout, /checked:/, again.stderr);
+    assert.doesNotMatch(again.stderr, /do NOT get/);
 });
