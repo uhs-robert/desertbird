@@ -1,6 +1,6 @@
 {
   "name": "desertbird",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "Keyboard-first Thunderbird add-on.",
   "license": "MPL-2.0",
