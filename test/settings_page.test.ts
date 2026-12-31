@@ -44,6 +44,8 @@ async function shared_storage(initial: Record<string, unknown> = {}) {
     const listeners: Listener[] = [];
     const permission_requests: string[][] = [];
     const writes: string[] = [];
+    type PermissionListener = (changed: { permissions?: string[] }) => void;
+    const permission_listeners = { added: [] as PermissionListener[], removed: [] as PermissionListener[] };
     /** `grant` is the answer of every permission request, or a function that gives each answer. */
     const api = (grant: boolean | (() => Promise<boolean>) = true) => ({
         storage: {
@@ -64,6 +66,8 @@ async function shared_storage(initial: Record<string, unknown> = {}) {
             onChanged: { addListener: (listener: Listener) => void listeners.push(listener) },
         },
         permissions: {
+            onAdded: { addListener: (listener: PermissionListener) => void permission_listeners.added.push(listener) },
+            onRemoved: { addListener: (listener: PermissionListener) => void permission_listeners.removed.push(listener) },
             contains: async () => grant === true,
             // Records the call before its first await, so a test can tell it ran inside the change event.
             request: (query: { permissions: string[] }) => (permission_requests.push(query.permissions), typeof grant === "function" ? grant() : Promise.resolve(grant)),
@@ -86,7 +90,7 @@ async function shared_storage(initial: Record<string, unknown> = {}) {
     });
     /** The background's `:set`, `:toggle` and `:unset` path. */
     const edit = <T extends { overrides?: Partial<Settings> }>(plan: (overrides: Partial<Settings>) => T) => edit_overrides(background_api, plan);
-    return { backing, api, permission_requests, writes, edit };
+    return { backing, api, permission_requests, permission_listeners, writes, edit };
 }
 
 /** Runs the real help site script against its real html on the Settings route, with the given storage api. */
@@ -967,7 +971,7 @@ test("an outdated host is named with both versions, and the line follows each ch
     const storage = await shared_storage({ [HOST_VERSION_STORAGE_KEY]: host_record("1.0.0"), [SETTINGS_KEY]: { bridge: true } });
     const api = storage.api();
     const page = await open_options(api);
-    assert.match(host_line(page)!, new RegExp(`installed 1\\.0\\.0, DesertBird wants ${HOST_TARGET_VERSION.replaceAll(".", "\\.")}`));
+    assert.equal(host_line(page), `Your native host is outdated: installed 1.0.0, DesertBird wants ${HOST_TARGET_VERSION}. After the update, restart Thunderbird.`);
     // The next reply of the updated host.
     await api.storage.local.set({ [HOST_VERSION_STORAGE_KEY]: host_record(HOST_TARGET_VERSION) });
     await settle();
@@ -977,6 +981,32 @@ test("an outdated host is named with both versions, and the line follows each ch
     assert.match(host_line(page)!, /it sent no version/);
     await storage.edit((overrides) => plan_set(overrides, "bridge", "false"));
     await settle();
+    assert.equal(host_line(page), "");
+    await page.close();
+});
+
+test("with the editor alone, an outdated host clears at the next Ctrl+E", async () => {
+    const storage = await shared_storage({ [HOST_VERSION_STORAGE_KEY]: host_record("1.0.0"), [SETTINGS_KEY]: { external_editor: true } });
+    const page = await open_options(storage.api());
+    assert.equal(host_line(page), `Your native host is outdated: installed 1.0.0, DesertBird wants ${HOST_TARGET_VERSION}. DesertBird sees the new version at the next Ctrl+E.`);
+    await page.close();
+});
+
+test("an open Settings page redraws the host line when the native messaging permission comes or goes", async () => {
+    const storage = await shared_storage({ [HOST_VERSION_STORAGE_KEY]: host_record("1.0.0"), [SETTINGS_KEY]: { bridge: true } });
+    const api = storage.api();
+    let granted = false;
+    api.permissions.contains = async () => granted;
+    const page = await open_options(api);
+    assert.equal(host_line(page), "");
+    const change = async (now: boolean, listeners: typeof storage.permission_listeners.added) => {
+        granted = now;
+        for (const listener of listeners) listener({ permissions: ["nativeMessaging"] });
+        await settle();
+    };
+    await change(true, storage.permission_listeners.added);
+    assert.match(host_line(page)!, /outdated/);
+    await change(false, storage.permission_listeners.removed);
     assert.equal(host_line(page), "");
     await page.close();
 });

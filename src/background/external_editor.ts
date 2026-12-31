@@ -25,7 +25,7 @@ export interface EditorClient {
 const INSTALL_HINT = "To install or update the DesertFox native host, run the command under Native host on DesertBird's Settings page.";
 
 /** The one-shot client of `desertbird_host`. Every failure throws an Error whose message can be shown as it is. `host_version_heard` takes the `release_version` of each reply of the host, a refusal included. */
-export function create_editor_client(send: (message: object) => Promise<unknown>, host_version_heard: (release_version: unknown) => void = () => {}): EditorClient {
+export function create_editor_client(send: (message: object) => Promise<unknown>, host_version_heard: (release_version: unknown) => void): EditorClient {
     async function call(request: { cmd: string } & Record<string, unknown>): Promise<Record<string, unknown>> {
         let reply: unknown;
         try {

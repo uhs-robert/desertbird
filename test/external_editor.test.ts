@@ -476,7 +476,7 @@ test("resume twice runs one loop per job", async () => {
 test("the client sends the verbs and reads the answers", async () => {
     const sent: object[] = [];
     const replies: unknown[] = [{ ok: true, job: "abc" }, { ok: true, pending: true }, { ok: true, done: true, changed: true, text: "x" }];
-    const client = create_editor_client(async (message) => (sent.push(message), replies.shift()));
+    const client = create_editor_client(async (message) => (sent.push(message), replies.shift()), () => {});
     assert.equal(await client.editor_start({ text: "t", ext: "eml", insert: false, private: false }), "abc");
     assert.deepEqual(await client.editor_collect("abc"), { pending: true });
     assert.deepEqual(await client.editor_collect("abc"), { done: true, changed: true, text: "x" });
@@ -486,11 +486,11 @@ test("the client sends the verbs and reads the answers", async () => {
 test("the client names a missing host and passes a refusal on", async () => {
     const missing = create_editor_client(async () => {
         throw new Error("No such native application desertbird_host");
-    });
+    }, () => {});
     await assert.rejects(missing.editor_collect("j"), /desertbird_host is not installed.*under Native host on DesertBird.s Settings page/);
-    const refusing = create_editor_client(async () => ({ ok: false, error: "no editor.toml" }));
+    const refusing = create_editor_client(async () => ({ ok: false, error: "no editor.toml" }), () => {});
     await assert.rejects(refusing.editor_collect("j"), /refused: no editor\.toml/);
-    const odd = create_editor_client(async () => ({ ok: true, done: true }));
+    const odd = create_editor_client(async () => ({ ok: true, done: true }), () => {});
     await assert.rejects(odd.editor_collect("j"), /not understood/);
 });
 

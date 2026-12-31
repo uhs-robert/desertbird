@@ -9,8 +9,8 @@ const settle = async () => {
 
 /** One background start over `backing`. A second call with the same object is a restart. */
 function background(backing: Record<string, unknown> = {}) {
-    const state = { window: 1 as number | undefined, fail_writes: false, writes: 0 };
-    const said: { window_id: number; text: string }[] = [];
+    const state = { fail_notice: false, fail_writes: false, writes: 0 };
+    const said: string[] = [];
     const store = create_host_version_store({
         storage: {
             local: {
@@ -26,8 +26,10 @@ function background(backing: Record<string, unknown> = {}) {
     });
     const watch = create_host_version_watch({
         store,
-        notice_window: async () => state.window,
-        say: async (window_id, text) => void said.push({ window_id, text }),
+        say: async (text) => {
+            if (state.fail_notice) throw new Error("no notification service");
+            said.push(text);
+        },
     });
     const hear = async (...versions: unknown[]) => {
         for (const version of versions) watch.heard(version);
@@ -41,7 +43,7 @@ test("an outdated host gets one notice, also when two replies arrive at once and
     const first = background();
     await first.hear("1.0.0", "1.0.0");
     await first.hear("1.0.0");
-    assert.deepEqual(first.said, [{ window_id: 1, text: HOST_OUTDATED_NOTICE }]);
+    assert.deepEqual(first.said, [HOST_OUTDATED_NOTICE]);
     assert.deepEqual(first.record(), { record_version: HOST_VERSION_RECORD_VERSION, seen_version: "1.0.0", notified_target: HOST_TARGET_VERSION });
     const restarted = background(first.backing);
     await restarted.hear("1.0.0");
@@ -56,15 +58,16 @@ test("a later, higher wanted version gets its own notice", async () => {
     assert.equal(after_update.record()?.notified_target, HOST_TARGET_VERSION);
 });
 
-test("with no window the notice is not recorded, so a later reply shows it", async () => {
+test("a notice that did not go out is not recorded, so the next reply shows it, once", async (context) => {
+    context.mock.method(console, "warn", () => {});
     const run = background();
-    run.state.window = undefined;
+    run.state.fail_notice = true;
     await run.hear("1.0.0");
-    assert.deepEqual(run.said, []);
     assert.equal(run.record()?.notified_target, undefined);
-    run.state.window = 4;
-    await run.hear("1.0.0");
-    assert.deepEqual(run.said, [{ window_id: 4, text: HOST_OUTDATED_NOTICE }]);
+    run.state.fail_notice = false;
+    await run.hear("1.0.0", "1.0.0");
+    assert.deepEqual(run.said, [HOST_OUTDATED_NOTICE]);
+    assert.equal(run.record()?.notified_target, HOST_TARGET_VERSION);
 });
 
 test("a host that needs no update gives no notice, and the newest reply is the one stored", async () => {

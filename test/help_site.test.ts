@@ -160,7 +160,7 @@ async function run_main(hash: string, during_read: () => Promise<void> = async (
     const dom = new JSDOM(html, { url: `moz-extension://x/help/home.html${hash}` });
     const stored: Record<string, unknown> = {};
     const change_listeners: ((changes: object, area: string) => void)[] = [];
-    const messenger = { storage: { local: { get: async () => { const snapshot = { ...stored }; await during_read(); return snapshot; }, set: async () => {} }, onChanged: { addListener: (listener: (changes: object, area: string) => void) => void change_listeners.push(listener) } } };
+    const messenger = { permissions: { onAdded: { addListener: () => {} }, onRemoved: { addListener: () => {} } }, storage: { local: { get: async () => { const snapshot = { ...stored }; await during_read(); return snapshot; }, set: async () => {} }, onChanged: { addListener: (listener: (changes: object, area: string) => void) => void change_listeners.push(listener) } } };
     const scrolled: unknown[][] = [];
     dom.window.scrollTo = ((...args: unknown[]) => void scrolled.push(args)) as typeof dom.window.scrollTo;
     Object.assign(globalThis, { window: dom.window, document: dom.window.document, location: dom.window.location, messenger });

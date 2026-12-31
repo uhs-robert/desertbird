@@ -45,7 +45,7 @@ async function open_own_page(page: "settings" | "help", style: string | undefine
             },
             onChanged: { addListener: (listener: Listener) => void listeners.push(listener) },
         },
-        permissions: { contains: async () => true, request: async () => true },
+        permissions: { contains: async () => true, request: async () => true, onAdded: { addListener: () => {} }, onRemoved: { addListener: () => {} } },
         runtime: { onMessage: { addListener: () => {} }, sendMessage: async () => ({ ok: true }) },
     };
     Object.assign(globalThis, { window: dom.window, document: dom.window.document, location: dom.window.location, messenger });
