@@ -1018,16 +1018,44 @@ test("a blur while the body's own labels show ends the hold with no held report 
     assert.ok(!held_reports.slice(4).some((report) => report.endsWith("held")), `${held_reports}`);
 });
 
-// The Settings page's true/false settings: `f` must reach a box without ticking it, and Space must get through to toggle it.
-test("a pick focuses a checkbox without clicking it, and Space passes to it", async () => {
+// A control that matches a selector list only when the list names its kind.
+function control(kind: string) {
+    const element = new StubElement();
+    element.matches = (selector) => selector.split(", ").includes(kind);
+    return element;
+}
+
+for (const kind of ["[type=checkbox]", "[type=radio]"]) {
+    test(`f clicks a picked ${kind} once, and ; f only focuses it`, async () => {
+        const { window } = await started();
+        const box = control(kind);
+        window.elements = [box];
+        window.press("f");
+        await settle();
+        window.press("a");
+        assert.deepEqual([box.focuses, box.clicks], [1, 1]);
+        window.press(";");
+        window.press("f");
+        await settle();
+        window.press("a");
+        assert.deepEqual([box.focuses, box.clicks], [2, 1]);
+    });
+}
+
+test("f only focuses a text field or a select", async () => {
+    for (const kind of ["input", "select"]) {
+        const { window } = await started();
+        const field = control(kind);
+        window.elements = [field];
+        window.press("f");
+        await settle();
+        window.press("a");
+        assert.deepEqual([field.focuses, field.clicks], [1, 0], kind);
+    }
+});
+
+test("Space passes to a picked checkbox", async () => {
     const { window } = await started();
-    const checkbox = new StubElement();
-    checkbox.matches = (selector) => selector === "input";
-    window.elements = [checkbox];
-    window.press("f");
-    await settle();
-    window.press("a");
-    assert.deepEqual([checkbox.focuses, checkbox.clicks], [1, 0]);
     assert.deepEqual(window.press(" ", { target: { localName: "input", type: "checkbox" } }), { cancelled: false, stopped: false });
 });
 
