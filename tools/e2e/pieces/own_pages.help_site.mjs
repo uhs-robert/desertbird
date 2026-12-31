@@ -6,7 +6,7 @@ import { OPEN_HELP_SITE_SCRIPT } from "../seed.mjs";
 import { LONG_PIECE_DEADLINE_S } from "../registry.mjs";
 
 // Settle time between closing the labels with Escape and pressing `f` again.
-const PAST_THE_HOLD_MS = 2500;
+const LABELS_CLOSED_SETTLE_MS = 2500;
 const WARM_UP_MS = 4000;
 // The sidebar links, right of the window's own rail, which Thunderbird labels too.
 const SIDEBAR_REGION = "50,170 180x150";
@@ -46,7 +46,7 @@ async function run_help_site(instance, ctx) {
   await instance.press(["f"]);
   await sleep(WARM_UP_MS);
   await instance.press(["-k", "Escape"]);
-  await sleep(PAST_THE_HOLD_MS);
+  await sleep(LABELS_CLOSED_SETTLE_MS);
   await instance.press(["f"]);
   await sleep(1500);
   const labelled = (await hud_pixels(instance, `${app}_help_site_labels`, SIDEBAR_REGION)) !== plain;

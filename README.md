@@ -255,7 +255,7 @@ Open a group for the details. [docs/keymap.md](docs/keymap.md) lists every defau
 - Open the selected message in a tab with `Ctrl+l`. `gC` opens its conversation.
 - A message window has its own keys. Go to the next or previous message with the keys under Next and Previous in [docs/keymap.md](docs/keymap.md).
 - Zoom with `zi` and `zo`, reset with `z=`, and fold threads with `zM` and `zR`.
-- The keys also work in the Settings and help pages and in other tabs. The calendar and the address book get navigation, tab keys and hints, not commands of their own: `c` there still opens a new mail message, and there is no key for a new event or contact.
+- The keys also work in the Settings, help and permission pages and in other tabs. The calendar and the address book get navigation, tab keys and hints, not commands of their own: `c` there still opens a new mail message, and there is no key for a new event or contact.
 
 </details>
 

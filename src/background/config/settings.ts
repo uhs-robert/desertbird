@@ -1,4 +1,4 @@
-// The settings DesertBird stores, cut from the vendored table. A setting is listed here when a DesertBird consumer reads it or will read it soon. The rest of the table belongs to web pages.
+// The settings DesertBird stores, cut from the vendored table. A setting is listed here when a DesertBird consumer reads it or will read it soon. The rest of the table is left out, because it belongs to web pages or DesertBird chose not to support it. `tools/check_default_settings.ts` records the reason for each left-out default.
 
 import { DEFAULT_SETTINGS } from "../../../vendor/desertfox/config.ts";
 import type { Settings as VendoredSettings } from "../../../vendor/desertfox/config.ts";
