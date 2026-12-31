@@ -558,7 +558,7 @@ messenger.compose.onAfterSend.addListener((tab, send_info) => {
 external_editor.resume().catch(console.error);
 
 // Top level, so each page start registers the listeners again.
-create_new_mail_notifier(messenger, async () => (await config_store.read()).settings.notify_new_mail).register();
+create_new_mail_notifier(messenger, async () => (await config_store.read()).settings).register();
 
 const key_waits = create_key_waits({
     run: (invocation) => router.run(invocation),

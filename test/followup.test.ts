@@ -453,7 +453,7 @@ test("a click on a follow-up notice and a click on a new-mail notice each open o
             notifications: shared_notifications,
             storage: { onChanged: { addListener: () => {} } },
         },
-        async () => true,
+        async () => ({ notify_new_mail: true, notice_show_subject: true }),
     ).register();
     // The wiring of main.ts: the follow-up click handler is its own listener.
     clicked.push((id) => void open_followup_anchor({ messages: box.api.messages, messageDisplay: { open } }, id));

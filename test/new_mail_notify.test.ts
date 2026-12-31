@@ -44,7 +44,7 @@ function harness(data: Record<string, unknown> = {}, options: { existing?: numbe
         },
     };
     const config_store = create_config_store(api);
-    const notifier = create_new_mail_notifier(api, async () => (await config_store.read()).settings.notify_new_mail);
+    const notifier = create_new_mail_notifier(api, async () => (await config_store.read()).settings);
     notifier.register();
     return {
         api,
@@ -76,6 +76,49 @@ test("an unread inbox message shows sender and subject", async () => {
     const { deliver, calls } = harness({ ...on });
     await deliver([mail(1)]);
     assert.deepEqual(calls, ["create desertbird-new-mail-1 New mail | Ann 1 <a1@x.invalid>: Subject 1"]);
+});
+
+const quiet = { [SETTINGS_KEY]: { notify_new_mail: true, notice_show_subject: false } };
+
+test("with subjects off, up to three messages each show the sender alone", async () => {
+    const { deliver, calls } = harness({ ...quiet });
+    await deliver([mail(1), mail(2), mail(3)]);
+    assert.deepEqual(calls, [1, 2, 3].map((id) => `create desertbird-new-mail-${id} New mail | Ann ${id} <a${id}@x.invalid>`));
+});
+
+test("with subjects off, a message with no author names an unknown sender", async () => {
+    const { deliver, calls } = harness({ ...quiet });
+    await deliver([mail(1, { author: "" }), { id: 2, subject: "Subject 2" }]);
+    assert.deepEqual(calls, ["create desertbird-new-mail-1 New mail | Unknown sender", "create desertbird-new-mail-2 New mail | Unknown sender"]);
+});
+
+test("with subjects off, four messages still give the count", async () => {
+    const { deliver, calls } = harness({ ...quiet });
+    await deliver([mail(1), mail(2), mail(3), mail(4)]);
+    assert.deepEqual(calls, ["create desertbird-new-mail-batch-1 New mail | 4 new messages"]);
+});
+
+test("subjects turning off between two creates hides the second subject", async () => {
+    const { deliver, api, calls } = harness({ ...on });
+    const real_create = api.notifications.create;
+    api.notifications.create = async (id, options) => {
+        const result = await real_create(id, options);
+        await api.storage.local.set(quiet);
+        return result;
+    };
+    await deliver([mail(1), mail(2)]);
+    assert.deepEqual(calls, ["create desertbird-new-mail-1 New mail | Ann 1 <a1@x.invalid>: Subject 1", "create desertbird-new-mail-2 New mail | Ann 2 <a2@x.invalid>"]);
+});
+
+test("a failed settings read shows nothing", async (t) => {
+    const logged = t.mock.method(console, "error", () => {});
+    const { deliver, api, calls } = harness({ ...quiet });
+    api.storage.local.get = async () => {
+        throw new Error("storage is gone");
+    };
+    await deliver([mail(1)]);
+    assert.deepEqual(calls, []);
+    assert.equal(logged.mock.callCount(), 1);
 });
 
 test("read, junk and non-inbox mail is skipped", async () => {
