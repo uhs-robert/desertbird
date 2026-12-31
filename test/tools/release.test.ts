@@ -26,6 +26,7 @@ if (recipe === "build") {
     fs.mkdirSync("dist", { recursive: true });
     fs.writeFileSync("dist/desertbird.xpi", fs.readFileSync("src/code.txt"));
     fs.copyFileSync("src/manifest.json", "dist/manifest.json");
+    if (process.env.LATEST_AFTER_BUILD) fs.writeFileSync(process.env.GH_STATE, JSON.stringify({ release: null, latest: process.env.LATEST_AFTER_BUILD, calls: [] }));
 }
 `;
 
@@ -67,14 +68,15 @@ fs.writeFileSync(process.env.GH_STATE, JSON.stringify(state));
 if (String(process.env.FAKE_FAIL).startsWith("create")) fail("HTTP 502");
 `;
 
-// `curl` serves the published assets at their public addresses. FAKE_CURL names what is wrong with them: `down`, `stale <n>` (the previous updates.json for the first n fetches), `not_json`, `other_xpi` or `no_xpi`.
+// `curl` serves the published assets at their public addresses. FAKE_CURL names what is wrong with them: `down`, `stale <n>` (the previous updates.json for the first n fetches), `not_json`, `body <json>`, `entry <json>` (fields laid over the published entry), `other_xpi` or `no_xpi`.
 const FAKE_CURL = `#!/usr/bin/env node
 const fs = require("node:fs");
 const path = require("node:path");
 const args = process.argv.slice(2);
 const url = args.at(-1);
 const destination = args[args.indexOf("--output") + 1];
-const [mode, count] = String(process.env.FAKE_CURL || "").split(" ");
+const [mode, ...words] = String(process.env.FAKE_CURL || "").split(" ");
+const value = words.join(" ");
 const log = process.env.GH_STATE + ".curl";
 fs.appendFileSync(log, url + "\\n");
 const fail = (code, text) => { console.error(text); process.exit(code); };
@@ -84,11 +86,18 @@ const match = /releases\\/(?:latest\\/download|download\\/([^/]+))\\/([^/]+)$/.e
 const file = path.join(process.env.GH_STATE + ".assets", match[1] || state.latest || "none", match[2]);
 if (match[2] === "updates.json") {
     const fetches = fs.readFileSync(log, "utf8").split("\\n").filter((line) => line.endsWith("updates.json")).length;
-    if (mode === "stale" && fetches <= Number(count)) {
+    if (mode === "stale" && fetches <= Number(value)) {
         fs.writeFileSync(destination, JSON.stringify({ addons: { "desertbird@uhs-robert": { updates: [{ version: "0.9.0" }] } } }));
         process.exit(0);
     }
     if (mode === "not_json") { fs.writeFileSync(destination, "<html>"); process.exit(0); }
+    if (mode === "body") { fs.writeFileSync(destination, value); process.exit(0); }
+    if (mode === "entry") {
+        const published = JSON.parse(fs.readFileSync(file, "utf8"));
+        Object.assign(published.addons["desertbird@uhs-robert"].updates[0], JSON.parse(value));
+        fs.writeFileSync(destination, JSON.stringify(published));
+        process.exit(0);
+    }
 }
 if (!fs.existsSync(file) || (mode === "no_xpi" && file.endsWith(".xpi"))) fail(22, "The requested URL returned error: 404");
 fs.copyFileSync(file, destination);
@@ -108,7 +117,7 @@ function scratch_repo(t: TestContext) {
         write(`bin/${name}`, script);
         chmodSync(join(bin, name), 0o755);
     }
-    write("gh.json", JSON.stringify({ release: null, calls: [] }));
+    write("gh.json", JSON.stringify({ release: null, latest: "v0.9.0", calls: [] }));
     write("notes.md", "First release.\n");
     write("repo/src/manifest.json", manifest_text());
     write("repo/package.json", '{"version":"1.0.0"}');
@@ -130,7 +139,7 @@ function scratch_repo(t: TestContext) {
         fetched: () => (existsSync(`${gh_state}.curl`) ? readFileSync(`${gh_state}.curl`, "utf8").split("\n").filter(Boolean) : []),
         /** Runs the indented commands of a refusal as a person would paste them. */
         finish: (advice: string) => execFileSync("bash", ["-euc", advice.split("\n").filter((line) => line.startsWith("  ")).join("\n")], { cwd: repo, env, stdio: "pipe" }),
-        set_release: (release: unknown) => write("gh.json", JSON.stringify({ release, calls: [] })),
+        set_release: (release: unknown) => write("gh.json", JSON.stringify({ release, latest: "v0.9.0", calls: [] })),
         set_latest: (latest: string) => write("gh.json", JSON.stringify({ release: null, latest, calls: [] })),
         /** Commits a change to the checkout and pushes it, so a run sees a clean main. */
         commit: (path: string, text: string) => {
@@ -290,7 +299,7 @@ test("a draft left behind is deleted, keeping the tag, and created again whole",
     const result = scratch.release({ FAKE_FAIL: "create_draft" });
     assert.equal(result.status, 1);
     assert.match(result.stderr, /\n {2}gh release delete v1\.0\.0 --yes\n {2}gh release create v1\.0\.0 \S+\.xpi \S+\.sha256 \S+\/updates\.json /);
-    assert.equal(scratch.gh().latest, undefined, "a draft is never what installed copies read");
+    assert.equal(scratch.gh().latest, "v0.9.0", "a draft is never what installed copies read");
     scratch.finish(result.stderr);
     assert.match(scratch.release().stdout, /checked:/);
     assert.equal((scratch.gh().release as { isDraft: boolean }).isDraft, false);
@@ -321,6 +330,8 @@ test("a version that is not higher than the latest release refuses", (t) => {
         scratch.set_latest(latest);
         assert_refused(scratch, scratch.release(), /is not higher than the latest release/);
     }
+    scratch.write("gh.json", JSON.stringify({ release: null, calls: [] }));
+    assert_refused(scratch, scratch.release(), /could not look up the latest release: release not found/);
     scratch.set_latest("nightly");
     assert_refused(scratch, scratch.release(), /the latest release is 'nightly'/);
     assert_refused(scratch, scratch.release({ FAKE_FAIL: "latest_lookup" }), /could not look up the latest release/);
@@ -335,6 +346,11 @@ test("versions compare as numbers, not as text", (t) => {
     scratch.set_latest("v1.9.0");
     const result = scratch.release();
     assert.equal(result.status, 0, result.stderr);
+});
+
+test("a release that comes out during the build stops this one before its tag", (t) => {
+    const scratch = scratch_repo(t);
+    assert_refused(scratch, scratch.release({ LATEST_AFTER_BUILD: "v1.2.0" }), /not higher than the latest release 1\.2\.0/);
 });
 
 test("a stopped release is not finished once a later one is out", (t) => {
@@ -361,23 +377,42 @@ test("a release that GitHub serves late passes the check after waiting", (t) => 
     assert.match(result.stdout, /checked:/);
 });
 
-test("a published release that does not check out says so and changes nothing", (t) => {
+function assert_not_checked_out(t: TestContext, mode: string, reason: RegExp) {
+    const scratch = scratch_repo(t);
+    const result = scratch.release({ FAKE_CURL: mode });
+    assert.equal(result.status, 1, mode);
+    assert.match(result.stderr, reason, mode);
+    assert.match(result.stderr, /gh release edit v1\.0\.0 --prerelease --latest=false/, mode);
+    assert.ok(!result.stdout.includes("checked:"), mode);
+    assert.deepEqual(scratch.gh().calls.map(([, verb]) => verb), ["create"], mode);
+    assert.equal(scratch.remote_tag(), scratch.head);
+}
+
+// GitHub being slow and a file being gone look the same from here.
+test("a release that cannot be confirmed within the wait says to run again before withdrawing it", (t) => {
     const cases: [string, RegExp][] = [
-        ["stale 100", /do NOT get .*offers 0\.9\.0, not 1\.0\.0/],
-        ["not_json", /do NOT get .*is not JSON/],
-        ["other_xpi", /do NOT get .*the published xpi is sha256:/],
-        ["no_xpi", /could NOT be checked: could not fetch .*\.xpi: .*404/],
-        ["down", /could NOT be checked: could not fetch .*updates\.json/],
+        ["stale 100", /offers 0\.9\.0/],
+        ["no_xpi", /could not fetch .*\.xpi: .*404/],
+        ["down", /could not fetch .*updates\.json/],
     ];
     for (const [mode, reason] of cases) {
-        const scratch = scratch_repo(t);
-        const result = scratch.release({ FAKE_CURL: mode });
-        assert.equal(result.status, 1, mode);
-        assert.match(result.stderr, reason);
-        assert.ok(!result.stdout.includes("checked:"), mode);
-        assert.deepEqual(scratch.gh().calls.map(([, verb]) => verb), ["create"], mode);
-        assert.equal(scratch.remote_tag(), scratch.head);
+        assert_not_checked_out(t, mode, new RegExp(`could not be confirmed within the wait: .*${reason.source}.*\\n.*again in a few minutes.*If it still fails then`));
     }
+});
+
+test("published files that do not match the release say so and change nothing", (t) => {
+    const cases: [string, RegExp][] = [
+        ["not_json", /is not JSON/],
+        ["body null", /no list of updates/],
+        [`body {"addons":{"${ID}":{"updates":{}}}}`, /no list of updates/],
+        [`body {"addons":{"${ID}":{"updates":[null]}}}`, /no list of updates/],
+        ['entry {"version":"1.2.0"}', /offers 1\.2\.0, not 1\.0\.0/],
+        ['entry {"update_link":"https://example.invalid/x.xpi"}', /names https:\/\/example\.invalid/],
+        ['entry {"applications":{}}', /strict_min_version/],
+        ['entry {"applications":{"gecko":{"strict_min_version":"999.0"}}}', /strict_min_version 999\.0, not 153\.0/],
+        ["other_xpi", /the published xpi is sha256:/],
+    ];
+    for (const [mode, reason] of cases) assert_not_checked_out(t, mode, new RegExp(`do NOT get .*${reason.source}`));
 });
 
 test("a failure gh reports after GitHub has published is checked like a release", (t) => {
@@ -399,4 +434,14 @@ test("running again on a published release checks the published files against ea
     const broken = scratch.release({ FAKE_CURL: "other_xpi" });
     assert.match(broken.stderr, /do NOT get/);
     assert.equal(scratch.gh().calls.length, 1);
+});
+
+test("running again on a published release that is not the latest one says the check was skipped", (t) => {
+    const scratch = scratch_repo(t);
+    scratch.write("gh.json", JSON.stringify({ release: { isDraft: false }, latest: "v0.9.0", calls: [] }));
+    scratch.git("push", "--quiet", "origin", `HEAD:refs/tags/${TAG}`);
+    const result = scratch.release();
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /not checked: the latest release is 0\.9\.0, so installed copies read that one/);
+    assert.deepEqual(scratch.fetched(), []);
 });
