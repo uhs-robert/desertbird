@@ -12,7 +12,7 @@ function bridge_under_test(options: { setting?: boolean; run?: (text: string) =>
     const native = fake_native_messaging();
     const timers = fake_timers();
     let clock_ms = 0;
-    const state = { setting: options.setting ?? true, granted: options.granted ?? true, said: 0, reads: 0, mode: "mode" in options ? options.mode : ({ mode: "normal", window_id: 3, tab_id: 7 } as ModeSnapshot | undefined), runs: [] as string[] };
+    const state = { setting: options.setting ?? true, granted: options.granted ?? true, said: 0, reads: 0, mode: "mode" in options ? options.mode : ({ mode: "normal", window_id: 3, tab_id: 7 } as ModeSnapshot | undefined), runs: [] as string[], host_versions: [] as unknown[] };
     const bridge = create_bridge_port({
         connect: () => native.connectNative(BRIDGE_HOST_NAME),
         read_bridge_setting: async () => {
@@ -22,6 +22,7 @@ function bridge_under_test(options: { setting?: boolean; run?: (text: string) =>
         },
         native_permission_granted: async () => (await options.grant_gate, state.granted),
         say_permission_missing: () => void (state.said += 1),
+        host_version_heard: (version) => void state.host_versions.push(version),
         timers,
         now_ms: () => clock_ms,
         run_command: (text) => {
@@ -426,4 +427,16 @@ test("a retry timer that fires while a connect waits on the stored setting opens
     await changed;
     await settle();
     assert.equal(native.ports.length, 1);
+});
+
+test("the ready frame hands over the host's version, once for each connect, and no other frame does", async () => {
+    const { bridge, last, ready, state } = bridge_under_test();
+    await bridge.start();
+    last().host_says({ verb: "list", request_id: 1, release_version: "0.0.1" });
+    last().host_says({ ready: true, host_version: 1, release_version: "1.1.0" });
+    last().host_says({ verb: "list", request_id: 2, release_version: "0.0.2" });
+    await settle();
+    assert.deepEqual(state.host_versions, ["1.1.0"]);
+    await ready();
+    assert.deepEqual(state.host_versions, ["1.1.0"]);
 });

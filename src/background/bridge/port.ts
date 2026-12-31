@@ -33,6 +33,8 @@ export interface BridgePortDeps {
     say_permission_missing(): void;
     /** The stored `bridge` setting, read again on each call. */
     read_bridge_setting(): Promise<boolean>;
+    /** Takes the `release_version` of the host's ready frame. */
+    host_version_heard(release_version: unknown): void;
     timers: Timers;
     now_ms(): number;
     run_command(command_text: string): Promise<BridgeAnswer>;
@@ -205,7 +207,10 @@ export function create_bridge_port(deps: BridgePortDeps) {
         const on_message = (message: unknown) => {
             if (opened !== port) return;
             if (ready) return request_from_host(opened, message);
-            if ((message as { ready?: unknown } | null)?.ready === true) became_ready();
+            const frame = message as { ready?: unknown; release_version?: unknown } | null;
+            if (frame?.ready !== true) return;
+            deps.host_version_heard(frame.release_version);
+            became_ready();
         };
         const on_disconnect = () => dropped(opened);
         opened.onMessage.addListener(on_message);

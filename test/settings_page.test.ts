@@ -8,6 +8,8 @@ import { SETTING_DEFAULTS, SETTING_KINDS } from "../src/background/config/settin
 import type { Settings } from "../src/background/config/settings.ts";
 import { SETTINGS_KEY, USER_KEYMAP_KEY } from "../src/background/config/store.ts";
 import { QUICK_REPLY_STORAGE_KEY, create_quick_reply_store } from "../src/background/quick_reply_store.ts";
+import { HOST_VERSION_RECORD_VERSION, HOST_VERSION_STORAGE_KEY } from "../src/background/host_version_store.ts";
+import { HOST_INSTALL_COMMAND, HOST_TARGET_VERSION } from "../src/shared/host_version.ts";
 import { create_options_requests } from "../src/background/options_requests.ts";
 import { GROUPS } from "../src/help/settings_model.ts";
 import { SETTING_NAMES } from "../src/background/config/settings.ts";
@@ -349,7 +351,7 @@ const drawn_page = (page: Awaited<ReturnType<typeof open_options>>) => page.docu
 test("the page shows the seven groups with an intro each, then Keys, Menu keys and Quick replies, and every setting once", async () => {
     const page = await open_options((await shared_storage()).api());
     const headings = [...page.document.querySelectorAll(".desertfox-help-page h2")].map((heading) => heading.textContent);
-    assert.deepEqual(headings, [...GROUPS.map((group) => group.title), "Keys", "Menu keys", "Quick replies"]);
+    assert.deepEqual(headings, [...GROUPS.map((group) => group.title), "Native host", "Keys", "Menu keys", "Quick replies"]);
     for (const group of GROUPS) assert.ok([...page.document.querySelectorAll(".desertfox-help-page p")].some((paragraph) => paragraph.textContent === group.intro), group.title);
     const sidebar_titles = [...page.document.querySelectorAll("#desertfox-help-sections-settings a")].map((link) => link.textContent);
     assert.deepEqual(sidebar_titles, headings);
@@ -938,5 +940,43 @@ test("a failed save puts the checkbox back, says why and shows no badge", async 
     assert.equal(page.badged("layout_fallback"), false);
     assert.match(page.message("layout_fallback")!, /the disk is full/);
     assert.match(page.status()!, /Not saved\. layout_fallback: the disk is full/);
+    await page.close();
+});
+
+const host_record = (seen_version: string | null) => ({ record_version: HOST_VERSION_RECORD_VERSION, seen_version });
+const host_line = (page: { document: Document }) => page.document.getElementById("host_outdated")!.textContent;
+const host_command = (page: { document: Document }) => page.document.querySelector(".desertfox-help-code-body")!.textContent;
+
+for (const [when, stored, granted] of [
+    ["no version seen", { [SETTINGS_KEY]: { external_editor: true } }, true],
+    ["both host features off", { [HOST_VERSION_STORAGE_KEY]: host_record("1.0.0") }, true],
+    ["no native messaging permission", { [HOST_VERSION_STORAGE_KEY]: host_record("1.0.0"), [SETTINGS_KEY]: { bridge: true } }, false],
+    ["a current host", { [HOST_VERSION_STORAGE_KEY]: host_record(HOST_TARGET_VERSION), [SETTINGS_KEY]: { external_editor: true } }, true],
+    ["a development host", { [HOST_VERSION_STORAGE_KEY]: host_record("dev"), [SETTINGS_KEY]: { external_editor: true } }, true],
+] as const) {
+    test(`the Settings page shows the install command and claims nothing with ${when}`, async () => {
+        const storage = await shared_storage(stored);
+        const page = await open_options(storage.api(granted));
+        assert.equal(host_command(page), HOST_INSTALL_COMMAND);
+        assert.equal(host_line(page), "");
+        await page.close();
+    });
+}
+
+test("an outdated host is named with both versions, and the line follows each change while the page is open", async () => {
+    const storage = await shared_storage({ [HOST_VERSION_STORAGE_KEY]: host_record("1.0.0"), [SETTINGS_KEY]: { bridge: true } });
+    const api = storage.api();
+    const page = await open_options(api);
+    assert.match(host_line(page)!, new RegExp(`installed 1\\.0\\.0, DesertBird wants ${HOST_TARGET_VERSION.replaceAll(".", "\\.")}`));
+    // The next reply of the updated host.
+    await api.storage.local.set({ [HOST_VERSION_STORAGE_KEY]: host_record(HOST_TARGET_VERSION) });
+    await settle();
+    assert.equal(host_line(page), "");
+    await api.storage.local.set({ [HOST_VERSION_STORAGE_KEY]: host_record(null) });
+    await settle();
+    assert.match(host_line(page)!, /it sent no version/);
+    await storage.edit((overrides) => plan_set(overrides, "bridge", "false"));
+    await settle();
+    assert.equal(host_line(page), "");
     await page.close();
 });

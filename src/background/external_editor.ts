@@ -22,10 +22,10 @@ export interface EditorClient {
     editor_collect(job: string): Promise<EditorCollectReply>;
 }
 
-const INSTALL_HINT = "Install the DesertFox native host with its host/install.sh, which writes the desertbird_host manifest.";
+const INSTALL_HINT = "To install or update the DesertFox native host, run the command under Native host on DesertBird's Settings page.";
 
-/** The one-shot client of `desertbird_host`. Every failure throws an Error whose message can be shown as it is. */
-export function create_editor_client(send: (message: object) => Promise<unknown>): EditorClient {
+/** The one-shot client of `desertbird_host`. Every failure throws an Error whose message can be shown as it is. `host_version_heard` takes the `release_version` of each reply of the host, a refusal included. */
+export function create_editor_client(send: (message: object) => Promise<unknown>, host_version_heard: (release_version: unknown) => void = () => {}): EditorClient {
     async function call(request: { cmd: string } & Record<string, unknown>): Promise<Record<string, unknown>> {
         let reply: unknown;
         try {
@@ -39,6 +39,7 @@ export function create_editor_client(send: (message: object) => Promise<unknown>
         }
         if (typeof reply !== "object" || reply === null || typeof (reply as { ok?: unknown }).ok !== "boolean") throw new Error(`The native host sent a reply that is not understood. ${INSTALL_HINT}`);
         const checked = reply as Record<string, unknown>;
+        host_version_heard(checked.release_version);
         if (checked.ok !== true) throw new Error(`The native host refused: ${String(checked.error ?? "no reason given")}`);
         return checked;
     }
