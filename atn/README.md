@@ -23,7 +23,7 @@ It holds every tracked file, including `BUILD.md`, `package-lock.json`, `vendor/
 
 ## Order of a submission
 
-The GitHub build updates itself: `src/manifest.json` has `browser_specific_settings.gecko.update_url`. The store updates the add-ons it lists, so remove that key from the commit that is built and archived for the store. The listing text and reviewer notes in `metadata.json` say that DesertBird makes no network request, which is true of such a build only.
+The GitHub build updates itself: `src/manifest.json` has `browser_specific_settings.gecko.update_url`. The store updates the add-ons it lists, so remove that key from the commit that is built and archived for the store. In the same commit, change the test of that address in `test/build.test.ts`, or `npm run check` fails, and the parts of `docs/privacy.md` that say the app asks GitHub for updates. The listing text and reviewer notes in `metadata.json` say that DesertBird makes no network request, which is true of such a build only.
 
 1. Run `npm ci`, `npm run check` and `npm run build` on the commit to submit. The package is `dist/desertbird.xpi`.
 2. Make the source archive from the same commit.

@@ -85,7 +85,7 @@ The other permissions are the ones the commands need:
 | `addressBooks` (optional) | The bridge contact lookup. Thunderbird asks for it when you set `bridge_share_contacts` to true on DesertBird's Settings page. The add-on only searches contacts |
 | `nativeMessaging` (optional) | The native host. Thunderbird asks for it when you set `external_editor` or `bridge` to true on DesertBird's Settings page |
 
-DesertBird's own code makes no network request. Your mail app asks GitHub for newer versions of it (see Updates below). With `bridge_allow_link_downloads` on (it is off by default), the separate `desertfox` command line can download a document that a mail links to. See [docs/privacy.md](docs/privacy.md).
+DesertBird's own code makes no network request. Your mail app asks GitHub for newer versions of it (see Updates above). With `bridge_allow_link_downloads` on (it is off by default), the separate `desertfox` command line can download a document that a mail links to. See [docs/privacy.md](docs/privacy.md).
 
 ### From source
 
