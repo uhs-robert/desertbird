@@ -20,14 +20,21 @@ interface Manifest {
 }
 
 interface UpdateEntry {
-    readonly version: string;
-    readonly update_link: string;
-    readonly update_hash: string;
+    readonly version?: string;
+    readonly update_link?: string;
+    readonly update_hash?: string;
+    readonly applications?: { readonly gecko?: { readonly strict_min_version?: string } };
 }
 
-/** What installed copies would get is not the release, or it could not be fetched to find out. */
+/** The add-on as installed copies know it, from the manifest of the release. */
+interface Gecko {
+    readonly id: string;
+    readonly strict_min_version: string;
+}
+
 interface CheckFailure {
-    readonly unreached: boolean;
+    /** A slow GitHub and a missing file look alike, so either may pass on a later run. Otherwise what was fetched does not match the release. */
+    readonly may_pass_later: boolean;
     readonly why: string;
 }
 
@@ -79,13 +86,18 @@ function read_release(tag: string): Release | null {
     }
 }
 
-/** The version of the release UPDATE_URL reads, or null before the first release. */
-function read_latest_version(): string | null {
+function is_higher(version: string, other: string): boolean {
+    const [ours, theirs] = [version, other].map((each) => each.split(".").map(Number));
+    const first_difference = ours!.map((part, index) => part - theirs![index]!).find((difference) => difference !== 0) ?? 0;
+    return first_difference > 0;
+}
+
+/** The version of the release UPDATE_URL reads. A release is already public, so "release not found" is a failed lookup like any other. */
+function read_latest_version(): string {
     let tag: string;
     try {
         tag = (JSON.parse(output_of("gh", ["release", "view", "--json", "tagName"])) as { tagName: string }).tagName;
     } catch (error) {
-        if (stderr_of(error).includes("release not found")) return null;
         throw new Refusal(`could not look up the latest release: ${stderr_of(error)}`);
     }
     const version = /^v(\d+\.\d+\.\d+)$/.exec(tag)?.[1];
@@ -96,10 +108,7 @@ function read_latest_version(): string | null {
 // An app never moves to a lower version, and publishing one as latest would take the newer one away from everyone still behind it.
 function refuse_unless_newer(version: string): void {
     const latest = read_latest_version();
-    if (latest === null) return;
-    const [ours, theirs] = [version, latest].map((each) => each.split(".").map(Number));
-    const first_difference = ours!.map((part, index) => part - theirs![index]!).find((difference) => difference !== 0) ?? 0;
-    if (first_difference <= 0) throw new Refusal(`version ${version} is not higher than the latest release ${latest}. A release needs a higher one.`);
+    if (!is_higher(version, latest)) throw new Refusal(`version ${version} is not higher than the latest release ${latest}. A release needs a higher one.`);
 }
 
 function read_published(tag: string): Published {
@@ -173,11 +182,17 @@ function read_notes(path: string): string {
 }
 
 // The one entry is enough while strict_min_version has not been raised. After a raise, the last entry for the older apps stays too.
+function gecko_of(manifest: Manifest): Gecko {
+    const { id, strict_min_version } = manifest.browser_specific_settings?.gecko ?? {};
+    if (id === undefined || strict_min_version === undefined) throw new Refusal("the manifest has no gecko id or strict_min_version.");
+    return { id, strict_min_version };
+}
+
 function updates_of(version: string, manifest: Manifest, hash: string) {
-    const { id, strict_min_version, update_url } = manifest.browser_specific_settings?.gecko ?? {};
+    const { update_url } = manifest.browser_specific_settings?.gecko ?? {};
     if (manifest.version !== version) throw new Refusal(`the built manifest has version ${manifest.version}, not ${version}.`);
     if (update_url !== UPDATE_URL) throw new Refusal(`the built manifest has update_url '${update_url ?? "(none)"}', not ${UPDATE_URL}.`);
-    if (id === undefined || strict_min_version === undefined) throw new Refusal("the built manifest has no gecko id or strict_min_version.");
+    const { id, strict_min_version } = gecko_of(manifest);
     const entry = { version, update_link: xpi_link_of(version), update_hash: `sha256:${hash}`, applications: { gecko: { strict_min_version } } };
     return { addons: { [id]: { updates: [entry] } } };
 }
@@ -193,7 +208,7 @@ function write_release_files(version: string, commit: string, notes: string) {
     const updates = updates_of(version, manifest, hash);
     writeFileSync(files.sha256, `${hash}  ${files.xpi_name}\n`);
     writeFileSync(files.updates, `${JSON.stringify(updates, null, 2)}\n`);
-    return { files, hash };
+    return { files, hash, gecko: gecko_of(manifest) };
 }
 
 // An anonymous request that follows redirects, as the app's own is. It only reads.
@@ -202,25 +217,34 @@ function fetch_public(url: string, destination: string, max_seconds: number): Ch
         output_of("curl", ["-q", "--fail", "--silent", "--show-error", "--location", "--proto", "=https", "--max-time", String(max_seconds), "--output", destination, url]);
         return null;
     } catch (error) {
-        return { unreached: true, why: `could not fetch ${url}: ${stderr_of(error)}` };
+        return { may_pass_later: true, why: `could not fetch ${url}: ${stderr_of(error)}` };
     }
 }
 
 /** Without `built_hash` the published updates.json and xpi are only held against each other, since a later build of the same commit has other bytes. */
-function check_once(scratch: string, id: string, version: string, built_hash: string | null): CheckFailure | null {
-    const differs = (why: string): CheckFailure => ({ unreached: false, why });
+function check_once(scratch: string, gecko: Gecko, version: string, built_hash: string | null): CheckFailure | null {
+    const differs = (why: string): CheckFailure => ({ may_pass_later: false, why });
     const [updates_file, xpi_file] = [join(scratch, "updates.json"), join(scratch, "published.xpi")];
     const no_updates = fetch_public(UPDATE_URL, updates_file, 30);
     if (no_updates) return no_updates;
-    let entries: readonly UpdateEntry[] | undefined;
+    let published: { addons?: Record<string, { updates?: unknown } | null> | null } | null;
     try {
-        entries = read_json<{ addons?: Record<string, { updates?: UpdateEntry[] }> }>(updates_file).addons?.[id]?.updates;
+        published = read_json(updates_file);
     } catch {
         return differs(`${UPDATE_URL} is not JSON.`);
     }
-    const entry = entries?.length === 1 ? entries[0] : undefined;
-    if (entry?.version !== version) return differs(`${UPDATE_URL} offers ${entries?.map((each) => each.version).join(", ") || "nothing"}, not ${version}.`);
+    const updates = published?.addons?.[gecko.id]?.updates;
+    if (!Array.isArray(updates) || !updates.every((each) => typeof each === "object" && each !== null)) return differs(`${UPDATE_URL} has no list of updates for ${gecko.id}.`);
+    const entries = updates as readonly UpdateEntry[];
+    const entry = entries.length === 1 ? entries[0] : undefined;
+    if (entry?.version !== version) {
+        const offers = `${UPDATE_URL} offers ${entries.map((each) => each.version).join(", ") || "nothing"}, not ${version}.`;
+        // An older version is what the previous release still being served looks like.
+        return { may_pass_later: entry?.version !== undefined && is_higher(version, entry.version), why: offers };
+    }
     if (entry.update_link !== xpi_link_of(version)) return differs(`updates.json names ${entry.update_link}, not ${xpi_link_of(version)}.`);
+    const min_version = entry.applications?.gecko?.strict_min_version;
+    if (min_version !== gecko.strict_min_version) return differs(`updates.json has strict_min_version ${min_version ?? "(none)"}, not ${gecko.strict_min_version}.`);
     if (built_hash !== null && entry.update_hash !== `sha256:${built_hash}`) return differs(`updates.json has ${entry.update_hash}, and the xpi built here is sha256:${built_hash}.`);
     const no_xpi = fetch_public(entry.update_link, xpi_file, 120);
     if (no_xpi) return no_xpi;
@@ -230,22 +254,23 @@ function check_once(scratch: string, id: string, version: string, built_hash: st
 }
 
 /** Throws unless an installed copy would be offered `version` and the download would pass its hash check. It changes nothing on GitHub. */
-function check_published(id: string, version: string, built_hash: string | null): void {
+function check_published(gecko: Gecko, version: string, built_hash: string | null): void {
     const tag = `v${version}`;
     const scratch = mkdtempSync(join(tmpdir(), "desertbird-release-check-"));
     let failure: CheckFailure | null = null;
     try {
         for (let attempt = 1; attempt <= CHECK_ATTEMPTS; attempt++) {
             if (attempt > 1) run_shown("sleep", [String(CHECK_WAIT_SECONDS)]);
-            failure = check_once(scratch, id, version, built_hash);
+            failure = check_once(scratch, gecko, version, built_hash);
             if (failure === null) break;
         }
     } finally {
         rmSync(scratch, { recursive: true, force: true });
     }
     if (failure === null) return console.log(`checked: installed copies are offered ${version}, and the published xpi matches its hash.`);
-    if (failure.unreached) throw new Refusal(`${tag} is published, but it could NOT be checked: ${failure.why}\nNothing was changed. Run 'just release <notes file>' again to check it.`);
-    throw new Refusal(`${tag} is published, but installed copies do NOT get what it should give them: ${failure.why}\nNothing was changed. To stop offering it while you look: gh release edit ${tag} --prerelease --latest=false`);
+    const withdraw = `stop offering it while you look: gh release edit ${tag} --prerelease --latest=false`;
+    if (failure.may_pass_later) throw new Refusal(`${tag} is published, but it could not be confirmed within the wait: ${failure.why}\nNothing was changed. Run 'just release <notes file>' again in a few minutes. If it still fails then, ${withdraw}`);
+    throw new Refusal(`${tag} is published, but installed copies do NOT get what it should give them: ${failure.why}\nNothing was changed. To ${withdraw}`);
 }
 
 // An earlier run stopped, or someone else tagged. The files are built again rather than trusted, and publishing them is left to the person.
@@ -255,7 +280,11 @@ function refuse_existing(version: string, published: Published, notes_source: st
     const unfinished = unfinished_commit(tag, published);
     if ("stop" in unfinished) {
         // A run that stopped after publishing, or a release finished by hand, has not been checked yet.
-        if (published.release?.isDraft === false && read_latest_version() === version) check_published(read_json<Manifest>("src/manifest.json").browser_specific_settings?.gecko?.id ?? "", version, null);
+        if (published.release?.isDraft === false) {
+            const latest = read_latest_version();
+            if (latest === version) check_published(gecko_of(read_json<Manifest>("src/manifest.json")), version, null);
+            else console.error(`release: not checked: the latest release is ${latest}, so installed copies read that one.`);
+        }
         throw new Refusal(`${exists}\n${unfinished.stop}`);
     }
     refuse_unless_newer(version);
@@ -286,8 +315,7 @@ function release(notes_argument: string | undefined, dry_run: boolean): void {
     }
     const commit = check_checkout();
     refuse_unless_newer(version);
-    const { files, hash } = write_release_files(version, commit, read_notes(notes_source));
-    const id = Object.keys(read_json<{ addons: object }>(files.updates).addons)[0]!;
+    const { files, hash, gecko } = write_release_files(version, commit, read_notes(notes_source));
 
     if (dry_run) {
         console.log(`dry run: nothing was tagged, pushed or published. A real run would do this for commit ${commit}:`);
@@ -296,6 +324,8 @@ function release(notes_argument: string | undefined, dry_run: boolean): void {
         return;
     }
 
+    // Again, since the build takes minutes.
+    refuse_unless_newer(version);
     run_shown("git", ["tag", tag, commit]);
     try {
         run_shown("git", ["push", "origin", `refs/tags/${tag}`]);
@@ -317,7 +347,7 @@ function release(notes_argument: string | undefined, dry_run: boolean): void {
         console.error(`release: gh reported a failure, but ${tag} is published: ${(error as Error).message}`);
     }
     console.log(`released ${tag}`);
-    check_published(id, version, hash);
+    check_published(gecko, version, hash);
 }
 
 try {
