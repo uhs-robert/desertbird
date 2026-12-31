@@ -1,4 +1,4 @@
-// Hint labels of the body alone: `f` labels the links, buttons and form controls on screen, and the typed label picks one. A message uses them when the parent cannot label its header and body together (a remote body, a message window), and the own pages always. The labels come from `../shared/hint_labels.ts`.
+// Hint labels of the body alone: `f` labels the links, buttons and form controls on screen, and the typed label picks one. Only DesertBird's own pages use them. The labels come from `../shared/hint_labels.ts`.
 
 import { hint_labels, labels_matching } from "../shared/hint_labels.ts";
 import { CLICKABLE, OPENABLE, shown_box } from "../shared/hint_view.ts";
@@ -17,7 +17,7 @@ const LABEL_STYLE = (top: number, left: number, colors: string): string =>
 export type HintKey = { kind: "typed"; letter: string } | { kind: "cancel" };
 
 // A pick does what a click does, except in a field or a select, where it only focuses. `OPENABLE` itself stays narrow, since mail hints open it with an Enter.
-const CLICKED_BY_A_PICK = `${OPENABLE}, [type=checkbox], [type=radio]`;
+const CLICKED_BY_A_PICK = `${OPENABLE}, input[type=checkbox], input[type=radio]`;
 
 export interface HintSession {
     /** True between `begin` and the pick or the cancel. While it is, every key goes to `feed`. */
@@ -30,7 +30,7 @@ export interface HintSession {
     feed(key: HintKey): void;
 }
 
-/** `open` runs on a picked link, button, checkbox or radio button, after it has the focus. In a mail it asks for a trusted Enter, since a script click would skip Thunderbird's check for a link that lies about its address. */
+/** `open` runs on a picked link, button, checkbox or radio button, after it has the focus. The own pages click it by script. */
 export function create_hint_session(window: HintWindow, open: (element: HintElement) => void, colors: () => string, copy: (text: string) => void, letters?: () => string | undefined): HintSession {
     let targets: { label: string; element: HintElement; node: HintLabelNode }[] = [];
     let container: HintLabelNode | null = null;

@@ -1,4 +1,4 @@
-// Key handling on DesertBird's own pages (the help site and the start page). It holds no browser global: `start_body_script` takes the window and storage as arguments, so node tests drive every path with stubs.
+// Key handling on DesertBird's own pages (the help site, start and grant pages). It holds no browser global: `start_body_script` takes the window and storage as arguments, so node tests drive every path with stubs.
 
 import type { TreeLeaf } from "../../vendor/desertfox/prefix_tree.ts";
 import { event_to_token } from "../../vendor/desertfox/keys/token.ts";
@@ -117,7 +117,7 @@ function tree_of_record(record: unknown): { version: number; root: unknown } | n
     return typeof tree?.version === "number" ? { version: tree.version, root: tree.root } : null;
 }
 
-/** Starts the keys of one own page. A picked link or button is clicked by script. A yank sends the text to the background, which owns the clipboard. The tree comes from storage and follows `storage.onChanged`. Until a tree is in, the live marker stays off. */
+/** Starts the keys of one own page. A picked link, button, checkbox or radio is clicked by script. A yank sends the text to the background, which owns the clipboard. The tree comes from storage and follows `storage.onChanged`. Until a tree is in, the live marker stays off. */
 export async function start_body_script(window: BodyWindow, storage: BodyStorage, runtime: BodyRuntime): Promise<void> {
     let matcher: ReturnType<typeof matcher_for_tree> | null = null;
     const root_element = window.document.documentElement;

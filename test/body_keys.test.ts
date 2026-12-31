@@ -1018,17 +1018,20 @@ test("a blur while the body's own labels show ends the hold with no held report 
     assert.ok(!held_reports.slice(4).some((report) => report.endsWith("held")), `${held_reports}`);
 });
 
-// A control that matches a selector list only when the list names its kind.
-function control(kind: string) {
+// A control that matches a selector list when a part names its tag, and its type where the part names one.
+function control(tag: string, type?: string) {
     const element = new StubElement();
-    element.matches = (selector) => selector.split(", ").includes(kind);
+    element.matches = (selector) => selector.split(",").some((part) => {
+        const [, named, wanted] = /^\s*(\w+)(?:\[type=(\w+)\])?/.exec(part)!;
+        return named === tag && (wanted === undefined || wanted === type);
+    });
     return element;
 }
 
-for (const kind of ["[type=checkbox]", "[type=radio]"]) {
-    test(`f clicks a picked ${kind} once, and ; f only focuses it`, async () => {
+for (const type of ["checkbox", "radio"]) {
+    test(`f clicks a picked ${type} once, and ; f only focuses it`, async () => {
         const { window } = await started();
-        const box = control(kind);
+        const box = control("input", type);
         window.elements = [box];
         window.press("f");
         await settle();
@@ -1043,14 +1046,14 @@ for (const kind of ["[type=checkbox]", "[type=radio]"]) {
 }
 
 test("f only focuses a text field or a select", async () => {
-    for (const kind of ["input", "select"]) {
+    for (const [tag, type] of [["input", "text"], ["select"]] as const) {
         const { window } = await started();
-        const field = control(kind);
+        const field = control(tag, type);
         window.elements = [field];
         window.press("f");
         await settle();
         window.press("a");
-        assert.deepEqual([field.focuses, field.clicks], [1, 0], kind);
+        assert.deepEqual([field.focuses, field.clicks], [1, 0], tag);
     }
 });
 

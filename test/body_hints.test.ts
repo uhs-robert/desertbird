@@ -10,6 +10,7 @@ interface FakeElement {
     style: { display: string; visibility: string; opacity: string };
     covered: boolean;
     tag: string;
+    type?: string;
     acted: string[];
     getBoundingClientRect(): FakeElement["box"];
     getClientRects(): FakeElement["box"][];
@@ -20,7 +21,7 @@ interface FakeElement {
     matches(selector: string): boolean;
 }
 
-function fake_element(name: string, overrides: Partial<Pick<FakeElement, "box" | "rects" | "style" | "covered" | "tag" | "href" | "textContent">> = {}): FakeElement {
+function fake_element(name: string, overrides: Partial<Pick<FakeElement, "box" | "rects" | "style" | "covered" | "tag" | "type" | "href" | "textContent">> = {}): FakeElement {
     const element: FakeElement = {
         name,
         box: { top: 10, left: 10, width: 50, height: 20 },
@@ -33,8 +34,11 @@ function fake_element(name: string, overrides: Partial<Pick<FakeElement, "box" |
         getClientRects: () => element.rects ?? [element.box],
         contains: (other) => other === element,
         focus: () => element.acted.push("focus"),
-        // The real selector, so a tag added to or dropped from the openable list changes a result here.
-        matches: (selector) => selector.split(",").some((part) => part.trim().replace(/\[.*$/, "") === element.tag),
+        // The real selector, so a tag or input type added to or dropped from the list of what a pick opens changes a result here.
+        matches: (selector) => selector.split(",").some((part) => {
+            const [, tag, type] = /^\s*(\w+)(?:\[type=(\w+)\])?/.exec(part)!;
+            return tag === element.tag && (type === undefined || type === element.type);
+        }),
     };
     return element;
 }

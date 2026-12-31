@@ -1,4 +1,4 @@
-// The entry of the script on DesertBird's own pages (the help site and the start page). Those pages are content tabs or the reading pane's web browser, which the window runtimes do not serve, so they run the page key script themselves, on their own tree. Keys typed in the page's inputs pass through, and the keymap editor takes its bindings as typed text in inputs.
+// The entry of the script on DesertBird's own pages (the help site, start and grant pages). Those pages are content tabs or the reading pane's web browser, which the window runtimes do not serve, so they run the page key script themselves, on their own tree. Keys typed in the page's inputs pass through, and the keymap editor takes its bindings as typed text in inputs.
 
 import { start_body_script } from "./body_keys.ts";
 import type { BodyRuntime, BodyStorage, BodyWindow } from "./body_keys.ts";

@@ -49,9 +49,9 @@ export const area_rules = [
   { globs: ["src/shared/{follow_ui_style_pages.ts,page_layout.css}"], areas: ["own_pages", "theme"] },
   // The toolbar popup and its icon run only by hand: no piece clicks a toolbar button, and the unit tests read the request handler.
   { globs: ["src/popup/**", "src/icons/**", "src/background/popup_requests.ts"], areas: [] },
-  // No piece clicks Grant: a headless run cannot answer the permission prompt.
-  { globs: ["src/grant/**", "src/background/{commands,handlers}/{permissions,grant}.ts"], areas: [] },
-  // The own pages (the help site and the start page) run the page script for j, q, f and /.
+  // The own_pages piece opens the grant page and picks Grant.
+  { globs: ["src/grant/**", "src/background/{commands,handlers}/{permissions,grant}.ts"], areas: ["own_pages"] },
+  // The own pages run the page script for j, q, f and /.
   { globs: ["src/content/{body_hints,body_keys,page_keys,shared_key_matcher}.ts"], areas: ["own_pages", "start_page"] },
   // The window handler finds in a message, and the page script on an own page.
   { globs: ["src/shared/find.ts"], areas: ["message_body", "own_pages"] },
