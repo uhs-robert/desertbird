@@ -20,6 +20,12 @@ disable_app_updates() {
 }
 
 if [ -x "$dir/thunderbird/thunderbird" ]; then
+  # A copy that updated itself before it had the policy would otherwise be held on the wrong version.
+  copy_version=$(sed -n 's/^Version=//p' "$dir/thunderbird/application.ini") || copy_version=
+  if [ "$copy_version" != "${version%esr}" ]; then
+    echo "$dir holds version ${copy_version:-unknown}, not the pinned $version; remove it and run this again" >&2
+    exit 1
+  fi
   disable_app_updates "$dir/thunderbird"
   echo "$dir is already fetched, with app updates off"
   exit 0
